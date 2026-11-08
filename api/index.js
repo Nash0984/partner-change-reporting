@@ -4,6 +4,8 @@ import { handle } from '../lib/routes.js';
 
 const sql = neon(process.env.DATABASE_URL);
 const q = (text, params = []) => sql.query(text, params);
+// Non-interactive transaction over HTTP: every statement commits together or none do.
+q.tx = (statements) => sql.transaction(statements.map(([text, params]) => sql.query(text, params)));
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',

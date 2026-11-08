@@ -18,6 +18,7 @@ const exemption = (o = {}) => ({ clientCaseId: 'C-1003', exemptionBasis: 'unfit'
 before(async () => {
   const pg = new PGlite();
   q = async (text, params = []) => (await pg.query(text, params)).rows;
+  q.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
   await resetDemo(q);
 });
 
@@ -111,6 +112,53 @@ test('seeded ledger for C-1002 shows $96 to review', async () => {
 test('rate limit allows 100 requests in 60 seconds, then refuses', async () => {
   for (let i = 0; i < 100; i++) assert.notEqual((await call('POST', '/v1/activity-certifications', {}, asPartner('Northgate'))).status, 429);
   assert.equal((await call('POST', '/v1/activity-certifications', activity(), asPartner('Northgate'))).status, 429);
+});
+
+test('bad path segments return 400, not 500', async () => {
+  for (const path of ['/v1/cases/%/compliance', '/v1/cases/%00/compliance', '/v1/cases/%E0%A4%A/compliance'])
+    assert.equal((await call('GET', path, null, asPartner('Eastside'))).status, 400, path);
+  assert.equal((await call('GET', '/v1/staff/ledger/100%', null, asStaff)).status, 400);
+});
+
+test('NUL and lone surrogates in fields return 422, not 500', async () => {
+  for (const clientCaseId of ['a\u0000b', '\ud83d'])
+    assert.equal((await call('POST', '/v1/activity-certifications', activity({ clientCaseId }), asPartner('Eastside'))).status, 422);
+  assert.equal((await call('POST', '/v1/activity-certifications', activity({ supportingEvidence: 'x\u0000' }), asPartner('Eastside'))).status, 422);
+});
+
+test('impossible dates and non-numeric hours are rejected', async () => {
+  for (const body of [activity({ activityStartDate: '2026-02-30' }), activity({ hoursCertified: true }), activity({ hoursCertified: [40] }),
+    activity({ hoursCertified: '0x28' }), activity({ hoursCertified: ' 40 ' })])
+    assert.equal((await call('POST', '/v1/activity-certifications', body, asPartner('Eastside'))).status, 422, JSON.stringify(body));
+  assert.equal((await call('POST', '/v1/activity-certifications', activity({ hoursCertified: '12.5' }), asPartner('Eastside'))).status, 201);
+  assert.equal((await call('POST', '/v1/exemption-claims', exemption({ providerStatementAttached: 'yes' }), asPartner('Eastside'))).status, 422);
+});
+
+test('decision ids and notes are validated, and a bad note changes nothing', async () => {
+  assert.equal((await call('POST', '/v1/staff/submissions/S-99999999999/decision', { decision: 'approve' }, asStaff)).status, 422);
+  const sent = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-1003', hoursCertified: 5 }), asPartner('Eastside'));
+  const notes = 'x'.repeat(499) + '\ud83d';
+  assert.equal((await call('POST', `/v1/staff/submissions/${sent.body.id}/decision`, { decision: 'approve', notes }, asStaff)).status, 422);
+  const queue = await call('GET', '/v1/staff/queue', null, asStaff);
+  assert.equal(queue.body.items.find((i) => i.id === sent.body.id).status, 'pending');
+  const ok = await call('POST', `/v1/staff/submissions/${sent.body.id}/decision`, { decision: 'return', notes: 'Hours not signed' }, asStaff);
+  assert.equal(ok.status, 200);
+  const audit = await call('GET', '/v1/staff/audit', null, asStaff);
+  assert.ok(audit.body.entries.some((e) => e.action === 'REPORT_RETURNED' && e.detail.id === sent.body.id));
+});
+
+test('unknown keys cannot use up a real partner allowance', async () => {
+  for (let i = 0; i < 101; i++) await call('POST', '/v1/activity-certifications', {}, { 'x-partner-api-key': 'pcr_west_wrong' });
+  assert.equal((await call('POST', '/v1/activity-certifications', activity(), asPartner('Westside'))).status, 201);
+});
+
+test('approved hours count every approved report, beyond the 50 listed', async () => {
+  const ids = [];
+  for (let i = 0; i < 52; i++) ids.push((await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-5000', hoursCertified: 1 }), asPartner('Harbor'))).body.id);
+  for (const id of ids) await call('POST', `/v1/staff/submissions/${id}/decision`, { decision: 'approve' }, asStaff);
+  const r = await call('GET', '/v1/cases/C-5000/compliance', null, asPartner('Harbor'));
+  assert.equal(r.body.reports.length, 50);
+  assert.equal(r.body.approvedHours, 52);
 });
 
 test('spec, unknown route and reset', async () => {
