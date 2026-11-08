@@ -12,6 +12,7 @@ All organizations, cases and keys are synthetic. The demo keys and the demo staf
 - The server runs each check in order and returns every result: rate limit (100 requests per key in any 60 seconds), key match by prefix and SHA-256 hash, active data sharing agreement, request shape, activity code or exemption basis, provider statement, case lookup, risk score.
 - Accepted reports wait in a staff queue ordered by risk score. Staff approve or return each one. Approval writes a case ledger row and an audit log entry.
 - The case ledger checks every benefit change against a documented cause and flags changes with no cause, changes never applied, and undocumented inputs.
+- Activity codes: six E&T components from 7 CFR 273.7(e)(2), each cited to its paragraph, plus community service as unpaid work (7 CFR 273.24(a)(2)(iii)). Job search of 40 hours or more is flagged, because it counts toward the time limit only when under half the hours (7 CFR 273.24(a)(3)(iii)).
 - Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a). Claims for the removed homeless, veteran and former foster youth exceptions return 422 with the citation. 7 CFR 273.24(c) still lists them; the statute controls.
 
 ## Risk score
@@ -35,7 +36,7 @@ Bands: under 30 Standard, 30 to 59 Priority review, 60 and up Supervisor hold. T
 - `lib/store.js`: tables and the demo scenario. `POST /v1/staff/reset` restores it.
 - `lib/openapi.js`: the OpenAPI 3.1 spec served at `/openapi.json`.
 - `index.html`: the staff console and partner form. It calls the same API.
-- `test/api.test.js`: 20 tests against an in-memory Postgres (PGlite 0.5.10).
+- `test/api.test.js`: 21 tests against an in-memory Postgres (PGlite 0.5.10).
 
 ## Run the tests
 

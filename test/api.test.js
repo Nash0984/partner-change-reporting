@@ -161,6 +161,17 @@ test('approved hours count every approved report, beyond the 50 listed', async (
   assert.equal(r.body.approvedHours, 52);
 });
 
+test('community service is accepted as unpaid work; long job search is flagged', async () => {
+  const csr = await call('POST', '/v1/activity-certifications', activity({ activityTypeCode: 'CSR', hoursCertified: 20 }), asPartner('Eastside'));
+  assert.equal(csr.status, 201);
+  assert.equal(csr.body.citation, '7 CFR 273.24(a)(2)(iii)');
+  const js = await call('POST', '/v1/activity-certifications', activity({ activityTypeCode: 'JSS', hoursCertified: 60 }), asPartner('Eastside'));
+  assert.equal(js.status, 201);
+  assert.ok(js.body.checks.some((c) => c.check === 'Time-limit hours' && c.result === 'flag'));
+  const short = await call('POST', '/v1/activity-certifications', activity({ activityTypeCode: 'JSS', hoursCertified: 20 }), asPartner('Eastside'));
+  assert.ok(!short.body.checks.some((c) => c.check === 'Time-limit hours'));
+});
+
 test('spec, unknown route and reset', async () => {
   assert.equal((await call('GET', '/openapi.json')).body.openapi, '3.1.0');
   assert.equal((await call('GET', '/v1/nope')).status, 404);
