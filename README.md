@@ -35,7 +35,7 @@ Bands: under 30 Standard, 30 to 59 Priority review, 60 and up Supervisor hold. T
 - `lib/store.js`: tables and the demo scenario. `POST /v1/staff/reset` restores it.
 - `lib/openapi.js`: the OpenAPI 3.1 spec served at `/openapi.json`.
 - `index.html`: the staff console and partner form. It calls the same API.
-- `test/api.test.js`: 14 tests against an in-memory Postgres (PGlite 0.5.10).
+- `test/api.test.js`: 20 tests against an in-memory Postgres (PGlite 0.5.10).
 
 ## Run the tests
 
