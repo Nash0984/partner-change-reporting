@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partner Change Reporting</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{
+  --bg:#EDF1EF; --surface:#FFFFFF; --surface-2:#E3EAE7; --ink:#14201D; --ink-2:#4A5B56; --line:#C8D3CF;
+  --accent:#0E6A62; --accent-ink:#FFFFFF;
+  --good:#1B7A3D; --warn:#9A5B00; --bad:#B3261E; --good-bg:#DCEFE2; --warn-bg:#F7E8C9; --bad-bg:#F6D9D6;
+  --sans:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0D1513; --surface:#15201D; --surface-2:#1D2B27; --ink:#E3ECE8; --ink-2:#9BAFA8; --line:#2B3C37;
+  --accent:#4DC2B3; --accent-ink:#06211D;
+  --good:#5CC27C; --warn:#E3A44A; --bad:#F2887F; --good-bg:#17301F; --warn-bg:#3A2B10; --bad-bg:#3E1B18; color-scheme:dark;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1{font-size:26px;line-height:1.2;margin:0;font-weight:600;text-wrap:balance}
+h2{font-size:17px;margin:0 0 10px;font-weight:600}
+h3{font-size:13px;margin:0 0 8px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+p{margin:0}
+a{color:var(--accent)}
+.lede{max-width:68ch;color:var(--ink-2)}
+.tag{display:inline-block;font:500 12px var(--mono);padding:2px 8px;border:1px solid var(--line);border-radius:4px;color:var(--ink-2);background:var(--surface)}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.tabs button{font:500 14px var(--sans);padding:9px 14px;border:0;background:none;color:var(--ink-2);border-bottom:3px solid transparent;cursor:pointer}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.stack{display:flex;flex-direction:column;gap:18px;min-width:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;min-width:0}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px;min-width:0}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+label,.lbl{font-size:13px;font-weight:500}
+select,input[type=text],input[type=number],input[type=date]{font:15px var(--sans);padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%;min-width:0}
+.seg{display:flex;gap:16px;flex-wrap:wrap}
+.seg label{display:flex;gap:6px;align-items:center;font-weight:400}
+.btn{font:500 14px var(--sans);padding:9px 14px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer;text-decoration:none;display:inline-block}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.small{padding:5px 10px;font-size:13px}
+.btn:disabled{opacity:.6;cursor:wait}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+pre{font:13px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;overflow-x:auto;margin:0;white-space:pre}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.step{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;align-items:start;padding:10px;border:1px solid var(--line);border-radius:6px}
+.badge{font:500 12px var(--mono);padding:2px 8px;border-radius:4px;text-align:center;display:inline-block}
+.pass{background:var(--good-bg);color:var(--good)} .flag{background:var(--warn-bg);color:var(--warn)} .fail{background:var(--bad-bg);color:var(--bad)}
+.step b{font-weight:600}
+.detail{color:var(--ink-2);font-size:14px;margin-top:2px}
+.http{font:500 14px var(--mono);margin-bottom:8px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:620px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top;font-size:14px}
+th{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2);font-weight:600}
+td.num,th.num{text-align:right}
+.empty{color:var(--ink-2);padding:14px;border:1px dashed var(--line);border-radius:6px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.chip{padding:6px 10px;border-radius:6px;border:1px solid var(--line);background:var(--surface);font-size:14px}
+.note{font-size:13px;color:var(--ink-2);max-width:78ch}
+.rowline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.mono{font-family:var(--mono)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:10px">
+    <div class="rowline"><span class="tag" id="live">Checking server...</span><span class="tag">Synthetic data only</span></div>
+    <h1>Partner change reporting</h1>
+    <p class="lede">A working API and staff console. Community organizations send certified work hours or time-limit exemption claims with their own key. The server checks each report, stores it in Postgres, and holds it for staff review. Approved reports enter the case ledger, which flags benefit changes that have no documented cause.</p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button role="tab" id="t-partner" aria-selected="true" aria-controls="p-partner">Partner sends a report</button>
+    <button role="tab" id="t-staff" aria-selected="false" aria-controls="p-staff">Staff review</button>
+    <button role="tab" id="t-ledger" aria-selected="false" aria-controls="p-ledger">Case ledger</button>
+    <button role="tab" id="t-audit" aria-selected="false" aria-controls="p-audit">Audit log</button>
+    <button role="tab" id="t-api" aria-selected="false" aria-controls="p-api">Use the API</button>
+  </nav>
+
+  <section id="p-partner" role="tabpanel" aria-labelledby="t-partner">
+    <div class="presets" aria-label="Example reports">
+      <span class="lbl" style="align-self:center">Load an example:</span>
+      <button class="btn ghost small" data-preset="clean">Clean hours</button>
+      <button class="btn ghost small" data-preset="risky">Risky hours</button>
+      <button class="btn ghost small" data-preset="valid">Valid exemption</button>
+      <button class="btn ghost small" data-preset="removed">Removed exemption</button>
+      <button class="btn ghost small" data-preset="forged">Unregistered key</button>
+      <button class="btn ghost small" data-preset="nodsa">No agreement</button>
+    </div>
+    <div class="grid">
+      <form class="panel" id="form" novalidate>
+        <h2>Report from the organization</h2>
+        <div class="field"><label for="f-org">Organization key</label><select id="f-org"></select></div>
+        <div class="field"><span class="lbl">What is being reported</span>
+          <div class="seg">
+            <label><input type="radio" name="kind" value="activity" checked> Certified activity hours</label>
+            <label><input type="radio" name="kind" value="exemption"> Exemption claim</label>
+          </div></div>
+        <div class="field"><label for="f-case">Client case</label>
+          <select id="f-case">
+            <option value="C-1001">C-1001</option><option value="C-1002">C-1002</option>
+            <option value="C-1003">C-1003</option><option value="C-9999">C-9999 (not in tracking)</option>
+          </select></div>
+        <div id="g-activity">
+          <div class="row2">
+            <div class="field"><label for="f-code">Activity component</label><select id="f-code"></select></div>
+            <div class="field"><label for="f-hours">Hours certified</label><input id="f-hours" type="number" min="1" step="1" value="40"></div>
+          </div>
+        </div>
+        <div id="g-exemption" hidden>
+          <div class="field"><label for="f-basis">Exemption basis</label><select id="f-basis"></select></div>
+          <div class="field"><label class="seg" for="f-statement" style="gap:8px"><input type="checkbox" id="f-statement" checked> Provider statement attached</label></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="f-start">From</label><input id="f-start" type="date" value="2026-11-01"></div>
+          <div class="field"><label for="f-end">Through</label><input id="f-end" type="date" value="2026-11-30"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="f-name">Certifying official</label><input id="f-name" type="text" value="A. Rivera"></div>
+          <div class="field"><label for="f-title">Title</label><input id="f-title" type="text" value="Program Manager"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" type="submit" id="send">Send to the live API</button>
+          <button class="btn ghost" type="button" id="burst">Send 101 requests</button>
+        </div>
+        <p class="note" style="margin-top:10px" id="burst-note">The 101 requests use the selected key and lock it for 60 seconds.</p>
+      </form>
+
+      <div class="stack">
+        <div class="panel">
+          <div class="rowline" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Same request from a terminal</h2><button class="btn small ghost" type="button" id="copy-curl">Copy</button></div>
+          <div class="tablewrap"><pre id="curl"></pre></div>
+        </div>
+        <div class="panel"><h2>Server response</h2>
+          <div id="result"><div class="empty">Send a report. The server returns each check it ran, in order.</div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="p-staff" role="tabpanel" aria-labelledby="t-staff" hidden>
+    <div class="panel">
+      <div class="rowline" style="justify-content:space-between;margin-bottom:6px">
+        <h2 style="margin:0">Review queue</h2>
+        <div class="rowline">
+          <button class="btn small ghost" type="button" id="refresh-queue">Refresh</button>
+          <button class="btn small ghost" type="button" id="reset">Reset demo data</button>
+        </div>
+      </div>
+      <div id="reset-confirm" class="rowline" hidden style="margin:8px 0">
+        <span>Reset deletes every report sent so far and restores the starting scenario.</span>
+        <button class="btn small" type="button" id="reset-yes">Reset now</button>
+        <button class="btn small ghost" type="button" id="reset-no">Keep data</button>
+      </div>
+      <p class="note" style="margin-bottom:12px">Reports from every browser and every API client land here. Nothing reaches a case until staff approve it. The risk score orders the queue and never decides a report.</p>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Id</th><th>Organization</th><th>Report</th><th>Case</th><th class="num">Score</th><th>Band</th><th>Status</th><th></th></tr></thead>
+        <tbody id="queue"><tr><td colspan="8"><div class="empty">Loading the queue...</div></td></tr></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="p-ledger" role="tabpanel" aria-labelledby="t-ledger" hidden>
+    <div class="panel">
+      <div class="rowline" style="justify-content:space-between;margin-bottom:6px">
+        <h2 style="margin:0">Case ledger</h2>
+        <div class="rowline"><label for="l-case">Case</label>
+          <select id="l-case" style="width:auto"><option>C-1001</option><option selected>C-1002</option><option>C-1003</option><option>C-9999</option></select></div>
+      </div>
+      <p class="note">Every input change needs a source and a matching benefit change. Rows that fail either test are flagged for review before they count as errors. Dollar figures are illustrative and use one rule: each $1 of earned income lowers the benefit by $0.24, which is 30 percent of net income after the 20 percent earned income deduction.</p>
+      <div class="chips" id="l-chips"></div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Month</th><th>Input change</th><th>Source</th><th class="num">Expected</th><th class="num">Recorded</th><th>Result</th></tr></thead>
+        <tbody id="l-rows"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="p-audit" role="tabpanel" aria-labelledby="t-audit" hidden>
+    <div class="panel">
+      <div class="rowline" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Audit log</h2><button class="btn small ghost" type="button" id="refresh-audit">Refresh</button></div>
+      <div class="tablewrap"><table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody id="audit"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="p-api" role="tabpanel" aria-labelledby="t-api" hidden>
+    <div class="stack">
+      <div class="panel">
+        <h2>Call it yourself</h2>
+        <p class="note" style="margin-bottom:12px">These run against the same server and database as this page. Paste one into a terminal, Postman or any HTTP client, then open Staff review.</p>
+        <h3>Certify hours</h3><div class="tablewrap"><pre id="ex-activity"></pre></div>
+        <h3 style="margin-top:14px">Claim a removed exemption (returns 422)</h3><div class="tablewrap"><pre id="ex-removed"></pre></div>
+        <h3 style="margin-top:14px">Read your reports for a case</h3><div class="tablewrap"><pre id="ex-compliance"></pre></div>
+      </div>
+      <div class="panel">
+        <div class="rowline" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">OpenAPI 3.1</h2><a id="spec-link" class="btn small ghost" href="/openapi.json" target="_blank" rel="noopener">Open openapi.json</a></div>
+        <div class="tablewrap"><table><thead><tr><th>Method</th><th>Path</th><th>Purpose</th><th>Key</th></tr></thead><tbody id="paths"></tbody></table></div>
+        <h3 style="margin-top:16px">Demo keys</h3>
+        <div class="tablewrap"><table><thead><tr><th>Organization</th><th>Key</th><th>Agreement</th></tr></thead><tbody id="keys"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <p class="note">Check order, risk weights and the staff review step follow the partner certification service in the author's own platform. The exemption endpoint, provider statement rule, review bands and case ledger are new. Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a), which removed the homeless, veteran and former foster youth exceptions and limited the caretaker exception to a child under 14 (FNS implementation memo). 7 CFR 273.24(c) still lists the removed exceptions. Keys are stored as SHA-256 hashes. All organizations, cases and keys are made up.</p>
+</div>
+
+<script>
+(function(){
+var $=function(s){return document.querySelector(s);};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
+var ORIGIN=location.origin, CRED=null;
+var money=function(n){return n==null?'none':((n<0?'-$':'$')+Math.abs(n));};
+
+function api(method,path,body,headers){
+  var h=Object.assign({'Content-Type':'application/json'},headers||{});
+  return fetch(path,{method:method,headers:h,body:body?JSON.stringify(body):undefined}).then(function(r){
+    return r.json().catch(function(){return {};}).then(function(j){return {status:r.status,body:j};});
+  });
+}
+function staff(method,path,body){return api(method,path,body,{'X-Staff-Token':CRED.staffToken});}
+
+var TABS=['partner','staff','ledger','audit','api'];
+function show(name){
+  if(TABS.indexOf(name)<0)name='partner';
+  TABS.forEach(function(t){$('#t-'+t).setAttribute('aria-selected',t===name);$('#p-'+t).hidden=t!==name;});
+  if(!CRED)return;
+  if(name==='staff')loadQueue(); if(name==='ledger')loadLedger(); if(name==='audit')loadAudit();
+}
+TABS.forEach(function(t){$('#t-'+t).addEventListener('click',function(){show(t);try{history.replaceState(null,'','#'+t);}catch(e){}});});
+window.addEventListener('hashchange',function(){show(location.hash.slice(1));});
+
+function kind(){return document.querySelector('input[name=kind]:checked').value;}
+function keyFor(){return $('#f-org').value;}
+function reqParts(){
+  var k=kind(), b;
+  if(k==='activity')b={clientCaseId:$('#f-case').value,activityTypeCode:$('#f-code').value,hoursCertified:Number($('#f-hours').value),
+    activityStartDate:$('#f-start').value,activityEndDate:$('#f-end').value,certifyingOfficialName:$('#f-name').value,certifyingOfficialTitle:$('#f-title').value};
+  else b={clientCaseId:$('#f-case').value,exemptionBasis:$('#f-basis').value,providerStatementAttached:$('#f-statement').checked,
+    appliesFrom:$('#f-start').value,appliesThrough:$('#f-end').value,certifyingOfficialName:$('#f-name').value,certifyingOfficialTitle:$('#f-title').value};
+  return {path:k==='activity'?'/v1/activity-certifications':'/v1/exemption-claims',body:b};
+}
+function curlFor(path,key,body){
+  return "curl -s -X POST "+ORIGIN+path+" \\\n  -H 'Content-Type: application/json' \\\n  -H 'X-Partner-API-Key: "+key+"' \\\n  -d '"+JSON.stringify(body)+"'";
+}
+function sync(){
+  var k=kind();$('#g-activity').hidden=k!=='activity';$('#g-exemption').hidden=k!=='exemption';
+  var p=reqParts();$('#curl').textContent=curlFor(p.path,keyFor(),p.body);
+}
+function renderResult(r){
+  var b=r.body||{}, checks=b.checks||[];
+  var html='<div class="http">HTTP '+r.status+(b.id?' &middot; '+esc(b.id)+' stored':'')+'</div>';
+  if(checks.length)html+='<ul class="steps">'+checks.map(function(c){
+    return '<li class="step"><span class="badge '+esc(c.result)+'">'+esc(c.result)+'</span><div><b>'+esc(c.check)+'</b><div class="detail">'+esc(c.detail)+'</div></div></li>';}).join('')+'</ul>';
+  html+='<h3 style="margin-top:14px">Response body</h3><div class="tablewrap"><pre>'+esc(JSON.stringify(b,null,2))+'</pre></div>';
+  $('#result').innerHTML=html;
+}
+$('#form').addEventListener('submit',function(ev){
+  ev.preventDefault();var p=reqParts(),btn=$('#send');btn.disabled=true;btn.textContent='Sending...';
+  api('POST',p.path,p.body,{'X-Partner-API-Key':keyFor()}).then(renderResult).catch(function(){
+    $('#result').innerHTML='<div class="empty">The server did not answer. Check your connection and send again.</div>';
+  }).then(function(){btn.disabled=false;btn.textContent='Send to the live API';});
+});
+$('#burst').addEventListener('click',function(){
+  var btn=this,key=keyFor(),sent=0,codes={};btn.disabled=true;
+  var p=reqParts();
+  function one(){return api('POST',p.path,p.body,{'X-Partner-API-Key':key}).then(function(r){codes[r.status]=(codes[r.status]||0)+1;sent++;
+    $('#burst-note').textContent='Sent '+sent+' of 101. Responses: '+Object.keys(codes).map(function(c){return c+' x'+codes[c];}).join(', ');return r;});}
+  var chain=Promise.resolve(),last;
+  for(var i=0;i<101;i+=10){(function(n){chain=chain.then(function(){var batch=[];for(var j=0;j<n;j++)batch.push(one());return Promise.all(batch).then(function(rs){last=rs[rs.length-1];});});})(Math.min(10,101-i));}
+  chain.then(function(){if(last)renderResult(last);btn.disabled=false;});
+});
+Array.prototype.forEach.call(document.querySelectorAll('#form select,#form input'),function(el){el.addEventListener('input',sync);el.addEventListener('change',sync);});
+$('#copy-curl').addEventListener('click',function(){copy($('#curl'),this);});
+function copy(el,btn){
+  var t=el.textContent;
+  function ok(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1500);}
+  function fb(){var r=document.createRange();r.selectNodeContents(el);var s=getSelection();s.removeAllRanges();s.addRange(r);btn.textContent='Selected';}
+  try{navigator.clipboard.writeText(t).then(ok,fb);}catch(e){fb();}
+}
+
+var PRESETS={
+  clean:{org:0,kind:'activity',caseId:'C-1001',code:'WEX',hours:40},
+  risky:{org:1,kind:'activity',caseId:'C-1002',code:'JSS',hours:170},
+  valid:{org:0,kind:'exemption',caseId:'C-1003',basis:'unfit',statement:true},
+  removed:{org:0,kind:'exemption',caseId:'C-1003',basis:'homeless',statement:false},
+  forged:{org:'fake',kind:'activity',caseId:'C-1001',code:'EDU',hours:20},
+  nodsa:{org:2,kind:'activity',caseId:'C-1001',code:'WKF',hours:30}};
+Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'),function(b){b.addEventListener('click',function(){
+  if(!CRED)return;var s=PRESETS[b.getAttribute('data-preset')];
+  $('#f-org').value=s.org==='fake'?CRED.unregisteredKey:CRED.partners[s.org].key;
+  document.querySelector('input[name=kind][value='+s.kind+']').checked=true;$('#f-case').value=s.caseId;
+  if(s.code)$('#f-code').value=s.code; if(s.hours)$('#f-hours').value=s.hours;
+  if(s.basis)$('#f-basis').value=s.basis; if(s.statement!==undefined)$('#f-statement').checked=s.statement; sync();});});
+
+function loadQueue(){
+  staff('GET','/v1/staff/queue').then(function(r){
+    var items=(r.body&&r.body.items)||[],tb=$('#queue');
+    if(!items.length){tb.innerHTML='<tr><td colspan="8"><div class="empty">No reports yet. Send one from the partner tab or from a terminal.</div></td></tr>';return;}
+    tb.innerHTML=items.map(function(a){
+      var st=a.status==='approved'?'pass':(a.status==='returned'?'fail':'flag');
+      var bc=a.riskScore<30?'pass':(a.riskScore<60?'flag':'fail');
+      var basis=a.kind==='exemption'?(CRED.exemptionBases.filter(function(e){return e.id===a.report.exemptionBasis;})[0]||{}).label:'';
+      var what=a.kind==='activity'?(a.report.hoursCertified+' hrs, '+a.report.activityTypeCode):('Exemption: '+basis);
+      var why=(a.riskReasons||[]).length?'<div class="detail" style="font-size:13px">'+esc(a.riskReasons.join('; '))+'</div>':'';
+      return '<tr><td class="mono">'+esc(a.id)+'</td><td>'+esc(a.organization)+'</td><td>'+esc(what)+why+'</td><td>'+esc(a.clientCaseId)+'</td><td class="num">'+a.riskScore+'</td>'
+        +'<td><span class="badge '+bc+'">'+esc(a.reviewBand)+'</span></td><td><span class="badge '+st+'">'+esc(a.status)+'</span></td><td>'
+        +(a.status==='pending'?'<div class="rowline"><button class="btn small" data-act="approve" data-id="'+esc(a.id)+'">Approve</button><button class="btn ghost small" data-act="return" data-id="'+esc(a.id)+'">Return</button></div>':'')+'</td></tr>';}).join('');
+  });
+}
+$('#queue').addEventListener('click',function(ev){
+  var b=ev.target.closest('button[data-act]');if(!b)return;b.disabled=true;
+  staff('POST','/v1/staff/submissions/'+encodeURIComponent(b.getAttribute('data-id'))+'/decision',{decision:b.getAttribute('data-act')}).then(loadQueue);
+});
+$('#refresh-queue').addEventListener('click',loadQueue);
+$('#reset').addEventListener('click',function(){$('#reset-confirm').hidden=false;});
+$('#reset-no').addEventListener('click',function(){$('#reset-confirm').hidden=true;});
+$('#reset-yes').addEventListener('click',function(){var b=this;b.disabled=true;staff('POST','/v1/staff/reset').then(function(){b.disabled=false;$('#reset-confirm').hidden=true;loadQueue();});});
+
+function loadLedger(){
+  staff('GET','/v1/staff/ledger/'+encodeURIComponent($('#l-case').value)).then(function(r){
+    var d=r.body||{},rows=d.rows||[];
+    $('#l-chips').innerHTML='<span class="chip">'+(d.balanced||0)+' of '+rows.length+' rows balanced</span>'
+      +'<span class="chip">'+(d.dollarsToReview?'<b>'+money(d.dollarsToReview)+'</b> to review':'No dollars to review')+'</span>'
+      +'<span class="chip">'+(d.partnerHours||0)+' hours certified by partners ('+(d.monthlyHoursNeeded||80)+' needed each month)</span>';
+    if(!rows.length){$('#l-rows').innerHTML='<tr><td colspan="6"><div class="empty">No ledger rows for this case. Approve a report in Staff review to add one.</div></td></tr>';return;}
+    $('#l-rows').innerHTML=rows.map(function(x){
+      var cls=x.result==='balanced'?'pass':(x.result==='undocumented'?'flag':'fail');
+      return '<tr><td>'+esc(x.month)+'</td><td>'+esc(x.inputChange)+'</td><td>'+esc(x.source)+'</td><td class="num">'+money(x.expectedChange)+'</td><td class="num">'+money(x.recordedChange)+'</td><td><span class="badge '+cls+'">'+esc(x.result)+'</span></td></tr>';}).join('');
+  });
+}
+$('#l-case').addEventListener('change',loadLedger);
+
+function loadAudit(){
+  staff('GET','/v1/staff/audit').then(function(r){
+    var e=(r.body&&r.body.entries)||[];
+    $('#audit').innerHTML=e.length?e.map(function(x){return '<tr><td class="mono">'+esc(new Date(x.at).toLocaleString())+'</td><td>'+esc(x.actor)+'</td><td class="mono">'+esc(x.action)+'</td><td class="mono">'+esc(JSON.stringify(x.detail))+'</td></tr>';}).join('')
+      :'<tr><td colspan="4"><div class="empty">No entries yet.</div></td></tr>';
+  });
+}
+$('#refresh-audit').addEventListener('click',loadAudit);
+
+function fillApi(){
+  var east=CRED.partners[0].key;
+  $('#ex-activity').textContent=curlFor('/v1/activity-certifications',east,{clientCaseId:'C-1001',activityTypeCode:'WEX',hoursCertified:40,activityStartDate:'2026-11-01',activityEndDate:'2026-11-30',certifyingOfficialName:'A. Rivera',certifyingOfficialTitle:'Program Manager'});
+  $('#ex-removed').textContent=curlFor('/v1/exemption-claims',east,{clientCaseId:'C-1003',exemptionBasis:'homeless',appliesFrom:'2026-11-01',certifyingOfficialName:'A. Rivera',certifyingOfficialTitle:'Program Manager'});
+  $('#ex-compliance').textContent="curl -s "+ORIGIN+"/v1/cases/C-1001/compliance \\\n  -H 'X-Partner-API-Key: "+east+"'";
+  $('#spec-link').href=ORIGIN+'/openapi.json';
+  $('#keys').innerHTML=CRED.partners.map(function(p){return '<tr><td>'+esc(p.organization)+'</td><td class="mono">'+esc(p.key)+'</td><td>'+(p.dataSharingAgreement?'Active':'None')+'</td></tr>';}).join('')
+    +'<tr><td>Unregistered</td><td class="mono">'+esc(CRED.unregisteredKey)+'</td><td>None</td></tr>';
+  fetch('/openapi.json').then(function(r){return r.json();}).then(function(s){
+    var rows=[];Object.keys(s.paths).forEach(function(p){Object.keys(s.paths[p]).forEach(function(m){var o=s.paths[p][m];
+      var sec=(o.security||[]).map(function(x){return Object.keys(x)[0];}).join('')||'none';
+      rows.push('<tr><td class="mono">'+m.toUpperCase()+'</td><td class="mono">'+esc(p)+'</td><td>'+esc(o.summary)+'</td><td class="mono">'+esc(sec==='partnerKey'?'partner':(sec==='staffToken'?'staff':'none'))+'</td></tr>');});});
+    $('#paths').innerHTML=rows.join('');
+  });
+}
+
+fetch('/v1/health').then(function(r){return r.json();}).then(function(h){
+  $('#live').textContent=h.success?'Live API, database connected':'Server error';$('#live').className='badge '+(h.success?'pass':'fail');
+}).catch(function(){$('#live').textContent='Server not reachable';$('#live').className='badge fail';});
+api('GET','/v1/demo/credentials').then(function(r){
+  CRED=r.body;
+  CRED.partners.forEach(function(p){var o=document.createElement('option');o.value=p.key;o.textContent=p.organization+(p.dataSharingAgreement?'':' (no agreement)');$('#f-org').appendChild(o);});
+  var f=document.createElement('option');f.value=CRED.unregisteredKey;f.textContent='Unregistered key';$('#f-org').appendChild(f);
+  CRED.activityCodes.forEach(function(c){var o=document.createElement('option');o.value=c.code;o.textContent=c.code+'  '+c.label;$('#f-code').appendChild(o);});
+  CRED.exemptionBases.forEach(function(e){var o=document.createElement('option');o.value=e.id;o.textContent=e.label+(e.claimable?'':' (removed)');$('#f-basis').appendChild(o);});
+  $('#f-code').value='WEX';sync();fillApi();show(location.hash.slice(1));
+});
+})();
+</script>
+</body>
+</html>

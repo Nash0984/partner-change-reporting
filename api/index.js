@@ -1,0 +1,37 @@
+// Vercel function: adapts the platform request to lib/routes.js and connects to Neon Postgres.
+import { neon } from '@neondatabase/serverless';
+import { handle } from '../lib/routes.js';
+
+const sql = neon(process.env.DATABASE_URL);
+const q = (text, params = []) => sql.query(text, params);
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Partner-API-Key, X-Staff-Token, Authorization',
+};
+
+function routePath(req) {
+  const url = new URL(req.url, 'http://local');
+  if (url.pathname.startsWith('/v1/') || url.pathname === '/openapi.json') return url.pathname;
+  const route = url.searchParams.get('route');
+  if (route) return '/v1/' + route;
+  if (url.searchParams.get('doc') === 'openapi') return '/openapi.json';
+  return url.pathname;
+}
+
+export default async function handler(req, res) {
+  let body = req.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
+  const proto = req.headers['x-forwarded-proto'] || 'https';
+  const origin = `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
+  const out = await handle(
+    { method: req.method, path: routePath(req), headers: req.headers, body, ip: String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown' },
+    q,
+    { STAFF_TOKEN: process.env.STAFF_TOKEN, PUBLIC_ORIGIN: origin },
+  );
+  for (const [k, v] of Object.entries(CORS)) res.setHeader(k, v);
+  res.setHeader('Cache-Control', 'no-store');
+  if (out.body === null) return res.status(out.status).end();
+  res.status(out.status).json(out.body);
+}
