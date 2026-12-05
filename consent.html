@@ -55,7 +55,7 @@ ul.list li{border:1px solid var(--line);border-radius:6px;padding:12px;display:f
     <button type="button" class="btn ghost" id="sign-out" hidden>Sign out</button>
   </header>
   <main id="main" tabindex="-1"></main>
-  <p class="small">This page shows only the choices for your case. It signs you out after 15 minutes without a click. On a shared device, sign out when you finish.</p>
+  <p class="small">This page shows only the choices for your case. It signs you out after 15 minutes if you do not load or save anything, and after 1 hour in any case. On a shared device, sign out when you finish.</p>
 </div>
 <script>
 (function(){
@@ -83,7 +83,9 @@ function call(method,path,body){
   return fetch(path,{method:method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined})
     .then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {status:r.status,body:j};});});
 }
-function message(kind,text){return h('div',{class:'message'+(kind==='error'?' error':''),role:kind==='error'?'alert':'status'},text);}
+// A message placed in a form's status area takes no role of its own, so it is announced once. One shown
+// on its own page area announces itself.
+function message(kind,text,own){return h('div',{class:'message'+(kind==='error'?' error':''),role:own?(kind==='error'?'alert':'status'):null},text);}
 function show(nodes,focus){
   main.replaceChildren.apply(main,nodes);
   if(focus)main.focus();
@@ -102,7 +104,7 @@ function longDate(iso){return new Date(String(iso).slice(0,10)+'T00:00:00Z').toL
 
 function signInView(note){
   signOut.hidden=true;
-  var out=h('div',{'aria-live':'polite'});
+  var out=h('div',{role:'status'});
   var caseId=h('input',{id:'case-id',type:'text',autocomplete:'off',spellcheck:'false',required:true,'aria-describedby':'case-hint'});
   var code=h('input',{id:'code',type:'text',autocomplete:'one-time-code',autocapitalize:'characters',spellcheck:'false',required:true,'aria-describedby':'code-hint'});
   var btn=h('button',{class:'btn',type:'submit',text:'Continue'});
@@ -124,7 +126,7 @@ function signInView(note){
     h('div',{class:'panel'},
       h('h2',{text:'Sign in'}),
       h('p',{text:'Organizations such as employers, training programs and community groups can send the agency your work hours or the reason you are exempt, but only if you say yes here.'}),
-      note?message('status',note):null,
+      note?message('status',note,true):null,
       form)
   ],!!note);
 }
@@ -134,7 +136,7 @@ function consentRow(c,refresh){
   var live=c.status==='active'&&!ended;
   var state=live?['on','Sharing']:['off',ended?'Ended':'Stopped'];
   var when=live?'Until '+longDate(c.endsOn)+'.':ended?'Ended '+longDate(c.endsOn)+'.':'Stopped '+longDate(c.stoppedAt)+'.';
-  var out=h('div',{'aria-live':'polite'});
+  var out=h('div',{role:'status'});
   var row=h('li',{},
     h('div',{},h('strong',{text:c.partner}),h('span',{class:'badge '+state[0],text:state[1]}),h('div',{class:'small',text:'Since '+longDate(c.startsOn)+'. '+when})),
     live?h('button',{type:'button',class:'btn ghost','aria-label':'Stop sharing with '+c.partner,text:'Stop sharing',onclick:function(ev){
@@ -143,7 +145,7 @@ function consentRow(c,refresh){
         if(r.status===401)return signInView('You were signed out. Sign in again with a new code from the agency.');
         if(r.status!==200){b.disabled=false;out.replaceChildren(message('error',(r.body&&r.body.error)||'That did not save. Try again.'));return;}
         refresh('You stopped sharing with '+c.partner+'.');
-      });}}):null,
+      },function(){b.disabled=false;out.replaceChildren(message('error','The agency did not answer. Check your connection and try again.'));});}}):null,
     out);
   return row;
 }
@@ -152,7 +154,7 @@ function shareForm(view,refresh){
   var activeIds=view.consents.filter(function(c){return c.status==='active'&&c.endsOn>=today();}).map(function(c){return c.partnerId;});
   var choices=view.partners.filter(function(p){return activeIds.indexOf(p.id)<0;});
   if(!choices.length)return h('p',{text:'You are sharing with every organization that can take part.'});
-  var out=h('div',{'aria-live':'polite'});
+  var out=h('div',{role:'status'});
   var partner=h('select',{id:'partner'},choices.map(function(p){return h('option',{value:String(p.id),text:p.name});}));
   var length=h('select',{id:'length','aria-describedby':'length-hint'},LENGTHS.map(function(l){return h('option',{value:l[0],selected:l[0]==='6',text:l[1]});}));
   var btn=h('button',{class:'btn',type:'submit',text:'Yes, they may send my information'});
@@ -176,12 +178,12 @@ function shareForm(view,refresh){
 function consentsView(note,focus){
   return call('GET','/v1/person/consents').then(function(r){
     if(r.status===401)return signInView();
-    if(r.status!==200){show([message('error',(r.body&&r.body.error)||'Your choices could not be loaded. Try again.')]);return;}
+    if(r.status!==200){show([message('error',(r.body&&r.body.error)||'Your choices could not be loaded. Try again.',true)]);return;}
     signOut.hidden=false;
     var v=r.body;
     var refresh=function(n){consentsView(n,true);};
     show([
-      note?message('status',note):null,
+      note?message('status',note,true):null,
       h('div',{class:'panel'},
         h('h2',{text:'Before you say yes'}),
         h('ul',{class:'notice'},(v.notice||[]).map(function(t){return h('li',{text:t});}))),
@@ -193,14 +195,14 @@ function consentsView(note,focus){
         h('h2',{text:'Say yes to an organization'}),
         shareForm(v,refresh))
     ],focus);
-  },function(){show([message('error','The agency did not answer. Check your connection and reload the page.')]);});
+  },function(){show([message('error','The agency did not answer. Check your connection and reload the page.',true)]);});
 }
 
 signOut.addEventListener('click',function(){
   call('POST','/v1/person/sign-out').then(function(r){
-    if(r.status!==200&&r.status!==401){show([message('error','Sign-out was not confirmed. Try again before you hand this device to someone else.')]);return;}
+    if(r.status!==200&&r.status!==401){show([message('error','Sign-out was not confirmed. Try again before you hand this device to someone else.',true)]);return;}
     signInView('You are signed out.');
-  },function(){show([message('error','Sign-out was not confirmed. Try again before you hand this device to someone else.')]);});
+  },function(){show([message('error','Sign-out was not confirmed. Try again before you hand this device to someone else.',true)]);});
 });
 
 call('GET','/v1/person/session').then(function(r){if(r.status===200)consentsView();else signInView();},function(){signInView();});

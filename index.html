@@ -112,9 +112,9 @@ td.num,th.num{text-align:right}
     </form>
     <p id="signin-msg" class="note" role="alert"></p>
   </section>
-  <p id="signed-in" class="note" hidden><span id="signed-in-name"></span> <button class="btn small ghost" type="button" id="sign-out">Sign out</button></p>
+  <p id="signed-in" class="note" hidden><span id="signed-in-name"></span> <button class="btn small ghost" type="button" id="sign-out">Sign out</button> <span id="signout-msg" role="status"></span></p>
 
-  <section id="p-partner" role="tabpanel" aria-labelledby="t-partner">
+  <section id="p-partner" role="tabpanel" tabindex="0" aria-labelledby="t-partner">
     <div class="presets" aria-label="Example reports">
       <span class="lbl" style="align-self:center">Load an example:</span>
       <button class="btn ghost small" data-preset="clean">Clean hours</button>
@@ -183,7 +183,7 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <section id="p-staff" role="tabpanel" aria-labelledby="t-staff" hidden>
+  <section id="p-staff" role="tabpanel" tabindex="0" aria-labelledby="t-staff" hidden>
     <div class="panel">
       <div class="rowline" style="justify-content:space-between;margin-bottom:6px">
         <h2 style="margin:0">Review queue</h2>
@@ -202,7 +202,7 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <section id="p-ledger" role="tabpanel" aria-labelledby="t-ledger" hidden>
+  <section id="p-ledger" role="tabpanel" tabindex="0" aria-labelledby="t-ledger" hidden>
     <div class="panel">
       <div class="rowline" style="justify-content:space-between;margin-bottom:6px">
         <h2 style="margin:0">Case ledger</h2>
@@ -217,7 +217,7 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <section id="p-months" role="tabpanel" aria-labelledby="t-months" hidden>
+  <section id="p-months" role="tabpanel" tabindex="0" aria-labelledby="t-months" hidden>
     <div class="stack">
       <div class="panel">
         <form id="m-form" class="rowline" style="margin-bottom:10px">
@@ -240,7 +240,7 @@ td.num,th.num{text-align:right}
           <thead><tr><th>Id</th><th>Month</th><th>Program</th><th>Kind</th><th>Value</th><th>Source</th><th>Added by</th></tr></thead>
           <tbody id="a-rows"></tbody></table></div>
         <form id="a-form" style="margin-top:14px">
-          <h3>Add an agency record</h3>
+          <h3>Add an agency record<span id="a-case"></span></h3>
           <div class="row2">
             <div class="field"><label for="a-month">Month</label><input id="a-month" type="month" required></div>
             <div class="field"><label for="a-program">Program</label><select id="a-program"><option value="">Both</option><option value="snap">SNAP</option><option value="medicaid">Medicaid</option></select></div>
@@ -259,7 +259,7 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <section id="p-consent" role="tabpanel" aria-labelledby="t-consent" hidden>
+  <section id="p-consent" role="tabpanel" tabindex="0" aria-labelledby="t-consent" hidden>
     <div class="stack">
       <div class="panel">
         <h2>Give the person a code</h2>
@@ -274,14 +274,14 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <section id="p-audit" role="tabpanel" aria-labelledby="t-audit" hidden>
+  <section id="p-audit" role="tabpanel" tabindex="0" aria-labelledby="t-audit" hidden>
     <div class="panel">
       <div class="rowline" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Audit log</h2><span id="audit-check" class="note"></span><button class="btn small ghost" type="button" id="refresh-audit">Refresh</button></div>
       <div class="tablewrap"><table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody id="audit"></tbody></table></div>
     </div>
   </section>
 
-  <section id="p-partners" role="tabpanel" aria-labelledby="t-partners" hidden>
+  <section id="p-partners" role="tabpanel" tabindex="0" aria-labelledby="t-partners" hidden>
     <div class="stack">
       <div class="panel">
         <div class="rowline" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Partners and keys</h2><button class="btn small ghost" type="button" id="refresh-partners">Refresh</button></div>
@@ -299,7 +299,7 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <section id="p-accounts" role="tabpanel" aria-labelledby="t-accounts" hidden>
+  <section id="p-accounts" role="tabpanel" tabindex="0" aria-labelledby="t-accounts" hidden>
     <div class="stack">
       <div class="panel">
         <div class="rowline" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Staff accounts</h2><button class="btn small ghost" type="button" id="refresh-accounts">Refresh</button></div>
@@ -327,7 +327,7 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <section id="p-api" role="tabpanel" aria-labelledby="t-api" hidden>
+  <section id="p-api" role="tabpanel" tabindex="0" aria-labelledby="t-api" hidden>
     <div class="stack">
       <div class="panel">
         <h2>Call it yourself</h2>
@@ -363,10 +363,18 @@ function api(method,path,body,headers){
 // Staff calls carry the HttpOnly staff_session cookie. A 401 or a required password change shows the sign-in panel.
 function staff(method,path,body){
   return api(method,path,body).then(function(r){
-    if(r.status===401){SESSION=null;showSignIn();}
-    if(r.status===403&&r.body&&r.body.code==='PASSWORD_CHANGE_REQUIRED'){SESSION.mustChangePassword=true;showSignIn();}
+    if(r.status===401){SESSION=null;clearStaffScreens();show(CURRENT);}
+    if(r.status===403&&r.body&&r.body.code==='PASSWORD_CHANGE_REQUIRED'&&SESSION){SESSION.mustChangePassword=true;showSignIn();}
     return r;});
 }
+// Codes, temporary passwords and case data leave the page when staff sign out or a session ends,
+// so the next person at the same browser never sees them.
+function clearStaffScreens(){
+  SHOWN_CASE=null;
+  ['#c-out','#ac-msg','#pk-msg','#a-msg','#queue-msg','#m-msg','#queue','#m-rows','#a-rows','#l-rows','#l-chips','#audit','#audit-check','#pk-list','#ac-rows'].forEach(function(id){$(id).replaceChildren();});
+  $('#m-title').textContent='Monthly results';$('#a-case').textContent='';
+}
+var SHOWN_CASE=null;
 var TABS=['partner','staff','ledger','months','consent','audit','partners','accounts','api'];
 var STAFF_TABS=['staff','ledger','months','consent','audit','partners','accounts'];
 var ADMIN_TABS=['audit','partners','accounts'];
@@ -394,7 +402,7 @@ function show(name,focusTab){
   showSignIn();
   if(!CRED||!SESSION||SESSION.mustChangePassword)return;
   if(name==='staff')loadQueue(); if(name==='ledger')loadLedger(); if(name==='audit')loadAudit();
-  if(name==='months')loadMonths(); if(name==='partners')loadPartners(); if(name==='accounts')loadAccounts();
+  if(name==='months'){fillAgencyPrograms();loadMonths();} if(name==='partners')loadPartners(); if(name==='accounts')loadAccounts();
 }
 function pick(t,focusTab){show(t,focusTab);try{history.replaceState(null,'','#'+t);}catch(e){}}
 TABS.forEach(function(t){
@@ -562,15 +570,20 @@ $('#signin-form').addEventListener('submit',function(ev){
   api('POST','/v1/staff/sign-in',{username:$('#s-user').value,password:$('#s-pass').value}).then(function(r){
     $('#s-pass').value='';
     if(r.status!==200){$('#signin-msg').textContent=(r.body&&r.body.error)||'Sign-in failed.';return;}
-    SESSION=r.body.user;show(CURRENT);});
+    SESSION=r.body.user;show(CURRENT,true);});
 });
 $('#change-form').addEventListener('submit',function(ev){
   ev.preventDefault();$('#signin-msg').textContent='';
   api('POST','/v1/staff/password',{currentPassword:$('#c-current').value,newPassword:$('#c-new').value}).then(function(r){
     if(r.status!==200){$('#signin-msg').textContent=(r.body&&r.body.error)||'The password was not saved.';return;}
-    $('#c-current').value='';$('#c-new').value='';SESSION.mustChangePassword=false;show(CURRENT);});
+    $('#c-current').value='';$('#c-new').value='';SESSION.mustChangePassword=false;show(CURRENT,true);});
 });
-$('#sign-out').addEventListener('click',function(){api('POST','/v1/staff/sign-out').then(function(){SESSION=null;show(CURRENT);});});
+$('#sign-out').addEventListener('click',function(){
+  api('POST','/v1/staff/sign-out').then(function(r){
+    if(r.status!==200&&r.status!==401){$('#signout-msg').textContent='Sign-out was not confirmed. Try again before you leave this computer.';return;}
+    $('#signout-msg').textContent='';SESSION=null;clearStaffScreens();show(CURRENT);$('#t-'+CURRENT).focus();
+  },function(){$('#signout-msg').textContent='Sign-out was not confirmed. Try again before you leave this computer.';});
+});
 
 function loadLedger(){
   staff('GET','/v1/staff/ledger/'+encodeURIComponent($('#l-case').value)).then(function(r){
@@ -601,9 +614,11 @@ var RESULT_CLASS={met:'pass',exempt:'pass',excluded:'pass',short:'fail',unknown:
 function caseOf(sel){return $(sel).value.trim();}
 function loadMonths(){
   var c=caseOf('#m-case');if(!c)return;
+  // The case shown is the one the download and the add form act on, whatever is typed in the box later.
+  SHOWN_CASE=c;$('#a-case').textContent=' for '+c;
   $('#m-title').textContent='Monthly results for '+c;
   staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/months').then(function(r){
-    if(r.status!==200){$('#m-msg').textContent=(r.body&&r.body.error)||'Results could not be loaded.';return;}
+    if(r.status!==200){$('#m-rows').replaceChildren();$('#m-msg').textContent=(r.body&&r.body.error)||'Results could not be loaded.';return;}
     $('#m-msg').textContent='';
     var rows=[];
     (r.body.months||[]).slice().reverse().forEach(function(m){m.results.forEach(function(x,i){
@@ -623,7 +638,7 @@ $('#m-form').addEventListener('submit',function(ev){ev.preventDefault();loadMont
 // The case record is saved as a JSON file named for the case and month.
 $('#m-rows').addEventListener('click',function(ev){
   var b=ev.target.closest('button[data-record]');if(!b)return;
-  var c=caseOf('#m-case'),month=b.getAttribute('data-record');
+  var c=SHOWN_CASE,month=b.getAttribute('data-record');if(!c)return;
   staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/months/'+encodeURIComponent(month)+'/record').then(function(r){
     if(r.status!==200){$('#m-msg').textContent=(r.body&&r.body.error)||'The case record could not be made.';return;}
     var url=URL.createObjectURL(new Blob([JSON.stringify(r.body,null,2)],{type:'application/json'}));
@@ -632,8 +647,16 @@ $('#m-rows').addEventListener('click',function(ev){
     $('#m-msg').textContent='Case record for '+c+', '+month+' downloaded. The download is in the audit log.';
   });
 });
+// Staff may add a record only for programs they review; "Both" is offered only to staff who review both.
+function fillAgencyPrograms(){
+  var mine=SESSION?SESSION.programs:[];
+  var opts=(mine.length>1?[['','Both']]:[]).concat(mine.map(function(p){return [p,PROGRAM_NAMES[p]];}));
+  $('#a-program').replaceChildren.apply($('#a-program'),opts.map(function(o){var e=document.createElement('option');e.value=o[0];e.textContent=o[1];return e;}));
+  fillAgencyCodes();
+}
 function fillAgencyCodes(){
   // An agency exemption must be claimable in each program it is for, so the list follows the program picked.
+  if(!CRED)return;
   var pr=$('#a-program').value,lists=pr?[pr]:['snap','medicaid'];
   var all=lists.map(function(p){return (p==='medicaid'?CRED.medicaid.exemptionBases:CRED.exemptionBases).filter(function(e){return e.claimable;});});
   var codes=all[0].filter(function(e){return all.every(function(l){return l.some(function(x){return x.id===e.id;});});});
@@ -644,7 +667,7 @@ function syncAgency(){var k=$('#a-kind').value;[['hours','#a-hours'],['income','
 $('#a-kind').addEventListener('change',syncAgency);
 $('#a-program').addEventListener('change',fillAgencyCodes);
 function loadAgency(){
-  var c=caseOf('#m-case');
+  var c=SHOWN_CASE;if(!c)return;
   staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/agency-records').then(function(r){
     var rec=(r.body&&r.body.records)||[];
     $('#a-rows').innerHTML=rec.length?rec.map(function(x){
@@ -654,10 +677,12 @@ function loadAgency(){
   });
 }
 $('#a-form').addEventListener('submit',function(ev){
-  ev.preventDefault();var k=$('#a-kind').value,b={month:$('#a-month').value,kind:k,source:$('#a-source').value};
+  ev.preventDefault();
+  if(!SHOWN_CASE){$('#a-msg').textContent='Show a case\'s results first.';return;}
+  var k=$('#a-kind').value,b={month:$('#a-month').value,kind:k,source:$('#a-source').value};
   if($('#a-program').value)b.program=$('#a-program').value;
   if(k==='hours')b.hours=Number($('#a-hours').value); if(k==='income')b.monthlyIncome=Number($('#a-income').value); if(k==='exemption')b.exemptionCode=$('#a-code').value;
-  staff('POST','/v1/staff/cases/'+encodeURIComponent(caseOf('#m-case'))+'/agency-records',b).then(function(r){
+  staff('POST','/v1/staff/cases/'+encodeURIComponent(SHOWN_CASE)+'/agency-records',b).then(function(r){
     $('#a-msg').textContent=r.status===201?('Added '+r.body.id+'.'):((r.body&&r.body.error)||'The record was not added.');
     if(r.status===201)loadMonths();
   });
@@ -693,7 +718,7 @@ function loadPartners(){
 // Revoking takes two presses, because a revoked key cannot be added back.
 $('#pk-list').addEventListener('click',function(ev){
   var b=ev.target.closest('button[data-revoke]');if(!b)return;
-  if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','');b.textContent='Press again to revoke';return;}
+  if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','');b.textContent='Press again to revoke';b.setAttribute('aria-label','Press again to revoke key '+b.getAttribute('data-revoke')+'. A revoked key cannot be added back.');return;}
   b.disabled=true;
   staff('POST','/v1/staff/partners/'+encodeURIComponent(b.getAttribute('data-partner'))+'/keys/'+encodeURIComponent(b.getAttribute('data-revoke'))+'/revoke').then(function(r){
     $('#pk-msg').textContent=r.status===200?('Key '+r.body.key.id+' revoked.'):((r.body&&r.body.error)||'The key was not revoked.');loadPartners();});
@@ -720,10 +745,10 @@ function loadAccounts(){
     var us=(r.body&&r.body.users)||[];
     $('#ac-rows').innerHTML=us.map(function(u){
       var self=SESSION&&u.username===SESSION.username,locked=u.isOwner||self;
-      var progs=['snap','medicaid'].map(function(p){return '<label style="font-weight:400"><input type="checkbox" data-prog="'+p+'" data-user="'+esc(u.username)+'"'+(u.programs.indexOf(p)>=0?' checked':'')+(self?' disabled':'')+'> '+PROGRAM_NAMES[p]+'</label>';}).join(' ');
+      var progs=['snap','medicaid'].map(function(p){return '<label style="font-weight:400"><input type="checkbox" aria-label="'+PROGRAM_NAMES[p]+' for '+esc(u.username)+'" data-prog="'+p+'" data-user="'+esc(u.username)+'"'+(u.programs.indexOf(p)>=0?' checked':'')+(self?' disabled':'')+'> '+PROGRAM_NAMES[p]+'</label>';}).join(' ');
       return '<tr><td class="mono">'+esc(u.username)+'</td><td>'+esc(u.displayName)+(u.isOwner?' (owner)':'')+'</td><td>'+esc(u.role)+'</td><td><div class="seg">'+progs+'</div></td>'
         +'<td><span class="badge '+(u.status==='active'?'pass':'fail')+'">'+esc(u.status)+'</span></td><td>'
-        +(locked?'':'<button class="btn ghost small" type="button" data-status="'+(u.status==='active'?'off':'on')+'" data-user="'+esc(u.username)+'">'+(u.status==='active'?'Turn off':'Turn on')+'</button>')+'</td></tr>';}).join('');
+        +(locked?'':'<button class="btn ghost small" type="button" aria-label="'+(u.status==='active'?'Turn off ':'Turn on ')+esc(u.username)+'" data-status="'+(u.status==='active'?'off':'on')+'" data-user="'+esc(u.username)+'">'+(u.status==='active'?'Turn off':'Turn on')+'</button>')+'</td></tr>';}).join('');
   });
 }
 $('#ac-rows').addEventListener('click',function(ev){
