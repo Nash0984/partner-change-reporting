@@ -2,7 +2,7 @@
 
 A working API and staff console for community organizations that report changes to a benefits agency.
 
-Live: https://partner-change-reporting.vercel.app · Spec: https://partner-change-reporting.vercel.app/openapi.json
+Live: https://partner-change-reporting.onrender.com · Spec: https://partner-change-reporting.onrender.com/openapi.json
 
 The starting organizations, cases and keys are sample records for trying the system. The sample partners' private key seeds are shown on the page so anyone can sign as them. Staff sign in with their own accounts.
 
@@ -64,9 +64,8 @@ The starting organizations, cases and keys are sample records for trying the sys
 
 ## Layout
 
-- `server.js`: Render entry point. Connects to Neon Postgres and serves the API and console on `PORT`.
+- `server.js`: Render entry point. Connects to Neon Postgres with `@neondatabase/serverless` 1.2.0 and serves the API and console on `PORT`.
 - `lib/server.js`: the `node:http` listener, so tests run it against PGlite.
-- `api/index.js`: Vercel function, kept until Render is verified. Connects to Neon Postgres with `@neondatabase/serverless` 1.2.0.
 - `lib/routes.js`: request handling. The database is passed in, so tests run the same code.
 - `lib/rules.js`: program rules, validation, ledger math. No database.
 - `lib/store.js`: tables, and the starting partners, cases and ledger rows.
@@ -99,13 +98,9 @@ Apache-2.0. See `LICENSE`.
 
 ## Deploy
 
-Vercel project with these environment variables: `DATABASE_URL` (Neon connection string), `OWNER_SETUP_CODE` (at least 32 random characters, for example from `openssl rand -base64 32`; remove it once the owner is set up), and `AUDIT_CHECKPOINT_SIGNING_KEY` (an Ed25519 private key in PKCS #8 PEM form; without it no checkpoints are signed). Make the key with `openssl genpkey -algorithm ed25519`. The function creates or updates its tables on each cold start. `vercel.json` routes `/v1/*` and `/openapi.json` to the function.
+`render.yaml` defines one Node web service with the health check `/openapi.json`. Set these environment variables in the Render dashboard: `DATABASE_URL` (Neon connection string), `OWNER_SETUP_CODE` (at least 32 random characters, for example from `openssl rand -base64 32`; remove it once the owner is set up), and `AUDIT_CHECKPOINT_SIGNING_KEY` (an Ed25519 private key in PKCS #8 PEM form; without it no checkpoints are signed). Make the key with `openssl genpkey -algorithm ed25519`. The service creates or updates its tables on each start.
 
 ## Limits
 
 - The agency's own feed of noncompliance notice dates is not connected yet. The starting case C-1002 carries one.
 - Ledger dollar figures use one illustrative rule: each $1 of earned income lowers the benefit by $0.24.
-
-## Deploy on Render
-
-`render.yaml` defines one Node web service. In the Render dashboard, set `DATABASE_URL` (Neon connection string), and `OWNER_SETUP_CODE` and `AUDIT_CHECKPOINT_SIGNING_KEY` as described under Deploy. The service creates or updates its tables before the first request. The health check is `/openapi.json`.
