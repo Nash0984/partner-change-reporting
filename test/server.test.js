@@ -25,7 +25,7 @@ before(async () => {
   const q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   await resetDemo(q);
-  server = createServer(q, env, '<html>console</html>');
+  server = createServer(q, env, { '/': '<html>console</html>', '/index.html': '<html>console</html>', '/consent.html': '<html>consent</html>' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -44,6 +44,17 @@ test('GET / serves the console and POST / does not', async () => {
   assert.equal(await res.text(), '<html>console</html>');
   const post = await fetch(`${base}/`, { method: 'POST' });
   assert.notEqual(await post.text(), '<html>console</html>');
+});
+
+test('GET /consent.html serves the consent page and no other site may frame it', async () => {
+  const res = await fetch(`${base}/consent.html`);
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), '<html>consent</html>');
+  assert.equal(res.headers.get('content-security-policy'), "frame-ancestors 'none'");
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  const proto = await fetch(`${base}/__proto__`);
+  assert.equal(proto.status, 404);
 });
 
 test('OPTIONS preflight returns CORS headers and an empty body', async () => {

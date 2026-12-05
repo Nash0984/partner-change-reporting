@@ -22,7 +22,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - Each request is signed under RFC 9421 HTTP Message Signatures with `alg="ed25519"`. The signature covers `"@method"`, `"@target-uri"` and, when there is a body, `"content-digest"` (RFC 9530, sha-256 over the exact body bytes). It carries `created`, `expires` (at most 300 seconds later), `keyid` and a `nonce` of 16 to 128 characters. A nonce is kept until its signature expires, so a captured request cannot be sent again. The signature base code is tested against the published RFC 9421 appendix B.2.6 Ed25519 example.
 - The report itself travels as `{ "record": {...}, "signature": "..." }`: Ed25519 over the RFC 8785 JSON Canonicalization Scheme form of `record`, made with the same key (`canonicalize` 5.1.0, Apache-2.0, the implementation RFC 8785 lists). The record is stored exactly as signed, with its signature and key, so anyone with the partner's public key can check it later.
 - A record may hold only the fields the agency asks for. Any other field is refused, so a report cannot carry a diagnosis or case notes.
-- The Use the API tab has a Node 22 script that sends a signed report. The page's own partner form signs in the browser with Web Crypto.
+- The API guide tab has a Node 22 script that sends a signed report. The page's own partner form signs in the browser with Web Crypto.
 
 ## Monthly results
 
@@ -42,6 +42,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - Each consent records the HL7 FHIR R5 Consent elements: the case (subject), the partner (grantee), the agency (controller), start and end dates, permit and purpose. It ends within 365 days, which the database also enforces. The person can stop it at any time. A newer yes to the same partner replaces the older one.
 - Sign-in follows jawn_the_younger `src/auth/personAuth.js`. A staff member checks who the person is, in an office or on a call, and issues a one-time code with `POST /v1/staff/people/{caseId}/access-code`. The code is 12 characters with no look-alike letters, works once for 24 hours, and is stored as SHA-256. The person signs in at `/v1/person/sign-in` and gets the HttpOnly `person_session` cookie, which ends after 15 minutes idle or 60 minutes. Five wrong codes lock the case for 15 minutes.
 - Before saying yes, the person reads a notice: what the partner may send, that the agency checks its own records first, that the partner is not told which benefits they get, how long the yes lasts and how to stop it, and that saying no does not change their benefits.
+- Staff see every yes and stop on a case with `GET /v1/staff/cases/{caseId}/consents`, and stop a yes when the person asks by phone or in the office with `POST /v1/staff/cases/{caseId}/consents/revoke`. The notice tells the person they can stop by calling the agency, and the audit log names the staff member who did.
 - The three starting cases have a yes to every partner with an agreement, so the page's partner form works on them.
 
 ## Staff accounts
@@ -52,6 +53,14 @@ The starting organizations, cases and keys are sample records for trying the sys
 - An account locks after 100 failed sign-ins or wrong current passwords in a row (section 3.2.2), which ends its sessions. Another admin turns it back on, which gives a new temporary password. No admin can change their own account or the owner's this way. Keep a second admin account: if the owner is the only admin and gets locked, the fix is a database edit (`update staff_users set locked_at = null, failed_sign_ins = 0 where is_owner`). Sign-in and owner setup allow 20 tries per address per minute. Every failure gets the same answer.
 - Sign-in sets the `staff_session` cookie: a 256-bit random token, HttpOnly, Secure, SameSite=Strict, stored only as its SHA-256. A session ends after 1 hour idle or 24 hours. Each sign-in gets a new token. Turning an account off or changing a password ends its sessions (OWASP ASVS 5.0 7.2.3, 7.2.4, 7.4.2).
 - The shared staff token and the reset route are gone. Audit entries name the real staff member.
+
+## Screens
+
+- Two ways in for partners, after the Gravity Project SDOH Clinical Care IG 2.0.0 exchange patterns: the signed API for partners with their own systems ("Direct"), and the page's partner form for small partners ("Direct Light"). The form signs in the browser with Web Crypto, picks SNAP or Medicaid, switches its activity and exemption lists to the program, and asks for `confirmingContact` on Medicaid community service.
+- Staff tabs: review queue with a program picker, case ledger, monthly results with agency records and the case record download, consent codes and each case's consents with a stop button, and, for admins only, the audit log, partners and keys, and staff accounts. Staff sign in with their own accounts; no shared token is on the page.
+- `consent.html` is the person's page. They sign in with their case number and the code a staff member gave them, read the notice, see each yes with its end date, say yes to an organization for 3 months, 6 months or 1 year, and stop any yes. It builds every element with text only, never HTML from the server.
+- Both pages target WCAG 2.1 Level AA. A State agency must meet it from April 26, 2027 under the ADA Title II rule (28 CFR 35.200(b)) and from May 11, 2027 under the HHS Section 504 rule (45 CFR 84.84(b)). It also covers the WCAG 2.0 Level AA that Section 508 adopts (36 CFR 1194, Appendix A, E205.4) and that 42 CFR 433.112(b)(12) points Medicaid systems to. What is built: labelled fields, the WAI-ARIA Authoring Practices tabs pattern (arrow keys, Home, End), status messages in live regions (WCAG 4.1.3), text and badges at 4.5:1 contrast or more and field borders at 3:1 or more (WCAG 1.4.3, 1.4.11).
+- Both pages are served with `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` (OWASP Secure Headers Project), so no other site can frame the consent page's buttons.
 
 ## Audit log
 
@@ -76,6 +85,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `lib/audit-log.js`: audit entries, refused-change triggers, RFC 9162 tree roots and signed checkpoints.
 - `lib/openapi.js`: the OpenAPI 3.1 spec served at `/openapi.json`.
 - `index.html`: the staff console and partner form. It calls the same API.
+- `consent.html`: the person's page to give or stop consent.
 - `test/api.test.js`: tests of the API against an in-memory Postgres (PGlite 0.5.10).
 - `test/audit-log.test.js`: tests of entry hashes, refused changes, tree roots and signed checkpoints.
 - `test/partner-signatures.test.js`: the RFC 9421 test vector, signed requests, replays, tampering and key management.
