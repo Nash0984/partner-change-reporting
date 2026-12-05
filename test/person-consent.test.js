@@ -136,6 +136,37 @@ test('a new yes replaces the older one for the same partner, and the audit log h
     assert.ok((await q('select 1 from audit_log where action = $1', [action])).length, action);
 });
 
+test('tries made at once cannot pass the limit, and a code cannot sign in twice at once', async () => {
+  const code = await codeFor('C-8011');
+  const guesses = await Promise.all(Array.from({ length: 12 }, () => call('POST', '/v1/person/sign-in', { caseId: 'C-8011', code: 'AAAA-BBBB-CCCC' })));
+  assert.ok(guesses.every((r) => r.status === 401));
+  const tries = (await q(`select count(*)::int as n from audit_log where action = 'PERSON_SIGN_IN_REFUSED' and detail->>'reason' = 'wrong or used code' and actor = 'person:C-8011'`))[0].n;
+  assert.equal(tries, PERSON_MAXIMUM_FAILED_TRIES, 'only 5 guesses reached the code check');
+  await q(`update person_access set locked_until = now() - interval '1 second' where case_id = 'C-8011'`);
+  const both = await Promise.all([1, 2].map(() => call('POST', '/v1/person/sign-in', { caseId: 'C-8011', code })));
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 401]);
+});
+
+test('a report sent after the yes was stopped is refused by the insert itself', async () => {
+  const signer = signerFor(eastsideRow().privateKey);
+  const partnerId = await partnerIdOf(eastsideRow().name);
+  await q(`insert into partner_consents (case_id, partner_id, purpose, starts_on, ends_on, granted_by)
+           values ('C-8012', $1, 'test', current_date, current_date + 30, 'test')`, [partnerId]);
+  // Stop the yes between the consent check and the insert, by stopping it inside the check's query.
+  const original = q;
+  q = async (text, params) => {
+    const rows = await original(text, params);
+    if (/from partner_consents where case_id/.test(text) && params[0] === 'C-8012')
+      await original(`update partner_consents set status = 'inactive' where case_id = 'C-8012'`);
+    return rows;
+  };
+  q.tx = original.tx;
+  const r = await partnerCall(q, env, signer, 'POST', '/v1/activity-certifications', report('C-8012'));
+  q = original;
+  assert.equal(r.status, 403);
+  assert.equal((await q(`select count(*)::int as n from submissions where case_id = 'C-8012'`))[0].n, 0);
+});
+
 test('only signed-in staff issue codes', async () => {
   assert.equal((await call('POST', '/v1/staff/people/C-8010/access-code')).status, 401);
   assert.equal((await call('POST', '/v1/staff/people/bad%20id/access-code', null, staff)).status, 422);
