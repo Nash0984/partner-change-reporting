@@ -9,7 +9,7 @@ import { merkleRoot, checkpointIfDue, checkAuditLog, checkpointOrigin, readCheck
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const env = {
-  STAFF_TOKEN: 'test-staff-token', PUBLIC_ORIGIN: 'https://reports.example.gov',
+  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'https://reports.example.gov',
   AUDIT_CHECKPOINT_SIGNING_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }),
 };
 const sha256 = (...parts) => crypto.createHash('sha256').update(Buffer.concat(parts)).digest();
@@ -56,7 +56,7 @@ test('the database refuses to change, delete or empty the audit log', async () =
 
 test('refused partner keys and staff tokens are logged without the secret', async () => {
   await call('POST', '/v1/activity-certifications', {}, { 'x-partner-api-key': 'pcr_east_wrongwrongwrong' });
-  await call('GET', '/v1/staff/queue', null, { 'x-staff-token': 'guess' });
+  await call('GET', '/v1/staff/queue', null, { cookie: 'staff_session=guessguessguessguessguessguessguessguess123' });
   await call('POST', '/v1/activity-certifications', {}, { 'x-partner-api-key': DEMO_PARTNERS.find((p) => !p.dsa).key });
   const rows = await q(`select actor, action, detail::text as detail from audit_log
     where action in ('PARTNER_KEY_REFUSED', 'STAFF_ACCESS_REFUSED', 'DSA_REFUSED')`);
@@ -113,7 +113,9 @@ test('an edit made around the triggers is caught by the entry hash and the check
   assert.deepEqual(rehashed.changedEntryIds, [], 'a rewritten hash hides the edit from the row check');
   assert.equal(rehashed.checkpointMatches, false, 'but the signed checkpoint no longer matches');
 
-  const staff = await call('GET', '/v1/staff/audit', null, { 'x-staff-token': env.STAFF_TOKEN });
+  const setup = await call('POST', '/v1/staff/owner-setup',
+    { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' });
+  const staff = await call('GET', '/v1/staff/audit', null, { cookie: setup.headers['Set-Cookie'].split(';')[0] });
   assert.equal(staff.body.check.checkpointMatches, false);
 
   // Rewriting the stored root copy as well does not help: the check reads the signed note.

@@ -4,7 +4,7 @@ A working API and staff console for community organizations that report changes 
 
 Live: https://partner-change-reporting.vercel.app · Spec: https://partner-change-reporting.vercel.app/openapi.json
 
-The starting organizations, cases and keys are sample records for trying the system. Their keys and the staff token are shown on the page.
+The starting organizations, cases and keys are sample records for trying the system. Their keys are shown on the page. Staff sign in with their own accounts.
 
 ## What it does
 
@@ -16,9 +16,18 @@ The starting organizations, cases and keys are sample records for trying the sys
 - Medicaid community engagement: a report with `"program": "medicaid"` uses the activities in 42 CFR 435.552(a) (`work`, `community_service`, `work_program`, `educational_program`) or the bases in 42 CFR 435.552(a)(4) and 435.554(c) (`half_time_education`, `former_foster_youth`, `indian`, `parent_or_caretaker`, `veteran_total_disability`, `medically_frail`, `complying_with_tanf_work_requirements`, `treatment_program`, `pregnant_or_postpartum`). A report with no `program` is SNAP. Medicaid hours count apart from SNAP hours in the compliance response, and an approved Medicaid report writes an audit entry but no SNAP ledger row.
 - Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a). Claims for the removed homeless, veteran and former foster youth exceptions return 422 with the citation. 7 CFR 273.24(c) still lists them; the statute controls.
 
+## Staff accounts
+
+- The first administrator is created once with `POST /v1/staff/owner-setup` and the `OWNER_SETUP_CODE` setting. The code stops working once an owner exists. An admin then creates the other accounts with `POST /v1/staff/users`, which returns a temporary password once. It lasts 24 hours and must be changed at first sign-in.
+- Roles: `caseworker` reviews reports; `admin` also manages accounts and reads the audit log. Each account is assigned the programs it may review, `snap`, `medicaid` or both. The queue, decisions and the SNAP ledger follow those assignments.
+- Passwords follow NIST SP 800-63B-4 section 3.1.1.2: at least 15 characters, no other composition rules, no forced changes, refused if they hold the username, display name or service name, or long runs of one character or of letters or numbers in order. They are normalized to Unicode NFKC and stored with scrypt at N=2^17, r=8, p=1 (OWASP Password Storage Cheat Sheet).
+- An account locks after 100 failed sign-ins in a row (section 3.2.2). An admin turns it back on, which gives a new temporary password. Sign-in and owner setup allow 20 tries per address per minute. Every failure gets the same answer.
+- Sign-in sets the `staff_session` cookie: a 256-bit random token, HttpOnly, Secure, SameSite=Strict, stored only as its SHA-256. A session ends after 1 hour idle or 24 hours. Each sign-in gets a new token. Turning an account off or changing a password ends its sessions (OWASP ASVS 5.0 7.2.3, 7.2.4, 7.4.2).
+- The shared staff token and the reset route are gone. Audit entries name the real staff member.
+
 ## Audit log
 
-- Every report, decision, reset and refused key or staff token is written to the audit log in the same database transaction as the change. Entries hold who, what, when (UTC) and the client address, never a key, password or code (OWASP ASVS 5.0 16.2).
+- Every report, decision, sign-in, account change and refused key or session is written to the audit log in the same database transaction as the change. Entries hold who, what, when (UTC) and the client address, never a key, password or code (OWASP ASVS 5.0 16.2).
 - Each entry gets a leaf hash under RFC 9162 section 2.1.1: SHA-256 over the byte 0x00 and the entry's text. The entry text is the Postgres `jsonb_build_object` text of `id`, `at` (UTC, microseconds), `actor`, `action` and `detail`.
 - Database triggers refuse any UPDATE, DELETE or TRUNCATE on the audit log and on the signed checkpoints. The staff reset keeps the log and adds an entry.
 - Once a day the service signs a checkpoint in the C2SP tlog-checkpoint format: origin, entry count and the RFC 9162 tree root, signed as a C2SP signed note with Ed25519. `GET /v1/audit-log/checkpoint` serves the latest one in public, so people outside the agency can keep copies. A checkpoint covers the longest run of entries, from the first, that are all more than one minute old. The origin line is `partner-change-reporting/audit-log/` and the first 16 hex characters of SHA-256 over the raw public key, so it never depends on the address a request used. The database allows one checkpoint per UTC day. The staff recheck reads the root from the signed note and verifies its signature, never the stored copy alone.
@@ -30,12 +39,14 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `api/index.js`: Vercel function. Connects to Neon Postgres with `@neondatabase/serverless` 1.2.0.
 - `lib/routes.js`: request handling. The database is passed in, so tests run the same code.
 - `lib/rules.js`: program rules, validation, ledger math. No database.
-- `lib/store.js`: tables, and the starting partners, cases and ledger rows. `POST /v1/staff/reset` restores them.
+- `lib/store.js`: tables, and the starting partners, cases and ledger rows.
+- `lib/staff-accounts.js`: staff accounts, passwords, sessions and program access.
 - `lib/audit-log.js`: audit entries, refused-change triggers, RFC 9162 tree roots and signed checkpoints.
 - `lib/openapi.js`: the OpenAPI 3.1 spec served at `/openapi.json`.
 - `index.html`: the staff console and partner form. It calls the same API.
 - `test/api.test.js`: tests of the API against an in-memory Postgres (PGlite 0.5.10).
 - `test/audit-log.test.js`: tests of entry hashes, refused changes, tree roots and signed checkpoints.
+- `test/staff-accounts.test.js`: tests of owner setup, sign-in, password rules, lockout, session limits, roles and program access.
 - `test/rules.test.js`: tests of the program rule lists and the spec, with no database.
 
 ## Run the tests
@@ -51,10 +62,9 @@ Apache-2.0. See `LICENSE`.
 
 ## Deploy
 
-Vercel project with these environment variables: `DATABASE_URL` (Neon connection string), `STAFF_TOKEN`, and `AUDIT_CHECKPOINT_SIGNING_KEY` (an Ed25519 private key in PKCS #8 PEM form; without it no checkpoints are signed). Make the key with `openssl genpkey -algorithm ed25519`. The function creates or updates its tables on each cold start. `vercel.json` routes `/v1/*` and `/openapi.json` to the function.
+Vercel project with these environment variables: `DATABASE_URL` (Neon connection string), `OWNER_SETUP_CODE` (at least 32 random characters, for example from `openssl rand -base64 32`; remove it once the owner is set up), and `AUDIT_CHECKPOINT_SIGNING_KEY` (an Ed25519 private key in PKCS #8 PEM form; without it no checkpoints are signed). Make the key with `openssl genpkey -algorithm ed25519`. The function creates or updates its tables on each cold start. `vercel.json` routes `/v1/*` and `/openapi.json` to the function.
 
 ## Limits
 
-- The staff token is shown on the page, so any visitor can approve reports or reset the reports and ledger. Staff accounts replace it in the next stage.
 - The agency's own feed of noncompliance notice dates is not connected yet. The starting case C-1002 carries one.
 - Ledger dollar figures use one illustrative rule: each $1 of earned income lowers the benefit by $0.24.

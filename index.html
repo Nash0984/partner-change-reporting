@@ -85,6 +85,24 @@ td.num,th.num{text-align:right}
     <button role="tab" id="t-api" aria-selected="false" aria-controls="p-api">Use the API</button>
   </nav>
 
+  <section id="staff-signin" class="panel" hidden aria-labelledby="signin-title">
+    <h2 id="signin-title">Staff sign-in</h2>
+    <p class="note">Staff review, the case ledger and the audit log need a staff account. An admin creates accounts. Each person signs in with their own.</p>
+    <form id="signin-form" class="stack" style="max-width:360px">
+      <label for="s-user">Username</label><input id="s-user" autocomplete="username" required>
+      <label for="s-pass">Password</label><input id="s-pass" type="password" autocomplete="current-password" required>
+      <button class="btn" type="submit">Sign in</button>
+    </form>
+    <form id="change-form" class="stack" style="max-width:360px" hidden>
+      <p>Choose your own password before you go on. Use at least 15 characters. A few ordinary words in a row works well.</p>
+      <label for="c-current">Temporary password</label><input id="c-current" type="password" autocomplete="current-password" required>
+      <label for="c-new">New password</label><input id="c-new" type="password" autocomplete="new-password" minlength="15" required>
+      <button class="btn" type="submit">Save password</button>
+    </form>
+    <p id="signin-msg" class="note" role="alert"></p>
+  </section>
+  <p id="signed-in" class="note" hidden><span id="signed-in-name"></span> <button class="btn small ghost" type="button" id="sign-out">Sign out</button></p>
+
   <section id="p-partner" role="tabpanel" aria-labelledby="t-partner">
     <div class="presets" aria-label="Example reports">
       <span class="lbl" style="align-self:center">Load an example:</span>
@@ -151,13 +169,7 @@ td.num,th.num{text-align:right}
         <h2 style="margin:0">Review queue</h2>
         <div class="rowline">
           <button class="btn small ghost" type="button" id="refresh-queue">Refresh</button>
-          <button class="btn small ghost" type="button" id="reset">Reset demo data</button>
         </div>
-      </div>
-      <div id="reset-confirm" class="rowline" hidden style="margin:8px 0">
-        <span>Reset deletes every report sent so far and restores the starting scenario.</span>
-        <button class="btn small" type="button" id="reset-yes">Reset now</button>
-        <button class="btn small ghost" type="button" id="reset-no">Keep data</button>
       </div>
       <p class="note" style="margin-bottom:12px">Reports from every browser and every API client land here. Nothing reaches a case until staff approve it. The oldest report waits at the top.</p>
       <div class="tablewrap"><table>
@@ -206,14 +218,14 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <p class="note">Check order, risk weights and the staff review step follow the partner certification service in the author's own platform. The exemption endpoint, provider statement rule, review bands and case ledger are new. Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a), which removed the homeless, veteran and former foster youth exceptions and limited the caretaker exception to a child under 14 (FNS implementation memo). 7 CFR 273.24(c) still lists the removed exceptions. Keys are stored as SHA-256 hashes. All organizations, cases and keys are made up.</p>
+  <p class="note">Each report is checked in order and waits for a staff member, signed in with their own account, to approve or return it. Staff passwords follow NIST SP 800-63B-4. Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a), which removed the homeless, veteran and former foster youth exceptions and limited the caretaker exception to a child under 14 (FNS implementation memo). 7 CFR 273.24(c) still lists the removed exceptions. Keys are stored as SHA-256 hashes.</p>
 </div>
 
 <script>
 (function(){
 var $=function(s){return document.querySelector(s);};
 var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
-var ORIGIN=location.origin, CRED=null;
+var ORIGIN=location.origin, CRED=null, SESSION=null, CURRENT='partner';
 var money=function(n){return n==null?'none':((n<0?'-$':'$')+Math.abs(n));};
 
 function api(method,path,body,headers){
@@ -222,13 +234,30 @@ function api(method,path,body,headers){
     return r.json().catch(function(){return {};}).then(function(j){return {status:r.status,body:j};});
   });
 }
-function staff(method,path,body){return api(method,path,body,{'X-Staff-Token':CRED.staffToken});}
+// Staff calls carry the HttpOnly staff_session cookie. A 401 or a required password change shows the sign-in panel.
+function staff(method,path,body){
+  return api(method,path,body).then(function(r){
+    if(r.status===401){SESSION=null;showSignIn();}
+    if(r.status===403&&r.body&&r.body.code==='PASSWORD_CHANGE_REQUIRED'){SESSION.mustChangePassword=true;showSignIn();}
+    return r;});
+}
+function showSignIn(){
+  var needs=CURRENT!=='partner'&&CURRENT!=='api';
+  var signedIn=SESSION&&!SESSION.mustChangePassword;
+  $('#staff-signin').hidden=!needs||signedIn;
+  $('#signin-form').hidden=!!SESSION; $('#change-form').hidden=!(SESSION&&SESSION.mustChangePassword);
+  $('#signed-in').hidden=!SESSION;
+  if(SESSION)$('#signed-in-name').textContent='Signed in as '+SESSION.displayName+' ('+SESSION.role+', '+(SESSION.programs.join(' and ')||'no programs')+').';
+  ['staff','ledger','audit'].forEach(function(t){$('#p-'+t).hidden=t!==CURRENT||!signedIn;});
+}
 
 var TABS=['partner','staff','ledger','audit','api'];
 function show(name){
   if(TABS.indexOf(name)<0)name='partner';
+  CURRENT=name;
   TABS.forEach(function(t){$('#t-'+t).setAttribute('aria-selected',t===name);$('#p-'+t).hidden=t!==name;});
-  if(!CRED)return;
+  showSignIn();
+  if(!CRED||!SESSION||SESSION.mustChangePassword)return;
   if(name==='staff')loadQueue(); if(name==='ledger')loadLedger(); if(name==='audit')loadAudit();
 }
 TABS.forEach(function(t){$('#t-'+t).addEventListener('click',function(){show(t);try{history.replaceState(null,'','#'+t);}catch(e){}});});
@@ -315,9 +344,20 @@ $('#queue').addEventListener('click',function(ev){
   staff('POST','/v1/staff/submissions/'+encodeURIComponent(b.getAttribute('data-id'))+'/decision',{decision:b.getAttribute('data-act')}).then(loadQueue);
 });
 $('#refresh-queue').addEventListener('click',loadQueue);
-$('#reset').addEventListener('click',function(){$('#reset-confirm').hidden=false;});
-$('#reset-no').addEventListener('click',function(){$('#reset-confirm').hidden=true;});
-$('#reset-yes').addEventListener('click',function(){var b=this;b.disabled=true;staff('POST','/v1/staff/reset').then(function(){b.disabled=false;$('#reset-confirm').hidden=true;loadQueue();});});
+$('#signin-form').addEventListener('submit',function(ev){
+  ev.preventDefault();$('#signin-msg').textContent='';
+  api('POST','/v1/staff/sign-in',{username:$('#s-user').value,password:$('#s-pass').value}).then(function(r){
+    $('#s-pass').value='';
+    if(r.status!==200){$('#signin-msg').textContent=(r.body&&r.body.error)||'Sign-in failed.';return;}
+    SESSION=r.body.user;show(CURRENT);});
+});
+$('#change-form').addEventListener('submit',function(ev){
+  ev.preventDefault();$('#signin-msg').textContent='';
+  api('POST','/v1/staff/password',{currentPassword:$('#c-current').value,newPassword:$('#c-new').value}).then(function(r){
+    if(r.status!==200){$('#signin-msg').textContent=(r.body&&r.body.error)||'The password was not saved.';return;}
+    $('#c-current').value='';$('#c-new').value='';SESSION.mustChangePassword=false;show(CURRENT);});
+});
+$('#sign-out').addEventListener('click',function(){api('POST','/v1/staff/sign-out').then(function(){SESSION=null;show(CURRENT);});});
 
 function loadLedger(){
   staff('GET','/v1/staff/ledger/'+encodeURIComponent($('#l-case').value)).then(function(r){
@@ -354,7 +394,7 @@ function fillApi(){
   fetch('/openapi.json').then(function(r){return r.json();}).then(function(s){
     var rows=[];Object.keys(s.paths).forEach(function(p){Object.keys(s.paths[p]).forEach(function(m){var o=s.paths[p][m];
       var sec=(o.security||[]).map(function(x){return Object.keys(x)[0];}).join('')||'none';
-      rows.push('<tr><td class="mono">'+m.toUpperCase()+'</td><td class="mono">'+esc(p)+'</td><td>'+esc(o.summary)+'</td><td class="mono">'+esc(sec==='partnerKey'?'partner':(sec==='staffToken'?'staff':'none'))+'</td></tr>');});});
+      rows.push('<tr><td class="mono">'+m.toUpperCase()+'</td><td class="mono">'+esc(p)+'</td><td>'+esc(o.summary)+'</td><td class="mono">'+esc(sec==='partnerKey'?'partner':(sec==='staffSession'?'staff':'none'))+'</td></tr>');});});
     $('#paths').innerHTML=rows.join('');
   });
 }
@@ -368,7 +408,8 @@ api('GET','/v1/demo/credentials').then(function(r){
   var f=document.createElement('option');f.value=CRED.unregisteredKey;f.textContent='Unregistered key';$('#f-org').appendChild(f);
   CRED.activityCodes.forEach(function(c){var o=document.createElement('option');o.value=c.code;o.textContent=c.code+'  '+c.label;$('#f-code').appendChild(o);});
   CRED.exemptionBases.forEach(function(e){var o=document.createElement('option');o.value=e.id;o.textContent=e.label+(e.claimable?'':' (removed)');$('#f-basis').appendChild(o);});
-  $('#f-code').value='WEX';sync();fillApi();show(location.hash.slice(1));
+  $('#f-code').value='WEX';sync();fillApi();
+  api('GET','/v1/staff/session').then(function(r){if(r.status===200)SESSION=r.body.user;show(location.hash.slice(1));});
 });
 })();
 </script>

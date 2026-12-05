@@ -6,12 +6,12 @@ import { handle } from '../lib/routes.js';
 import { resetDemo, DEMO_PARTNERS, UNREGISTERED_DEMO_KEY } from '../lib/store.js';
 import { ledgerResult, expectedChange } from '../lib/rules.js';
 
-const env = { STAFF_TOKEN: 'test-staff-token', PUBLIC_ORIGIN: 'http://test' };
+const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'http://test' };
 const key = (name) => DEMO_PARTNERS.find((p) => p.name.startsWith(name)).key;
 let q;
 const call = (method, path, body = null, headers = {}) => handle({ method, path, body, headers, ip: '127.0.0.1' }, q, env);
 const asPartner = (name) => ({ 'x-partner-api-key': key(name) });
-const asStaff = { 'x-staff-token': env.STAFF_TOKEN };
+const asStaff = {};
 const activity = (o = {}) => ({ clientCaseId: 'C-1001', activityTypeCode: 'WEX', hoursCertified: 40, activityStartDate: '2026-11-01', activityEndDate: '2026-11-30', certifyingOfficialName: 'A. Rivera', certifyingOfficialTitle: 'Manager', ...o });
 const exemption = (o = {}) => ({ clientCaseId: 'C-1003', exemptionBasis: 'unfit', providerStatementAttached: true, appliesFrom: '2026-11-01', certifyingOfficialName: 'A', certifyingOfficialTitle: 'B', ...o });
 
@@ -20,6 +20,10 @@ before(async () => {
   q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
   await resetDemo(q);
+  // The first administrator, with access to both programs, signs in through the owner setup.
+  const setup = await call('POST', '/v1/staff/owner-setup',
+    { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' });
+  asStaff.cookie = setup.headers['Set-Cookie'].split(';')[0];
 });
 
 test('ledger flags each kind of unexplained change', () => {
@@ -202,11 +206,12 @@ test('a case with a noncompliance notice goes to the top of the queue, oldest fi
   assert.ok(pending.some((i) => i.id === older.body.id));
 });
 
-test('spec, unknown route and reset; the reset keeps the audit log', async () => {
+test('spec and unknown route; the reset route is gone and the reset function keeps the audit log', async () => {
   assert.equal((await call('GET', '/openapi.json')).body.openapi, '3.1.0');
   assert.equal((await call('GET', '/v1/nope')).status, 404);
+  assert.equal((await call('POST', '/v1/staff/reset', null, asStaff)).status, 404);
   const before = (await q('select count(*)::int as n from audit_log'))[0].n;
-  assert.equal((await call('POST', '/v1/staff/reset', null, asStaff)).status, 200);
+  await resetDemo(q);
   assert.equal((await call('GET', '/v1/staff/queue', null, asStaff)).body.items.length, 0);
   assert.equal((await q('select count(*)::int as n from audit_log'))[0].n, before + 1);
 });
