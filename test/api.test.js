@@ -173,15 +173,15 @@ test('community service is accepted as unpaid work; long job search is flagged',
 });
 
 test('Medicaid hours use the 42 CFR 435.552 activities and count apart from SNAP hours', async () => {
-  const work = await call('POST', '/v1/activity-certifications', activity({ program: 'medicaid', clientCaseId: 'C-6000', activityTypeCode: 'work', hoursCertified: 50 }), asPartner('Northgate'));
+  const work = await call('POST', '/v1/activity-certifications', activity({ program: 'medicaid', clientCaseId: 'C-6000', activityTypeCode: 'work', hoursCertified: 50 }), asPartner('St. Anne'));
   assert.equal(work.status, 201);
   assert.equal(work.body.citation, '42 CFR 435.552(a)(1); 435.552(b)');
-  const snapCode = await call('POST', '/v1/activity-certifications', activity({ program: 'medicaid', clientCaseId: 'C-6000', activityTypeCode: 'WEX' }), asPartner('Northgate'));
+  const snapCode = await call('POST', '/v1/activity-certifications', activity({ program: 'medicaid', clientCaseId: 'C-6000', activityTypeCode: 'WEX' }), asPartner('St. Anne'));
   assert.equal(snapCode.status, 422);
   assert.deepEqual(snapCode.body.allowedCodes, ['work', 'community_service', 'work_program', 'educational_program']);
-  const snap = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-6000', hoursCertified: 30 }), asPartner('Northgate'));
+  const snap = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-6000', hoursCertified: 30 }), asPartner('St. Anne'));
   for (const id of [work.body.id, snap.body.id]) assert.equal((await call('POST', `/v1/staff/submissions/${id}/decision`, { decision: 'approve' }, asStaff)).status, 200);
-  const r = await call('GET', '/v1/cases/C-6000/compliance', null, asPartner('Northgate'));
+  const r = await call('GET', '/v1/cases/C-6000/compliance', null, asPartner('St. Anne'));
   assert.equal(r.body.approvedHours, 30);
   assert.equal(r.body.medicaid.approvedHours, 50);
   assert.ok(r.body.reports.some((report) => report.program === 'medicaid'));
