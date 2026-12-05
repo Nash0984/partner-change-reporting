@@ -24,7 +24,7 @@ const call = (method, path, body = null, headers = {}) => handle({ method, path,
 before(async () => {
   const pg = new PGlite();
   q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
+  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   // Five entries from two minutes ago, before anything else, so a checkpoint has settled entries to cover.
   await ensureSchema(q);
   await q(`insert into audit_log (at, actor, action) select now() - interval '2 minutes', 'system', 'SETTLED_' || g from generate_series(1, 5) g`);
@@ -149,7 +149,7 @@ test('the schema update runs again on an existing database without error', async
 test('an existing database from before this change upgrades in place', async () => {
   const pg = new PGlite();
   const old = async (text, params = []) => (await pg.query(text, params)).rows;
-  old.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
+  old.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   await old(`create table partners (id serial primary key, name text not null, key_prefix text not null, key_hash text not null unique,
     dsa_active boolean not null default false, allowed_activity_codes jsonb not null default '[]')`);
   await old(`create table submissions (id serial primary key, partner_id int not null references partners(id), kind text not null,

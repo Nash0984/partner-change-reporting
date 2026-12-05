@@ -34,7 +34,7 @@ function signedPieces(signer, record, options = {}) {
 before(async () => {
   const pg = new PGlite();
   q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
+  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   await resetDemo(q);
   const setup = await staffCall('POST', '/v1/staff/owner-setup',
     { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' }, {});
@@ -152,4 +152,30 @@ test('only admins manage partners', async () => {
   const cookie = { cookie: first.headers['Set-Cookie'].split(';')[0] };
   await staffCall('POST', '/v1/staff/password', { currentPassword: made.body.temporaryPassword, newPassword: 'quiet orchard ladder stone' }, cookie);
   assert.equal((await staffCall('GET', '/v1/staff/partners', null, cookie)).status, 403);
+});
+
+test('adds at once cannot pass 5 active keys, and a failed partner add leaves nothing behind', async () => {
+  const first = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
+  const added = await staffCall('POST', '/v1/staff/partners', { name: 'Bayview Volunteers', dataSharingAgreement: true, publicKeyPem: first });
+  const id = added.body.partner.id;
+  const pems = Array.from({ length: 8 }, () => crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }));
+  const results = await Promise.all(pems.map((publicKeyPem) => staffCall('POST', `/v1/staff/partners/${id}/keys`, { publicKeyPem })));
+  assert.equal(results.filter((r) => r.status === 201).length, MAX_ACTIVE_PARTNER_KEYS - 1);
+  const active = (await q(`select count(*)::int as n from partner_keys where partner_id = $1 and status = 'active'`, [id]))[0].n;
+  assert.equal(active, MAX_ACTIVE_PARTNER_KEYS);
+
+  const before = (await q('select count(*)::int as n from partners'))[0].n;
+  const dup = await staffCall('POST', '/v1/staff/partners', { name: 'Duplicate Key Org', dataSharingAgreement: true, publicKeyPem: first });
+  assert.equal(dup.status, 409);
+  assert.equal((await q('select count(*)::int as n from partners'))[0].n, before, 'no partner without a key');
+});
+
+test('the body digest is taken over the exact bytes, including a byte-order mark', async () => {
+  const signer = eastside();
+  const record = report({ hoursCertified: 2 });
+  const payload = { record, signature: signRecord(record, signer.privateKey) };
+  const bytes = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(JSON.stringify(payload))]);
+  const headers = signRequest({ method: 'POST', targetUri: env.PUBLIC_ORIGIN + '/v1/activity-certifications', body: bytes, privateKey: signer.privateKey, keyid: signer.keyid });
+  const r = await handle({ method: 'POST', path: '/v1/activity-certifications', body: payload, rawBody: bytes, headers, ip: '127.0.0.1' }, q, env);
+  assert.equal(r.status, 201);
 });

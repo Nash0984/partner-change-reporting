@@ -44,7 +44,7 @@ async function newStaff(username, role, programs, password = 'pebble harbor wind
 before(async () => {
   const pg = new PGlite();
   q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
+  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   await resetDemo(q);
 });
 

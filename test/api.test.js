@@ -27,7 +27,7 @@ const exemption = (o = {}) => ({ clientCaseId: 'C-1003', exemptionBasis: 'unfit'
 before(async () => {
   const pg = new PGlite();
   q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
+  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   await resetDemo(q);
   // The first administrator, with access to both programs, signs in through the owner setup.
   const setup = await call('POST', '/v1/staff/owner-setup',
