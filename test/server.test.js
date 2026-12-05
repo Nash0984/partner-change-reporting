@@ -84,13 +84,13 @@ test('x-forwarded-proto and host set the public origin in the spec', async () =>
   assert.match(JSON.stringify(await res.json()), /https:\/\/example\.test/);
 });
 
-test('only the first x-forwarded-for address counts toward the unauthenticated rate limit', async () => {
+test('only the last x-forwarded-for address counts, so a forged first entry cannot dodge the rate limit', async () => {
   const hit = (xff) => fetch(`${base}/v1/activity-certifications`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': xff }, body: '{}' });
   let last;
-  for (let i = 0; i < 101; i++) last = await hit('9.9.9.9, 2.2.2.2');
+  for (let i = 0; i < 101; i++) last = await hit(`10.0.0.${i % 200}, 2.2.2.2`);
   assert.equal(last.status, 429);
-  assert.equal((await hit('9.9.9.9, 3.3.3.3')).status, 429);
-  assert.notEqual((await hit('8.8.8.8, 2.2.2.2')).status, 429);
+  assert.equal((await hit('6.6.6.6, 2.2.2.2')).status, 429);
+  assert.notEqual((await hit('6.6.6.6, 3.3.3.3')).status, 429);
 });
 
 test('a request body over 1 MB gets 413 with CORS headers', async () => {
