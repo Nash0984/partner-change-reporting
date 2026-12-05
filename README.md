@@ -22,7 +22,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - Each request is signed under RFC 9421 HTTP Message Signatures with `alg="ed25519"`. The signature covers `"@method"`, `"@target-uri"` and, when there is a body, `"content-digest"` (RFC 9530, sha-256 over the exact body bytes). It carries `created`, `expires` (at most 300 seconds later), `keyid` and a `nonce` of 16 to 128 characters. A nonce is kept until its signature expires, so a captured request cannot be sent again. The signature base code is tested against the published RFC 9421 appendix B.2.6 Ed25519 example.
 - The report itself travels as `{ "record": {...}, "signature": "..." }`: Ed25519 over the RFC 8785 JSON Canonicalization Scheme form of `record`, made with the same key (`canonicalize` 5.1.0, Apache-2.0, the implementation RFC 8785 lists). The record is stored exactly as signed, with its signature and key, so anyone with the partner's public key can check it later.
 - A record may hold only the fields the agency asks for. Any other field is refused, so a report cannot carry a diagnosis or case notes.
-- The Use the API tab has a Node 22 script that sends a signed report. The page's own partner form signs in the browser with Web Crypto.
+- The API guide tab has a Node 22 script that sends a signed report. The page's own partner form signs in the browser with Web Crypto.
 
 ## Monthly results
 

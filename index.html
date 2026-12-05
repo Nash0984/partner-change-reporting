@@ -8,14 +8,14 @@
 <style>
 :root{
   --bg:#EDF1EF; --surface:#FFFFFF; --surface-2:#E3EAE7; --ink:#14201D; --ink-2:#4A5B56; --line:#C8D3CF;
-  --accent:#0E6A62; --accent-ink:#FFFFFF;
+  --accent:#0E6A62; --accent-ink:#FFFFFF; --field-line:#66756F;
   --good:#17703A; --warn:#8F5400; --bad:#B3261E; --good-bg:#DCEFE2; --warn-bg:#F7E8C9; --bad-bg:#F6D9D6;
   --sans:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
   --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
 }
 @media (prefers-color-scheme: dark){:root{
   --bg:#0D1513; --surface:#15201D; --surface-2:#1D2B27; --ink:#E3ECE8; --ink-2:#9BAFA8; --line:#2B3C37;
-  --accent:#4DC2B3; --accent-ink:#06211D;
+  --accent:#4DC2B3; --accent-ink:#06211D; --field-line:#7A9189;
   --good:#5CC27C; --warn:#E3A44A; --bad:#F2887F; --good-bg:#17301F; --warn-bg:#3A2B10; --bad-bg:#3E1B18; color-scheme:dark;}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
@@ -38,12 +38,12 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px;min-width:0}
 .row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 label,.lbl{font-size:13px;font-weight:500}
-select,input[type=text],input[type=number],input[type=date],input[type=month],input[type=password],input:not([type]){font:15px var(--sans);padding:8px 10px;border:1px solid var(--ink-2);border-radius:6px;background:var(--bg);color:var(--ink);width:100%;min-width:0}
+select,input[type=text],input[type=number],input[type=date],input[type=month],input[type=password],input:not([type]){font:15px var(--sans);padding:8px 10px;border:1px solid var(--field-line);border-radius:6px;background:var(--surface);color:var(--ink);width:100%;min-width:0}
 .seg{display:flex;gap:16px;flex-wrap:wrap}
 .seg label{display:flex;gap:6px;align-items:center;font-weight:400}
 fieldset{border:0;padding:0;margin:0 0 12px}
 legend{padding:0;margin-bottom:4px}
-textarea{font:13px/1.4 var(--mono);padding:8px 10px;border:1px solid var(--ink-2);border-radius:6px;background:var(--bg);color:var(--ink);width:100%;min-height:96px}
+textarea{font:13px/1.4 var(--mono);padding:8px 10px;border:1px solid var(--field-line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%;min-height:96px}
 .ok{color:var(--good)} .err{color:var(--bad)}
 .secret{font:500 18px var(--mono);letter-spacing:.06em;padding:8px 12px;border:1px dashed var(--accent);border-radius:6px;display:inline-block;margin:6px 0}
 .btn{font:500 14px var(--sans);padding:9px 14px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer;text-decoration:none;display:inline-block}
@@ -52,7 +52,7 @@ textarea{font:13px/1.4 var(--mono);padding:8px 10px;border:1px solid var(--ink-2
 .btn:disabled{opacity:.6;cursor:wait}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
 .presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-pre{font:13px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;overflow-x:auto;margin:0;white-space:pre}
+pre{font:13px/1.5 var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .step{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;align-items:start;padding:10px;border:1px solid var(--line);border-radius:6px}
 .badge{font:500 12px var(--mono);padding:2px 8px;border-radius:4px;text-align:center;display:inline-block}
@@ -68,6 +68,8 @@ td.num,th.num{text-align:right}
 .empty{color:var(--ink-2);padding:14px;border:1px dashed var(--line);border-radius:6px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .chip{padding:6px 10px;border-radius:6px;border:1px solid var(--line);background:var(--surface);font-size:14px}
+.more summary{cursor:pointer;font-weight:500;color:var(--accent);padding:4px 0}
+.more[open] summary{margin-bottom:6px}
 .note{font-size:13px;color:var(--ink-2);max-width:78ch}
 .rowline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .mono{font-family:var(--mono)}
@@ -79,33 +81,34 @@ td.num,th.num{text-align:right}
 <datalist id="cases"><option value="C-1001"></option><option value="C-1002"></option><option value="C-1003"></option></datalist>
 <div class="wrap">
   <header style="display:flex;flex-direction:column;gap:10px">
-    <div class="rowline"><span class="tag" id="live">Checking server...</span><span class="tag">Sample cases and partners</span></div>
+    <div class="rowline"><span class="tag" id="live">Connecting...</span><span class="tag">Sample cases and partners</span></div>
     <h1>Partner change reporting</h1>
-    <p class="lede">A working API and staff console for SNAP and Medicaid. Employers, training programs and community organizations send signed records of work hours or exemptions, but only for people who have said yes to them. The server checks each report and holds it for staff review. Staff see each month's result for each program, with the agency's own records checked first. People give or stop their yes on <a href="/consent.html">their own consent page</a>.</p>
+    <p class="lede">Send a report as a community organization, then review it as staff. People give or stop their yes on <a href="/consent.html">their own consent page</a>.</p>
+    <details class="more"><summary>How it works</summary><p class="note">A working API and staff console for SNAP and Medicaid. Employers, training programs and community organizations send signed records of work hours or exemptions, but only for people who have said yes to them. The server checks each report and holds it for staff review. Staff see each month's result for each program, with the agency's own records checked first. Approved SNAP reports also enter the case ledger, which flags benefit changes that have no documented cause.</p></details>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button role="tab" id="t-partner" aria-selected="true" aria-controls="p-partner">Partner sends a report</button>
-    <button role="tab" id="t-staff" aria-selected="false" aria-controls="p-staff">Staff review</button>
+    <button role="tab" id="t-partner" aria-selected="true" aria-controls="p-partner">Send a report</button>
+    <button role="tab" id="t-staff" aria-selected="false" aria-controls="p-staff">Review reports</button>
     <button role="tab" id="t-ledger" aria-selected="false" aria-controls="p-ledger">Case ledger</button>
     <button role="tab" id="t-months" aria-selected="false" aria-controls="p-months">Monthly results</button>
     <button role="tab" id="t-consent" aria-selected="false" aria-controls="p-consent">Consent</button>
     <button role="tab" id="t-audit" aria-selected="false" aria-controls="p-audit" data-admin>Audit log</button>
     <button role="tab" id="t-partners" aria-selected="false" aria-controls="p-partners" data-admin>Partners and keys</button>
     <button role="tab" id="t-accounts" aria-selected="false" aria-controls="p-accounts" data-admin>Staff accounts</button>
-    <button role="tab" id="t-api" aria-selected="false" aria-controls="p-api">Use the API</button>
+    <button role="tab" id="t-api" aria-selected="false" aria-controls="p-api">API guide</button>
   </nav>
 
   <section id="staff-signin" class="panel" hidden aria-labelledby="signin-title">
     <h2 id="signin-title">Staff sign-in</h2>
-    <p class="note">Staff screens need a staff account. An admin creates accounts. Each person signs in with their own.</p>
+    <p class="note">Sign in to use the staff screens. Ask an admin for an account.</p>
     <form id="signin-form" class="stack" style="max-width:360px">
       <label for="s-user">Username</label><input id="s-user" autocomplete="username" required>
       <label for="s-pass">Password</label><input id="s-pass" type="password" autocomplete="current-password" required>
       <button class="btn" type="submit">Sign in</button>
     </form>
     <form id="change-form" class="stack" style="max-width:360px" hidden>
-      <p>Choose your own password before you go on. Use at least 15 characters. A few ordinary words in a row works well.</p>
+      <p>Choose a new password to continue. Use at least 15 characters. Four ordinary words in a row work well.</p>
       <label for="c-current">Temporary password</label><input id="c-current" type="password" autocomplete="current-password" required>
       <label for="c-new">New password</label><input id="c-new" type="password" autocomplete="new-password" minlength="15" required>
       <button class="btn" type="submit">Save password</button>
@@ -116,31 +119,31 @@ td.num,th.num{text-align:right}
 
   <section id="p-partner" role="tabpanel" tabindex="0" aria-labelledby="t-partner">
     <div class="presets" aria-label="Example reports">
-      <span class="lbl" style="align-self:center">Load an example:</span>
-      <button class="btn ghost small" data-preset="clean">Clean hours</button>
-      <button class="btn ghost small" data-preset="longsearch">Long job search</button>
+      <span class="lbl" style="align-self:center">Try an example:</span>
+      <button class="btn ghost small" data-preset="clean">Accepted hours</button>
+      <button class="btn ghost small" data-preset="longsearch">Job search over 40 hours</button>
       <button class="btn ghost small" data-preset="valid">Valid exemption</button>
-      <button class="btn ghost small" data-preset="removed">Removed exemption</button>
-      <button class="btn ghost small" data-preset="forged">Unregistered key</button>
-      <button class="btn ghost small" data-preset="nodsa">No agreement</button>
+      <button class="btn ghost small" data-preset="removed">Exemption no longer allowed</button>
+      <button class="btn ghost small" data-preset="forged">Unknown organization key</button>
+      <button class="btn ghost small" data-preset="nodsa">No data sharing agreement</button>
       <button class="btn ghost small" data-preset="mcs">Medicaid community service</button>
       <button class="btn ghost small" data-preset="mexempt">Medicaid exemption</button>
     </div>
     <div class="grid">
       <form class="panel" id="form" novalidate>
         <h2>Report from the organization</h2>
-        <div class="field"><label for="f-org">Organization signing key</label><select id="f-org"></select></div>
+        <div class="field"><label for="f-org">Organization</label><select id="f-org"></select></div>
         <fieldset class="field"><legend class="lbl">Program</legend>
           <div class="seg">
             <label><input type="radio" name="program" value="snap" checked> SNAP</label>
             <label><input type="radio" name="program" value="medicaid"> Medicaid</label>
           </div></fieldset>
-        <fieldset class="field"><legend class="lbl">What is being reported</legend>
+        <fieldset class="field"><legend class="lbl">Report type</legend>
           <div class="seg">
             <label><input type="radio" name="kind" value="activity" checked> Certified activity hours</label>
             <label><input type="radio" name="kind" value="exemption"> Exemption claim</label>
           </div></fieldset>
-        <div class="field"><label for="f-case">Client case</label>
+        <div class="field"><label for="f-case">Case number</label>
           <select id="f-case">
             <option value="C-1001">C-1001</option><option value="C-1002">C-1002</option>
             <option value="C-1003">C-1003</option><option value="C-9999">C-9999 (not in tracking)</option>
@@ -159,26 +162,26 @@ td.num,th.num{text-align:right}
         <p class="note" style="margin-bottom:8px">One report covers one calendar month, because both programs count hours by month.</p>
         <div class="row2">
           <div class="field"><label for="f-start">From</label><input id="f-start" type="date" value="2026-11-01"></div>
-          <div class="field"><label for="f-end">Through</label><input id="f-end" type="date" value="2026-11-30"></div>
+          <div class="field"><label for="f-end">To</label><input id="f-end" type="date" value="2026-11-30"></div>
         </div>
         <div class="row2">
           <div class="field"><label for="f-name">Certifying official</label><input id="f-name" type="text" value="A. Rivera"></div>
           <div class="field"><label for="f-title">Title</label><input id="f-title" type="text" value="Program Manager"></div>
         </div>
         <div class="actions">
-          <button class="btn" type="submit" id="send">Send to the live API</button>
-          <button class="btn ghost" type="button" id="burst">Send 101 requests</button>
+          <button class="btn" type="submit" id="send">Send report</button>
+          <button class="btn ghost" type="button" id="burst">Test the rate limit (101 requests)</button>
         </div>
-        <p class="note" style="margin-top:10px" id="burst-note">The 101 requests use the selected key and lock it for 60 seconds.</p>
+        <p class="note" style="margin-top:10px" id="burst-note">Sends 101 requests with this key. The key is blocked for 60 seconds.</p>
       </form>
 
       <div class="stack">
         <div class="panel">
-          <div class="rowline" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Same request from a terminal</h2><button class="btn small ghost" type="button" id="copy-curl">Copy</button></div>
+          <div class="rowline" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">Same request from a terminal</h2><button class="btn small ghost" type="button" id="copy-curl">Copy command</button></div>
           <div class="tablewrap"><pre id="curl"></pre></div>
         </div>
         <div class="panel"><h2>Server response</h2>
-          <div id="result"><div class="empty">Send a report. The server returns each check it ran, in order.</div></div></div>
+          <div id="result"><div class="empty">No response yet. Send a report to see each check in the order it ran.</div></div></div>
       </div>
     </div>
   </section>
@@ -198,7 +201,7 @@ td.num,th.num{text-align:right}
       <div class="tablewrap"><table>
         <caption class="vh">Review queue</caption>
         <thead><tr><th>Id</th><th>Program</th><th>Organization</th><th>Report</th><th>Case</th><th>Received</th><th>Status</th><th>Decision</th></tr></thead>
-        <tbody id="queue"><tr><td colspan="8"><div class="empty">Loading the queue...</div></td></tr></tbody></table></div>
+        <tbody id="queue"><tr><td colspan="8"><div class="empty">Loading reports...</div></td></tr></tbody></table></div>
     </div>
   </section>
 
@@ -331,7 +334,7 @@ td.num,th.num{text-align:right}
     <div class="stack">
       <div class="panel">
         <h2>Call it yourself</h2>
-        <p class="note" style="margin-bottom:12px">Every partner request is signed twice with the partner's Ed25519 key: the report itself (RFC 8785 form) and the request (RFC 9421, covering the method, the address and the body digest). A signed request works once, within 2 minutes. This Node 22 script sends one as Eastside Workforce Center. Run <code>npm install canonicalize</code> first, then open Staff review.</p>
+        <p class="note" style="margin-bottom:12px">Every partner request is signed twice with the partner's Ed25519 key: the report itself (RFC 8785 form) and the request (RFC 9421, covering the method, the address and the body digest). A signed request works once, within 2 minutes. This Node 22 script sends one as Eastside Workforce Center. Run <code>npm install canonicalize</code> first, then open Review reports.</p>
         <div class="tablewrap"><pre id="ex-node"></pre></div>
       </div>
       <div class="panel">
@@ -344,7 +347,7 @@ td.num,th.num{text-align:right}
     </div>
   </section>
 
-  <p class="note">Each report is checked in order and waits for a staff member, signed in with their own account, to approve or return it. Staff passwords follow NIST SP 800-63B-4. Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a), which removed the homeless, veteran and former foster youth exceptions and limited the caretaker exception to a child under 14 (FNS implementation memo). 7 CFR 273.24(c) still lists the removed exceptions. Partners are known only by their public keys.</p>
+  <details class="more"><summary>Rules this page follows</summary><p class="note">Each report is checked in order and waits for a staff member, signed in with their own account, to approve or return it. Staff passwords follow NIST SP 800-63B-4. Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a), which removed the homeless, veteran and former foster youth exceptions and limited the caretaker exception to a child under 14 (FNS implementation memo). 7 CFR 273.24(c) still lists the removed exceptions. Partners are known only by their public keys.</p></details>
 </div>
 
 <script>
@@ -501,7 +504,7 @@ $('#form').addEventListener('submit',function(ev){
   ev.preventDefault();var p=reqParts(),btn=$('#send');btn.disabled=true;btn.textContent='Sending...';
   sendSigned('POST',p.path,p.body,keyFor()).then(renderResult).catch(function(){
     $('#result').innerHTML='<div class="empty">The server did not answer. Check your connection and send again.</div>';
-  }).then(function(){btn.disabled=false;btn.textContent='Send to the live API';});
+  }).then(function(){btn.disabled=false;btn.textContent='Send report';});
 });
 $('#burst').addEventListener('click',function(){
   var btn=this,seed=keyFor(),sent=0,codes={};btn.disabled=true;
@@ -516,8 +519,8 @@ Array.prototype.forEach.call(document.querySelectorAll('#form select,#form input
 Array.prototype.forEach.call(document.querySelectorAll('input[name=program]'),function(el){el.addEventListener('change',function(){fillCodes();sync();});});
 $('#copy-curl').addEventListener('click',function(){copy($('#curl'),this);});
 function copy(el,btn){
-  var t=el.textContent;
-  function ok(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy';},1500);}
+  var t=el.textContent,orig=btn.textContent;
+  function ok(){btn.textContent='Copied';setTimeout(function(){btn.textContent=orig;},1500);}
   function fb(){var r=document.createRange();r.selectNodeContents(el);var s=getSelection();s.removeAllRanges();s.addRange(r);btn.textContent='Selected';}
   try{navigator.clipboard.writeText(t).then(ok,fb);}catch(e){fb();}
 }
@@ -547,7 +550,7 @@ function loadQueue(){
   staff('GET','/v1/staff/queue').then(function(r){
     var want=$('#q-program').value,tb=$('#queue');
     var items=((r.body&&r.body.items)||[]).filter(function(a){return !want||a.program===want;});
-    if(!items.length){tb.innerHTML='<tr><td colspan="8"><div class="empty">No reports'+(want?' for '+esc(PROGRAM_NAMES[want]):'')+' yet. Send one from the partner tab or from a terminal.</div></td></tr>';return;}
+    if(!items.length){tb.innerHTML='<tr><td colspan="8"><div class="empty">No reports'+(want?' for '+esc(PROGRAM_NAMES[want]):'')+' waiting. New reports appear here.</div></td></tr>';return;}
     tb.innerHTML=items.map(function(a){
       var st=a.status==='approved'?'pass':(a.status==='returned'?'fail':'flag');
       var what=a.kind==='activity'?(a.report.hoursCertified+' hrs, '+a.report.activityTypeCode):('Exemption: '+basisLabel(a.program,a.report.exemptionBasis));
@@ -591,7 +594,7 @@ function loadLedger(){
     $('#l-chips').innerHTML='<span class="chip">'+(d.balanced||0)+' of '+rows.length+' rows balanced</span>'
       +'<span class="chip">'+(d.dollarsToReview?'<b>'+money(d.dollarsToReview)+'</b> to review':'No dollars to review')+'</span>'
       +'<span class="chip">'+(d.partnerHours||0)+' hours certified by partners ('+(d.monthlyHoursNeeded||80)+' needed each month)</span>';
-    if(!rows.length){$('#l-rows').innerHTML='<tr><td colspan="6"><div class="empty">No ledger rows for this case. Approve a report in Staff review to add one.</div></td></tr>';return;}
+    if(!rows.length){$('#l-rows').innerHTML='<tr><td colspan="6"><div class="empty">No ledger rows for this case. Approve a report in Review reports to add one.</div></td></tr>';return;}
     $('#l-rows').innerHTML=rows.map(function(x){
       var cls=x.result==='balanced'?'pass':(x.result==='undocumented'?'flag':'fail');
       return '<tr><td>'+esc(x.month)+'</td><td>'+esc(x.inputChange)+'</td><td>'+esc(x.source)+'</td><td class="num">'+money(x.expectedChange)+'</td><td class="num">'+money(x.recordedChange)+'</td><td><span class="badge '+cls+'">'+esc(x.result)+'</span></td></tr>';}).join('');
@@ -812,7 +815,7 @@ fetch('/v1/health').then(function(r){return r.json();}).then(function(h){
 api('GET','/v1/demo/credentials').then(function(r){
   CRED=r.body;
   CRED.partners.forEach(function(p){var o=document.createElement('option');o.value=p.privateKeySeed;o.textContent=p.organization+(p.dataSharingAgreement?'':' (no agreement)');$('#f-org').appendChild(o);});
-  var f=document.createElement('option');f.value=CRED.unregisteredKeySeed;f.textContent='Unregistered key';$('#f-org').appendChild(f);
+  var f=document.createElement('option');f.value=CRED.unregisteredKeySeed;f.textContent='Unknown organization key';$('#f-org').appendChild(f);
   fillCodes();fillAgencyCodes();syncAgency();$('#a-month').value=new Date().toISOString().slice(0,7);
   $('#f-code').value='WEX';sync();fillApi();
   api('GET','/v1/staff/session').then(function(r){if(r.status===200)SESSION=r.body.user;show(location.hash.slice(1));});
