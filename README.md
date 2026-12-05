@@ -31,7 +31,9 @@ Bands: under 30 Standard, 30 to 59 Priority review, 60 and up Supervisor hold. T
 
 ## Layout
 
-- `api/index.js`: Vercel function. Connects to Neon Postgres with `@neondatabase/serverless` 1.2.0.
+- `server.js`: Render entry point. Connects to Neon Postgres and serves the API and console on `PORT`.
+- `lib/server.js`: the `node:http` listener, so tests run it against PGlite.
+- `api/index.js`: Vercel function, kept until Render is verified. Connects to Neon Postgres with `@neondatabase/serverless` 1.2.0.
 - `lib/routes.js`: request handling. The database is passed in, so tests run the same code.
 - `lib/rules.js`: program rules, risk weights, validation, ledger math. No database.
 - `lib/store.js`: tables and the demo scenario. `POST /v1/staff/reset` restores it.
@@ -59,3 +61,7 @@ Vercel project with two environment variables: `DATABASE_URL` (Neon connection s
 
 - Demo only. The staff token is public, so any visitor can approve reports or reset the data.
 - Ledger dollar figures use one illustrative rule: each $1 of earned income lowers the benefit by $0.24.
+
+## Deploy on Render
+
+`render.yaml` defines one Node web service. Set `DATABASE_URL` (Neon connection string) and `STAFF_TOKEN` in the Render dashboard. The health check is `/openapi.json`.
