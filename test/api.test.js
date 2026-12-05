@@ -3,6 +3,10 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../lib/routes.js';
+import { setBreachRangeLookup } from '../lib/staff-accounts.js';
+
+// No network in tests: the breached-password list answers that nothing matches.
+setBreachRangeLookup(async () => '');
 import { resetDemo, DEMO_PARTNERS, UNREGISTERED_DEMO_KEY } from '../lib/store.js';
 import { ledgerResult, expectedChange } from '../lib/rules.js';
 

@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../lib/routes.js';
+import { setBreachRangeLookup } from '../lib/staff-accounts.js';
+
+// No network in tests: the breached-password list answers that nothing matches.
+setBreachRangeLookup(async () => '');
 import { resetDemo, ensureSchema, DEMO_PARTNERS } from '../lib/store.js';
 import { merkleRoot, checkpointIfDue, checkAuditLog, checkpointOrigin, readCheckpoint } from '../lib/audit-log.js';
 

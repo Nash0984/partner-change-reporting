@@ -4,7 +4,17 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../lib/routes.js';
 import { resetDemo, DEMO_PARTNERS } from '../lib/store.js';
-import { passwordProblems, hashPassword, checkPassword, MAXIMUM_FAILED_SIGN_INS } from '../lib/staff-accounts.js';
+import crypto from 'node:crypto';
+import { passwordProblems, hashPassword, checkPassword, isBreached, setBreachRangeLookup, MAXIMUM_FAILED_SIGN_INS } from '../lib/staff-accounts.js';
+
+// No network in tests. The fake list holds one breached password, in the Pwned Passwords range format.
+const BREACHED = 'autumn breeze silver morning';
+const breachedSha1 = crypto.createHash('sha1').update(BREACHED).digest('hex').toUpperCase();
+let listReachable = true;
+setBreachRangeLookup(async (prefix) => {
+  if (!listReachable) throw new Error('offline');
+  return prefix === breachedSha1.slice(0, 5) ? `${breachedSha1.slice(5)}:12\r\nABCDEF0123456789ABCDEF0123456789ABC:0` : 'ABCDEF0123456789ABCDEF0123456789ABC:0';
+});
 
 const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'http://test' };
 const OWNER_PASSWORD = 'river lantern copper meadow';
@@ -44,14 +54,24 @@ test('password rules follow NIST SP 800-63B-4: length and context, no compositio
   assert.ok(passwordProblems('aaaaaaaaaaaaaaaaaaaa').length);
   assert.ok(passwordProblems('abcdefghijk river lantern').length);
   assert.ok(passwordProblems('x'.repeat(201)).length);
+  assert.ok(passwordProblems('qwertyuiop garden').length, 'keyboard row');
+  assert.ok(passwordProblems('bluebird bluebird bluebird').length, 'one chunk repeated');
   assert.deepEqual(passwordProblems('ｒｉｖｅｒ ｌａｎｔｅｒｎ ｃｏｐｐｅｒ'), [], 'full-width text is normalized and counted');
 });
 
-test('passwords are stored with scrypt N=2^17 and checked after NFKC normalization', () => {
-  const stored = hashPassword('ｒｉｖｅｒ ｌａｎｔｅｒｎ ｃｏｐｐｅｒ');
+test('passwords are stored with scrypt N=2^17 and checked after NFKC normalization', async () => {
+  const stored = await hashPassword('ｒｉｖｅｒ ｌａｎｔｅｒｎ ｃｏｐｐｅｒ');
   assert.match(stored, /^scrypt\$131072\$8\$1\$/);
-  assert.ok(checkPassword('river lantern copper', stored));
-  assert.ok(!checkPassword('river lantern copped', stored));
+  assert.ok(await checkPassword('river lantern copper', stored));
+  assert.ok(!(await checkPassword('river lantern copped', stored)));
+});
+
+test('the breached-password list is read by SHA-1 prefix and padded entries are ignored', async () => {
+  assert.equal(await isBreached(BREACHED), true);
+  assert.equal(await isBreached('river lantern copper meadow'), false);
+  listReachable = false;
+  assert.equal(await isBreached(BREACHED), null);
+  listReachable = true;
 });
 
 test('owner setup needs the code, works once, and signs the owner in with a safe cookie', async () => {
@@ -102,6 +122,25 @@ test('a new account must change its temporary password before reviewing', async 
   assert.equal((await call('GET', '/v1/staff/session', null, second)).status, 401, 'the change ends the other session');
 });
 
+test('a breached password is refused; when the list cannot be read the change goes ahead and is logged', async () => {
+  const cookie = await newStaff('breachtest', 'caseworker', ['snap']);
+  const refused = await call('POST', '/v1/staff/password', { currentPassword: 'pebble harbor window lantern', newPassword: BREACHED }, cookie);
+  assert.equal(refused.status, 422);
+  assert.match(refused.body.error, /breached/);
+  listReachable = false;
+  assert.equal((await call('POST', '/v1/staff/password', { currentPassword: 'pebble harbor window lantern', newPassword: 'quiet orchard ladder stone' }, cookie)).status, 200);
+  listReachable = true;
+  const entry = await q(`select detail from audit_log where action = 'PASSWORD_CHANGED' and actor = 'staff:breachtest' order by id desc limit 1`);
+  assert.equal(entry[0].detail.breachedPasswordCheck, 'unavailable');
+});
+
+test('wrong current passwords count toward the lockout, so a stolen session cannot guess freely', async () => {
+  const cookie = await newStaff('guesstest', 'caseworker', ['snap']);
+  await q(`update staff_users set failed_sign_ins = $1 where username = 'guesstest'`, [MAXIMUM_FAILED_SIGN_INS - 1]);
+  assert.equal((await call('POST', '/v1/staff/password', { currentPassword: 'a wrong guess here', newPassword: 'quiet orchard ladder stone' }, cookie)).status, 401);
+  assert.equal((await call('GET', '/v1/staff/session', null, cookie)).status, 401, 'the lock ends the session');
+});
+
 test('a temporary password stops working after 24 hours', async () => {
   const made = await call('POST', '/v1/staff/users', { username: 'late.start', displayName: 'Late Start', role: 'caseworker' }, owner);
   await q(`update staff_users set password_set_at = now() - interval '25 hours' where username = 'late.start'`);
@@ -125,6 +164,18 @@ test('turning an account off ends its sessions; owners and yourself cannot be tu
   assert.equal((await call('GET', '/v1/staff/session', null, cookie)).status, 401);
   assert.equal((await signIn('leaving', 'pebble harbor window lantern')).status, 401);
   assert.equal((await call('POST', '/v1/staff/users/owner/status', { active: false }, owner)).status, 409);
+});
+
+test('another admin cannot reset the owner or an active account to take it over', async () => {
+  const admin = await newStaff('second.admin', 'admin', ['snap']);
+  const onOwner = await call('POST', '/v1/staff/users/owner/status', { active: true }, admin);
+  assert.equal(onOwner.status, 409);
+  assert.equal(onOwner.body.temporaryPassword, undefined);
+  await newStaff('peer', 'caseworker', ['snap']);
+  const onActive = await call('POST', '/v1/staff/users/peer/status', { active: true }, admin);
+  assert.equal(onActive.status, 409);
+  assert.equal(onActive.body.temporaryPassword, undefined);
+  assert.equal((await signIn('owner', OWNER_PASSWORD)).status, 200, 'the owner password still works');
 });
 
 test('sessions end after 1 hour idle and after 24 hours', async () => {
@@ -156,6 +207,15 @@ test('caseworkers see and decide only their own programs, and cannot manage acco
   assert.equal((await call('GET', '/v1/staff/ledger/C-1001', null, medicaidOnly)).status, 403);
   assert.equal((await call('POST', '/v1/staff/users/mcd.reviewer/program-access', { programs: ['medicaid', 'snap'] }, owner)).status, 200);
   assert.equal((await call('GET', '/v1/staff/ledger/C-1001', null, medicaidOnly)).status, 200);
+});
+
+test('only well-formed session cookies are logged as refused, at most 100 a minute per address', async () => {
+  const count = async () => (await q(`select count(*)::int as n from audit_log where action = 'STAFF_ACCESS_REFUSED'`))[0].n;
+  const start = await count();
+  await call('GET', '/v1/staff/queue', null, { cookie: 'staff_session=short' }, '192.0.2.99');
+  assert.equal(await count(), start, 'a malformed cookie is not logged');
+  for (let i = 0; i < 105; i++) await call('GET', '/v1/staff/queue', null, { cookie: 'staff_session=' + 'a'.repeat(43) }, '192.0.2.99');
+  assert.equal(await count(), start + 100);
 });
 
 test('sign-in tries are limited per address, and no password reaches the audit log', async () => {
