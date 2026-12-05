@@ -24,6 +24,15 @@ The starting organizations, cases and keys are sample records for trying the sys
 - A record may hold only the fields the agency asks for. Any other field is refused, so a report cannot carry a diagnosis or case notes.
 - The Use the API tab has a Node 22 script that sends a signed report. The page's own partner form signs in the browser with Web Crypto.
 
+## Monthly results
+
+- `GET /v1/staff/cases/{caseId}/months` gives each month's result for each program the staff member reviews: `met`, `short`, `exempt` (SNAP time-limit exception), `excluded` (Medicaid specified excluded individual) or `unknown` (no rule applies, such as Medicaid months before January 2027 under 42 CFR 435.559(a)).
+- The agency's own data comes first, then approved partner records (42 CFR 435.557(b), (c)(1); 435.948; 7 CFR 273.24(l)). In order, a month is decided by: an agency exemption, Medicaid income of at least $580 a month ($7.25 times 80 hours, 42 CFR 435.552(a)(6)), the agency's own hours, an approved partner exemption, then agency and partner hours together. Every result lists the sources checked, in order, with the record ids each one found. Pending reports are counted but never used.
+- Agency records (`/v1/staff/cases/{caseId}/agency-records`) hold the agency's own hours, Medicaid income and exemptions, each with its source, such as State wage records.
+- `GET /v1/staff/cases/{caseId}/months/{month}/record` gives the case record for one month. It holds the results, the agency records, the partner records with their signatures and key fingerprints, the consents and the audit entries. The interim final rule (91 FR 33348) asks for records "that can be produced for audit". Each export is itself logged.
+- A partner report now covers one calendar month, because both programs count hours by month (7 CFR 273.24(a)(1)(i); 42 CFR 435.552(e)(2)). A Medicaid community service report names `confirmingContact`, who can confirm the hours (42 CFR 435.552(b)).
+- Not built: checking a person's own statement against partner records for reasonable compatibility (42 CFR 435.952(b)). The service holds no statements from the person yet.
+
 ## The person's consent
 
 - A partner may send or read reports on a case only while the person on it has said yes to that partner, and the yes is in effect today. Otherwise the partner gets 403 `CONSENT_REQUIRED`.
@@ -60,6 +69,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `lib/rules.js`: program rules, validation, ledger math. No database.
 - `lib/store.js`: tables, and the starting partners, cases and ledger rows.
 - `lib/partner-signatures.js`: partner keys, RFC 9421 request signatures, RFC 8785 record signatures and the partner admin routes.
+- `lib/monthly-results.js`: monthly results for each program, agency records and the case record export.
 - `lib/person-consent.js`: the person's consent, one-time codes and person sign-in.
 - `lib/staff-accounts.js`: staff accounts, passwords, sessions and program access.
 - `lib/audit-log.js`: audit entries, refused-change triggers, RFC 9162 tree roots and signed checkpoints.
@@ -69,6 +79,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `test/audit-log.test.js`: tests of entry hashes, refused changes, tree roots and signed checkpoints.
 - `test/partner-signatures.test.js`: the RFC 9421 test vector, signed requests, replays, tampering and key management.
 - `test/partner-request.js`: test helper that signs a request as a partner would.
+- `test/monthly-results.test.js`: tests of the result rules, agency records and the case record export.
 - `test/person-consent.test.js`: tests of codes, person sign-in, consent and the partner consent check.
 - `test/staff-accounts.test.js`: tests of owner setup, sign-in, password rules, lockout, session limits, roles and program access.
 - `test/rules.test.js`: tests of the program rule lists and the spec, with no database.
