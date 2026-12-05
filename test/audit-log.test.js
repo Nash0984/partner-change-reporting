@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../lib/routes.js';
 import { resetDemo, ensureSchema, DEMO_PARTNERS } from '../lib/store.js';
-import { merkleRoot, checkpointIfDue, checkAuditLog, checkpointOrigin } from '../lib/audit-log.js';
+import { merkleRoot, checkpointIfDue, checkAuditLog, checkpointOrigin, readCheckpoint } from '../lib/audit-log.js';
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const env = {
@@ -78,7 +78,9 @@ test('a signed checkpoint covers settled entries, verifies, and is served in pub
   assert.equal(served.status, 200);
   const [body, signatureLine] = served.text.split('\n\n');
   const [origin, size, root] = body.split('\n');
-  assert.equal(origin, checkpointOrigin(env.PUBLIC_ORIGIN));
+  assert.equal(origin, checkpointOrigin(env.AUDIT_CHECKPOINT_SIGNING_KEY));
+  assert.match(origin, /^partner-change-reporting\/audit-log\/[0-9a-f]{16}$/);
+  assert.deepEqual(readCheckpoint(served.text, env.AUDIT_CHECKPOINT_SIGNING_KEY), { origin, treeSize: settled, rootHash: root });
   assert.equal(Number(size), settled);
   const leaves = (await q('select entry_hash from audit_log order by id limit $1', [settled])).map((r) => Buffer.from(r.entry_hash, 'hex'));
   assert.equal(root, merkleRoot(leaves).toString('base64'));
@@ -91,7 +93,7 @@ test('a signed checkpoint covers settled entries, verifies, and is served in pub
   assert.deepEqual(raw.subarray(0, 4), sha256(Buffer.from(origin + '\n'), Buffer.from([1]), rawKey).subarray(0, 4));
   assert.ok(crypto.verify(null, Buffer.from(body + '\n'), publicKey, raw.subarray(4)));
 
-  const check = await checkAuditLog(q);
+  const check = await checkAuditLog(q, env);
   assert.deepEqual(check.changedEntryIds, []);
   assert.equal(check.checkpointMatches, true);
 });
@@ -100,17 +102,58 @@ test('an edit made around the triggers is caught by the entry hash and the check
   await q('alter table audit_log disable trigger audit_log_refuse_changes');
   await q(`update audit_log set action = 'EDITED' where id = 1`);
   await q('alter table audit_log enable trigger audit_log_refuse_changes');
-  const check = await checkAuditLog(q);
+  const check = await checkAuditLog(q, env);
   assert.deepEqual(check.changedEntryIds, [1]);
   assert.equal(check.checkpointMatches, true, 'the stored hash still matches the checkpoint');
 
   await q('alter table audit_log disable trigger audit_log_refuse_changes');
   await q(`update audit_log set entry_hash = audit_log_entry_hash(id, at, actor, action, detail) where id = 1`);
   await q('alter table audit_log enable trigger audit_log_refuse_changes');
-  const rehashed = await checkAuditLog(q);
+  const rehashed = await checkAuditLog(q, env);
   assert.deepEqual(rehashed.changedEntryIds, [], 'a rewritten hash hides the edit from the row check');
   assert.equal(rehashed.checkpointMatches, false, 'but the signed checkpoint no longer matches');
 
   const staff = await call('GET', '/v1/staff/audit', null, { 'x-staff-token': env.STAFF_TOKEN });
   assert.equal(staff.body.check.checkpointMatches, false);
+
+  // Rewriting the stored root copy as well does not help: the check reads the signed note.
+  const newRoot = merkleRoot((await q('select entry_hash from audit_log order by id limit 5')).map((r) => Buffer.from(r.entry_hash, 'hex')));
+  await q('alter table audit_checkpoints disable trigger audit_checkpoints_refuse_changes');
+  await q('update audit_checkpoints set root_hash = $1', [newRoot.toString('base64')]);
+  await q('alter table audit_checkpoints enable trigger audit_checkpoints_refuse_changes');
+  assert.equal((await checkAuditLog(q, env)).checkpointMatches, false);
+
+  // A note signed by another key does not verify.
+  const other = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' });
+  const note = (await q('select signed_note from audit_checkpoints'))[0].signed_note;
+  assert.equal(readCheckpoint(note, other), null);
+});
+
+test('two checkpoints on the same day are refused by the database, not just by the code', async () => {
+  await assert.rejects(q(`insert into audit_checkpoints (tree_size, root_hash, signed_note) values (1, 'x', 'y')`), /duplicate key|unique/);
+});
+
+test('the schema update runs again on an existing database without error', async () => {
+  await ensureSchema(q);
+  await ensureSchema(q);
+  assert.equal((await q(`select count(*)::int as n from audit_log where entry_hash is null`))[0].n, 0);
+});
+
+test('an existing database from before this change upgrades in place', async () => {
+  const pg = new PGlite();
+  const old = async (text, params = []) => (await pg.query(text, params)).rows;
+  old.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
+  await old(`create table partners (id serial primary key, name text not null, key_prefix text not null, key_hash text not null unique,
+    dsa_active boolean not null default false, allowed_activity_codes jsonb not null default '[]')`);
+  await old(`create table submissions (id serial primary key, partner_id int not null references partners(id), kind text not null,
+    case_id text not null, body jsonb not null, hours numeric not null default 0, risk_score int not null, review_band text not null,
+    risk_reasons jsonb not null default '[]', citation text not null, status text not null default 'pending', seeded boolean not null default false,
+    created_at timestamptz not null default now(), reviewed_at timestamptz, review_notes text)`);
+  await old(`create table audit_log (id serial primary key, at timestamptz not null default now(), actor text not null, action text not null, detail jsonb not null default '{}')`);
+  await old(`insert into audit_log (actor, action) values ('staff', 'REPORT_APPROVED'), ('system', 'DEMO_RESET')`);
+  await ensureSchema(old);
+  assert.equal((await old('select count(*)::int as n from audit_log where entry_hash is null'))[0].n, 0);
+  const columns = (await old(`select column_name from information_schema.columns where table_name = 'submissions'`)).map((r) => r.column_name);
+  assert.ok(!columns.includes('risk_score') && !columns.includes('seeded'));
+  await assert.rejects(old(`delete from audit_log`), /cannot be changed or deleted/);
 });
