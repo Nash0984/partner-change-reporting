@@ -73,3 +73,18 @@ test('only the first x-forwarded-for address counts toward the unauthenticated r
   assert.equal((await hit('9.9.9.9, 3.3.3.3')).status, 429);
   assert.notEqual((await hit('8.8.8.8, 2.2.2.2')).status, 429);
 });
+
+test('a request body over 1 MB gets 413 with CORS headers', async () => {
+  const res = await fetch(`${base}/v1/activity-certifications`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-partner-api-key': eastside }, body: JSON.stringify({ pad: 'x'.repeat(2 * 1024 * 1024) }),
+  });
+  assert.equal(res.status, 413);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+});
+
+test('a body just under 1 MB is still read', async () => {
+  const res = await fetch(`${base}/v1/activity-certifications`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-partner-api-key': eastside }, body: JSON.stringify({ pad: 'x'.repeat(900 * 1024) }),
+  });
+  assert.notEqual(res.status, 413);
+});
