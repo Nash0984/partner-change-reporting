@@ -47,6 +47,10 @@ npm install
 npm test
 ```
 
+## License
+
+Apache-2.0. See `LICENSE`.
+
 ## Deploy
 
 Vercel project with two environment variables: `DATABASE_URL` (Neon connection string) and `STAFF_TOKEN`. `vercel.json` routes `/v1/*` and `/openapi.json` to the function.

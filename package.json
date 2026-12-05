@@ -1,6 +1,7 @@
 {
   "name": "partner-change-reporting",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": "22.x"
