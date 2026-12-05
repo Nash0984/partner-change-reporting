@@ -171,3 +171,37 @@ test('only signed-in staff issue codes', async () => {
   assert.equal((await call('POST', '/v1/staff/people/C-8010/access-code')).status, 401);
   assert.equal((await call('POST', '/v1/staff/people/bad%20id/access-code', null, staff)).status, 422);
 });
+
+test('staff see every yes and stop on a case, and stop a yes when the person calls', async () => {
+  const caseId = 'C-8100';
+  const person = await personSignIn(caseId);
+  const eastside = await partnerIdOf(eastsideRow().name);
+  assert.equal((await call('POST', '/v1/person/consents', { partnerId: eastside, endsOn: day(30) }, person)).status, 201);
+  assert.equal((await call('POST', '/v1/person/consents', { partnerId: eastside, endsOn: day(60) }, person)).status, 201);
+  let list = await call('GET', `/v1/staff/cases/${caseId}/consents`, null, staff);
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.body.consents.map((c) => [c.status, c.inEffect, c.endsOn]), [['active', true, day(60)], ['inactive', false, day(30)]]);
+  assert.equal(list.body.consents[0].grantedBy, 'person:' + caseId);
+
+  const stop = await call('POST', `/v1/staff/cases/${caseId}/consents/revoke`, { partnerId: eastside }, staff);
+  assert.equal(stop.status, 200);
+  list = await call('GET', `/v1/staff/cases/${caseId}/consents`, null, staff);
+  assert.equal(list.body.consents[0].status, 'inactive');
+  assert.equal(list.body.consents[0].stoppedBy, 'staff:owner');
+  const entry = (await q(`select actor, detail from audit_log where action = 'CONSENT_STOPPED' order by id desc limit 1`))[0];
+  assert.equal(entry.actor, 'staff:owner');
+  assert.equal(entry.detail.caseId, caseId);
+  // The partner is refused from then on.
+  const refused = await partnerCall(q, env, signerFor(eastsideRow().privateKey), 'POST', '/v1/activity-certifications', report(caseId));
+  assert.equal(refused.status, 403);
+  assert.equal(refused.body.code, 'CONSENT_REQUIRED');
+  assert.equal((await call('POST', `/v1/staff/cases/${caseId}/consents/revoke`, { partnerId: eastside }, staff)).status, 404);
+});
+
+test('only signed-in staff see or stop consents, and a bad case number is refused', async () => {
+  assert.equal((await call('GET', '/v1/staff/cases/C-1001/consents')).status, 401);
+  assert.equal((await call('POST', '/v1/staff/cases/C-1001/consents/revoke', { partnerId: 1 })).status, 401);
+  assert.equal((await call('GET', '/v1/staff/cases/ab/consents', null, staff)).status, 422);
+  const person = await personSignIn('C-8101');
+  assert.equal((await call('GET', '/v1/staff/cases/C-8101/consents', null, person)).status, 401);
+});

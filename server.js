@@ -1,4 +1,4 @@
-// Render entry point: connects Neon Postgres and serves the API and staff console.
+// Render entry point: connects Neon Postgres and serves the API, the staff console and the consent page.
 import { readFileSync } from 'node:fs';
 import { neon } from '@neondatabase/serverless';
 import { createServer } from './lib/server.js';
@@ -13,8 +13,10 @@ const q = (text, params = []) => sql.query(text, params);
 // Returns each statement's rows, in order.
 q.tx = (statements) => sql.transaction(statements.map(([text, params]) => sql.query(text, params)));
 
-const indexHtml = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
-const server = createServer(q, { OWNER_SETUP_CODE: process.env.OWNER_SETUP_CODE, AUDIT_CHECKPOINT_SIGNING_KEY: process.env.AUDIT_CHECKPOINT_SIGNING_KEY }, indexHtml);
+const page = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+const indexHtml = page('./index.html');
+const pages = { '/': indexHtml, '/index.html': indexHtml, '/consent.html': page('./consent.html') };
+const server = createServer(q, { OWNER_SETUP_CODE: process.env.OWNER_SETUP_CODE, AUDIT_CHECKPOINT_SIGNING_KEY: process.env.AUDIT_CHECKPOINT_SIGNING_KEY }, pages);
 const port = Number(process.env.PORT) || 3000;
 server.listen(port, () => console.log(`Listening on ${port}`));
 process.on('SIGTERM', () => server.close(() => process.exit(0)));
