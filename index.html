@@ -274,6 +274,19 @@ td.num,th.num{text-align:right}
         </form>
         <div id="c-out" role="status" style="margin-top:10px"></div>
       </div>
+      <div class="panel">
+        <h2>Consents on a case</h2>
+        <p class="note" style="margin-bottom:10px">Every yes and every stop, newest first. When a person asks you to stop a yes, by phone or in the office, check who they are and stop it here. The organization's reports are refused from then on.</p>
+        <form id="cl-form" class="rowline" style="margin-bottom:10px">
+          <label for="cl-case">Case</label><input id="cl-case" list="cases" value="C-1001" style="width:12ch" required>
+          <button class="btn small" type="submit">Show consents</button>
+        </form>
+        <p id="cl-msg" class="note" role="status"></p>
+        <div class="tablewrap"><table>
+          <caption class="vh">Consents on the case</caption>
+          <thead><tr><th>Organization</th><th>Status</th><th>From</th><th>Until</th><th>Given by</th><th>Stopped</th><th>Change</th></tr></thead>
+          <tbody id="cl-rows"><tr><td colspan="7"><div class="empty">Choose a case.</div></td></tr></tbody></table></div>
+      </div>
     </div>
   </section>
 
@@ -374,7 +387,8 @@ function staff(method,path,body){
 // so the next person at the same browser never sees them.
 function clearStaffScreens(){
   SHOWN_CASE=null;
-  ['#c-out','#ac-msg','#pk-msg','#a-msg','#queue-msg','#m-msg','#queue','#m-rows','#a-rows','#l-rows','#l-chips','#audit','#audit-check','#pk-list','#ac-rows'].forEach(function(id){$(id).replaceChildren();});
+  CONSENT_CASE=null;
+  ['#c-out','#cl-msg','#cl-rows','#ac-msg','#pk-msg','#a-msg','#queue-msg','#m-msg','#queue','#m-rows','#a-rows','#l-rows','#l-chips','#audit','#audit-check','#pk-list','#ac-rows'].forEach(function(id){$(id).replaceChildren();});
   $('#m-title').textContent='Monthly results';$('#a-case').textContent='';
 }
 var SHOWN_CASE=null;
@@ -701,6 +715,31 @@ $('#c-form').addEventListener('submit',function(ev){
     if(r.status!==201){$('#c-out').innerHTML='<p class="err">'+esc((r.body&&r.body.error)||'No code was made.')+'</p>';return;}
     $('#c-out').innerHTML='<p>Code for case '+esc(r.body.caseId)+':</p><div class="secret">'+esc(r.body.code)+'</div><p class="note">'+esc(r.body.note)+' The person enters it at '+esc(ORIGIN)+'/consent.html.</p>';
   });
+});
+
+// Every yes and stop on a case. Stopping takes two presses, like revoking a key.
+var CONSENT_CASE=null;
+function loadConsents(){
+  var c=caseOf('#cl-case');if(!c)return;CONSENT_CASE=c;
+  staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/consents').then(function(r){
+    if(r.status!==200){$('#cl-rows').replaceChildren();$('#cl-msg').textContent=(r.body&&r.body.error)||'Consents could not be loaded.';return;}
+    var cs=r.body.consents||[];
+    $('#cl-rows').innerHTML=cs.length?cs.map(function(x){
+      var st=x.inEffect?['pass','in effect']:(x.status==='active'?['flag','ended']:['fail','stopped']);
+      return '<tr><td>'+esc(x.partner)+'</td><td><span class="badge '+st[0]+'">'+st[1]+'</span></td><td>'+esc(x.startsOn)+'</td><td>'+esc(x.endsOn)+'</td><td>'+esc(x.grantedBy)+'</td>'
+        +'<td>'+(x.stoppedAt?esc(new Date(x.stoppedAt).toLocaleString())+' by '+esc(x.stoppedBy):'')+'</td>'
+        +'<td>'+(x.status==='active'?'<button class="btn ghost small" type="button" data-stop="'+esc(x.partnerId)+'" data-name="'+esc(x.partner)+'" aria-label="Stop the yes to '+esc(x.partner)+'">Stop</button>':'')+'</td></tr>';}).join('')
+      :'<tr><td colspan="7"><div class="empty">No consents on case '+esc(c)+'.</div></td></tr>';
+  });
+}
+$('#cl-form').addEventListener('submit',function(ev){ev.preventDefault();$('#cl-msg').textContent='';loadConsents();});
+$('#cl-rows').addEventListener('click',function(ev){
+  var b=ev.target.closest('button[data-stop]');if(!b||!CONSENT_CASE)return;
+  var name=b.getAttribute('data-name');
+  if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','');b.textContent='Press again to stop';b.setAttribute('aria-label','Press again to stop the yes to '+name+' on case '+CONSENT_CASE);return;}
+  b.disabled=true;
+  staff('POST','/v1/staff/cases/'+encodeURIComponent(CONSENT_CASE)+'/consents/revoke',{partnerId:Number(b.getAttribute('data-stop'))}).then(function(r){
+    $('#cl-msg').textContent=r.status===200?('Stopped the yes to '+name+' on case '+CONSENT_CASE+'.'):((r.body&&r.body.error)||'Nothing was stopped.');loadConsents();});
 });
 
 // Admin: partners and their keys.
