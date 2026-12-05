@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../lib/routes.js';
 import { resetDemo, DEMO_PARTNERS } from '../lib/store.js';
+import { signerFor, partnerCall } from './partner-request.js';
 import crypto from 'node:crypto';
 import { passwordProblems, hashPassword, checkPassword, isBreached, setBreachRangeLookup, MAXIMUM_FAILED_SIGN_INS } from '../lib/staff-accounts.js';
 
@@ -189,11 +190,11 @@ test('sessions end after 1 hour idle and after 24 hours', async () => {
 });
 
 test('caseworkers see and decide only their own programs, and cannot manage accounts', async () => {
-  const key = DEMO_PARTNERS.find((p) => p.name.startsWith('Eastside')).key;
+  const eastside = signerFor(DEMO_PARTNERS.find((p) => p.name.startsWith('Eastside')).privateKey);
   const report = (o) => ({ clientCaseId: 'C-7000', activityTypeCode: 'work', hoursCertified: 20, activityStartDate: '2026-11-01', activityEndDate: '2026-11-30',
     certifyingOfficialName: 'A', certifyingOfficialTitle: 'B', ...o });
-  const medicaid = await call('POST', '/v1/activity-certifications', report({ program: 'medicaid' }), { 'x-partner-api-key': key });
-  const snap = await call('POST', '/v1/activity-certifications', report({ activityTypeCode: 'WEX' }), { 'x-partner-api-key': key });
+  const medicaid = await partnerCall(q, env, eastside, 'POST', '/v1/activity-certifications', report({ program: 'medicaid' }));
+  const snap = await partnerCall(q, env, eastside, 'POST', '/v1/activity-certifications', report({ activityTypeCode: 'WEX' }));
   const snapOnly = await newStaff('snap.reviewer', 'caseworker', ['snap']);
   const ids = (await call('GET', '/v1/staff/queue', null, snapOnly)).body.items.map((i) => i.id);
   assert.ok(ids.includes(snap.body.id) && !ids.includes(medicaid.body.id));

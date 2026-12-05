@@ -4,17 +4,25 @@ A working API and staff console for community organizations that report changes 
 
 Live: https://partner-change-reporting.vercel.app · Spec: https://partner-change-reporting.vercel.app/openapi.json
 
-The starting organizations, cases and keys are sample records for trying the system. Their keys are shown on the page. Staff sign in with their own accounts.
+The starting organizations, cases and keys are sample records for trying the system. The sample partners' private key seeds are shown on the page so anyone can sign as them. Staff sign in with their own accounts.
 
 ## What it does
 
-- A community organization sends certified employment and training hours (`POST /v1/activity-certifications`) or a time-limit exemption claim for an able-bodied adult without dependents (`POST /v1/exemption-claims`) with its own key in the `X-Partner-API-Key` header.
-- The server runs each check in order and returns every result: rate limit (100 requests per key in any 60 seconds), key match by prefix and SHA-256 hash, active data sharing agreement, request shape, activity code or exemption basis, provider statement, case lookup.
+- A community organization sends certified employment and training hours (`POST /v1/activity-certifications`) or a time-limit exemption claim (`POST /v1/exemption-claims`), signed with its own Ed25519 key. See Signed reports below.
+- The server runs each check in order and returns every result: request signature, rate limit (100 requests per partner in any 60 seconds; unsigned or failed requests count per address), active data sharing agreement, record signature, request shape, activity code or exemption basis, provider statement, case lookup.
 - Accepted reports wait in a staff queue. Reports on a case with a Medicaid noncompliance notice come first, nearest response deadline first: receipt counts as 5 days after the notice date, and the person has 30 days from receipt (42 CFR 435.558(a)(2), (c)(4)). The rest go oldest first. No score orders the queue. Staff approve or return each one. Approval writes a case ledger row and an audit log entry.
 - The case ledger checks every benefit change against a documented cause and flags changes with no cause, changes never applied, and undocumented inputs.
 - Activity codes: six E&T components from 7 CFR 273.7(e)(2), each cited to its paragraph, plus community service as unpaid work (7 CFR 273.24(a)(2)(iii)). Job search of 40 hours or more is flagged, because it counts toward the time limit only when under half the hours (7 CFR 273.24(a)(3)(iii)).
 - Medicaid community engagement: a report with `"program": "medicaid"` uses the activities in 42 CFR 435.552(a) (`work`, `community_service`, `work_program`, `educational_program`) or the bases in 42 CFR 435.552(a)(4) and 435.554(c) (`half_time_education`, `former_foster_youth`, `indian`, `parent_or_caretaker`, `veteran_total_disability`, `medically_frail`, `complying_with_tanf_work_requirements`, `treatment_program`, `pregnant_or_postpartum`). A report with no `program` is SNAP. Medicaid hours count apart from SNAP hours in the compliance response, and an approved Medicaid report writes an audit entry but no SNAP ledger row.
 - Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a). Claims for the removed homeless, veteran and former foster youth exceptions return 422 with the citation. 7 CFR 273.24(c) still lists them; the statute controls.
+
+## Signed reports
+
+- A partner is known only by its Ed25519 public keys (RFC 8032). Admins add partners and keys with `/v1/staff/partners`, `/v1/staff/partners/{partnerId}/keys` and `/v1/staff/partners/{partnerId}/keys/{keyId}/revoke`. A partner can hold 5 active keys, so a new one can be added before an old one is revoked. A revoked key is refused from the next request on and cannot be added back. A key's id is the hex SHA-256 of its SubjectPublicKeyInfo DER.
+- Each request is signed under RFC 9421 HTTP Message Signatures with `alg="ed25519"`. The signature covers `"@method"`, `"@target-uri"` and, when there is a body, `"content-digest"` (RFC 9530, sha-256 over the exact body bytes). It carries `created`, `expires` (at most 300 seconds later), `keyid` and a `nonce` of 16 to 128 characters. A nonce is kept until its signature expires, so a captured request cannot be sent again. The signature base code is tested against the published RFC 9421 appendix B.2.6 Ed25519 example.
+- The report itself travels as `{ "record": {...}, "signature": "..." }`: Ed25519 over the RFC 8785 JSON Canonicalization Scheme form of `record`, made with the same key (`canonicalize` 5.1.0, Apache-2.0, the implementation RFC 8785 lists). The record is stored exactly as signed, with its signature and key, so anyone with the partner's public key can check it later.
+- A record may hold only the fields the agency asks for. Any other field is refused, so a report cannot carry a diagnosis or case notes.
+- The Use the API tab has a Node 22 script that sends a signed report. The page's own partner form signs in the browser with Web Crypto.
 
 ## Staff accounts
 
@@ -40,12 +48,15 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `lib/routes.js`: request handling. The database is passed in, so tests run the same code.
 - `lib/rules.js`: program rules, validation, ledger math. No database.
 - `lib/store.js`: tables, and the starting partners, cases and ledger rows.
+- `lib/partner-signatures.js`: partner keys, RFC 9421 request signatures, RFC 8785 record signatures and the partner admin routes.
 - `lib/staff-accounts.js`: staff accounts, passwords, sessions and program access.
 - `lib/audit-log.js`: audit entries, refused-change triggers, RFC 9162 tree roots and signed checkpoints.
 - `lib/openapi.js`: the OpenAPI 3.1 spec served at `/openapi.json`.
 - `index.html`: the staff console and partner form. It calls the same API.
 - `test/api.test.js`: tests of the API against an in-memory Postgres (PGlite 0.5.10).
 - `test/audit-log.test.js`: tests of entry hashes, refused changes, tree roots and signed checkpoints.
+- `test/partner-signatures.test.js`: the RFC 9421 test vector, signed requests, replays, tampering and key management.
+- `test/partner-request.js`: test helper that signs a request as a partner would.
 - `test/staff-accounts.test.js`: tests of owner setup, sign-in, password rules, lockout, session limits, roles and program access.
 - `test/rules.test.js`: tests of the program rule lists and the spec, with no database.
 

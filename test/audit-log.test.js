@@ -9,6 +9,7 @@ import { setBreachRangeLookup } from '../lib/staff-accounts.js';
 // No network in tests: the breached-password list answers that nothing matches.
 setBreachRangeLookup(async () => '');
 import { resetDemo, ensureSchema, DEMO_PARTNERS } from '../lib/store.js';
+import { signerFor, partnerCall } from './partner-request.js';
 import { merkleRoot, checkpointIfDue, checkAuditLog, checkpointOrigin, readCheckpoint } from '../lib/audit-log.js';
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
@@ -59,12 +60,12 @@ test('the database refuses to change, delete or empty the audit log', async () =
 });
 
 test('refused partner keys and staff tokens are logged without the secret', async () => {
-  await call('POST', '/v1/activity-certifications', {}, { 'x-partner-api-key': 'pcr_east_wrongwrongwrong' });
+  await call('POST', '/v1/activity-certifications', {}, { 'signature-input': 'sig1=("@method");keyid="wrongwrongwrong"', signature: 'sig1=:AAAA:' });
   await call('GET', '/v1/staff/queue', null, { cookie: 'staff_session=guessguessguessguessguessguessguessguess123' });
-  await call('POST', '/v1/activity-certifications', {}, { 'x-partner-api-key': DEMO_PARTNERS.find((p) => !p.dsa).key });
+  await partnerCall(q, env, signerFor(DEMO_PARTNERS.find((p) => !p.dsa).privateKey), 'POST', '/v1/activity-certifications', {}, '203.0.113.7');
   const rows = await q(`select actor, action, detail::text as detail from audit_log
-    where action in ('PARTNER_KEY_REFUSED', 'STAFF_ACCESS_REFUSED', 'DSA_REFUSED')`);
-  assert.deepEqual(rows.map((r) => r.action).sort(), ['DSA_REFUSED', 'PARTNER_KEY_REFUSED', 'STAFF_ACCESS_REFUSED']);
+    where action in ('PARTNER_SIGNATURE_REFUSED', 'STAFF_ACCESS_REFUSED', 'DSA_REFUSED')`);
+  assert.deepEqual(rows.map((r) => r.action).sort(), ['DSA_REFUSED', 'PARTNER_SIGNATURE_REFUSED', 'STAFF_ACCESS_REFUSED']);
   for (const r of rows) {
     assert.ok(!r.detail.includes('wrongwrong') && !r.detail.includes('guess'), r.detail);
     assert.ok(r.detail.includes('203.0.113.7'), 'records where the request came from');

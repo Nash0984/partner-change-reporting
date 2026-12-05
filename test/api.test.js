@@ -7,15 +7,20 @@ import { setBreachRangeLookup } from '../lib/staff-accounts.js';
 
 // No network in tests: the breached-password list answers that nothing matches.
 setBreachRangeLookup(async () => '');
-import { resetDemo, DEMO_PARTNERS, UNREGISTERED_DEMO_KEY } from '../lib/store.js';
+import { resetDemo, DEMO_PARTNERS, UNREGISTERED_DEMO_SEED } from '../lib/store.js';
+import { privateKeyFromSeed } from '../lib/partner-signatures.js';
+import { signerFor, partnerCall } from './partner-request.js';
 import { ledgerResult, expectedChange } from '../lib/rules.js';
 
 const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'http://test' };
-const key = (name) => DEMO_PARTNERS.find((p) => p.name.startsWith(name)).key;
 let q;
-const call = (method, path, body = null, headers = {}) => handle({ method, path, body, headers, ip: '127.0.0.1' }, q, env);
-const asPartner = (name) => ({ 'x-partner-api-key': key(name) });
+const asPartner = (name) => signerFor(DEMO_PARTNERS.find((p) => p.name.startsWith(name)).privateKey);
+const unregistered = signerFor(privateKeyFromSeed(UNREGISTERED_DEMO_SEED));
 const asStaff = {};
+function call(method, path, body = null, headers = {}) {
+  if (headers.privateKey) return partnerCall(q, env, headers, method, path, body);
+  return handle({ method, path, body, rawBody: body ? JSON.stringify(body) : '', headers, ip: '127.0.0.1' }, q, env);
+}
 const activity = (o = {}) => ({ clientCaseId: 'C-1001', activityTypeCode: 'WEX', hoursCertified: 40, activityStartDate: '2026-11-01', activityEndDate: '2026-11-30', certifyingOfficialName: 'A. Rivera', certifyingOfficialTitle: 'Manager', ...o });
 const exemption = (o = {}) => ({ clientCaseId: 'C-1003', exemptionBasis: 'unfit', providerStatementAttached: true, appliesFrom: '2026-11-01', certifyingOfficialName: 'A', certifyingOfficialTitle: 'B', ...o });
 
@@ -45,11 +50,6 @@ test('a clean activity report is accepted with no risk score', async () => {
   for (const field of ['riskScore', 'reviewBand', 'riskReasons']) assert.equal(r.body[field], undefined, field);
 });
 
-test('bearer token form of the key is accepted', async () => {
-  const r = await call('POST', '/v1/activity-certifications', activity({ hoursCertified: 10 }), { authorization: 'Bearer ' + key('Eastside') });
-  assert.equal(r.status, 201);
-});
-
 test('an untracked case is accepted and flagged for staff', async () => {
   const r = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-9999' }), asPartner('Eastside'));
   assert.equal(r.status, 201);
@@ -65,7 +65,7 @@ test('bad input is rejected with 422', async () => {
 
 test('missing, unregistered and unauthorized keys are refused', async () => {
   assert.equal((await call('POST', '/v1/activity-certifications', activity())).status, 401);
-  assert.equal((await call('POST', '/v1/activity-certifications', activity(), { 'x-partner-api-key': UNREGISTERED_DEMO_KEY })).status, 401);
+  assert.equal((await call('POST', '/v1/activity-certifications', activity(), unregistered)).status, 401);
   const r = await call('POST', '/v1/activity-certifications', activity(), asPartner('Riverbend'));
   assert.equal(r.status, 403);
   assert.equal(r.body.code, 'DSA_REQUIRED');
@@ -144,7 +144,7 @@ test('decision ids and notes are validated, and a bad note changes nothing', asy
 });
 
 test('unknown keys cannot use up a real partner allowance', async () => {
-  for (let i = 0; i < 101; i++) await call('POST', '/v1/activity-certifications', {}, { 'x-partner-api-key': 'pcr_west_wrong' });
+  for (let i = 0; i < 101; i++) await call('POST', '/v1/activity-certifications', {}, unregistered);
   assert.equal((await call('POST', '/v1/activity-certifications', activity(), asPartner('Westside'))).status, 201);
 });
 

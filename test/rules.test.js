@@ -31,3 +31,14 @@ test('the spec lists both programs and every Medicaid code', () => {
   for (const { code } of MEDICAID_ACTIVITIES) assert.ok(schemas.ActivityCertification.properties.activityTypeCode.enum.includes(code), code);
   for (const { id } of MEDICAID_EXEMPTION_BASES) assert.ok(schemas.ExemptionClaim.properties.exemptionBasis.enum.includes(id), id);
 });
+
+test('a record with fields the agency does not take is refused, so no diagnosis or case note can ride along', () => {
+  const base = { clientCaseId: 'C-1', certifyingOfficialName: 'A', certifyingOfficialTitle: 'B' };
+  const activity = { ...base, activityTypeCode: 'WEX', hoursCertified: 1, activityStartDate: '2026-11-01', activityEndDate: '2026-11-02' };
+  assert.deepEqual(validateActivity(activity), []);
+  assert.ok(validateActivity({ ...activity, diagnosis: 'x' }).some((p) => p.includes('diagnosis')));
+  assert.ok(validateExemption({ ...base, exemptionBasis: 'indian', program: 'medicaid', appliesFrom: '2026-11-01', notes: 'x' }).some((p) => p.includes('notes')));
+  const spec = openApiSpec('http://test').components.schemas;
+  assert.equal(spec.ActivityCertification.additionalProperties, false);
+  assert.equal(spec.ExemptionClaim.additionalProperties, false);
+});
