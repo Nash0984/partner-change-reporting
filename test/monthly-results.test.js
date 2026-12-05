@@ -39,6 +39,21 @@ test('SNAP: agency and approved partner hours add up; pending reports do not cou
   assert.equal(r.pendingPartnerRecords, 1);
 });
 
+test('SNAP: job search counts only while under half the requirement (7 CFR 273.24(a)(3)(iii))', () => {
+  const jss = (hours) => partnerRow({ hours, body: { ...hoursBody('2026-10', hours), activityTypeCode: 'JSS' } });
+  const wex = partnerRow({ id: 9, hours: 45, body: { ...hoursBody('2026-10', 45), activityTypeCode: 'WEX' } });
+  assert.equal(monthResult('snap', '2026-10', { agency: [], partner: [jss(80)] }).status, 'short');
+  const half = monthResult('snap', '2026-10', { agency: [], partner: [jss(40), wex] });
+  assert.equal(half.status, 'short');
+  assert.deepEqual(half.jobSearchNotCounted, { hours: 40, citation: '7 CFR 273.24(a)(3)(iii)' });
+  assert.equal(monthResult('snap', '2026-10', { agency: [], partner: [jss(35), wex] }).status, 'met');
+});
+
+test('a pending exemption is counted in every month it covers', () => {
+  const pendingExemption = partnerRow({ kind: 'exemption', status: 'pending', hours: 0, body: { exemptionBasis: 'pregnant', appliesFrom: '2026-08-01', appliesThrough: null } });
+  assert.equal(monthResult('snap', '2026-10', { agency: [], partner: [pendingExemption] }).pendingPartnerRecords, 1);
+});
+
 test('SNAP: nothing found is short, and the reason says the agency checked its own data first', () => {
   const r = monthResult('snap', '2026-10', { agency: [], partner: [] });
   assert.equal(r.status, 'short');
@@ -125,4 +140,14 @@ test('staff see only their programs in results, records and agency records', asy
   assert.ok(months.months.every((m) => m.results.every((r) => r.program === 'snap')));
   assert.equal((await call('GET', '/v1/staff/cases/C-9101/agency-records', null, cookie)).body.records.length, 0);
   assert.equal((await call('POST', '/v1/staff/cases/C-9101/agency-records', { month: '2027-03', program: 'medicaid', kind: 'income', monthlyIncome: 900, source: 'Wages' }, cookie)).status, 403);
+  // A record with no program counts for both, so a SNAP-only worker cannot add one.
+  assert.equal((await call('POST', '/v1/staff/cases/C-9101/agency-records', { month: '2027-03', kind: 'exemption', exemptionCode: 'indian', source: 'Tribal enrollment' }, cookie)).status, 403);
+  // A month that holds only a Medicaid record is not shown to a SNAP-only worker.
+  const lastMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+  await call('POST', '/v1/staff/cases/C-9102/agency-records', { month: lastMonth, program: 'medicaid', kind: 'income', monthlyIncome: 900, source: 'Wages' });
+  assert.ok(!(await call('GET', '/v1/staff/cases/C-9102/months', null, cookie)).body.months.some((m) => m.month === lastMonth));
+  assert.ok((await call('GET', '/v1/staff/cases/C-9102/months')).body.months.some((m) => m.month === lastMonth), 'the owner, who reviews both, sees it');
+  // The case record holds the audit entries of the agency records it lists.
+  const record = await call('GET', `/v1/staff/cases/C-9102/months/${lastMonth}/record`);
+  assert.ok(record.body.auditEntries.some((e) => e.action === 'AGENCY_RECORD_ADDED'));
 });
