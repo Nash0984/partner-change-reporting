@@ -172,6 +172,38 @@ test('community service is accepted as unpaid work; long job search is flagged',
   assert.ok(!short.body.checks.some((c) => c.check === 'Time-limit hours'));
 });
 
+test('Medicaid hours use the 42 CFR 435.552 activities and count apart from SNAP hours', async () => {
+  const work = await call('POST', '/v1/activity-certifications', activity({ program: 'medicaid', clientCaseId: 'C-6000', activityTypeCode: 'work', hoursCertified: 50 }), asPartner('Northgate'));
+  assert.equal(work.status, 201);
+  assert.equal(work.body.citation, '42 CFR 435.552(a)(1); 435.552(b)');
+  const snapCode = await call('POST', '/v1/activity-certifications', activity({ program: 'medicaid', clientCaseId: 'C-6000', activityTypeCode: 'WEX' }), asPartner('Northgate'));
+  assert.equal(snapCode.status, 422);
+  assert.deepEqual(snapCode.body.allowedCodes, ['work', 'community_service', 'work_program', 'educational_program']);
+  const snap = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-6000', hoursCertified: 30 }), asPartner('Northgate'));
+  for (const id of [work.body.id, snap.body.id]) assert.equal((await call('POST', `/v1/staff/submissions/${id}/decision`, { decision: 'approve' }, asStaff)).status, 200);
+  const r = await call('GET', '/v1/cases/C-6000/compliance', null, asPartner('Northgate'));
+  assert.equal(r.body.approvedHours, 30);
+  assert.equal(r.body.medicaid.approvedHours, 50);
+  assert.ok(r.body.reports.some((report) => report.program === 'medicaid'));
+  const ledger = await call('GET', '/v1/staff/ledger/C-6000', null, asStaff);
+  assert.equal(ledger.body.partnerHours, 30);
+});
+
+test('Medicaid exclusions use 42 CFR 435.554(c) bases; SNAP-only and removed bases are refused', async () => {
+  const indian = await call('POST', '/v1/exemption-claims', exemption({ program: 'medicaid', exemptionBasis: 'indian', providerStatementAttached: false }), asPartner('Eastside'));
+  assert.equal(indian.status, 201);
+  assert.equal(indian.body.citation, '42 CFR 435.554(c)(2)');
+  const frail = await call('POST', '/v1/exemption-claims', exemption({ program: 'medicaid', exemptionBasis: 'medically_frail', providerStatementAttached: false }), asPartner('Eastside'));
+  assert.equal(frail.body.code, 'STATEMENT_REQUIRED');
+  for (const exemptionBasis of ['unfit', 'homeless'])
+    assert.equal((await call('POST', '/v1/exemption-claims', exemption({ program: 'medicaid', exemptionBasis }), asPartner('Eastside'))).status, 422, exemptionBasis);
+  const snapAsMedicaidBasis = await call('POST', '/v1/exemption-claims', exemption({ exemptionBasis: 'medically_frail' }), asPartner('Eastside'));
+  assert.equal(snapAsMedicaidBasis.status, 422);
+  const badProgram = await call('POST', '/v1/exemption-claims', exemption({ program: 'tanf' }), asPartner('Eastside'));
+  assert.equal(badProgram.status, 422);
+  assert.ok(badProgram.body.details.some((d) => d.startsWith('program must be')));
+});
+
 test('spec, unknown route and reset', async () => {
   assert.equal((await call('GET', '/openapi.json')).body.openapi, '3.1.0');
   assert.equal((await call('GET', '/v1/nope')).status, 404);
