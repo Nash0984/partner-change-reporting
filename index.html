@@ -89,7 +89,7 @@ td.num,th.num{text-align:right}
     <div class="presets" aria-label="Example reports">
       <span class="lbl" style="align-self:center">Load an example:</span>
       <button class="btn ghost small" data-preset="clean">Clean hours</button>
-      <button class="btn ghost small" data-preset="risky">Risky hours</button>
+      <button class="btn ghost small" data-preset="longsearch">Long job search</button>
       <button class="btn ghost small" data-preset="valid">Valid exemption</button>
       <button class="btn ghost small" data-preset="removed">Removed exemption</button>
       <button class="btn ghost small" data-preset="forged">Unregistered key</button>
@@ -159,10 +159,10 @@ td.num,th.num{text-align:right}
         <button class="btn small" type="button" id="reset-yes">Reset now</button>
         <button class="btn small ghost" type="button" id="reset-no">Keep data</button>
       </div>
-      <p class="note" style="margin-bottom:12px">Reports from every browser and every API client land here. Nothing reaches a case until staff approve it. The risk score orders the queue and never decides a report.</p>
+      <p class="note" style="margin-bottom:12px">Reports from every browser and every API client land here. Nothing reaches a case until staff approve it. The oldest report waits at the top.</p>
       <div class="tablewrap"><table>
-        <thead><tr><th>Id</th><th>Organization</th><th>Report</th><th>Case</th><th class="num">Score</th><th>Band</th><th>Status</th><th></th></tr></thead>
-        <tbody id="queue"><tr><td colspan="8"><div class="empty">Loading the queue...</div></td></tr></tbody></table></div>
+        <thead><tr><th>Id</th><th>Organization</th><th>Report</th><th>Case</th><th>Received</th><th>Status</th><th></th></tr></thead>
+        <tbody id="queue"><tr><td colspan="7"><div class="empty">Loading the queue...</div></td></tr></tbody></table></div>
     </div>
   </section>
 
@@ -183,7 +183,7 @@ td.num,th.num{text-align:right}
 
   <section id="p-audit" role="tabpanel" aria-labelledby="t-audit" hidden>
     <div class="panel">
-      <div class="rowline" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Audit log</h2><button class="btn small ghost" type="button" id="refresh-audit">Refresh</button></div>
+      <div class="rowline" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Audit log</h2><span id="audit-check" class="note"></span><button class="btn small ghost" type="button" id="refresh-audit">Refresh</button></div>
       <div class="tablewrap"><table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody id="audit"></tbody></table></div>
     </div>
   </section>
@@ -285,7 +285,7 @@ function copy(el,btn){
 
 var PRESETS={
   clean:{org:0,kind:'activity',caseId:'C-1001',code:'WEX',hours:40},
-  risky:{org:1,kind:'activity',caseId:'C-1002',code:'JSS',hours:170},
+  longsearch:{org:1,kind:'activity',caseId:'C-1002',code:'JSS',hours:60},
   valid:{org:0,kind:'exemption',caseId:'C-1003',basis:'unfit',statement:true},
   removed:{org:0,kind:'exemption',caseId:'C-1003',basis:'homeless',statement:false},
   forged:{org:'fake',kind:'activity',caseId:'C-1001',code:'EDU',hours:20},
@@ -300,15 +300,13 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'),function
 function loadQueue(){
   staff('GET','/v1/staff/queue').then(function(r){
     var items=(r.body&&r.body.items)||[],tb=$('#queue');
-    if(!items.length){tb.innerHTML='<tr><td colspan="8"><div class="empty">No reports yet. Send one from the partner tab or from a terminal.</div></td></tr>';return;}
+    if(!items.length){tb.innerHTML='<tr><td colspan="7"><div class="empty">No reports yet. Send one from the partner tab or from a terminal.</div></td></tr>';return;}
     tb.innerHTML=items.map(function(a){
       var st=a.status==='approved'?'pass':(a.status==='returned'?'fail':'flag');
-      var bc=a.riskScore<30?'pass':(a.riskScore<60?'flag':'fail');
       var basis=a.kind==='exemption'?(CRED.exemptionBases.filter(function(e){return e.id===a.report.exemptionBasis;})[0]||{}).label:'';
       var what=a.kind==='activity'?(a.report.hoursCertified+' hrs, '+a.report.activityTypeCode):('Exemption: '+basis);
-      var why=(a.riskReasons||[]).length?'<div class="detail" style="font-size:13px">'+esc(a.riskReasons.join('; '))+'</div>':'';
-      return '<tr><td class="mono">'+esc(a.id)+'</td><td>'+esc(a.organization)+'</td><td>'+esc(what)+why+'</td><td>'+esc(a.clientCaseId)+'</td><td class="num">'+a.riskScore+'</td>'
-        +'<td><span class="badge '+bc+'">'+esc(a.reviewBand)+'</span></td><td><span class="badge '+st+'">'+esc(a.status)+'</span></td><td>'
+      return '<tr><td class="mono">'+esc(a.id)+'</td><td>'+esc(a.organization)+'</td><td>'+esc(what)+'</td><td>'+esc(a.clientCaseId)+'</td><td class="mono">'+esc(new Date(a.receivedAt).toLocaleString())+'</td>'
+        +'<td><span class="badge '+st+'">'+esc(a.status)+'</span></td><td>'
         +(a.status==='pending'?'<div class="rowline"><button class="btn small" data-act="approve" data-id="'+esc(a.id)+'">Approve</button><button class="btn ghost small" data-act="return" data-id="'+esc(a.id)+'">Return</button></div>':'')+'</td></tr>';}).join('');
   });
 }
@@ -337,7 +335,8 @@ $('#l-case').addEventListener('change',loadLedger);
 
 function loadAudit(){
   staff('GET','/v1/staff/audit').then(function(r){
-    var e=(r.body&&r.body.entries)||[];
+    var e=(r.body&&r.body.entries)||[],c=(r.body&&r.body.check)||null;
+    if(c){$('#audit-check').textContent=c.changedEntryIds.length?('Changed entries found: '+c.changedEntryIds.join(', ')):('All '+c.entriesChecked+' entries match their hashes.'+(c.checkpoint?(' The latest signed checkpoint covers '+c.checkpoint.treeSize+' entries and '+(c.checkpointMatches?'matches.':'does not match.')):' No signed checkpoint yet.'));}
     $('#audit').innerHTML=e.length?e.map(function(x){return '<tr><td class="mono">'+esc(new Date(x.at).toLocaleString())+'</td><td>'+esc(x.actor)+'</td><td class="mono">'+esc(x.action)+'</td><td class="mono">'+esc(JSON.stringify(x.detail))+'</td></tr>';}).join('')
       :'<tr><td colspan="4"><div class="empty">No entries yet.</div></td></tr>';
   });

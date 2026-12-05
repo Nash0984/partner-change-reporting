@@ -1,11 +1,15 @@
 // Vercel function: adapts the platform request to lib/routes.js and connects to Neon Postgres.
 import { neon } from '@neondatabase/serverless';
 import { handle } from '../lib/routes.js';
+import { ensureSchema } from '../lib/store.js';
 
 const sql = neon(process.env.DATABASE_URL);
 const q = (text, params = []) => sql.query(text, params);
 // Non-interactive transaction over HTTP: every statement commits together or none do.
 q.tx = (statements) => sql.transaction(statements.map(([text, params]) => sql.query(text, params)));
+
+// Create or update tables once per cold start, before the first request is handled.
+let schemaReady = null;
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -23,6 +27,8 @@ function routePath(req) {
 }
 
 export default async function handler(req, res) {
+  schemaReady ??= ensureSchema(q).catch((err) => { schemaReady = null; throw err; });
+  await schemaReady;
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
   const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -30,10 +36,11 @@ export default async function handler(req, res) {
   const out = await handle(
     { method: req.method, path: routePath(req), headers: req.headers, body, ip: String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown' },
     q,
-    { STAFF_TOKEN: process.env.STAFF_TOKEN, PUBLIC_ORIGIN: origin },
+    { STAFF_TOKEN: process.env.STAFF_TOKEN, AUDIT_CHECKPOINT_SIGNING_KEY: process.env.AUDIT_CHECKPOINT_SIGNING_KEY, PUBLIC_ORIGIN: origin },
   );
   for (const [k, v] of Object.entries(CORS)) res.setHeader(k, v);
   res.setHeader('Cache-Control', 'no-store');
+  if (out.text !== undefined) return res.status(out.status).setHeader('Content-Type', 'text/plain; charset=utf-8').send(out.text);
   if (out.body === null) return res.status(out.status).end();
   res.status(out.status).json(out.body);
 }

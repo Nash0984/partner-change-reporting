@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../lib/routes.js';
 import { resetDemo, DEMO_PARTNERS, UNREGISTERED_DEMO_KEY } from '../lib/store.js';
-import { scoreSignals, ledgerResult, expectedChange } from '../lib/rules.js';
+import { ledgerResult, expectedChange } from '../lib/rules.js';
 
 const env = { STAFF_TOKEN: 'test-staff-token', PUBLIC_ORIGIN: 'http://test' };
 const key = (name) => DEMO_PARTNERS.find((p) => p.name.startsWith(name)).key;
@@ -22,12 +22,6 @@ before(async () => {
   await resetDemo(q);
 });
 
-test('risk weights match the source service', () => {
-  assert.equal(scoreSignals({ recentHour: 0, hours: 40, tracked: true, orgsOnCase30d: 0 }).score, 0);
-  assert.equal(scoreSignals({ recentHour: 11, hours: 81, tracked: true, orgsOnCase30d: 0 }).score, 25);
-  assert.equal(scoreSignals({ recentHour: 21, hours: 161, tracked: false, orgsOnCase30d: 4 }).score, 90);
-});
-
 test('ledger flags each kind of unexplained change', () => {
   assert.equal(expectedChange({ change_kind: 'income', income_delta: 300 }), -72);
   assert.equal(ledgerResult({ change_kind: 'income', income_delta: 300, recorded_change: -72, documented: true }), 'balanced');
@@ -36,10 +30,11 @@ test('ledger flags each kind of unexplained change', () => {
   assert.equal(ledgerResult({ change_kind: 'status', recorded_change: 0, documented: false }), 'undocumented');
 });
 
-test('clean activity report is accepted with score 0', async () => {
+test('a clean activity report is accepted with no risk score', async () => {
   const r = await call('POST', '/v1/activity-certifications', activity(), asPartner('Eastside'));
   assert.equal(r.status, 201);
-  assert.equal(r.body.riskScore, 0);
+  assert.equal(r.body.status, 'pending_review');
+  for (const field of ['riskScore', 'reviewBand', 'riskReasons']) assert.equal(r.body[field], undefined, field);
 });
 
 test('bearer token form of the key is accepted', async () => {
@@ -47,16 +42,10 @@ test('bearer token form of the key is accepted', async () => {
   assert.equal(r.status, 201);
 });
 
-test('risky report scores 70 from live signals', async () => {
-  const r = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-1002', activityTypeCode: 'JSS', hoursCertified: 170 }), asPartner('Lakeshore'));
-  assert.equal(r.status, 201);
-  assert.equal(r.body.riskScore, 70);
-  assert.equal(r.body.reviewBand, 'Supervisor hold');
-});
-
-test('untracked case adds 20 points', async () => {
+test('an untracked case is accepted and flagged for staff', async () => {
   const r = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-9999' }), asPartner('Eastside'));
-  assert.equal(r.body.riskScore, 20);
+  assert.equal(r.status, 201);
+  assert.equal(r.body.checks.find((c) => c.check === 'Case lookup').result, 'flag');
 });
 
 test('bad input is rejected with 422', async () => {
@@ -88,8 +77,7 @@ test('exemption rules follow the amended statute', async () => {
 test('staff review: approval writes the ledger, a second decision is refused', async () => {
   assert.equal((await call('GET', '/v1/staff/queue')).status, 401);
   const queue = await call('GET', '/v1/staff/queue', null, asStaff);
-  const scores = queue.body.items.map((i) => i.riskScore);
-  assert.deepEqual(scores, [...scores].sort((a, b) => b - a));
+  assert.ok(queue.body.items.every((i) => i.riskScore === undefined));
   const item = queue.body.items.find((i) => i.clientCaseId === 'C-1001' && i.kind === 'activity');
   assert.equal((await call('POST', `/v1/staff/submissions/${item.id}/decision`, { decision: 'approve' }, asStaff)).status, 200);
   assert.equal((await call('POST', `/v1/staff/submissions/${item.id}/decision`, { decision: 'approve' }, asStaff)).status, 409);
@@ -204,9 +192,21 @@ test('Medicaid exclusions use 42 CFR 435.554(c) bases; SNAP-only and removed bas
   assert.ok(badProgram.body.details.some((d) => d.startsWith('program must be')));
 });
 
-test('spec, unknown route and reset', async () => {
+test('a case with a noncompliance notice goes to the top of the queue, oldest first after it', async () => {
+  const older = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-1003', hoursCertified: 7 }), asPartner('Eastside'));
+  const urgent = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-1002', hoursCertified: 8 }), asPartner('Eastside'));
+  const pending = (await call('GET', '/v1/staff/queue', null, asStaff)).body.items.filter((i) => i.status === 'pending');
+  assert.equal(pending[0].id, urgent.body.id);
+  const rest = pending.slice(1).map((i) => Date.parse(i.receivedAt));
+  assert.deepEqual(rest, [...rest].sort((a, b) => a - b));
+  assert.ok(pending.some((i) => i.id === older.body.id));
+});
+
+test('spec, unknown route and reset; the reset keeps the audit log', async () => {
   assert.equal((await call('GET', '/openapi.json')).body.openapi, '3.1.0');
   assert.equal((await call('GET', '/v1/nope')).status, 404);
+  const before = (await q('select count(*)::int as n from audit_log'))[0].n;
   assert.equal((await call('POST', '/v1/staff/reset', null, asStaff)).status, 200);
   assert.equal((await call('GET', '/v1/staff/queue', null, asStaff)).body.items.length, 0);
+  assert.equal((await q('select count(*)::int as n from audit_log'))[0].n, before + 1);
 });
