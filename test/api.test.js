@@ -9,7 +9,7 @@ import { setBreachRangeLookup } from '../lib/staff-accounts.js';
 setBreachRangeLookup(async () => '');
 import { resetDemo, DEMO_PARTNERS, UNREGISTERED_DEMO_SEED } from '../lib/store.js';
 import { privateKeyFromSeed } from '../lib/partner-signatures.js';
-import { signerFor, partnerCall } from './partner-request.js';
+import { signerFor, partnerCall, grantConsent } from './partner-request.js';
 import { ledgerResult, expectedChange } from '../lib/rules.js';
 
 const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'http://test' };
@@ -29,6 +29,7 @@ before(async () => {
   q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   await resetDemo(q);
+  for (const caseId of ['C-9999', 'C-5000', 'C-6000']) await grantConsent(q, caseId);
   // The first administrator, with access to both programs, signs in through the owner setup.
   const setup = await call('POST', '/v1/staff/owner-setup',
     { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' });

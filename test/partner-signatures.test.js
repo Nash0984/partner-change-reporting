@@ -9,7 +9,7 @@ import { setBreachRangeLookup } from '../lib/staff-accounts.js';
 import {
   signatureBase, parseSignatureFields, signRequest, signRecord, verifyRecord, contentDigest, MAX_ACTIVE_PARTNER_KEYS,
 } from '../lib/partner-signatures.js';
-import { signerFor, partnerCall } from './partner-request.js';
+import { signerFor, partnerCall, grantConsent } from './partner-request.js';
 
 setBreachRangeLookup(async () => '');
 const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'https://reports.example.gov' };
@@ -124,6 +124,7 @@ test('admins add partners and up to 5 keys, revoke keys, and a revoked key stops
   const added = await staffCall('POST', '/v1/staff/partners', { name: 'Southside Tutoring', dataSharingAgreement: true, publicKeyPem: pem });
   assert.equal(added.status, 201);
   const partnerId = added.body.partner.id;
+  await grantConsent(q, 'C-1001', ['Southside Tutoring']);
   const signer = signerFor(privateKey);
   assert.equal((await partnerCall(q, env, signer, 'POST', '/v1/activity-certifications', report())).status, 201);
 

@@ -17,3 +17,12 @@ export function partnerCall(q, env, signer, method, path, record = null, ip = '1
   const headers = signRequest({ method, targetUri: env.PUBLIC_ORIGIN + path, body: rawBody, privateKey: signer.privateKey, keyid: signer.keyid });
   return handle({ method, path, body: payload, rawBody, headers, ip }, q, env);
 }
+
+// The person on a case says yes to partners, as they would through /v1/person/consents. Partners are
+// given by name, or all partners with an agreement when none are given.
+export async function grantConsent(q, caseId, partnerNames = null) {
+  await q(`insert into partner_consents (case_id, partner_id, purpose, starts_on, ends_on, granted_by)
+           select $1, id, 'test', current_date, current_date + 365, 'test' from partners
+           where ($2::text[] is null and dsa_active) or name = any($2::text[])
+           on conflict do nothing`, [caseId, partnerNames]);
+}

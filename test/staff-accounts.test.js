@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../lib/routes.js';
 import { resetDemo, DEMO_PARTNERS } from '../lib/store.js';
-import { signerFor, partnerCall } from './partner-request.js';
+import { signerFor, partnerCall, grantConsent } from './partner-request.js';
 import crypto from 'node:crypto';
 import { passwordProblems, hashPassword, checkPassword, isBreached, setBreachRangeLookup, MAXIMUM_FAILED_SIGN_INS } from '../lib/staff-accounts.js';
 
@@ -46,6 +46,7 @@ before(async () => {
   q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   await resetDemo(q);
+  await grantConsent(q, 'C-7000');
 });
 
 test('password rules follow NIST SP 800-63B-4: length and context, no composition rules', () => {

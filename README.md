@@ -9,7 +9,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 ## What it does
 
 - A community organization sends certified employment and training hours (`POST /v1/activity-certifications`) or a time-limit exemption claim (`POST /v1/exemption-claims`), signed with its own Ed25519 key. See Signed reports below.
-- The server runs each check in order and returns every result: request signature, rate limit (100 requests per partner in any 60 seconds; unsigned or failed requests count per address), active data sharing agreement, record signature, request shape, activity code or exemption basis, provider statement, case lookup.
+- The server runs each check in order and returns every result: request signature, rate limit (100 requests per partner in any 60 seconds; unsigned or failed requests count per address), active data sharing agreement, record signature, person consent, request shape, activity code or exemption basis, provider statement, case lookup.
 - Accepted reports wait in a staff queue. Reports on a case with a Medicaid noncompliance notice come first, nearest response deadline first: receipt counts as 5 days after the notice date, and the person has 30 days from receipt (42 CFR 435.558(a)(2), (c)(4)). The rest go oldest first. No score orders the queue. Staff approve or return each one. Approval writes a case ledger row and an audit log entry.
 - The case ledger checks every benefit change against a documented cause and flags changes with no cause, changes never applied, and undocumented inputs.
 - Activity codes: six E&T components from 7 CFR 273.7(e)(2), each cited to its paragraph, plus community service as unpaid work (7 CFR 273.24(a)(2)(iii)). Job search of 40 hours or more is flagged, because it counts toward the time limit only when under half the hours (7 CFR 273.24(a)(3)(iii)).
@@ -23,6 +23,15 @@ The starting organizations, cases and keys are sample records for trying the sys
 - The report itself travels as `{ "record": {...}, "signature": "..." }`: Ed25519 over the RFC 8785 JSON Canonicalization Scheme form of `record`, made with the same key (`canonicalize` 5.1.0, Apache-2.0, the implementation RFC 8785 lists). The record is stored exactly as signed, with its signature and key, so anyone with the partner's public key can check it later.
 - A record may hold only the fields the agency asks for. Any other field is refused, so a report cannot carry a diagnosis or case notes.
 - The Use the API tab has a Node 22 script that sends a signed report. The page's own partner form signs in the browser with Web Crypto.
+
+## The person's consent
+
+- A partner may send or read reports on a case only while the person on it has said yes to that partner, and the yes is in effect today. Otherwise the partner gets 403 `CONSENT_REQUIRED`.
+- No federal rule sets a consent form for partners. The design meets the three nearest: 42 CFR 431.306(d) (permission before the agency answers an outside source), 42 CFR 435.945(f) (notice before the agency obtains information from another source) and 7 CFR 273.2(f)(4) (disclose only what is needed; never reveal that the household gets SNAP).
+- Each consent records the HL7 FHIR R5 Consent elements: the case (subject), the partner (grantee), the agency (controller), start and end dates, permit and purpose. It ends within 365 days, which the database also enforces. The person can stop it at any time. A newer yes to the same partner replaces the older one.
+- Sign-in follows jawn_the_younger `src/auth/personAuth.js`. A staff member checks who the person is, in an office or on a call, and issues a one-time code with `POST /v1/staff/people/{caseId}/access-code`. The code is 12 characters with no look-alike letters, works once for 24 hours, and is stored as SHA-256. The person signs in at `/v1/person/sign-in` and gets the HttpOnly `person_session` cookie, which ends after 15 minutes idle or 60 minutes. Five wrong codes lock the case for 15 minutes.
+- Before saying yes, the person reads a notice: what the partner may send, that the agency checks its own records first, that the partner is not told which benefits they get, how long the yes lasts and how to stop it, and that saying no does not change their benefits.
+- The three starting cases have a yes to every partner with an agreement, so the page's partner form works on them.
 
 ## Staff accounts
 
@@ -49,6 +58,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `lib/rules.js`: program rules, validation, ledger math. No database.
 - `lib/store.js`: tables, and the starting partners, cases and ledger rows.
 - `lib/partner-signatures.js`: partner keys, RFC 9421 request signatures, RFC 8785 record signatures and the partner admin routes.
+- `lib/person-consent.js`: the person's consent, one-time codes and person sign-in.
 - `lib/staff-accounts.js`: staff accounts, passwords, sessions and program access.
 - `lib/audit-log.js`: audit entries, refused-change triggers, RFC 9162 tree roots and signed checkpoints.
 - `lib/openapi.js`: the OpenAPI 3.1 spec served at `/openapi.json`.
@@ -57,6 +67,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `test/audit-log.test.js`: tests of entry hashes, refused changes, tree roots and signed checkpoints.
 - `test/partner-signatures.test.js`: the RFC 9421 test vector, signed requests, replays, tampering and key management.
 - `test/partner-request.js`: test helper that signs a request as a partner would.
+- `test/person-consent.test.js`: tests of codes, person sign-in, consent and the partner consent check.
 - `test/staff-accounts.test.js`: tests of owner setup, sign-in, password rules, lockout, session limits, roles and program access.
 - `test/rules.test.js`: tests of the program rule lists and the spec, with no database.
 
