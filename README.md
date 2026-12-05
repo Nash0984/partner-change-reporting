@@ -53,6 +53,14 @@ The starting organizations, cases and keys are sample records for trying the sys
 - Sign-in sets the `staff_session` cookie: a 256-bit random token, HttpOnly, Secure, SameSite=Strict, stored only as its SHA-256. A session ends after 1 hour idle or 24 hours. Each sign-in gets a new token. Turning an account off or changing a password ends its sessions (OWASP ASVS 5.0 7.2.3, 7.2.4, 7.4.2).
 - The shared staff token and the reset route are gone. Audit entries name the real staff member.
 
+## Screens
+
+- Two ways in for partners, after the Gravity Project SDOH Clinical Care IG 2.0.0 exchange patterns: the signed API for partners with their own systems ("Direct"), and the page's partner form for small partners ("Direct Light"). The form signs in the browser with Web Crypto, picks SNAP or Medicaid, switches its activity and exemption lists to the program, and asks for `confirmingContact` on Medicaid community service.
+- Staff tabs: review queue with a program picker, case ledger, monthly results with agency records and the case record download, consent codes, and, for admins only, the audit log, partners and keys, and staff accounts. Staff sign in with their own accounts; no shared token is on the page.
+- `consent.html` is the person's page. They sign in with their case number and the code a staff member gave them, read the notice, see each yes with its end date, say yes to an organization for 3 months, 6 months or 1 year, and stop any yes. It builds every element with text only, never HTML from the server.
+- Both pages target WCAG 2.1 Level AA. A State agency must meet it from April 26, 2027 under the ADA Title II rule (28 CFR 35.200(b)) and from May 11, 2027 under the HHS Section 504 rule (45 CFR 84.84(b)). It also covers the WCAG 2.0 Level AA that Section 508 adopts (36 CFR 1194, Appendix A, E205.4) and that 42 CFR 433.112(b)(12) points Medicaid systems to. What is built: labelled fields, the WAI-ARIA Authoring Practices tabs pattern (arrow keys, Home, End), status messages in live regions (WCAG 4.1.3), text and badges at 4.5:1 contrast or more and field borders at 3:1 or more (WCAG 1.4.3, 1.4.11).
+- Both pages are served with `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` (OWASP Secure Headers Project), so no other site can frame the consent page's buttons.
+
 ## Audit log
 
 - Every report, decision, sign-in, account change and refused key or session is written to the audit log in the same database transaction as the change. Entries hold who, what, when (UTC) and the client address, never a key, password or code (OWASP ASVS 5.0 16.2).
@@ -77,6 +85,7 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `lib/audit-log.js`: audit entries, refused-change triggers, RFC 9162 tree roots and signed checkpoints.
 - `lib/openapi.js`: the OpenAPI 3.1 spec served at `/openapi.json`.
 - `index.html`: the staff console and partner form. It calls the same API.
+- `consent.html`: the person's page to give or stop consent.
 - `test/api.test.js`: tests of the API against an in-memory Postgres (PGlite 0.5.10).
 - `test/audit-log.test.js`: tests of entry hashes, refused changes, tree roots and signed checkpoints.
 - `test/partner-signatures.test.js`: the RFC 9421 test vector, signed requests, replays, tampering and key management.

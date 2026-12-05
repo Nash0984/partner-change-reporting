@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Who can send your information</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#EDF1EF; --surface:#FFFFFF; --ink:#14201D; --ink-2:#4A5B56; --line:#C8D3CF;
+  --accent:#0E6A62; --accent-ink:#FFFFFF;
+  --good:#17703A; --bad:#B3261E; --good-bg:#DCEFE2; --bad-bg:#F6D9D6; --muted-bg:#E3EAE7;
+  --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0D1513; --surface:#15201D; --ink:#E3ECE8; --ink-2:#9BAFA8; --line:#2B3C37;
+  --accent:#4DC2B3; --accent-ink:#06211D;
+  --good:#5CC27C; --bad:#F2887F; --good-bg:#17301F; --bad-bg:#3E1B18; --muted-bg:#1D2B27; color-scheme:dark;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--sans);padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:16px;top:8px;background:var(--surface);padding:8px 12px;border:2px solid var(--accent);z-index:1}
+.wrap{max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:28px;line-height:1.2;margin:0;font-weight:650}
+h2{font-size:20px;margin:0 0 10px;font-weight:650}
+p{margin:0 0 10px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
+label{font-weight:600}
+.hint{color:var(--ink-2);font-size:15px}
+input,select{font:17px var(--sans);padding:10px 12px;border:1px solid var(--ink-2);border-radius:6px;background:var(--bg);color:var(--ink);max-width:100%}
+.btn{font:600 16px var(--sans);padding:10px 16px;border-radius:6px;border:2px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn:disabled{opacity:.6;cursor:wait}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+a{color:var(--accent)}
+ul.notice{margin:0;padding-left:22px}
+ul.notice li{margin-bottom:6px}
+ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+ul.list li{border:1px solid var(--line);border-radius:6px;padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+.badge{font-weight:600;font-size:14px;padding:2px 8px;border-radius:4px;margin-left:6px}
+.on{background:var(--good-bg);color:var(--good)} .off{background:var(--muted-bg);color:var(--ink-2)}
+.message{border-left:4px solid var(--accent);padding:10px 12px;background:var(--bg);border-radius:4px;margin-top:10px}
+.message.error{border-left-color:var(--bad);background:var(--bad-bg)}
+.small{font-size:15px;color:var(--ink-2)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the main content</a>
+<div class="wrap">
+  <header>
+    <h1>Who can send your information</h1>
+    <button type="button" class="btn ghost" id="sign-out" hidden>Sign out</button>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <p class="small">This page shows only the choices for your case. It signs you out after 15 minutes without a click. On a shared device, sign out when you finish.</p>
+</div>
+<script>
+(function(){
+'use strict';
+var main=document.getElementById('main'), signOut=document.getElementById('sign-out');
+var LENGTHS=[['3','3 months'],['6','6 months'],['12','1 year']];
+
+// Builds elements with text only, never HTML, so nothing the server returns can run as markup.
+function h(tag,attrs){
+  var el=document.createElement(tag);
+  Object.keys(attrs||{}).forEach(function(k){
+    var v=attrs[k];
+    if(v===false||v==null)return;
+    if(k==='text')el.textContent=v;
+    else if(k.slice(0,2)==='on')el.addEventListener(k.slice(2),v);
+    else el.setAttribute(k,v===true?'':v);
+  });
+  for(var i=2;i<arguments.length;i++){
+    var c=arguments[i];
+    (Array.isArray(c)?c:[c]).forEach(function(x){if(x!=null&&x!==false)el.appendChild(typeof x==='string'?document.createTextNode(x):x);});
+  }
+  return el;
+}
+function call(method,path,body){
+  return fetch(path,{method:method,credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined})
+    .then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {status:r.status,body:j};});});
+}
+function message(kind,text){return h('div',{class:'message'+(kind==='error'?' error':''),role:kind==='error'?'alert':'status'},text);}
+function show(nodes,focus){
+  main.replaceChildren.apply(main,nodes);
+  if(focus)main.focus();
+}
+// Dates are calendar days in UTC, the same day the agency's database uses.
+function today(){return new Date().toISOString().slice(0,10);}
+function plus(months){
+  var d=new Date(today()+'T00:00:00Z');
+  if(months==='12'){d.setUTCDate(d.getUTCDate()+365);return d.toISOString().slice(0,10);}
+  var day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+Number(months));
+  var last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();
+  d.setUTCDate(Math.min(day,last));
+  return d.toISOString().slice(0,10);
+}
+function longDate(iso){return new Date(String(iso).slice(0,10)+'T00:00:00Z').toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'});}
+
+function signInView(note){
+  signOut.hidden=true;
+  var out=h('div',{'aria-live':'polite'});
+  var caseId=h('input',{id:'case-id',type:'text',autocomplete:'off',spellcheck:'false',required:true,'aria-describedby':'case-hint'});
+  var code=h('input',{id:'code',type:'text',autocomplete:'one-time-code',autocapitalize:'characters',spellcheck:'false',required:true,'aria-describedby':'code-hint'});
+  var btn=h('button',{class:'btn',type:'submit',text:'Continue'});
+  var form=h('form',{novalidate:true},
+    h('div',{class:'field'},h('label',{for:'case-id',text:'Your case number'}),h('span',{class:'hint',id:'case-hint',text:'It is on your notice from the agency, such as C-1001.'}),caseId),
+    h('div',{class:'field'},h('label',{for:'code',text:'Your code'}),h('span',{class:'hint',id:'code-hint',text:'A staff member gives you this code after checking who you are. It looks like ABCD-EFGH-JKMN, works once, and ends after 24 hours.'}),code),
+    btn,out);
+  form.addEventListener('submit',function(ev){
+    ev.preventDefault();
+    if(!caseId.value.trim()||!code.value.trim()){out.replaceChildren(message('error','Enter your case number and your code.'));(caseId.value.trim()?code:caseId).focus();return;}
+    btn.disabled=true;
+    call('POST','/v1/person/sign-in',{caseId:caseId.value.trim(),code:code.value}).then(function(r){
+      code.value='';btn.disabled=false;
+      if(r.status!==200){out.replaceChildren(message('error',(r.body&&r.body.error)||'Sign-in did not work. Try again.'));code.focus();return;}
+      consentsView(null,true);
+    },function(){btn.disabled=false;out.replaceChildren(message('error','The agency did not answer. Check your connection and try again.'));});
+  });
+  show([
+    h('div',{class:'panel'},
+      h('h2',{text:'Sign in'}),
+      h('p',{text:'Organizations such as employers, training programs and community groups can send the agency your work hours or the reason you are exempt, but only if you say yes here.'}),
+      note?message('status',note):null,
+      form)
+  ],!!note);
+}
+
+function consentRow(c,refresh){
+  var ended=c.status==='active'&&c.endsOn<today();
+  var live=c.status==='active'&&!ended;
+  var state=live?['on','Sharing']:['off',ended?'Ended':'Stopped'];
+  var when=live?'Until '+longDate(c.endsOn)+'.':ended?'Ended '+longDate(c.endsOn)+'.':'Stopped '+longDate(c.stoppedAt)+'.';
+  var out=h('div',{'aria-live':'polite'});
+  var row=h('li',{},
+    h('div',{},h('strong',{text:c.partner}),h('span',{class:'badge '+state[0],text:state[1]}),h('div',{class:'small',text:'Since '+longDate(c.startsOn)+'. '+when})),
+    live?h('button',{type:'button',class:'btn ghost','aria-label':'Stop sharing with '+c.partner,text:'Stop sharing',onclick:function(ev){
+      var b=ev.currentTarget;b.disabled=true;
+      call('POST','/v1/person/consents/revoke',{partnerId:c.partnerId}).then(function(r){
+        if(r.status===401)return signInView('You were signed out. Sign in again with a new code from the agency.');
+        if(r.status!==200){b.disabled=false;out.replaceChildren(message('error',(r.body&&r.body.error)||'That did not save. Try again.'));return;}
+        refresh('You stopped sharing with '+c.partner+'.');
+      });}}):null,
+    out);
+  return row;
+}
+
+function shareForm(view,refresh){
+  var activeIds=view.consents.filter(function(c){return c.status==='active'&&c.endsOn>=today();}).map(function(c){return c.partnerId;});
+  var choices=view.partners.filter(function(p){return activeIds.indexOf(p.id)<0;});
+  if(!choices.length)return h('p',{text:'You are sharing with every organization that can take part.'});
+  var out=h('div',{'aria-live':'polite'});
+  var partner=h('select',{id:'partner'},choices.map(function(p){return h('option',{value:String(p.id),text:p.name});}));
+  var length=h('select',{id:'length','aria-describedby':'length-hint'},LENGTHS.map(function(l){return h('option',{value:l[0],selected:l[0]==='6',text:l[1]});}));
+  var btn=h('button',{class:'btn',type:'submit',text:'Yes, they may send my information'});
+  var form=h('form',{},
+    h('div',{class:'field'},h('label',{for:'partner',text:'Organization'}),partner),
+    h('div',{class:'field'},h('label',{for:'length',text:'For how long'}),h('span',{class:'hint',id:'length-hint',text:'You can stop sooner at any time.'}),length),
+    btn,out);
+  form.addEventListener('submit',function(ev){
+    ev.preventDefault();btn.disabled=true;
+    var name=partner.options[partner.selectedIndex].textContent;
+    call('POST','/v1/person/consents',{partnerId:Number(partner.value),endsOn:plus(length.value)}).then(function(r){
+      btn.disabled=false;
+      if(r.status===401)return signInView('You were signed out. Sign in again with a new code from the agency.');
+      if(r.status!==201){out.replaceChildren(message('error',(r.body&&r.body.error)||'That did not save. Try again.'));return;}
+      refresh(name+' may now send your information until '+longDate(r.body.endsOn)+'.');
+    },function(){btn.disabled=false;out.replaceChildren(message('error','The agency did not answer. Check your connection and try again.'));});
+  });
+  return form;
+}
+
+function consentsView(note,focus){
+  return call('GET','/v1/person/consents').then(function(r){
+    if(r.status===401)return signInView();
+    if(r.status!==200){show([message('error',(r.body&&r.body.error)||'Your choices could not be loaded. Try again.')]);return;}
+    signOut.hidden=false;
+    var v=r.body;
+    var refresh=function(n){consentsView(n,true);};
+    show([
+      note?message('status',note):null,
+      h('div',{class:'panel'},
+        h('h2',{text:'Before you say yes'}),
+        h('ul',{class:'notice'},(v.notice||[]).map(function(t){return h('li',{text:t});}))),
+      h('div',{class:'panel'},
+        h('h2',{text:'Your choices for case '+v.caseId}),
+        v.consents.length?h('ul',{class:'list'},v.consents.map(function(c){return consentRow(c,refresh);}))
+          :h('p',{text:'You have not said yes to any organization.'})),
+      h('div',{class:'panel'},
+        h('h2',{text:'Say yes to an organization'}),
+        shareForm(v,refresh))
+    ],focus);
+  },function(){show([message('error','The agency did not answer. Check your connection and reload the page.')]);});
+}
+
+signOut.addEventListener('click',function(){
+  call('POST','/v1/person/sign-out').then(function(r){
+    if(r.status!==200&&r.status!==401){show([message('error','Sign-out was not confirmed. Try again before you hand this device to someone else.')]);return;}
+    signInView('You are signed out.');
+  },function(){show([message('error','Sign-out was not confirmed. Try again before you hand this device to someone else.')]);});
+});
+
+call('GET','/v1/person/session').then(function(r){if(r.status===200)consentsView();else signInView();},function(){signInView();});
+})();
+</script>
+</body>
+</html>
