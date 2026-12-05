@@ -4,17 +4,45 @@ A working API and staff console for community organizations that report changes 
 
 Live: https://partner-change-reporting.vercel.app · Spec: https://partner-change-reporting.vercel.app/openapi.json
 
-The starting organizations, cases and keys are sample records for trying the system. Their keys are shown on the page. Staff sign in with their own accounts.
+The starting organizations, cases and keys are sample records for trying the system. The sample partners' private key seeds are shown on the page so anyone can sign as them. Staff sign in with their own accounts.
 
 ## What it does
 
-- A community organization sends certified employment and training hours (`POST /v1/activity-certifications`) or a time-limit exemption claim for an able-bodied adult without dependents (`POST /v1/exemption-claims`) with its own key in the `X-Partner-API-Key` header.
-- The server runs each check in order and returns every result: rate limit (100 requests per key in any 60 seconds), key match by prefix and SHA-256 hash, active data sharing agreement, request shape, activity code or exemption basis, provider statement, case lookup.
+- A community organization sends certified employment and training hours (`POST /v1/activity-certifications`) or a time-limit exemption claim (`POST /v1/exemption-claims`), signed with its own Ed25519 key. See Signed reports below.
+- The server runs each check in order and returns every result: request signature, rate limit (100 requests per partner in any 60 seconds; unsigned or failed requests count per address), active data sharing agreement, record signature, person consent, request shape, activity code or exemption basis, provider statement, case lookup.
 - Accepted reports wait in a staff queue. Reports on a case with a Medicaid noncompliance notice come first, nearest response deadline first: receipt counts as 5 days after the notice date, and the person has 30 days from receipt (42 CFR 435.558(a)(2), (c)(4)). The rest go oldest first. No score orders the queue. Staff approve or return each one. Approval writes a case ledger row and an audit log entry.
 - The case ledger checks every benefit change against a documented cause and flags changes with no cause, changes never applied, and undocumented inputs.
 - Activity codes: six E&T components from 7 CFR 273.7(e)(2), each cited to its paragraph, plus community service as unpaid work (7 CFR 273.24(a)(2)(iii)). Job search of 40 hours or more is flagged, because it counts toward the time limit only when under half the hours (7 CFR 273.24(a)(3)(iii)).
 - Medicaid community engagement: a report with `"program": "medicaid"` uses the activities in 42 CFR 435.552(a) (`work`, `community_service`, `work_program`, `educational_program`) or the bases in 42 CFR 435.552(a)(4) and 435.554(c) (`half_time_education`, `former_foster_youth`, `indian`, `parent_or_caretaker`, `veteran_total_disability`, `medically_frail`, `complying_with_tanf_work_requirements`, `treatment_program`, `pregnant_or_postpartum`). A report with no `program` is SNAP. Medicaid hours count apart from SNAP hours in the compliance response, and an approved Medicaid report writes an audit entry but no SNAP ledger row.
 - Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a). Claims for the removed homeless, veteran and former foster youth exceptions return 422 with the citation. 7 CFR 273.24(c) still lists them; the statute controls.
+
+## Signed reports
+
+- A partner is known only by its Ed25519 public keys (RFC 8032). Admins add partners and keys with `/v1/staff/partners`, `/v1/staff/partners/{partnerId}/keys` and `/v1/staff/partners/{partnerId}/keys/{keyId}/revoke`. A partner can hold 5 active keys, so a new one can be added before an old one is revoked. A revoked key is refused from the next request on and cannot be added back. A key's id is the hex SHA-256 of its SubjectPublicKeyInfo DER.
+- Each request is signed under RFC 9421 HTTP Message Signatures with `alg="ed25519"`. The signature covers `"@method"`, `"@target-uri"` and, when there is a body, `"content-digest"` (RFC 9530, sha-256 over the exact body bytes). It carries `created`, `expires` (at most 300 seconds later), `keyid` and a `nonce` of 16 to 128 characters. A nonce is kept until its signature expires, so a captured request cannot be sent again. The signature base code is tested against the published RFC 9421 appendix B.2.6 Ed25519 example.
+- The report itself travels as `{ "record": {...}, "signature": "..." }`: Ed25519 over the RFC 8785 JSON Canonicalization Scheme form of `record`, made with the same key (`canonicalize` 5.1.0, Apache-2.0, the implementation RFC 8785 lists). The record is stored exactly as signed, with its signature and key, so anyone with the partner's public key can check it later.
+- A record may hold only the fields the agency asks for. Any other field is refused, so a report cannot carry a diagnosis or case notes.
+- The Use the API tab has a Node 22 script that sends a signed report. The page's own partner form signs in the browser with Web Crypto.
+
+## Monthly results
+
+- `GET /v1/staff/cases/{caseId}/months` gives each month's result for each program the staff member reviews: `met`, `short`, `exempt` (SNAP time-limit exception), `excluded` (Medicaid specified excluded individual) or `unknown` (no rule applies, such as Medicaid months before January 2027 under 42 CFR 435.559(a)).
+- The agency's own data comes first, then approved partner records (42 CFR 435.557(b), (c)(1); 435.948; 7 CFR 273.24(l)). In order, a month is decided by: an agency exemption, Medicaid income of at least $580 a month ($7.25 times 80 hours, 42 CFR 435.552(a)(6)), the agency's own hours, an approved partner exemption, then agency and partner hours together. Every result lists the sources checked, in order, with the record ids each one found. Pending reports are counted but never used. SNAP job search (`JSS`) counts only when it makes up less than half the 80 hours; at 40 hours or more none of it counts, and the result says so (7 CFR 273.24(a)(3)(iii)).
+- Staff see results and records for their own programs. An agency record with no program counts for both programs, so only staff who review both may add one.
+- Agency records (`/v1/staff/cases/{caseId}/agency-records`) hold the agency's own hours, Medicaid income and exemptions, each with its source, such as State wage records.
+- `GET /v1/staff/cases/{caseId}/months/{month}/record` gives the case record for one month. It holds the results, the agency records, the partner records with their signatures and key fingerprints, the consents and the audit entries. The interim final rule (91 FR 33348) asks for records "that can be produced for audit". Each export is itself logged.
+- A partner report now covers one calendar month, because both programs count hours by month (7 CFR 273.24(a)(1)(i); 42 CFR 435.552(e)(2)). A Medicaid community service report names `confirmingContact`, who can confirm the hours (42 CFR 435.552(b)).
+- Reports saved before the one-month rule may span two months. Their hours count in the month they start.
+- Not built: checking a person's own statement against partner records for reasonable compatibility (42 CFR 435.952(b)). The service holds no statements from the person yet.
+
+## The person's consent
+
+- A partner may send or read reports on a case only while the person on it has said yes to that partner, and the yes is in effect today. Otherwise the partner gets 403 `CONSENT_REQUIRED`.
+- No federal rule sets a consent form for partners. The design meets the three nearest: 42 CFR 431.306(d) (permission before the agency answers an outside source), 42 CFR 435.945(f) (notice before the agency obtains information from another source) and 7 CFR 273.2(f)(4) (disclose only what is needed; never reveal that the household gets SNAP).
+- Each consent records the HL7 FHIR R5 Consent elements: the case (subject), the partner (grantee), the agency (controller), start and end dates, permit and purpose. It ends within 365 days, which the database also enforces. The person can stop it at any time. A newer yes to the same partner replaces the older one.
+- Sign-in follows jawn_the_younger `src/auth/personAuth.js`. A staff member checks who the person is, in an office or on a call, and issues a one-time code with `POST /v1/staff/people/{caseId}/access-code`. The code is 12 characters with no look-alike letters, works once for 24 hours, and is stored as SHA-256. The person signs in at `/v1/person/sign-in` and gets the HttpOnly `person_session` cookie, which ends after 15 minutes idle or 60 minutes. Five wrong codes lock the case for 15 minutes.
+- Before saying yes, the person reads a notice: what the partner may send, that the agency checks its own records first, that the partner is not told which benefits they get, how long the yes lasts and how to stop it, and that saying no does not change their benefits.
+- The three starting cases have a yes to every partner with an agreement, so the page's partner form works on them.
 
 ## Staff accounts
 
@@ -42,12 +70,19 @@ The starting organizations, cases and keys are sample records for trying the sys
 - `lib/routes.js`: request handling. The database is passed in, so tests run the same code.
 - `lib/rules.js`: program rules, validation, ledger math. No database.
 - `lib/store.js`: tables, and the starting partners, cases and ledger rows.
+- `lib/partner-signatures.js`: partner keys, RFC 9421 request signatures, RFC 8785 record signatures and the partner admin routes.
+- `lib/monthly-results.js`: monthly results for each program, agency records and the case record export.
+- `lib/person-consent.js`: the person's consent, one-time codes and person sign-in.
 - `lib/staff-accounts.js`: staff accounts, passwords, sessions and program access.
 - `lib/audit-log.js`: audit entries, refused-change triggers, RFC 9162 tree roots and signed checkpoints.
 - `lib/openapi.js`: the OpenAPI 3.1 spec served at `/openapi.json`.
 - `index.html`: the staff console and partner form. It calls the same API.
 - `test/api.test.js`: tests of the API against an in-memory Postgres (PGlite 0.5.10).
 - `test/audit-log.test.js`: tests of entry hashes, refused changes, tree roots and signed checkpoints.
+- `test/partner-signatures.test.js`: the RFC 9421 test vector, signed requests, replays, tampering and key management.
+- `test/partner-request.js`: test helper that signs a request as a partner would.
+- `test/monthly-results.test.js`: tests of the result rules, agency records and the case record export.
+- `test/person-consent.test.js`: tests of codes, person sign-in, consent and the partner consent check.
 - `test/staff-accounts.test.js`: tests of owner setup, sign-in, password rules, lockout, session limits, roles and program access.
 - `test/rules.test.js`: tests of the program rule lists and the spec, with no database.
 
@@ -73,4 +108,4 @@ Vercel project with these environment variables: `DATABASE_URL` (Neon connection
 
 ## Deploy on Render
 
-`render.yaml` defines one Node web service. Set `DATABASE_URL` (Neon connection string) and `STAFF_TOKEN` in the Render dashboard. The health check is `/openapi.json`.
+`render.yaml` defines one Node web service. In the Render dashboard, set `DATABASE_URL` (Neon connection string), and `OWNER_SETUP_CODE` and `AUDIT_CHECKPOINT_SIGNING_KEY` as described under Deploy. The service creates or updates its tables before the first request. The health check is `/openapi.json`.

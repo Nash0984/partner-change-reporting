@@ -10,5 +10,7 @@ services:
         value: "22"
       - key: DATABASE_URL
         sync: false
-      - key: STAFF_TOKEN
+      - key: OWNER_SETUP_CODE
+        sync: false
+      - key: AUDIT_CHECKPOINT_SIGNING_KEY
         sync: false

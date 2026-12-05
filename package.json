@@ -7,7 +7,8 @@
     "node": "22.x"
   },
   "dependencies": {
-    "@neondatabase/serverless": "1.2.0"
+    "@neondatabase/serverless": "1.2.0",
+    "canonicalize": "5.1.0"
   },
   "scripts": {
     "start": "node server.js",
