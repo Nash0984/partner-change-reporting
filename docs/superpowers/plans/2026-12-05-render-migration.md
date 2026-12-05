@@ -43,7 +43,7 @@
   - `POST /v1/activity-certifications` with the demo Eastside key and a valid body returns the same status and `accepted` result `handle` gives directly.
   - Malformed JSON body to the same route returns a 4xx, not a 500.
   - Every response has `cache-control: no-store`.
-  - Two `x-forwarded-for` values (`1.1.1.1, 2.2.2.2`) are rate limited as `1.1.1.1` (send 101 requests, the 101st returns 429).
+  - Requests with no partner key are rate limited per IP (`lib/routes.js:44`): send 101 to a `/v1` route with `x-forwarded-for: 1.1.1.1, 2.2.2.2`, then one with `1.1.1.1, 3.3.3.3`; the 101st and the next both return 429, proving only the first address counts.
   - `x-forwarded-proto: https` and `x-forwarded-host: example.test` makes the `/openapi.json` server URL start with `https://example.test`.
 - [ ] **Step 2: Run** `node --test test/server.test.js`. Expected: FAIL, `lib/server.js` missing.
 - [ ] **Step 3: Implement `createServer`** in `lib/server.js`. Read the body to a string, `JSON.parse` in try/catch to `null`, map the request to `handle`'s shape as `api/index.js` does (`/v1/*` and `/openapi.json` pass through as paths, no query rewrite needed), serve `indexHtml` for `GET /`, set the CORS and cache headers, end with `JSON.stringify(out.body)` or empty for `null`.
