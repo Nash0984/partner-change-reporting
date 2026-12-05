@@ -27,7 +27,9 @@ The starting organizations, cases and keys are sample records for trying the sys
 
 ## Layout
 
-- `api/index.js`: Vercel function. Connects to Neon Postgres with `@neondatabase/serverless` 1.2.0.
+- `server.js`: Render entry point. Connects to Neon Postgres and serves the API and console on `PORT`.
+- `lib/server.js`: the `node:http` listener, so tests run it against PGlite.
+- `api/index.js`: Vercel function, kept until Render is verified. Connects to Neon Postgres with `@neondatabase/serverless` 1.2.0.
 - `lib/routes.js`: request handling. The database is passed in, so tests run the same code.
 - `lib/rules.js`: program rules, validation, ledger math. No database.
 - `lib/store.js`: tables, and the starting partners, cases and ledger rows. `POST /v1/staff/reset` restores them.
@@ -58,3 +60,7 @@ Vercel project with these environment variables: `DATABASE_URL` (Neon connection
 - The staff token is shown on the page, so any visitor can approve reports or reset the reports and ledger. Staff accounts replace it in the next stage.
 - The agency's own feed of noncompliance notice dates is not connected yet. The starting case C-1002 carries one.
 - Ledger dollar figures use one illustrative rule: each $1 of earned income lowers the benefit by $0.24.
+
+## Deploy on Render
+
+`render.yaml` defines one Node web service. Set `DATABASE_URL` (Neon connection string) and `STAFF_TOKEN` in the Render dashboard. The health check is `/openapi.json`.

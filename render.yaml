@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: partner-change-reporting
+    runtime: node
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /openapi.json
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false
+      - key: STAFF_TOKEN
+        sync: false
