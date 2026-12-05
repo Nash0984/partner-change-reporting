@@ -95,4 +95,4 @@ Vercel project with these environment variables: `DATABASE_URL` (Neon connection
 
 ## Deploy on Render
 
-`render.yaml` defines one Node web service. Set `DATABASE_URL` (Neon connection string) and `STAFF_TOKEN` in the Render dashboard. The health check is `/openapi.json`.
+`render.yaml` defines one Node web service. In the Render dashboard, set `DATABASE_URL` (Neon connection string), and `OWNER_SETUP_CODE` and `AUDIT_CHECKPOINT_SIGNING_KEY` as described under Deploy. The service creates or updates its tables before the first request. The health check is `/openapi.json`.
