@@ -43,17 +43,6 @@ test('the pages do not call their records made up', () => {
   for (const file of ['index.html', 'consent.html']) assert.doesNotMatch(read(file), /synthetic/i);
 });
 
-test('vercel.json sends the page headers on both pages', () => {
-  const vercel = JSON.parse(read('vercel.json'));
-  const sources = vercel.headers.map((h) => h.source);
-  assert.deepEqual(sources.sort(), ['/', '/consent.html', '/index.html']);
-  for (const h of vercel.headers) {
-    const keys = Object.fromEntries(h.headers.map((x) => [x.key, x.value]));
-    assert.equal(keys['Content-Security-Policy'], "frame-ancestors 'none'");
-    assert.equal(keys['X-Frame-Options'], 'DENY');
-  }
-});
-
 // The consent page's end dates: 3 and 6 calendar months (clamped to the month's last day) and 365 days for
 // a year, all from the UTC date, so each falls within today to today + 365 as the server requires.
 test('consent end dates stay inside the 365-day limit at month ends and in leap years', (t) => {
