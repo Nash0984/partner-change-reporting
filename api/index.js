@@ -14,7 +14,7 @@ let schemaReady = null;
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-Partner-API-Key, X-Staff-Token, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Partner-API-Key, Authorization',
 };
 
 function routePath(req) {
@@ -36,10 +36,11 @@ export default async function handler(req, res) {
   const out = await handle(
     { method: req.method, path: routePath(req), headers: req.headers, body, ip: String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown' },
     q,
-    { STAFF_TOKEN: process.env.STAFF_TOKEN, AUDIT_CHECKPOINT_SIGNING_KEY: process.env.AUDIT_CHECKPOINT_SIGNING_KEY, PUBLIC_ORIGIN: origin },
+    { OWNER_SETUP_CODE: process.env.OWNER_SETUP_CODE, AUDIT_CHECKPOINT_SIGNING_KEY: process.env.AUDIT_CHECKPOINT_SIGNING_KEY, PUBLIC_ORIGIN: origin },
   );
   for (const [k, v] of Object.entries(CORS)) res.setHeader(k, v);
   res.setHeader('Cache-Control', 'no-store');
+  for (const [k, v] of Object.entries(out.headers || {})) res.setHeader(k, v);
   if (out.text !== undefined) return res.status(out.status).setHeader('Content-Type', 'text/plain; charset=utf-8').send(out.text);
   if (out.body === null) return res.status(out.status).end();
   res.status(out.status).json(out.body);
