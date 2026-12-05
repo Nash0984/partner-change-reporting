@@ -1,0 +1,75 @@
+// The node:http listener that serves the API and console on Render, run against in-memory Postgres (PGlite).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+import { createServer } from '../lib/server.js';
+import { resetDemo, DEMO_PARTNERS } from '../lib/store.js';
+
+const env = { STAFF_TOKEN: 'test-staff-token' };
+let server, base;
+const eastside = DEMO_PARTNERS.find((p) => p.name.startsWith('Eastside')).key;
+const report = { clientCaseId: 'C-1001', activityTypeCode: 'WEX', hoursCertified: 40, activityStartDate: '2026-11-01', activityEndDate: '2026-11-30', certifyingOfficialName: 'A. Rivera', certifyingOfficialTitle: 'Manager' };
+
+before(async () => {
+  const pg = new PGlite();
+  const q = async (text, params = []) => (await pg.query(text, params)).rows;
+  q.tx = (statements) => pg.transaction(async (tx) => { for (const [text, params] of statements) await tx.query(text, params); });
+  await resetDemo(q);
+  server = createServer(q, env, '<html>console</html>');
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(() => new Promise((r) => server.close(r)));
+
+test('GET /openapi.json serves the 3.1.0 spec', async () => {
+  const res = await fetch(`${base}/openapi.json`);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).openapi, '3.1.0');
+});
+
+test('GET / serves the console and POST / does not', async () => {
+  const res = await fetch(`${base}/`);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/html/);
+  assert.equal(await res.text(), '<html>console</html>');
+  const post = await fetch(`${base}/`, { method: 'POST' });
+  assert.notEqual(await post.text(), '<html>console</html>');
+});
+
+test('OPTIONS preflight returns CORS headers and an empty body', async () => {
+  const res = await fetch(`${base}/v1/activity-certifications`, { method: 'OPTIONS' });
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.equal(res.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS');
+  assert.equal(await res.text(), '');
+});
+
+test('a partner report is accepted and responses are never cached', async () => {
+  const res = await fetch(`${base}/v1/activity-certifications`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-partner-api-key': eastside }, body: JSON.stringify(report),
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal((await res.json()).success, true);
+});
+
+test('malformed JSON gets a 4xx, not a 500', async () => {
+  const res = await fetch(`${base}/v1/activity-certifications`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-partner-api-key': eastside }, body: '{not json',
+  });
+  assert.ok(res.status >= 400 && res.status < 500, `status ${res.status}`);
+});
+
+test('x-forwarded-proto and host set the public origin in the spec', async () => {
+  const res = await fetch(`${base}/openapi.json`, { headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'example.test' } });
+  assert.match(JSON.stringify(await res.json()), /https:\/\/example\.test/);
+});
+
+test('only the first x-forwarded-for address counts toward the unauthenticated rate limit', async () => {
+  const hit = (xff) => fetch(`${base}/v1/activity-certifications`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': xff }, body: '{}' });
+  let last;
+  for (let i = 0; i < 101; i++) last = await hit('9.9.9.9, 2.2.2.2');
+  assert.equal(last.status, 429);
+  assert.equal((await hit('9.9.9.9, 3.3.3.3')).status, 429);
+  assert.notEqual((await hit('8.8.8.8, 2.2.2.2')).status, 429);
+});
