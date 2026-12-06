@@ -46,6 +46,7 @@ const page = await context.newPage();
 const t0 = Date.now();
 const cues = [];
 const env = { BASE, user: process.env.DEMO_CASEWORKER_USER, pass: process.env.DEMO_CASEWORKER_PASS,
+  reportId: existsSync(OUT + 'report-id.txt') ? readFileSync(OUT + 'report-id.txt', 'utf8').trim() : process.env.REPORT_ID,
   code: existsSync(OUT + 'person-code.txt') ? readFileSync(OUT + 'person-code.txt', 'utf8').trim() : process.env.PERSON_CODE, out: OUT };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let mouse = { x: 640, y: 360 };
@@ -83,7 +84,8 @@ for (const beat of video.beats) {
   const words = beat.say.trim().split(/\s+/).length;
   const speak = Math.max(MIN_MS, words * WORD_MS);
   if (beat.pre) await beat.pre(api);
-  if (beat.focus) { await bring(beat.focus); await highlight(beat.focus); }
+  const focus = typeof beat.focus === 'function' ? beat.focus(api) : beat.focus;
+  if (focus) { await bring(focus); await highlight(focus); }
   const capStart = Date.now() - t0;
   await page.evaluate((t) => { const c = document.getElementById('vid-caption'); if (c) c.textContent = t; }, beat.say);
   if (beat.do) await beat.do(api);
