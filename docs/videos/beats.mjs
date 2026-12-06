@@ -107,7 +107,7 @@ export const videos = {
         focus: '#l-rows' },
       { say: 'Open Monthly results and show the case.',
         focus: '#t-months', do: async (v) => { await v.click('#t-months'); await v.fill('#m-case', 'C-1001'); await v.click('#m-form button[type="submit"]'); await v.page.waitForSelector('#m-rows tr'); } },
-      { say: 'Each month has a result for each program. The agency\'s own records are checked first, then approved partner reports. The sources checked are listed in order.',
+      { say: 'Each month has a result for each program: met, short, exempt or unknown. It shows the hours counted and how the result was decided. The agency\'s own records are checked first, then approved partner reports.',
         focus: '#m-rows' },
       { say: 'Last, a person may ask to say yes or stop sharing. Open Consent and codes.',
         focus: '#t-consent', do: (v) => v.click('#t-consent') },

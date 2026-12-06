@@ -72,3 +72,9 @@ test('the consent page never passes a null note to the page, which would print t
   const js = script(read('consent.html'));
   assert.match(js, /nodes\.filter\(function\(n\)\{return n!=null;\}\)/);
 });
+
+test('the review queue shows older records that carry no details without printing "undefined"', () => {
+  const html = read('index.html');
+  assert.match(html, /Earlier record, no details/);
+  assert.doesNotMatch(html, /a\.report\.hoursCertified\+/);
+});

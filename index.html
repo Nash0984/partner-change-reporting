@@ -611,7 +611,8 @@ function loadQueue(){
     if(!items.length){tb.innerHTML='<tr><td colspan="8"><div class="empty">No reports'+(want?' for '+esc(PROGRAM_NAMES[want]):'')+' waiting. New reports appear here.</div></td></tr>';return;}
     tb.innerHTML=items.map(function(a){
       var st=a.status==='approved'?'pass':(a.status==='returned'?'fail':'flag');
-      var what=a.kind==='activity'?(a.report.hoursCertified+' hrs, '+a.report.activityTypeCode):('Exemption: '+basisLabel(a.program,a.report.exemptionBasis));
+      var r=a.report||{};
+      var what=a.kind==='activity'?(r.hoursCertified!=null?(r.hoursCertified+' hrs, '+r.activityTypeCode):'Earlier record, no details'):(r.exemptionBasis?('Exemption: '+basisLabel(a.program,r.exemptionBasis)):'Earlier record, no details');
       return '<tr><td class="mono nw">'+esc(a.id)+'</td><td>'+esc(PROGRAM_NAMES[a.program]||a.program)+'</td><td>'+esc(a.organization)+'</td><td>'+esc(what)+'</td><td class="mono nw">'+esc(a.clientCaseId)+'</td><td class="mono">'+esc(new Date(a.receivedAt).toLocaleString())+'</td>'
         +'<td><span class="badge '+st+'">'+esc(a.status)+'</span></td><td>'
         +(a.status==='pending'?'<div class="rowline"><button class="btn small" data-act="approve" data-id="'+esc(a.id)+'" aria-label="Approve '+esc(a.id)+'">Approve</button><button class="btn ghost small" data-act="return" data-id="'+esc(a.id)+'" aria-label="Return '+esc(a.id)+'">Return</button></div>':'')+'</td></tr>';}).join('');
