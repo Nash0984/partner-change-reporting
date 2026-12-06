@@ -10,5 +10,9 @@ await record({
   name, video,
   base: process.env.BASE_URL || 'https://partner-change-reporting.onrender.com',
   out: process.env.OUT_DIR || new URL('./out/', import.meta.url).pathname,
-  extraEnv: { user: process.env.DEMO_CASEWORKER_USER, pass: process.env.DEMO_CASEWORKER_PASS },
+  extraEnv: {
+    user: process.env.DEMO_CASEWORKER_USER, pass: process.env.DEMO_CASEWORKER_PASS,
+    adminUser: process.env.DEMO_ADMIN_USER, adminPass: process.env.DEMO_ADMIN_PASS,
+    mUser: process.env.DEMO_MEDICAID_USER, mPass: process.env.DEMO_MEDICAID_PASS,
+  },
 });
