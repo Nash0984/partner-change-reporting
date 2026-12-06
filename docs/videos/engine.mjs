@@ -67,7 +67,7 @@ async function bring(sel) {
 }
 // Ring the target in gold. With spot, dim everything else, leaving a window around the target. Drawn from the
 // element's position, so it works on table rows too; called again after an action in case the page redrew.
-async function highlight(sel, spot) {
+async function highlight(sel, spot, wait = 4000) {
   await page.evaluate(() => { const r = document.getElementById('vid-ring'); if (r) r.style.opacity = '0'; const d = document.getElementById('vid-dim'); if (d) d.style.opacity = '0'; });
   if (!sel) return;
   await page.locator(sel).first().evaluate((el, spotlight) => {
@@ -80,7 +80,7 @@ async function highlight(sel, spot) {
     const d = document.getElementById('vid-dim');
     d.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x1}px ${y1}px, ${x1}px ${y2}px, ${x2}px ${y2}px, ${x2}px ${y1}px, ${x1}px ${y1}px)`;
     d.style.opacity = '1';
-  }, !!spot);
+  }, !!spot, { timeout: wait });
 }
 const api = {
   page, env, sleep,
@@ -108,7 +108,7 @@ for (const beat of video.beats) {
     if (beat.do) await beat.do(api);
     let shownAt = 0;
     if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await bring(f2); await highlight(f2, beat.spot); shownAt = Date.now(); }
-    else if (focus && beat.do) { try { await highlight(focus, false); } catch { /* the page replaced it */ } }
+    else if (focus && beat.do) { try { await highlight(focus, false, 800); } catch { /* the page replaced it */ } }
     const visible = Date.now() - capStartAbs;
     if (visible < speak) await sleep(speak - visible);
     // What appeared after the action stays on screen long enough to read.

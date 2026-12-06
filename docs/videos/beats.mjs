@@ -142,8 +142,8 @@ export const videos = {
         do: async (v) => { await v.click('button[data-user="demo.newhire"][data-status]'); await v.page.waitForSelector('#ac-msg:has-text("turned off")'); }, after: '#ac-msg', spot: true },
       { say: 'Open Audit log. Every report, decision, sign in and account change is written here, with who did it. The page rechecks every entry.',
         focus: '#t-audit', do: async (v) => { await v.click('#t-audit'); await v.page.waitForSelector('#audit-check:has-text("entries")'); }, after: '#audit-check', spot: true },
-      { say: 'When you finish, select Sign out. The staff pages ask for a sign in again.',
-        focus: '#sign-out', do: async (v) => { await v.click('#sign-out'); await v.page.waitForSelector('#staff-signin:not([hidden])'); }, after: '#staff-signin' },
+      { say: 'When you finish, select Sign out. The three admin pages disappear from the tab bar.',
+        focus: '#sign-out', do: async (v) => { await v.click('#sign-out'); await v.page.waitForSelector('#t-audit[hidden]', { state: 'attached' }); }, after: '.tabs' },
     ],
   },
 
