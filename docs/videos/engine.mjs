@@ -1,0 +1,156 @@
+// The shared recording engine. Any product's walkthrough can use it: give it a name, a spec with the role, title,
+// subtitle, next-video line and a list of beats, a base URL and an output folder.
+//   - Real clicks and typing, a pointer with a click ripple, and a spotlight that dims everything but the thing
+//     the caption describes. The page is scrolled so that thing is on screen first.
+//   - The page is recorded at 1024 by 496 and scaled up 1.25 times, so text is larger on small players.
+//   - Captions sit in their own strip under the page, so they never cover it.
+//   - A title card opens each video and an end card closes it.
+// Output per video: <name>.mp4, <name>.jpg (the title card), <name>.vtt (captions), <name>.txt (narration to proofread).
+//
+// A beat is { say, focus, pre, do, after, spot }. say is at most 140 characters. focus is a selector, or a function
+// of the helpers, for what to scroll to and outline. pre runs before the focus. do runs the action. after names what
+// appears once the action ends, and spot dims everything but the focus (or the after target).
+// Needs Playwright with Chromium (pwPath points at its folder) and ffmpeg built with libass.
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+
+export async function record({ name, video, base, out, pwPath = process.env.PW_PATH || 'playwright', extraEnv = {} }) {
+const require = createRequire(import.meta.url);
+const { chromium } = require(pwPath);
+const BASE = base.replace(/\/$/, '');
+const OUT = out;
+mkdirSync(OUT, { recursive: true });
+
+const W = 1024, H = 496;                 // what the browser shows
+const WORD_MS = 320, GAP_MS = 250, MIN_MS = 1900, HOLD_MS = 2600;
+const NAVY = '162E51';
+
+const OVERLAY_CSS = `
+.vid-hl{outline:4px solid #face00!important;outline-offset:4px!important;border-radius:2px}
+#vid-dim{position:fixed;inset:0;z-index:2147483640;background:rgba(8,16,32,.62);pointer-events:none;opacity:0;transition:opacity .35s}
+#vid-cursor{position:fixed;z-index:2147483647;width:34px;height:34px;pointer-events:none;left:-60px;top:-60px;
+  background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 26 26'><path d='M3 2l17 9-7 2-3 8z' fill='black' stroke='white' stroke-width='2' stroke-linejoin='round'/></svg>") no-repeat}
+.vid-ripple{position:fixed;z-index:2147483646;width:14px;height:14px;margin:-7px 0 0 -7px;border:3px solid #face00;border-radius:50%;pointer-events:none;animation:vidr .55s ease-out forwards}
+@keyframes vidr{to{transform:scale(4.2);opacity:0}}
+html{scroll-behavior:smooth}`;
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir: OUT, size: { width: W, height: H } }, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' });
+await context.addInitScript((css) => {
+  const start = () => {
+    if (document.getElementById('vid-cursor')) return;
+    const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+    const d = document.createElement('div'); d.id = 'vid-dim'; document.body.appendChild(d);
+    const k = document.createElement('div'); k.id = 'vid-cursor'; document.body.appendChild(k);
+    addEventListener('mousemove', (e) => { k.style.left = (e.clientX - 4) + 'px'; k.style.top = (e.clientY - 3) + 'px'; }, true);
+    addEventListener('mousedown', (e) => { const r = document.createElement('div'); r.className = 'vid-ripple'; r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px'; document.body.appendChild(r); setTimeout(() => r.remove(), 700); }, true);
+  };
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start); else start();
+}, OVERLAY_CSS);
+const page = await context.newPage();
+const t0 = Date.now();
+const cues = [];
+const env = { BASE, out: OUT, ...extraEnv,
+  reportId: existsSync(OUT + 'report-id.txt') ? readFileSync(OUT + 'report-id.txt', 'utf8').trim() : process.env.REPORT_ID,
+  code: existsSync(OUT + 'person-code.txt') ? readFileSync(OUT + 'person-code.txt', 'utf8').trim() : process.env.PERSON_CODE };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Scroll so the target is fully visible, centred, or its top is in view when it is taller than the frame.
+async function bring(sel) {
+  await page.locator(sel).first().evaluate((el, h) => {
+    const r = el.getBoundingClientRect(), top = 24;
+    const y = r.height < h - 2 * top ? r.top + scrollY - (h - r.height) / 2 : r.top + scrollY - top;
+    scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  }, H);
+  await sleep(650);
+}
+// Outline the target. With spot, dim everything else, leaving a window around the target.
+async function highlight(sel, spot) {
+  await page.evaluate(() => { document.querySelectorAll('.vid-hl').forEach((e) => e.classList.remove('vid-hl')); const d = document.getElementById('vid-dim'); if (d) d.style.opacity = '0'; });
+  if (!sel) return;
+  await page.locator(sel).first().evaluate((el, spotlight) => {
+    el.classList.add('vid-hl');
+    if (!spotlight) return;
+    const r = el.getBoundingClientRect(), pad = 14;
+    const x1 = Math.max(0, r.left - pad), y1 = Math.max(0, r.top - pad), x2 = Math.min(innerWidth, r.right + pad), y2 = Math.min(innerHeight, r.bottom + pad);
+    const d = document.getElementById('vid-dim');
+    d.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x1}px ${y1}px, ${x1}px ${y2}px, ${x2}px ${y2}px, ${x2}px ${y1}px, ${x1}px ${y1}px)`;
+    d.style.opacity = '1';
+  }, !!spot);
+}
+const api = {
+  page, env, sleep,
+  async goto(path) { await page.goto(BASE + path, { waitUntil: 'load' }); await page.waitForLoadState('networkidle').catch(() => {}); await sleep(400); },
+  async move(sel) {
+    await bring(sel);
+    const b = await page.locator(sel).first().boundingBox();
+    await page.mouse.move(b.x + Math.min(b.width / 2, 110), b.y + b.height / 2, { steps: 14 }); await sleep(150);
+  },
+  async click(sel) { await api.move(sel); await page.locator(sel).first().click(); await sleep(350); },
+  async type(sel, text) { await api.click(sel); await page.locator(sel).first().pressSequentially(text, { delay: 35 }); await sleep(200); },
+  async choose(sel, value) { await api.move(sel); await page.locator(sel).first().selectOption(value); await sleep(300); },
+  async fill(sel, text) { await api.click(sel); await page.locator(sel).first().fill(text); await sleep(200); },
+};
+
+for (const beat of video.beats) {
+  try {
+    const startedAt = Date.now();
+    if (beat.say.length > 140) throw new Error('Caption is over 140 characters, so it would run past two lines: ' + beat.say);
+    const speak = Math.max(MIN_MS, beat.say.trim().split(/\s+/).length * WORD_MS);
+    if (beat.pre) await beat.pre(api);
+    const focus = typeof beat.focus === 'function' ? beat.focus(api) : beat.focus;
+    // With an after step the page changes during the action, so only the content that appears is spotlit.
+    if (focus) { await bring(focus); await highlight(focus, beat.spot && !beat.after); }
+    const capStart = Date.now() - t0;
+    if (beat.do) await beat.do(api);
+    let shownAt = 0;
+    if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await bring(f2); await highlight(f2, beat.spot); shownAt = Date.now(); }
+    const spent = Date.now() - startedAt;
+    if (spent < speak) await sleep(speak - spent);
+    // What appeared after the action stays on screen long enough to read.
+    if (shownAt && Date.now() - shownAt < HOLD_MS) await sleep(HOLD_MS - (Date.now() - shownAt));
+    cues.push({ from: capStart, to: Date.now() - t0, text: beat.say });
+    await highlight(null);
+    await sleep(GAP_MS);
+  } catch (err) {
+    await page.screenshot({ path: OUT + name + '-failed.png' });
+    console.error('Beat failed: ' + beat.say + '\n' + err.message.split('\n')[0]);
+    await context.close(); await browser.close(); process.exit(1);
+  }
+}
+await sleep(900);
+const webm = await page.video().path();
+const mainMs = Date.now() - t0;
+await context.close();
+
+// Title and end cards, drawn as pages so they use the same fonts as the site.
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const card = (inner) => `<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body{margin:0;width:1280px;height:720px;background:#${NAVY};color:#fff;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;justify-content:center;padding:0 110px}
+.k{font-size:30px;font-weight:600;opacity:.85;margin-bottom:26px}.t{font-size:78px;line-height:1.06;font-weight:750;letter-spacing:-.01em;max-width:1040px;margin-bottom:34px}
+.pill{display:inline-block;align-self:flex-start;background:#face00;color:#1b1b1b;font-weight:700;font-size:30px;padding:8px 22px;border-radius:4px;margin-bottom:34px}
+.s{font-size:32px;line-height:1.4;max-width:980px;opacity:.95}.u{font-size:46px;font-weight:700;margin:6px 0 30px}.bar{position:absolute;left:0;top:0;bottom:0;width:18px;background:#face00}</style><div class=bar></div>${inner}`;
+const cardPage = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+await cardPage.setContent(card(`<div class=k>Partner change reporting</div><div class=pill>${esc(video.role)}</div><div class=t>${esc(video.title)}</div><div class=s>${esc(video.subtitle)}</div>`));
+await cardPage.screenshot({ path: OUT + name + '.jpg', type: 'jpeg', quality: 90 });
+await cardPage.setContent(card(`<div class=k>Partner change reporting</div><div class=t style="font-size:64px">Try it yourself</div><div class=u>${esc(BASE.replace('https://', ''))}</div><div class=s>${esc(video.next)}</div><div class=s style="margin-top:22px;font-size:26px;opacity:.75">Every case, organization and key on the site is a sample record.</div>`));
+await cardPage.screenshot({ path: OUT + name + '-end.jpg', type: 'jpeg', quality: 90 });
+await browser.close();
+
+// Captions: WebVTT for the page, ASS for the strip under the video.
+const TITLE_MS = 3600; // the title card plays before the page, so page-side captions start after it
+const vtt = (ms) => new Date(Math.max(0, ms) + TITLE_MS).toISOString().slice(11, 23);
+const ass = (ms) => { const t = Math.max(0, ms); const cs = Math.round((t % 1000) / 10); const s = Math.floor(t / 1000); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}.${String(cs).padStart(2, '0')}`; };
+writeFileSync(OUT + name + '.vtt', 'WEBVTT\n\n' + cues.map((c, i) => `${i + 1}\n${vtt(c.from)} --> ${vtt(c.to)}\n${c.text}\n`).join('\n'));
+writeFileSync(OUT + name + '.txt', video.title + '\n\n' + cues.map((c) => c.text).join('\n\n') + '\n');
+writeFileSync(OUT + name + '.ass', `[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,Inter,29,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,2,70,70,20,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n` +
+  cues.map((c) => `Dialogue: 0,${ass(c.from)},${ass(c.to)},Cap,,0,0,0,,${c.text.replace(/[{}\\]/g, '')}`).join('\n') + '\n');
+
+const ff = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
+const mainMp4 = OUT + name + '-main.mp4';
+ff('-i', webm, '-vf', `scale=1280:620:flags=lanczos,pad=1280:720:0:0:color=0x${NAVY},ass=${OUT}${name}.ass:fontsdir=/usr/share/fonts/opentype/inter`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', '-an', mainMp4);
+const still = (img, secs, out) => ff('-loop', '1', '-t', String(secs), '-i', img, '-vf', `scale=1280:720,fade=t=in:st=0:d=0.4,fade=t=out:st=${secs - 0.4}:d=0.4,format=yuv420p`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-an', out);
+still(OUT + name + '.jpg', 3.6, OUT + name + '-t.mp4'); still(OUT + name + '-end.jpg', 4.4, OUT + name + '-e.mp4');
+ff('-i', OUT + name + '-t.mp4', '-i', mainMp4, '-i', OUT + name + '-e.mp4', '-filter_complex', 'concat=n=3:v=1:a=0', '-c:v', 'libx264', '-crf', '28', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', OUT + name + '.mp4');
+console.log('wrote ' + OUT + name + '.mp4', cues.length + ' captions, page part ' + Math.round(mainMs / 1000) + ' s');
+}
