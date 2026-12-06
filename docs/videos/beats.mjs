@@ -4,7 +4,8 @@
 // Names on screen match the pages: "Send a report", "Review reports", "Case ledger", "Monthly results",
 // "Consent and codes", "What the server said".
 
-const row = '#queue tr:has(button[data-act="approve"])';
+// The report the partner video just sent: its id is saved by that run, so this video approves that one and no older report.
+const row = (v) => `#queue tr:has(td:text-is("${v.env.reportId}")):has(button[data-act="approve"])`;
 
 export const videos = {
   // 1. A community organization reports a person's hours. No sign-in: the organization's key signs the report.
@@ -30,7 +31,12 @@ export const videos = {
       { say: 'Enter the name and job title of the person certifying these hours.',
         focus: '#f-name', do: async (v) => { await v.fill('#f-name', 'A. Rivera'); await v.fill('#f-title', 'Program Manager'); } },
       { say: 'Select Send report.',
-        focus: '#send', do: async (v) => { await v.click('#send'); await v.page.waitForSelector('#result .step', { timeout: 20000 }); } },
+        focus: '#send', do: async (v) => {
+          await v.click('#send'); await v.page.waitForSelector('#result .step', { timeout: 20000 });
+          const id = (await v.page.textContent('#result .http')).match(/S-\d+/);
+          if (!id) throw new Error('The server did not store the report: ' + await v.page.textContent('#result'));
+          (await import('node:fs')).writeFileSync(v.env.out + 'report-id.txt', id[0]);
+        } },
       { say: 'The server shows every check it ran, in order. It confirmed that your organization signed the report and has a data sharing agreement with the agency.',
         focus: '#result .steps' },
       { say: 'It also checked that the person has said yes to your organization. Without that yes, the report is refused.',
@@ -89,10 +95,10 @@ export const videos = {
       { say: 'This is the review queue. Nothing reaches a case until staff approve it. Reports on a case with a Medicaid notice come first.',
         focus: '#p-staff .panel' },
       { say: 'Here is the report from Eastside Workforce Center: 40 hours of work experience for case C-1001. It is waiting for you.',
-        focus: row },
+        focus: (v) => row(v) },
       { say: 'If the report is complete, select Approve. If something is wrong, select Return.',
-        focus: row + ' button[data-act="approve"]',
-        do: async (v) => { await v.click(row + ' button[data-act="approve"]'); await v.page.waitForSelector('#queue-msg:has-text("approved")'); } },
+        focus: (v) => row(v) + ' button[data-act="approve"]',
+        do: async (v) => { await v.click(row(v) + ' button[data-act="approve"]'); await v.page.waitForSelector('#queue-msg:has-text("approved")'); } },
       { say: 'The page confirms the decision. Approval is saved in the audit log with your name.',
         focus: '#queue-msg' },
       { say: 'Now open Case ledger and choose the case.',
@@ -101,7 +107,7 @@ export const videos = {
         focus: '#l-rows' },
       { say: 'Open Monthly results and show the case.',
         focus: '#t-months', do: async (v) => { await v.click('#t-months'); await v.fill('#m-case', 'C-1001'); await v.click('#m-form button[type="submit"]'); await v.page.waitForSelector('#m-rows tr'); } },
-      { say: 'Each month has a result for each program. The agency\'s own records are checked first, then approved partner reports. The sources checked are listed in order.',
+      { say: 'Each month has a result for each program: met, short, exempt or unknown. It shows the hours counted and how the result was decided. The agency\'s own records are checked first, then approved partner reports.',
         focus: '#m-rows' },
       { say: 'Last, a person may ask to say yes or stop sharing. Open Consent and codes.',
         focus: '#t-consent', do: (v) => v.click('#t-consent') },
