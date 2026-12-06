@@ -26,7 +26,7 @@ const OUT = process.env.OUT_DIR || new URL('./out/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
 
 const W = 1024, H = 496;                 // what the browser shows
-const WORD_MS = 320, GAP_MS = 250, MIN_MS = 1900;
+const WORD_MS = 320, GAP_MS = 250, MIN_MS = 1900, HOLD_MS = 2600;
 const NAVY = '162E51';
 
 const OVERLAY_CSS = `
@@ -107,9 +107,12 @@ for (const beat of video.beats) {
     if (focus) { await bring(focus); await highlight(focus, beat.spot && !beat.after); }
     const capStart = Date.now() - t0;
     if (beat.do) await beat.do(api);
-    if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await bring(f2); await highlight(f2, beat.spot); }
+    let shownAt = 0;
+    if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await bring(f2); await highlight(f2, beat.spot); shownAt = Date.now(); }
     const spent = Date.now() - startedAt;
     if (spent < speak) await sleep(speak - spent);
+    // What appeared after the action stays on screen long enough to read.
+    if (shownAt && Date.now() - shownAt < HOLD_MS) await sleep(HOLD_MS - (Date.now() - shownAt));
     cues.push({ from: capStart, to: Date.now() - t0, text: beat.say });
     await highlight(null);
     await sleep(GAP_MS);
