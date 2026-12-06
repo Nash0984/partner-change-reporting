@@ -4,6 +4,7 @@
 // The example case is C-1001 in a sample county. Names on screen match the pages: "Send a report", "Review reports",
 // "Case ledger", "Monthly results", "Consent and codes", "What the server said".
 
+const rowAny = (v) => `#queue tr:has(td:text-is("${v.env.reportId}"))`;
 const row = (v) => `#queue tr:has(td:text-is("${v.env.reportId}")):has(button[data-act="approve"])`;
 
 export const videos = {
@@ -88,7 +89,7 @@ export const videos = {
         focus: (v) => row(v), spot: true },
       { say: 'If the report is complete, select Approve. If something is wrong, select Return.',
         focus: (v) => row(v) + ' button[data-act="approve"]',
-        do: async (v) => { await v.click(row(v) + ' button[data-act="approve"]'); await v.page.waitForSelector('#queue-msg:has-text("approved")'); } },
+        do: async (v) => { await v.click(row(v) + ' button[data-act="approve"]'); await v.page.waitForSelector('#queue-msg:has-text("approved")'); }, after: (v) => rowAny(v) },
       { say: 'The page confirms the decision. It is saved in the audit log with your name.',
         focus: '#queue-msg', spot: true },
       { say: 'Open Case ledger. Approving a SNAP report adds a row, and each row needs a documented source and a matching benefit change.',

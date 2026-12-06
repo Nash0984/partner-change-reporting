@@ -82,6 +82,16 @@ async function highlight(sel, spot, wait = 4000) {
     d.style.opacity = '1';
   }, !!spot, { timeout: wait });
 }
+// While a caption is read, the pointer drifts slowly across the target, so a long hold is never a frozen frame.
+async function drift(sel, ms) {
+  if (ms < 1500 || !sel) return sleep(ms);
+  try {
+    const b = await page.locator(sel).first().boundingBox({ timeout: 800 });
+    if (!b) return sleep(ms);
+    const x = Math.min(Math.max(b.x + b.width * 0.7, 20), W - 20), y = Math.min(Math.max(b.y + b.height * 0.5, 20), H - 20);
+    await page.mouse.move(x, y, { steps: Math.max(8, Math.round(ms / 60)) });
+  } catch { await sleep(ms); }
+}
 const api = {
   page, env, sleep,
   async goto(path) { await page.goto(BASE + path, { waitUntil: 'load' }); await page.waitForLoadState('networkidle').catch(() => {}); await sleep(400); },
@@ -110,7 +120,7 @@ for (const beat of video.beats) {
     if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await bring(f2); await highlight(f2, beat.spot); shownAt = Date.now(); }
     else if (focus && beat.do) { try { await highlight(focus, false, 800); } catch { /* the page replaced it */ } }
     const visible = Date.now() - capStartAbs;
-    if (visible < speak) await sleep(speak - visible);
+    if (visible < speak) await drift(focus, speak - visible);
     // What appeared after the action stays on screen long enough to read.
     if (shownAt && Date.now() - shownAt < HOLD_MS) await sleep(HOLD_MS - (Date.now() - shownAt));
     cues.push({ from: capStart, to: Date.now() - t0, text: beat.say });
