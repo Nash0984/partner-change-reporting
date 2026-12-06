@@ -69,7 +69,7 @@ export const videos = {
       { say: 'Select Yes, they may send my information.',
         focus: 'form:has(#partner) button[type="submit"]',
         do: async (v) => { await v.click('form:has(#partner) button[type="submit"]'); await v.page.waitForSelector('text=may now send your information until'); } },
-      { say: 'The page shows the date the yes ends. You are in control and can change this whenever you like.',
+      { say: 'The page shows the date the yes ends. You can change this again at any time.',
         focus: '.message' },
       { say: 'When you finish, select Sign out. This matters most on a shared device.',
         focus: '#sign-out', do: async (v) => { await v.click('#sign-out'); await v.page.waitForSelector('text=You are signed out'); } },
