@@ -117,3 +117,12 @@ test('staff sign-in sets its cookie through this server, and the checkpoint is s
   const checkpoint = await fetch(`${base}/v1/audit-log/checkpoint`);
   assert.equal(checkpoint.status, 404, 'no signing key is set here, so no checkpoint');
 });
+
+test('cf-connecting-ip, set by the Cloudflare edge in front of Render, keys the rate limit when present', async () => {
+  const hit = (cf, xff) => fetch(`${base}/v1/activity-certifications`, { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': cf, 'x-forwarded-for': xff }, body: '{}' });
+  let last;
+  for (let i = 0; i < 101; i++) last = await hit('7.7.7.7', `10.1.0.${i % 200}, 172.16.0.${i % 200}`);
+  assert.equal(last.status, 429);
+  assert.equal((await hit('7.7.7.7', '1.1.1.1, 172.16.9.9')).status, 429);
+  assert.notEqual((await hit('7.7.7.8', '1.1.1.1, 172.16.9.9')).status, 429);
+});
