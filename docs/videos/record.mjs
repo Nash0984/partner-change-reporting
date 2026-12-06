@@ -103,7 +103,8 @@ for (const beat of video.beats) {
     const speak = Math.max(MIN_MS, beat.say.trim().split(/\s+/).length * WORD_MS);
     if (beat.pre) await beat.pre(api);
     const focus = typeof beat.focus === 'function' ? beat.focus(api) : beat.focus;
-    if (focus) { await bring(focus); await highlight(focus, beat.spot); }
+    // With an after step the page changes during the action, so only the content that appears is spotlit.
+    if (focus) { await bring(focus); await highlight(focus, beat.spot && !beat.after); }
     const capStart = Date.now() - t0;
     if (beat.do) await beat.do(api);
     if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await bring(f2); await highlight(f2, beat.spot); }
