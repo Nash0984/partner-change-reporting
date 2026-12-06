@@ -67,3 +67,8 @@ test('consent end dates stay inside the 365-day limit at month ends and in leap 
     t.mock.timers.reset();
   }
 });
+
+test('the consent page never passes a null note to the page, which would print the word "null"', () => {
+  const js = script(read('consent.html'));
+  assert.match(js, /nodes\.filter\(function\(n\)\{return n!=null;\}\)/);
+});
