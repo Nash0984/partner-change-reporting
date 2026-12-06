@@ -83,14 +83,20 @@ async function highlight(sel, spot, wait = 4000) {
   }, !!spot, { timeout: wait });
 }
 // While a caption is read, the pointer drifts slowly across the target, so a long hold is never a frozen frame.
+// The moves are spread over the whole hold, so the caption stays up for its full reading time.
+let pointer = { x: W / 2, y: H / 2 };
 async function drift(sel, ms) {
   if (ms < 1500 || !sel) return sleep(ms);
-  try {
-    const b = await page.locator(sel).first().boundingBox({ timeout: 800 });
-    if (!b) return sleep(ms);
-    const x = Math.min(Math.max(b.x + b.width * 0.7, 20), W - 20), y = Math.min(Math.max(b.y + b.height * 0.5, 20), H - 20);
-    await page.mouse.move(x, y, { steps: Math.max(8, Math.round(ms / 60)) });
-  } catch { await sleep(ms); }
+  let box = null;
+  try { box = await page.locator(sel).first().boundingBox({ timeout: 800 }); } catch { /* gone */ }
+  if (!box) return sleep(ms);
+  const tx = Math.min(Math.max(box.x + box.width * 0.7, 20), W - 20), ty = Math.min(Math.max(box.y + box.height * 0.5, 20), H - 20);
+  const n = Math.max(8, Math.round(ms / 70)), from = { ...pointer };
+  for (let i = 1; i <= n; i++) {
+    await page.mouse.move(from.x + (tx - from.x) * i / n, from.y + (ty - from.y) * i / n);
+    await sleep(ms / n);
+  }
+  pointer = { x: tx, y: ty };
 }
 const api = {
   page, env, sleep,
@@ -98,7 +104,8 @@ const api = {
   async move(sel) {
     await bring(sel);
     const b = await page.locator(sel).first().boundingBox();
-    await page.mouse.move(b.x + Math.min(b.width / 2, 110), b.y + b.height / 2, { steps: 14 }); await sleep(150);
+    pointer = { x: b.x + Math.min(b.width / 2, 110), y: b.y + b.height / 2 };
+    await page.mouse.move(pointer.x, pointer.y, { steps: 14 }); await sleep(150);
   },
   async click(sel) { await api.move(sel); await page.locator(sel).first().click(); await sleep(350); },
   async type(sel, text) { await api.click(sel); await page.locator(sel).first().pressSequentially(text, { delay: 35 }); await sleep(200); },
