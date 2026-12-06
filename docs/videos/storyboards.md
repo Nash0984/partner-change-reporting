@@ -8,9 +8,9 @@ Status on 6 December 2026. Roles come from each product's code and configuration
 | --- | --- | --- | --- |
 | Partner change reporting | 5 | 3 | 3 new |
 | QC Platform | 18 (16 people, 2 connected systems) | 0 (11 older ones are not polished) | 11 to polish, 13 new, 1 explainer |
-| Tax and Benefits Policy Navigator | public visitor plus 5 signed-in roles | 0 | 12 new |
+| Tax and Benefits Policy Navigator | public visitor plus 5 signed-in roles, plus API and MCP users | 0 | 15 new |
 | Four public tools | public visitor | 0 (4 older ones are not polished) | 4 to polish |
-| **All** | | **3** | **47** |
+| **All** | | **3** | **50** |
 
 ## 1. Partner change reporting
 
@@ -55,9 +55,9 @@ Needs: confirm the local harness runs in this environment (Node, Python, databas
 
 ## 3. Tax and Benefits Policy Navigator
 
-Public pages need no login. Staff roles are `caseworker`, `reviewer`, `supervisor`, `owner` and `partner` (`src/policy_system/staff_auth.py`), signed in through Auth0 Universal Login.
+Public pages need no login. Staff roles are `caseworker`, `reviewer`, `supervisor`, `owner` and `partner` (`src/policy_system/staff_auth.py`), signed in through Auth0 Universal Login. The Navigator is also used by software, through two more doors that need their own videos: the REST API under `/api/v1` and the MCP server.
 
-| # | Video | Role | Page |
+| # | Video | Role | Where |
 | --- | --- | --- | --- |
 | 1 | Start here: what the Navigator does | Public | `/` and `/capabilities` |
 | 2 | Ask a policy question | Public | `/chat` |
@@ -70,9 +70,14 @@ Public pages need no login. Staff roles are `caseworker`, `reviewer`, `superviso
 | 9 | Supervise a review | Supervisor | `/staff` |
 | 10 | Publish a rule change | Owner | `/studio` |
 | 11 | Send a partner record | Partner | `/staff` |
-| 12 | Developer onboarding | Developer | `/developer` |
+| 12 | Developer onboarding: the route catalog, OpenAPI docs and registered MCP tools | Developer | `/developer` |
+| 13 | Call the REST API | Developer | OpenAPI docs, then a household evaluation, a benefit cliff sweep and a grounded chat answer from `/api/v1` |
+| 14 | Use the MCP server from an AI assistant | Developer with an AI client | The 13 tools (`search_living_policy_manual`, `evaluate_household_programs`, `ask_grounded_policy_navigator`, `analyze_joint_benefit_cliffs`, `generate_notice_draft`, `prorate_initial_snap`, `prove_snap_denial`, `verify_audit_hash_chain` and 5 more) and the `policy://manual/{jurisdiction}/{slug}` resource, over local stdio |
+| 15 | Connect to the hosted MCP server | Developer | Streamable HTTP at `/mcp`, with Auth0 OAuth and the `policy:use` scope |
 
-Needs: Auth0 test accounts for the five signed-in roles, or a local test mode with a stand-in sign-in. Videos 1 to 7 and 12 need nothing.
+How 13 to 15 are recorded: the REST video is a browser recording of the OpenAPI docs and a terminal view of each call with its response. The MCP videos use the MCP Inspector, which is a browser UI, so they record like any other page. They list the tools, run three or four of them with real arguments, and read the resource. The hosted video also needs an Auth0 client registered for the `/mcp` address, because the Navigator offers no open client registration. A real AI assistant cannot be recorded here.
+
+Needs: Auth0 test accounts for the five signed-in roles, or a local test mode with a stand-in sign-in. Videos 1 to 7 and 12 to 14 need nothing. Video 15 needs the hosted MCP endpoint turned on and a registered OAuth client.
 
 ## 4. The four public tools
 
@@ -83,8 +88,8 @@ Tax credits and benefits screening, benefits by immigration status, medical exem
 1. Share the finishing code (cards, caption strip, spotlight) so every recorder uses it.
 2. Partner change reporting videos 4 to 6.
 3. The four public tools, in both site repos.
-4. Policy Navigator videos 1 to 7 and 12.
+4. Policy Navigator videos 1 to 7 and 12 to 14: the public pages, the REST API and the MCP server over stdio.
 5. QC Platform: polish the 11, then the 13 new role videos and the explainer.
-6. Policy Navigator videos 8 to 11, once sign-in is settled.
+6. Policy Navigator videos 8 to 11 and 15, once sign-in and the hosted MCP client are settled.
 
 Each phase ends in a pull request. A merge publishes a site, so merges stay with the owner.
