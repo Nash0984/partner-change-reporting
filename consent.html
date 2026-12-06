@@ -6,57 +6,138 @@
 <title>Who can send your information</title>
 <link rel="icon" href="data:,">
 <style>
+/* Design follows the U.S. Web Design System (colors, type scale, buttons, alerts, tables) and GOV.UK
+   patterns (one thing per heading, 2 px field borders, plain labels). No web fonts load, so no request leaves the site. */
 :root{
-  --bg:#EDF1EF; --surface:#FFFFFF; --ink:#14201D; --ink-2:#4A5B56; --line:#C8D3CF;
-  --accent:#0E6A62; --accent-ink:#FFFFFF;
-  --good:#17703A; --bad:#B3261E; --good-bg:#DCEFE2; --bad-bg:#F6D9D6; --muted-bg:#E3EAE7;
-  --sans:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  color-scheme:light;
+  --bg:#FFFFFF; --surface:#FFFFFF; --surface-2:#F0F0F0; --ink:#1B1B1B; --ink-2:#454545;
+  --line:#A9AEB1; --line-soft:#DFE1E2; --field-line:#565C65;
+  --accent:#005EA2; --accent-dark:#1A4480; --accent-ink:#FFFFFF; --navy:#162E51; --focus:#2491FF;
+  --good:#216E1F; --warn:#5C4809; --bad:#B50909; --info:#1A4480;
+  --good-bg:#ECF3EC; --warn-bg:#FAF3D1; --bad-bg:#F4E3DB; --info-bg:#E7F6F8;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
-@media (prefers-color-scheme: dark){:root{
-  --bg:#0D1513; --surface:#15201D; --ink:#E3ECE8; --ink-2:#9BAFA8; --line:#2B3C37;
-  --accent:#4DC2B3; --accent-ink:#06211D;
-  --good:#5CC27C; --bad:#F2887F; --good-bg:#17301F; --bad-bg:#3E1B18; --muted-bg:#1D2B27; color-scheme:dark;}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--sans);padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-.skip{position:absolute;left:-9999px}
-.skip:focus{left:16px;top:8px;background:var(--surface);padding:8px 12px;border:2px solid var(--accent);z-index:1}
-.wrap{max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-h1{font-size:28px;line-height:1.2;margin:0;font-weight:650}
-h2{font-size:20px;margin:0 0 10px;font-weight:650}
-p{margin:0 0 10px}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:18px}
-.field{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
-label{font-weight:600}
-.hint{color:var(--ink-2);font-size:15px}
-input,select{font:17px var(--sans);padding:10px 12px;border:1px solid var(--ink-2);border-radius:6px;background:var(--bg);color:var(--ink);max-width:100%}
-.btn{font:600 16px var(--sans);padding:10px 16px;border-radius:6px;border:2px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer}
-.btn.ghost{background:transparent;color:var(--accent)}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 var(--sans)}
+.wrap{max-width:1120px;margin:0 auto;padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
+main.wrap{padding-block:24px 48px;display:flex;flex-direction:column;gap:24px}
+.skip{position:absolute;left:-9999px;top:0;background:var(--surface);color:var(--accent-dark);padding:10px 14px;border:3px solid var(--focus);z-index:10;font-weight:700}
+.skip:focus{left:16px;top:8px}
+.banner{background:var(--surface-2);border-bottom:1px solid var(--line-soft);font-size:15px}
+.banner .wrap{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;padding-block:6px}
+.site{background:var(--navy);color:#fff}
+.site .wrap{padding-block:20px 22px}
+.site h1{font-size:30px;line-height:1.2;margin:0 0 6px;font-weight:700;text-wrap:balance}
+.site p{margin:0;max-width:70ch;color:#fff}
+.site a{color:#fff;font-weight:600}
+.site a:focus-visible{outline-color:#fff}
+h2{font-size:24px;line-height:1.25;margin:0 0 12px;font-weight:700}
+h3{font-size:19px;line-height:1.3;margin:0 0 8px;font-weight:700}
+p{margin:0}
+a{color:var(--accent);text-underline-offset:3px}
+a:hover{color:var(--accent-dark)}
+.lede{max-width:70ch}
+.navbar{background:var(--surface);border-bottom:1px solid var(--line)}
+.tabs{display:flex;flex-wrap:wrap}
+.tabs button{font:700 16px var(--sans);padding:14px 16px 10px;border:0;border-bottom:4px solid transparent;background:none;color:var(--ink);cursor:pointer;min-height:48px}
+.tabs button:hover{background:var(--surface-2);color:var(--accent-dark)}
+.tabs button[aria-selected="true"]{color:var(--accent-dark);border-bottom-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:24px;min-width:0}
+form.stack{gap:14px}
+.panel p{margin-bottom:12px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:20px;min-width:0}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px;min-width:0}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+label,.lbl{font-size:17px;font-weight:700}
+select,input[type=text],input[type=number],input[type=date],input[type=month],input[type=password],input:not([type]){font:17px var(--sans);min-height:44px;padding:8px 10px;border:2px solid var(--field-line);border-radius:0;background:var(--surface);color:var(--ink);width:100%;min-width:0}
+select{padding-right:8px}
+input[type=checkbox],input[type=radio]{width:24px;height:24px;margin:0;accent-color:var(--accent);flex:none}
+.seg{display:flex;gap:8px 24px;flex-wrap:wrap}
+.seg label,label.rowline{display:flex;gap:10px;align-items:center;font-weight:400}
+fieldset{border:0;padding:0;margin:0 0 16px;min-width:0}
+legend{padding:0;margin-bottom:6px}
+textarea{font:15px/1.4 var(--mono);padding:8px 10px;border:2px solid var(--field-line);border-radius:0;background:var(--surface);color:var(--ink);width:100%;min-height:96px}
+.ok{color:var(--good)} .err{color:var(--bad);font-weight:700}
+.secret{font:700 22px var(--mono);letter-spacing:.06em;padding:8px 12px;background:var(--info-bg);border-left:8px solid var(--info);display:inline-block;margin:6px 0;overflow-wrap:anywhere}
+.btn{font:700 17px var(--sans);min-height:44px;padding:10px 20px;border-radius:4px;border:2px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.btn:hover{background:var(--accent-dark);border-color:var(--accent-dark);color:var(--accent-ink)}
+.btn.ghost{background:var(--surface);color:var(--accent)}
+.btn.ghost:hover{background:var(--info-bg);color:var(--accent-dark);border-color:var(--accent-dark)}
+.btn.small{min-height:40px;padding:6px 14px;font-size:16px}
 .btn:disabled{opacity:.6;cursor:wait}
-button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
-a{color:var(--accent)}
-ul.notice{margin:0;padding-left:22px}
-ul.notice li{margin-bottom:6px}
-ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-ul.list li{border:1px solid var(--line);border-radius:6px;padding:12px;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
-.badge{font-weight:600;font-size:14px;padding:2px 8px;border-radius:4px;margin-left:6px}
-.on{background:var(--good-bg);color:var(--good)} .off{background:var(--muted-bg);color:var(--ink-2)}
-.message{border-left:4px solid var(--accent);padding:10px 12px;background:var(--bg);border-radius:4px;margin-top:10px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:4px}
+.presets{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:16px 20px;background:var(--surface-2);border-left:8px solid var(--line);margin-bottom:24px}
+.presets .lbl{flex-basis:100%}
+pre{font:15px/1.5 var(--mono);background:var(--surface-2);border:1px solid var(--line-soft);padding:12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.step{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:start;padding:12px;border:1px solid var(--line-soft);border-left:8px solid var(--line)}
+.step:has(.pass){border-left-color:var(--good)} .step:has(.flag){border-left-color:#936F38} .step:has(.fail){border-left-color:var(--bad)}
+.badge{font:700 14px var(--sans);padding:3px 10px;border-radius:2px;text-align:center;display:inline-block;background:var(--surface-2);color:var(--ink)}
+.badge::first-letter{text-transform:uppercase}
+.pass,.on{background:var(--good-bg);color:var(--good)} .flag{background:var(--warn-bg);color:var(--warn)} .fail{background:var(--bad-bg);color:var(--bad)} .off{background:var(--surface-2);color:var(--ink-2)}
+.detail{color:var(--ink-2);font-size:16px;margin-top:2px}
+.http{font:700 16px var(--sans);margin-bottom:8px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:620px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top;font-size:16px}
+th{background:var(--surface-2);border-bottom:2px solid var(--ink);font-weight:700;color:var(--ink)}
+td.num,th.num{text-align:right}
+.empty{padding:14px 16px;background:var(--info-bg);border-left:8px solid var(--info);color:var(--ink)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.chip{padding:6px 12px;background:var(--surface-2);font-size:16px;border-left:4px solid var(--accent)}
+.more summary{cursor:pointer;font-weight:700;color:var(--accent);padding:6px 0}
+.more[open] summary{margin-bottom:8px}
+.site .more summary{color:#fff}
+.note{font-size:16px;color:var(--ink-2);max-width:75ch}
+.site .note{color:#fff}
+.hint{color:var(--ink-2);font-size:16px}
+.rowline{display:flex;gap:10px 12px;align-items:center;flex-wrap:wrap}
+.mono{font-family:var(--mono);font-size:15px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.site-footer{border-top:1px solid var(--line);background:var(--surface-2)}
+.site-footer .wrap{padding-block:20px 32px}
+.message{border-left:8px solid var(--info);padding:12px 16px;background:var(--info-bg);margin-top:12px}
 .message.error{border-left-color:var(--bad);background:var(--bad-bg)}
-.small{font-size:15px;color:var(--ink-2)}
+.msgbox:not(:empty){border-left:8px solid var(--bad);background:var(--bad-bg);padding:12px 16px;margin-top:16px}
 [hidden]{display:none!important}
+@media (max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){
+  body{font-size:16px}
+  .row2{grid-template-columns:minmax(0,1fr);gap:0}
+  .tabs{flex-direction:column}
+  .tabs button{text-align:left;border-bottom:1px solid var(--line-soft);border-left:4px solid transparent;padding:12px 16px}
+  .tabs button[aria-selected="true"]{border-bottom-color:var(--line-soft);border-left-color:var(--accent)}
+  .site h1{font-size:26px}
+}
+
+.wrap.narrow{max-width:700px}
+main.narrow{padding-block:24px 16px}
+ul.notice{margin:0;padding-left:24px}
+ul.notice li{margin-bottom:8px}
+ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+ul.list li{border:1px solid var(--line);padding:14px 16px;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
+ul.list li .badge{margin-left:8px}
+.small{font-size:16px;color:var(--ink-2)}
+.pagefoot{padding-block:8px 40px}
+.site .btn{background:var(--surface);color:var(--accent-dark);border-color:#fff}
+.site .btn:hover{background:var(--info-bg)}
+.site .wrap.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the main content</a>
-<div class="wrap">
-  <header>
-    <h1>Who can send your information</h1>
-    <button type="button" class="btn ghost" id="sign-out" hidden>Sign out</button>
-  </header>
-  <main id="main" tabindex="-1"></main>
-  <p class="small">This page shows only the choices for your case. It signs you out after 15 minutes if you do not load or save anything, and after 1 hour in any case. On a shared device, sign out when you finish.</p>
-</div>
+<div class="banner"><div class="wrap narrow"><span>Practice site. Every case and organization here is a sample record.</span></div></div>
+<header class="site"><div class="wrap narrow top">
+  <div style="flex:1 1 360px"><h1>Who can send your information</h1>
+  <p>You decide which organizations may send the agency your work hours or the reason you are exempt.</p></div>
+  <button type="button" class="btn small ghost" id="sign-out" hidden>Sign out</button>
+</div></header>
+<main class="wrap narrow narrow-main" id="main" tabindex="-1" style="padding-block:24px 16px;display:flex;flex-direction:column;gap:24px"></main>
+<div class="wrap narrow pagefoot"><p class="small">This page shows only the choices for your case. It signs you out after 15 minutes if you do not load or save anything, and after 1 hour in any case. On a shared device, sign out when you finish.</p></div>
 <script>
 (function(){
 'use strict';
@@ -87,7 +168,7 @@ function call(method,path,body){
 // on its own page area announces itself.
 function message(kind,text,own){return h('div',{class:'message'+(kind==='error'?' error':''),role:own?(kind==='error'?'alert':'status'):null},text);}
 function show(nodes,focus){
-  main.replaceChildren.apply(main,nodes);
+  main.replaceChildren.apply(main,nodes.filter(function(n){return n!=null;}));
   if(focus)main.focus();
 }
 // Dates are calendar days in UTC, the same day the agency's database uses.
