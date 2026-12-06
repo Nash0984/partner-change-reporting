@@ -27,7 +27,7 @@ const WORD_MS = 320, GAP_MS = 250, MIN_MS = 1900, HOLD_MS = 2600;
 const NAVY = '162E51';
 
 const OVERLAY_CSS = `
-.vid-hl{outline:4px solid #face00!important;outline-offset:4px!important;border-radius:2px}
+#vid-ring{position:fixed;z-index:2147483645;border:4px solid #face00;border-radius:4px;pointer-events:none;opacity:0;left:0;top:0;width:0;height:0}
 #vid-dim{position:fixed;inset:0;z-index:2147483640;background:rgba(8,16,32,.62);pointer-events:none;opacity:0;transition:opacity .35s}
 #vid-cursor{position:fixed;z-index:2147483647;width:34px;height:34px;pointer-events:none;left:-60px;top:-60px;
   background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 26 26'><path d='M3 2l17 9-7 2-3 8z' fill='black' stroke='white' stroke-width='2' stroke-linejoin='round'/></svg>") no-repeat}
@@ -65,15 +65,18 @@ async function bring(sel) {
   }, H);
   await sleep(650);
 }
-// Outline the target. With spot, dim everything else, leaving a window around the target.
+// Ring the target in gold. With spot, dim everything else, leaving a window around the target. Drawn from the
+// element's position, so it works on table rows too; called again after an action in case the page redrew.
 async function highlight(sel, spot) {
-  await page.evaluate(() => { document.querySelectorAll('.vid-hl').forEach((e) => e.classList.remove('vid-hl')); const d = document.getElementById('vid-dim'); if (d) d.style.opacity = '0'; });
+  await page.evaluate(() => { const r = document.getElementById('vid-ring'); if (r) r.style.opacity = '0'; const d = document.getElementById('vid-dim'); if (d) d.style.opacity = '0'; });
   if (!sel) return;
   await page.locator(sel).first().evaluate((el, spotlight) => {
-    el.classList.add('vid-hl');
+    let ring = document.getElementById('vid-ring');
+    if (!ring) { ring = document.createElement('div'); ring.id = 'vid-ring'; document.body.appendChild(ring); }
+    const r = el.getBoundingClientRect(), pad = 6;
+    Object.assign(ring.style, { left: (r.left - pad) + 'px', top: (r.top - pad) + 'px', width: (r.width + 2 * pad) + 'px', height: (r.height + 2 * pad) + 'px', opacity: '1' });
     if (!spotlight) return;
-    const r = el.getBoundingClientRect(), pad = 14;
-    const x1 = Math.max(0, r.left - pad), y1 = Math.max(0, r.top - pad), x2 = Math.min(innerWidth, r.right + pad), y2 = Math.min(innerHeight, r.bottom + pad);
+    const p = 14, x1 = Math.max(0, r.left - p), y1 = Math.max(0, r.top - p), x2 = Math.min(innerWidth, r.right + p), y2 = Math.min(innerHeight, r.bottom + p);
     const d = document.getElementById('vid-dim');
     d.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x1}px ${y1}px, ${x1}px ${y2}px, ${x2}px ${y2}px, ${x2}px ${y1}px, ${x1}px ${y1}px)`;
     d.style.opacity = '1';
@@ -95,19 +98,19 @@ const api = {
 
 for (const beat of video.beats) {
   try {
-    const startedAt = Date.now();
     if (beat.say.length > 140) throw new Error('Caption is over 140 characters, so it would run past two lines: ' + beat.say);
     const speak = Math.max(MIN_MS, beat.say.trim().split(/\s+/).length * WORD_MS);
     if (beat.pre) await beat.pre(api);
     const focus = typeof beat.focus === 'function' ? beat.focus(api) : beat.focus;
     // With an after step the page changes during the action, so only the content that appears is spotlit.
     if (focus) { await bring(focus); await highlight(focus, beat.spot && !beat.after); }
-    const capStart = Date.now() - t0;
+    const capStartAbs = Date.now(), capStart = capStartAbs - t0;
     if (beat.do) await beat.do(api);
     let shownAt = 0;
     if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await bring(f2); await highlight(f2, beat.spot); shownAt = Date.now(); }
-    const spent = Date.now() - startedAt;
-    if (spent < speak) await sleep(speak - spent);
+    else if (focus && beat.do) { try { await highlight(focus, false); } catch { /* the page replaced it */ } }
+    const visible = Date.now() - capStartAbs;
+    if (visible < speak) await sleep(speak - visible);
     // What appeared after the action stays on screen long enough to read.
     if (shownAt && Date.now() - shownAt < HOLD_MS) await sleep(HOLD_MS - (Date.now() - shownAt));
     cues.push({ from: capStart, to: Date.now() - t0, text: beat.say });
