@@ -13,14 +13,14 @@ A video earns its place when a named audience has a question this month and the 
 | The same rules, plus consent and privacy | People affected, advocates, legal aid | Who can send my information, and can I stop it? | **Choose who can send your information** |
 | Agencies are asked to take data from partners | Compliance, security and IT leads | What stops a bad or unauthorized report, and who can see what changed? | **What the system refuses, and why**; **Oversight: keys, accounts and the audit log** |
 | H.R. 1 puts more people under work rules, so more people are asked for a medical exemption form | People asked for the form, providers, caseworkers | What is the least paperwork the rules require? | Medical exemption form checker (polish) |
-| A State's SNAP payment error rate sets its share of benefit costs as early as fiscal year 2028 | QC reviewers, supervisors, directors, payment accuracy teams | How do we run reviews and sign-offs in one place? | QC Platform: reviewer, supervisor, director |
+| A State's SNAP payment error rate sets its share of benefit costs as early as fiscal year 2028 | QC reviewers, supervisors, directors, payment accuracy teams | How do we run reviews and sign-offs in one place? | Owned by the QC Platform session (qc_platform repo). Not in this plan. |
 | Immigration status rules differ by program | Caseworkers, navigators, legal aid | Which programs can this person get? | Benefits by immigration status (polish) |
 | Tax filing season | Families, tax site volunteers, SNAP outreach | What could this family get, from one set of answers? | Tax credits and SNAP screening (polish) |
 
 Rules for the lineup:
 - Each video answers one audience's question. A role with no audience asking a question this month does not get its own video.
 - Do not repeat steps another video already shows. The Medicaid video starts from the product's Medicaid example and shows only what differs: the Medicaid activity list, the confirming contact, the noncompliance notice that moves a report to the top of the queue, and results shown as unknown before January 2027.
-- Low-traffic QC roles (call center staff, county staff, trainer, QA contractor, QA vendor, federal reviewer, security roles) get one short "who sees what" tour, not one video each. The earlier plan for 13 separate QC role videos is replaced by this.
+- QC Platform is owned by its own session in the qc_platform repo. Nothing in this plan records, polishes or lists QC clips.
 - Navigator: lead with the public pages and the REST API and MCP videos. Signed-in roles come after, and only the ones an audience asks about (supervisor and owner).
 
 ## Totals
@@ -28,7 +28,7 @@ Rules for the lineup:
 | Product | Roles | Videos done and polished | Videos to add or polish |
 | --- | --- | --- | --- |
 | Partner change reporting | 5 | 3 | 3 new |
-| QC Platform | 18 (16 people, 2 connected systems) | 0 (11 older ones are not polished; another session owns these) | Core roles (reviewer, supervisor, director) plus one tour of the other roles, in place of 13 separate videos |
+| QC Platform | owned by the QC session | not counted here | not counted here |
 | Tax and Benefits Policy Navigator | public visitor plus 5 signed-in roles, plus API and MCP users | 0 | 15 new |
 | Four public tools | public visitor | 0 (4 older ones are not polished) | 4 to polish |
 | **All** | | **3** | **about 35** |
@@ -50,29 +50,7 @@ Needs: a demo admin and a Medicaid-only demo caseworker, both created under Staf
 
 ## 2. QC Platform
 
-Eighteen roles in `settings/policy/base.json`. Recorded from a local copy with fixtures and virtual passkeys, so no hosted logins are needed. Every video starts at the sign-in screen.
-
-| Role | What the role does | Video | Status |
-| --- | --- | --- | --- |
-| qc_reviewer | Conducts the independent review and records findings | Document and submit a case; work queue and evidence | 2 older videos, polish |
-| qc_supervisor | Reviews, corrects and clears work | Inspect and clear a review | Older, polish |
-| software_owner | Owns the instance, sees every workspace | Overview and workspace tours (01, 04 to 09) | 7 older, polish |
-| qc_director | Approves transmittal to FNS, decides disputes, meets the 115-day limit | Transmit cleared reviews; decide a dispute | New |
-| policy_staff | Finds policy causes of error, plans corrective action | Read the policy manual and plan a corrective action | Older (11), polish, plus new |
-| trainer | Writes training lessons for another person to check | Write and submit a lesson | New |
-| iee_supervisor | Sees error results for their team, signed in through the eligibility system | See my team's results | New |
-| iee_worker | Sees error results for their own cases | See my results | New |
-| county_staff | Receives error results for the local office; sees extra checks on cases waiting | Read results and extra checks | New |
-| call_center_staff | Sees extra checks on waiting cases, to answer callers | Answer a caller using extra checks | New |
-| fna_reviewer | Federal read-only reviewer | Read state files read-only | New |
-| system_admin | Manages accounts and configuration; no case access | Create an account and set access | New |
-| security_auditor | Reads and verifies the audit chain, including emergency access | Verify the audit chain | New |
-| security_manager | Concurs in access changes; approves emergency access with the director | Approve an emergency access request | New |
-| qa_contractor | Independent read-only look at configuration and test results | Read configuration read-only | New |
-| qa_vendor | Audits finished QC reviews, records a score | Score a finished review | New |
-| scan_center_transfer, service_adapter | Connected systems, no screens | One explainer: what connected systems send and cannot do | New |
-
-Needs: confirm the local harness runs in this environment (Node, Python, database, Chromium). The existing recorder is `test/platform_video_recording.browser.ts` with `scripts/render_platform_videos.py`.
+Owned by the QC Platform session in `Nash0984/qc_platform`. Not planned or recorded here.
 
 ## 3. Tax and Benefits Policy Navigator
 
