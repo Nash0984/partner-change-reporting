@@ -2,7 +2,7 @@
 """Checks finished walkthrough videos. Usage: python3 docs/videos/qc.py <folder> <name> [<name> ...]
 Each name needs <name>.mp4, <name>.vtt and <name>.txt in the folder. Prints a table and exits 1 on any failure.
 
-File:     1280x720, 25 fps, h264, yuv420p, no audio; no black frames; no still stretch over 5 s outside the two cards.
+File:     1280x720, 25 fps, h264, yuv420p, no audio; no black frames; no still screen without a caption.
 Captions: at most 140 characters, at most 25 words a sentence, no dashes, no Latin abbreviations, no filler words,
           shown long enough to read (4 words a second), in order, inside the video, and in step with the narration text.
 Screen:   the thing a caption describes is outlined in gold at 2 of 3 moments while the caption is up."""
@@ -47,9 +47,11 @@ def check(folder, name):
     out = run('ffmpeg', '-hide_banner', '-nostats', '-i', mp4, '-vf', 'blackdetect=d=0.1:pix_th=0.10,freezedetect=n=0.003:d=1', '-an', '-f', 'null', '-').stderr
     if 'black_start' in out: fails.append('black frames')
     freezes = [(float(a), float(b)) for a, b in zip(re.findall(r'freeze_start: ([\d.]+)', out), re.findall(r'freeze_duration: ([\d.]+)', out))]
-    long_still = [(s, d) for s, d in freezes if d > 5 and s + d < dur - END + 0.5 and s > TITLE]
-    if long_still: fails.append(f'still stretch over 5 s at {long_still[0][0]:.0f} s')
     cues = vtt_cues(vtt)
+    # A still screen is fine while a caption is up (it is being read). It is dead air if it runs on without one.
+    def read_time(s, d): return any(a - 0.3 <= s and s + d <= b + 0.6 for a, b, _ in cues)
+    dead = [(s, d) for s, d in freezes if d > 2.5 and s > TITLE + 0.5 and s + d < dur - END + 0.5 and not read_time(s, d)]
+    if dead: fails.append(f'dead air: still screen with no caption for {dead[0][1]:.1f} s at {dead[0][0]:.0f} s')
     narration = [l for l in open(txt, encoding='utf8').read().split('\n\n')[1:] if l.strip()]
     if len(cues) != len(narration): fails.append(f'{len(cues)} cues but {len(narration)} narration lines')
     last = 0
