@@ -11,9 +11,9 @@ export const videos = {
   // 1. A community organization reports a person's hours. No sign-in: the organization's key signs the report.
   partner: {
     role: 'Partner organization',
-    title: 'Send a report',
+    title: 'Send a month of SNAP hours',
     subtitle: 'Report a person\'s certified work hours to the benefits agency.',
-    next: 'Next: the person decides who may send their information.',
+    next: 'Next: what agency staff see.',
     beats: [
       { say: 'You work for a community organization. Here you send the agency a person\'s certified hours. Your key signs each report, so no password.',
         focus: 'h1', pre: (v) => v.goto('/') },
@@ -47,7 +47,7 @@ export const videos = {
     role: 'The person',
     title: 'Choose who can send your information',
     subtitle: 'Say yes or stop sharing with an organization, in your own time.',
-    next: 'Next: a caseworker reviews the report and gives a code.',
+    next: 'Next: what the system refuses, and why.',
     beats: [
       { say: 'Employers and training programs can send the agency your work hours, but only if you say yes. This page is where you decide.',
         focus: 'h1', pre: (v) => v.goto('/consent.html') },
@@ -78,7 +78,7 @@ export const videos = {
     role: 'Caseworker',
     title: 'Review a report and give a code',
     subtitle: 'Approve a partner\'s report, check the case, and help a person sign in.',
-    next: 'That is the full path: partner, person, caseworker.',
+    next: 'Next: the person decides who may send their information.',
     beats: [
       { say: 'You are a caseworker. Open the console and choose Review reports. Staff pages ask you to sign in with your own account.',
         focus: '#t-staff', pre: (v) => v.goto('/'), do: (v) => v.click('#t-staff') },
@@ -111,9 +111,9 @@ export const videos = {
   // 4. An admin runs the service: partners and keys, staff accounts, and the audit log.
   admin: {
     role: 'Admin',
-    title: 'Run the service',
-    subtitle: 'Add a partner, manage staff accounts, and check the audit log.',
-    next: 'Next: Medicaid reports, and when a report is refused.',
+    title: 'Oversight: keys, accounts and the audit log',
+    subtitle: 'Add a partner, manage staff accounts, and check that no record has changed.',
+    next: 'That is the full path: partner, staff, person and oversight.',
     beats: [
       { say: 'You are an administrator. Sign in with your own account. You see three pages that caseworkers do not.',
         focus: '#t-staff', pre: (v) => v.goto('/'),
@@ -152,26 +152,21 @@ export const videos = {
   medicaid: {
     role: 'Partner and caseworker',
     title: 'Report Medicaid hours',
-    subtitle: 'A partner sends Medicaid community service hours. A Medicaid caseworker approves them.',
-    next: 'Next: when a report is refused.',
+    subtitle: 'The Medicaid requirement applies from January 2027. A partner reports hours and a caseworker approves them.',
+    next: 'Next: the same path for SNAP hours.',
     beats: [
-      { say: 'Medicaid hours are reported the same way. Choose Medicaid, and the activities change to the Medicaid list.',
-        focus: '#form h2', pre: (v) => v.goto('/'),
-        do: async (v) => { await v.choose('#f-org', { index: 0 }); await v.click('input[name="program"][value="medicaid"]'); } },
-      { say: 'Choose Medicaid community service. Medicaid also needs a person who can confirm the hours.',
-        focus: '#f-code', do: async (v) => { await v.choose('#f-code', 'community_service'); }, after: '#g-contact', spot: true },
-      { say: 'Enter the case, the hours, and who can confirm them. Here it is case C-1002, 80 hours, confirmed by J. Park.',
-        focus: '#f-case', do: async (v) => { await v.choose('#f-case', 'C-1002'); await v.fill('#f-hours', '80'); } },
-      { say: 'Select Send report.',
+      { say: 'The Medicaid requirement applies from January 2027. A partner reports Medicaid hours the same way as SNAP hours.',
+        focus: '#form h2', pre: (v) => v.goto('/') },
+      { say: 'Start from the Medicaid example. Medicaid has its own activities, and community service needs a person who can confirm the hours.',
+        focus: '[data-preset="mcs"]', do: async (v) => { await v.click('[data-preset="mcs"]'); }, after: '#g-contact', spot: true },
+      { say: 'Select Send report. Every check passes, and the report waits for a caseworker who reviews Medicaid.',
         focus: '#send', do: async (v) => {
           await v.click('#send'); await v.page.waitForSelector('#result .step', { timeout: 20000 });
           const id = (await v.page.textContent('#result .http')).match(/S-\d+/);
           if (!id) throw new Error('The server did not store the report: ' + await v.page.textContent('#result'));
           (await import('node:fs')).writeFileSync(v.env.out + 'report-id.txt', id[0]);
           v.env.reportId = id[0];
-        } },
-      { say: 'Every check passed. The report is stored and waits for a caseworker who reviews Medicaid.',
-        focus: '#result .http', spot: true },
+        }, after: '#result .http', spot: true },
       { say: 'A caseworker who reviews only Medicaid signs in. The queue shows only the programs this person reviews.',
         focus: '#t-staff', pre: (v) => v.goto('/'),
         do: async (v) => { await v.click('#t-staff'); await v.type('#s-user', v.env.mUser); await v.type('#s-pass', v.env.mPass); await v.click('#signin-form button[type="submit"]'); await v.page.waitForSelector('#queue tr'); } },
@@ -190,9 +185,9 @@ export const videos = {
   // 6. When a report is refused: the partner sees each refusal and why.
   refused: {
     role: 'Partner organization',
-    title: 'When a report is refused',
+    title: 'What the system refuses, and why',
     subtitle: 'See each reason the server turns a report away, and what it tells you.',
-    next: 'That is the full path for a partner organization.',
+    next: 'Next: oversight, with keys, accounts and the audit log.',
     beats: [
       { say: 'Not every report is accepted. The server says why. Start from an example to see each case.',
         focus: '.presets', pre: (v) => v.goto('/') },

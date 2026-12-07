@@ -2,15 +2,36 @@
 
 Status on 6 December 2026. Roles come from each product's code and configuration, not from memory. A video is "done" only when it is recorded on the real product, from sign-in to the end of the task, and polished (title card, caption strip, spotlight, end card).
 
+## Why these videos: audience, current event, order
+
+A video earns its place when a named audience has a question this month and the product answers it. The hooks below are the ones the sites already state, so the videos stay consistent with the copy.
+
+| Current event | Who asks | Question | Video, in viewing order |
+| --- | --- | --- | --- |
+| H.R. 1 (P.L. 119-21) puts more people under SNAP and Medicaid work rules; the Medicaid requirement applies from January 2027 | Employers, job programs, food pantries, workforce centers | How do we get our clients' hours to the agency? | Partner change reporting: **Report Medicaid hours**, then **Send a month of SNAP hours** |
+| The same rules | Caseworkers and eligibility supervisors | How do we verify hours, and in which order do we work the queue? | **Review a report and give a code** |
+| The same rules, plus consent and privacy | People affected, advocates, legal aid | Who can send my information, and can I stop it? | **Choose who can send your information** |
+| Agencies are asked to take data from partners | Compliance, security and IT leads | What stops a bad or unauthorized report, and who can see what changed? | **What the system refuses, and why**; **Oversight: keys, accounts and the audit log** |
+| H.R. 1 puts more people under work rules, so more people are asked for a medical exemption form | People asked for the form, providers, caseworkers | What is the least paperwork the rules require? | Medical exemption form checker (polish) |
+| A State's SNAP payment error rate sets its share of benefit costs as early as fiscal year 2028 | QC reviewers, supervisors, directors, payment accuracy teams | How do we run reviews and sign-offs in one place? | QC Platform: reviewer, supervisor, director |
+| Immigration status rules differ by program | Caseworkers, navigators, legal aid | Which programs can this person get? | Benefits by immigration status (polish) |
+| Tax filing season | Families, tax site volunteers, SNAP outreach | What could this family get, from one set of answers? | Tax credits and SNAP screening (polish) |
+
+Rules for the lineup:
+- Each video answers one audience's question. A role with no audience asking a question this month does not get its own video.
+- Do not repeat steps another video already shows. The Medicaid video starts from the product's Medicaid example and shows only what differs: the Medicaid activity list, the confirming contact, the noncompliance notice that moves a report to the top of the queue, and results shown as unknown before January 2027.
+- Low-traffic QC roles (call center staff, county staff, trainer, QA contractor, QA vendor, federal reviewer, security roles) get one short "who sees what" tour, not one video each. The earlier plan for 13 separate QC role videos is replaced by this.
+- Navigator: lead with the public pages and the REST API and MCP videos. Signed-in roles come after, and only the ones an audience asks about (supervisor and owner).
+
 ## Totals
 
 | Product | Roles | Videos done and polished | Videos to add or polish |
 | --- | --- | --- | --- |
 | Partner change reporting | 5 | 3 | 3 new |
-| QC Platform | 18 (16 people, 2 connected systems) | 0 (11 older ones are not polished) | 11 to polish, 13 new, 1 explainer |
+| QC Platform | 18 (16 people, 2 connected systems) | 0 (11 older ones are not polished; another session owns these) | Core roles (reviewer, supervisor, director) plus one tour of the other roles, in place of 13 separate videos |
 | Tax and Benefits Policy Navigator | public visitor plus 5 signed-in roles, plus API and MCP users | 0 | 15 new |
 | Four public tools | public visitor | 0 (4 older ones are not polished) | 4 to polish |
-| **All** | | **3** | **50** |
+| **All** | | **3** | **about 35** |
 
 ## 1. Partner change reporting
 
