@@ -13,7 +13,7 @@ A video earns its place when a named audience has a question this month and the 
 | The same rules, plus consent and privacy | People affected, advocates, legal aid | Who can send my information, and can I stop it? | **Choose who can send your information** |
 | Agencies are asked to take data from partners | Compliance, security and IT leads | What stops a bad or unauthorized report, and who can see what changed? | **What the system refuses, and why**; **Oversight: keys, accounts and the audit log** |
 | H.R. 1 puts more people under work rules, so more people are asked for a medical exemption form | People asked for the form, providers, caseworkers | What is the least paperwork the rules require? | Medical exemption form checker (polish) |
-| A State's SNAP payment error rate sets its share of benefit costs as early as fiscal year 2028 | QC reviewers, supervisors, directors, payment accuracy teams | How do we run reviews and sign-offs in one place? | Owned by the QC Platform session (qc_platform repo). Not in this plan. |
+| A State's SNAP payment error rate sets its share of benefit costs as early as fiscal year 2028 | QC staff | How do we run reviews and sign-offs in one place? | Owned by the QC Platform session. Not in this plan. |
 | Immigration status rules differ by program | Caseworkers, navigators, legal aid | Which programs can this person get? | Benefits by immigration status (polish) |
 | Tax filing season | Families, tax site volunteers, SNAP outreach | What could this family get, from one set of answers? | Tax credits and SNAP screening (polish) |
 
@@ -88,7 +88,7 @@ Tax credits and benefits screening, benefits by immigration status, medical exem
 2. Partner change reporting videos 4 to 6.
 3. The four public tools, in both site repos.
 4. Policy Navigator videos 1 to 7 and 12 to 14: the public pages, the REST API and the MCP server over stdio.
-5. QC Platform: polish the 11, then the 13 new role videos and the explainer.
+5. QC Platform: owned by the QC session. Nothing in this plan.
 6. Policy Navigator videos 8 to 11 and 15, once sign-in and the hosted MCP client are settled.
 
 Each phase ends in a pull request. A merge publishes a site, so merges stay with the owner.
