@@ -373,7 +373,10 @@ export async function handle(req, q, env) {
     }
     return json(404, { success: false, error: `No route for ${method} ${path}. See /openapi.json.` });
   } catch (err) {
-    console.error('request failed', method, path, err);
+    console.error('request failed', {
+      method,
+      errorType: err instanceof Error ? err.name : 'UnknownError',
+    });
     return json(500, { success: false, error: 'The server hit an error. Try again. If it repeats, tell the agency.' });
   }
 }

@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Partner Change Reporting"
+description = "A partner reporting and case review console for public-benefit agencies. Community organizations submit work and exemption records, people manage consent, and staff review reports alongside agency records."
+version = "1.0.0"
+id = "artifacts/partner-change-reporting"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22930
+
+[services.development]
+run = "pnpm --filter @workspace/partner-change-reporting run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/partner-change-reporting", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/partner-change-reporting/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22930"
+BASE_PATH = "/"

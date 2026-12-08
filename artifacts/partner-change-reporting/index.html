@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Partner change reporting</title>
+<style>
+/* Design follows the U.S. Web Design System (colors, type scale, buttons, alerts, tables) and GOV.UK
+   patterns (one thing per heading, 2 px field borders, plain labels). No web fonts load, so no request leaves the site. */
+:root{
+  color-scheme:light;
+  --bg:#FFFFFF; --surface:#FFFFFF; --surface-2:#F0F0F0; --ink:#1B1B1B; --ink-2:#454545;
+  --line:#A9AEB1; --line-soft:#DFE1E2; --field-line:#565C65;
+  --accent:#005EA2; --accent-dark:#1A4480; --accent-ink:#FFFFFF; --navy:#162E51; --focus:#2491FF;
+  --good:#216E1F; --warn:#5C4809; --bad:#B50909; --info:#1A4480;
+  --good-bg:#ECF3EC; --warn-bg:#FAF3D1; --bad-bg:#F4E3DB; --info-bg:#E7F6F8;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 var(--sans)}
+.wrap{max-width:1120px;margin:0 auto;padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
+main.wrap{padding-block:24px 48px;display:flex;flex-direction:column;gap:24px}
+.skip{position:absolute;left:-9999px;top:0;background:var(--surface);color:var(--accent-dark);padding:10px 14px;border:3px solid var(--focus);z-index:10;font-weight:700}
+.skip:focus{left:16px;top:8px}
+.banner{background:var(--surface-2);border-bottom:1px solid var(--line-soft);font-size:15px}
+.banner .wrap{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;padding-block:6px}
+.site{background:var(--navy);color:#fff}
+.site .wrap{padding-block:20px 22px}
+.site h1{font-size:30px;line-height:1.2;margin:0 0 6px;font-weight:700;text-wrap:balance}
+.site p{margin:0;max-width:70ch;color:#fff}
+.site a{color:#fff;font-weight:600}
+.site a:focus-visible{outline-color:#fff}
+h2{font-size:24px;line-height:1.25;margin:0 0 12px;font-weight:700}
+h3{font-size:19px;line-height:1.3;margin:0 0 8px;font-weight:700}
+p{margin:0}
+a{color:var(--accent);text-underline-offset:3px}
+a:hover{color:var(--accent-dark)}
+.lede{max-width:70ch}
+.navbar{background:var(--surface);border-bottom:1px solid var(--line)}
+.tabs{display:flex;flex-wrap:wrap}
+.tabs button{font:700 16px var(--sans);padding:14px 16px 10px;border:0;border-bottom:4px solid transparent;background:none;color:var(--ink);cursor:pointer;min-height:48px}
+.tabs button:hover{background:var(--surface-2);color:var(--accent-dark)}
+.tabs button[aria-selected="true"]{color:var(--accent-dark);border-bottom-color:var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:24px;min-width:0}
+form.stack{gap:14px}
+.panel p{margin-bottom:12px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:20px;min-width:0}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px;min-width:0}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+label,.lbl{font-size:17px;font-weight:700}
+select,input[type=text],input[type=number],input[type=date],input[type=month],input[type=password],input:not([type]){font:17px var(--sans);min-height:44px;padding:8px 10px;border:2px solid var(--field-line);border-radius:0;background:var(--surface);color:var(--ink);width:100%;min-width:0}
+select{padding-right:8px}
+input[type=checkbox],input[type=radio]{width:24px;height:24px;margin:0;accent-color:var(--accent);flex:none}
+.seg{display:flex;gap:8px 24px;flex-wrap:wrap}
+.seg label,label.rowline{display:flex;gap:10px;align-items:center;font-weight:400}
+fieldset{border:0;padding:0;margin:0 0 16px;min-width:0}
+legend{padding:0;margin-bottom:6px}
+textarea{font:15px/1.4 var(--mono);padding:8px 10px;border:2px solid var(--field-line);border-radius:0;background:var(--surface);color:var(--ink);width:100%;min-height:96px}
+.ok{color:var(--good)} .err{color:var(--bad);font-weight:700}
+.secret{font:700 22px var(--mono);letter-spacing:.06em;padding:8px 12px;background:var(--info-bg);border-left:8px solid var(--info);display:inline-block;margin:6px 0;overflow-wrap:anywhere}
+.btn{font:700 17px var(--sans);min-height:44px;padding:10px 20px;border-radius:4px;border:2px solid var(--accent);background:var(--accent);color:var(--accent-ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.btn:hover{background:var(--accent-dark);border-color:var(--accent-dark);color:var(--accent-ink)}
+.btn.ghost{background:var(--surface);color:var(--accent)}
+.btn.ghost:hover{background:var(--info-bg);color:var(--accent-dark);border-color:var(--accent-dark)}
+.btn.small{min-height:40px;padding:6px 14px;font-size:16px}
+.btn:disabled{opacity:.6;cursor:wait}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:4px}
+.presets{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:16px 20px;background:var(--surface-2);border-left:8px solid var(--line);margin-bottom:24px}
+.presets .lbl{flex-basis:100%}
+pre{font:15px/1.5 var(--mono);background:var(--surface-2);border:1px solid var(--line-soft);padding:12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.step{display:grid;grid-template-columns:116px minmax(0,1fr);gap:12px;align-items:start;padding:12px;border:1px solid var(--line-soft);border-left:8px solid var(--line)}
+.step:has(.pass){border-left-color:var(--good)} .step:has(.flag){border-left-color:#936F38} .step:has(.fail){border-left-color:var(--bad)}
+.badge{font:700 14px var(--sans);padding:3px 10px;border-radius:2px;text-align:center;display:inline-block;background:var(--surface-2);color:var(--ink)}
+.badge::first-letter{text-transform:uppercase}
+.pass,.on{background:var(--good-bg);color:var(--good)} .flag{background:var(--warn-bg);color:var(--warn)} .fail{background:var(--bad-bg);color:var(--bad)} .off{background:var(--surface-2);color:var(--ink-2)}
+.detail{color:var(--ink-2);font-size:16px;margin-top:2px}
+.http{font:700 16px var(--sans);margin-bottom:8px}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:620px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-soft);vertical-align:top;font-size:16px}
+th{background:var(--surface-2);border-bottom:2px solid var(--ink);font-weight:700;color:var(--ink)}
+td.num,th.num{text-align:right}
+.empty{padding:14px 16px;background:var(--info-bg);border-left:8px solid var(--info);color:var(--ink)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.chip{padding:6px 12px;background:var(--surface-2);font-size:16px;border-left:4px solid var(--accent)}
+.more summary{cursor:pointer;font-weight:700;color:var(--accent);padding:6px 0}
+.more[open] summary{margin-bottom:8px}
+.site .more summary{color:#fff}
+.note{font-size:16px;color:var(--ink-2);max-width:75ch}
+.site .note{color:#fff}
+.hint{color:var(--ink-2);font-size:16px}
+.rowline{display:flex;gap:10px 12px;align-items:center;flex-wrap:wrap}
+.mono{font-family:var(--mono);font-size:15px;overflow-wrap:anywhere}
+.nw{white-space:nowrap}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.site-footer{border-top:1px solid var(--line);background:var(--surface-2)}
+.site-footer .wrap{padding-block:20px 32px}
+.message{border-left:8px solid var(--info);padding:12px 16px;background:var(--info-bg);margin-top:12px}
+.message.error{border-left-color:var(--bad);background:var(--bad-bg)}
+.msgbox:not(:empty){border-left:8px solid var(--bad);background:var(--bad-bg);padding:12px 16px;margin-top:16px}
+[hidden]{display:none!important}
+@media (max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){
+  body{font-size:16px}
+  .row2{grid-template-columns:minmax(0,1fr);gap:0}
+  .tabs{flex-direction:column}
+  .tabs button{text-align:left;border-bottom:1px solid var(--line-soft);border-left:4px solid transparent;padding:12px 16px}
+  .tabs button[aria-selected="true"]{border-bottom-color:var(--line-soft);border-left-color:var(--accent)}
+  .site h1{font-size:26px}
+}
+</style>
+</head>
+<body>
+<datalist id="cases"><option value="C-1001"></option><option value="C-1002"></option><option value="C-1003"></option></datalist>
+<a class="skip" href="#main">Skip to main content</a>
+<div class="banner"><div class="wrap"><span class="badge" id="live" role="status">Connecting...</span><span>Practice system. Every case, organization and key here is a sample record.</span></div></div>
+<header class="site"><div class="wrap">
+  <h1>Partner change reporting</h1>
+  <p class="lede">Community organizations use this site to report a person's work, training or exemption to the benefits agency. Agency staff check each report before it counts. People choose who may send their information on <a href="/consent.html">the consent page</a>.</p>
+  <details class="more"><summary>What this site does</summary><p class="note">Employers, training programs and community organizations send signed records of work hours or exemptions for SNAP and Medicaid. They can do this only for people who have said yes to them. The server checks each report and holds it for staff. Staff see each month's result for each program, with the agency's own records checked first. Approved SNAP reports also go into the case ledger, which flags benefit changes that have no documented cause.</p></details>
+</div></header>
+<div class="navbar"><div class="wrap">
+  <div class="tabs" role="tablist" aria-label="Pages">
+    <button role="tab" id="t-partner" aria-selected="true" aria-controls="p-partner">Send a report</button>
+    <button role="tab" id="t-staff" aria-selected="false" aria-controls="p-staff">Review reports</button>
+    <button role="tab" id="t-ledger" aria-selected="false" aria-controls="p-ledger">Case ledger</button>
+    <button role="tab" id="t-months" aria-selected="false" aria-controls="p-months">Monthly results</button>
+    <button role="tab" id="t-consent" aria-selected="false" aria-controls="p-consent">Consent and codes</button>
+    <button role="tab" id="t-audit" aria-selected="false" aria-controls="p-audit" data-admin>Audit log</button>
+    <button role="tab" id="t-partners" aria-selected="false" aria-controls="p-partners" data-admin>Partners and keys</button>
+    <button role="tab" id="t-accounts" aria-selected="false" aria-controls="p-accounts" data-admin>Staff accounts</button>
+    <button role="tab" id="t-api" aria-selected="false" aria-controls="p-api">For developers</button>
+  </div>
+</div></div>
+<main class="wrap" id="main" tabindex="-1">
+
+  <section id="staff-signin" class="panel" hidden aria-labelledby="signin-title" style="max-width:480px">
+    <h2 id="signin-title">Staff sign in</h2>
+    <p class="note" style="margin-bottom:16px">Sign in to use the staff pages. Ask an administrator if you do not have an account.</p>
+    <form id="signin-form">
+      <div class="field"><label for="s-user">Username</label><input id="s-user" autocomplete="username" required></div>
+      <div class="field"><label for="s-pass">Password</label><input id="s-pass" type="password" autocomplete="current-password" required></div>
+      <button class="btn" type="submit">Sign in</button>
+    </form>
+    <form id="change-form" hidden>
+      <p style="margin-bottom:16px">Choose a new password to continue. Use at least 15 characters. Four ordinary words in a row work well.</p>
+      <div class="field"><label for="c-current">Temporary password</label><input id="c-current" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="c-new">New password</label><input id="c-new" type="password" autocomplete="new-password" minlength="15" required></div>
+      <button class="btn" type="submit">Save password</button>
+    </form>
+    <p id="signin-msg" class="msgbox" role="alert"></p>
+  </section>
+  <p id="signed-in" class="rowline" hidden><span id="signed-in-name"></span> <button class="btn small ghost" type="button" id="sign-out">Sign out</button> <span id="signout-msg" role="status"></span></p>
+
+  <section id="p-partner" role="tabpanel" tabindex="0" aria-labelledby="t-partner">
+    <div class="presets" role="group" aria-labelledby="presets-title">
+      <span class="lbl" id="presets-title">Start from an example. It fills in the form below.</span>
+      <button class="btn ghost small" data-preset="clean">Accepted hours</button>
+      <button class="btn ghost small" data-preset="longsearch">Job search over 40 hours</button>
+      <button class="btn ghost small" data-preset="valid">Valid exemption</button>
+      <button class="btn ghost small" data-preset="removed">Exemption no longer allowed</button>
+      <button class="btn ghost small" data-preset="forged">Unknown organization key</button>
+      <button class="btn ghost small" data-preset="nodsa">No data sharing agreement</button>
+      <button class="btn ghost small" data-preset="mcs">Medicaid community service</button>
+      <button class="btn ghost small" data-preset="mexempt">Medicaid exemption</button>
+    </div>
+    <div class="grid">
+      <form class="panel" id="form" novalidate>
+        <h2>Report from your organization</h2>
+        <div class="field"><label for="f-org">Your organization</label><select id="f-org"></select></div>
+        <fieldset class="field"><legend class="lbl">Program</legend>
+          <div class="seg">
+            <label><input type="radio" name="program" value="snap" checked> SNAP</label>
+            <label><input type="radio" name="program" value="medicaid"> Medicaid</label>
+          </div></fieldset>
+        <fieldset class="field"><legend class="lbl">What are you reporting?</legend>
+          <div class="seg">
+            <label><input type="radio" name="kind" value="activity" checked> Certified activity hours</label>
+            <label><input type="radio" name="kind" value="exemption"> Exemption claim</label>
+          </div></fieldset>
+        <div class="field"><label for="f-case">Case number</label>
+          <select id="f-case">
+            <option value="C-1001">C-1001</option><option value="C-1002">C-1002</option>
+            <option value="C-1003">C-1003</option><option value="C-9999">C-9999 (not in tracking)</option>
+          </select></div>
+        <div id="g-activity">
+          <div class="row2">
+            <div class="field"><label for="f-code">Type of activity</label><select id="f-code"></select></div>
+            <div class="field"><label for="f-hours">Hours certified</label><input id="f-hours" type="number" min="1" step="1" value="40"></div>
+          </div>
+          <div class="field" id="g-contact" hidden><label for="f-contact">Who can confirm the hours</label><input id="f-contact" type="text" value="J. Park, 215-555-0142" aria-describedby="f-contact-hint"><span class="note" id="f-contact-hint">Name and phone or email. Medicaid community service needs one (42 CFR 435.552(b)).</span></div>
+        </div>
+        <div id="g-exemption" hidden>
+          <div class="field"><label for="f-basis">Exemption basis</label><select id="f-basis"></select></div>
+          <div class="field"><label class="rowline" for="f-statement" style="font-weight:400"><input type="checkbox" id="f-statement" checked> A statement from the provider is attached</label></div>
+        </div>
+        <p class="note" style="margin-bottom:12px">One report covers one calendar month, because both programs count hours by month.</p>
+        <div class="row2">
+          <div class="field"><label for="f-start">From</label><input id="f-start" type="date" value="2026-11-01"></div>
+          <div class="field"><label for="f-end">To</label><input id="f-end" type="date" value="2026-11-30"></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="f-name">Certifying official</label><input id="f-name" type="text" value="A. Rivera"></div>
+          <div class="field"><label for="f-title">Job title</label><input id="f-title" type="text" value="Program Manager"></div>
+        </div>
+        <div class="actions">
+          <button class="btn" type="submit" id="send">Send report</button>
+          <button class="btn ghost" type="button" id="burst">Test the request limit (101 requests)</button>
+        </div>
+        <p class="note" style="margin-top:10px" id="burst-note">This sends 101 requests with this key. The server then blocks the key for 60 seconds.</p>
+      </form>
+
+      <div class="stack">
+        <div class="panel"><h2>What the server said</h2>
+          <div id="result"><div class="empty">No reply yet. Send a report to see each check, in the order the server ran it.</div></div></div>
+        <details class="panel more">
+          <summary>For developers: the same request as a terminal command</summary>
+          <div class="rowline" style="justify-content:flex-end;margin-bottom:8px"><button class="btn small ghost" type="button" id="copy-curl">Copy command</button></div>
+          <div class="tablewrap"><pre id="curl"></pre></div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section id="p-staff" role="tabpanel" tabindex="0" aria-labelledby="t-staff" hidden>
+    <div class="panel">
+      <div class="rowline" style="justify-content:space-between;margin-bottom:6px">
+        <h2 style="margin:0">Review queue</h2>
+        <div class="rowline">
+          <label for="q-program">Program</label>
+          <select id="q-program" style="width:auto"><option value="">All my programs</option><option value="snap">SNAP</option><option value="medicaid">Medicaid</option></select>
+          <button class="btn small ghost" type="button" id="refresh-queue">Refresh</button>
+        </div>
+      </div>
+      <p class="note" style="margin-bottom:12px">Reports from every browser and every API client land here. Nothing reaches a case until staff approve it. Reports on a case with a Medicaid noncompliance notice come first, nearest response deadline first (42 CFR 435.558). The rest wait oldest first. You see only the programs you review.</p>
+      <p id="queue-msg" class="note" role="status"></p>
+      <div class="tablewrap"><table>
+        <caption class="vh">Review queue</caption>
+        <thead><tr><th>Id</th><th>Program</th><th>Organization</th><th>Report</th><th>Case</th><th>Received</th><th>Status</th><th>Decision</th></tr></thead>
+        <tbody id="queue"><tr><td colspan="8"><div class="empty">Loading reports...</div></td></tr></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="p-ledger" role="tabpanel" tabindex="0" aria-labelledby="t-ledger" hidden>
+    <div class="panel">
+      <div class="rowline" style="justify-content:space-between;margin-bottom:6px">
+        <h2 style="margin:0">Case ledger</h2>
+        <div class="rowline"><label for="l-case">Case</label>
+          <select id="l-case" style="width:auto"><option>C-1001</option><option selected>C-1002</option><option>C-1003</option><option>C-9999</option></select></div>
+      </div>
+      <p class="note">Every input change needs a source and a matching benefit change. Rows that fail either test are flagged for review before they count as errors. Dollar figures are illustrative and use one rule: each $1 of earned income lowers the benefit by $0.24, which is 30 percent of net income after the 20 percent earned income deduction.</p>
+      <div class="chips" id="l-chips"></div>
+      <div class="tablewrap"><table>
+        <thead><tr><th>Month</th><th>Input change</th><th>Source</th><th class="num">Expected</th><th class="num">Recorded</th><th>Result</th></tr></thead>
+        <tbody id="l-rows"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="p-months" role="tabpanel" tabindex="0" aria-labelledby="t-months" hidden>
+    <div class="stack">
+      <div class="panel">
+        <form id="m-form" class="rowline" style="margin-bottom:10px">
+          <label for="m-case">Case</label><input id="m-case" list="cases" value="C-1001" style="width:12ch" required>
+          <button class="btn small" type="submit">Show results</button>
+        </form>
+        <h2 id="m-title">Monthly results</h2>
+        <p class="note" style="margin-bottom:10px">Each month is decided in this order: an agency exemption, Medicaid income of at least $580, the agency's own hours, an approved partner exemption, then agency and partner hours together (42 CFR 435.557(b), (c)(1); 7 CFR 273.24(l)). Pending reports are counted but never used. Download a month's case record to keep for audit; each download is logged.</p>
+        <p id="m-msg" class="note" role="status"></p>
+        <div class="tablewrap"><table>
+          <caption class="vh">Monthly results by program</caption>
+          <thead><tr><th>Month</th><th>Program</th><th>Result</th><th class="num">Hours</th><th>How it was decided</th><th>Sources checked, in order</th><th>Case record</th></tr></thead>
+          <tbody id="m-rows"><tr><td colspan="7"><div class="empty">Choose a case.</div></td></tr></tbody></table></div>
+      </div>
+      <div class="panel">
+        <h2>Agency records</h2>
+        <p class="note" style="margin-bottom:10px">The agency's own data for this case, such as State wage records. A record for both programs needs access to both.</p>
+        <div class="tablewrap"><table>
+          <caption class="vh">Agency records for this case</caption>
+          <thead><tr><th>Id</th><th>Month</th><th>Program</th><th>Kind</th><th>Value</th><th>Source</th><th>Added by</th></tr></thead>
+          <tbody id="a-rows"></tbody></table></div>
+        <form id="a-form" style="margin-top:14px">
+          <h3>Add an agency record<span id="a-case"></span></h3>
+          <div class="row2">
+            <div class="field"><label for="a-month">Month</label><input id="a-month" type="month" required></div>
+            <div class="field"><label for="a-program">Program</label><select id="a-program"><option value="">Both</option><option value="snap">SNAP</option><option value="medicaid">Medicaid</option></select></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="a-kind">Kind</label><select id="a-kind"><option value="hours">Hours</option><option value="income">Monthly income (Medicaid)</option><option value="exemption">Exemption</option></select></div>
+            <div class="field" id="a-g-hours"><label for="a-hours">Hours</label><input id="a-hours" type="number" min="0" max="744" step="0.5" value="80"></div>
+            <div class="field" id="a-g-income" hidden><label for="a-income">Monthly income in dollars</label><input id="a-income" type="number" min="0" step="any" value="600"></div>
+            <div class="field" id="a-g-exemption" hidden><label for="a-code">Exemption</label><select id="a-code"></select></div>
+          </div>
+          <div class="field"><label for="a-source">Source</label><input id="a-source" type="text" maxlength="200" value="State wage records (SWICA)" required></div>
+          <button class="btn small" type="submit">Add record</button>
+          <p id="a-msg" class="note" role="status" style="margin-top:8px"></p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section id="p-consent" role="tabpanel" tabindex="0" aria-labelledby="t-consent" hidden>
+    <div class="stack">
+      <div class="panel">
+        <h2>Give the person a code</h2>
+        <p class="note" style="margin-bottom:10px">A person says yes or stops sharing on <a href="/consent.html" target="_blank" rel="noopener">the consent page</a> (opens in a new tab). They sign in with their case number and a one-time code. Give a code only after checking who the person is, in the office or on a call. The code works once, for 24 hours. An earlier unused code stops working.</p>
+        <form id="c-form">
+          <div class="rowline" style="margin-bottom:10px"><label for="c-case">Case</label><input id="c-case" list="cases" value="C-1001" style="width:12ch" required></div>
+          <label class="rowline" style="font-weight:400;margin-bottom:10px"><input type="checkbox" id="c-checked"> I checked who the person is.</label>
+          <button class="btn small" type="submit">Make a code</button>
+        </form>
+        <div id="c-out" role="status" style="margin-top:10px"></div>
+      </div>
+      <div class="panel">
+        <h2>Consents on a case</h2>
+        <p class="note" style="margin-bottom:10px">Every yes and every stop, newest first. When a person asks you to stop a yes, by phone or in the office, check who they are and stop it here. The organization's reports are refused from then on.</p>
+        <form id="cl-form" class="rowline" style="margin-bottom:10px">
+          <label for="cl-case">Case</label><input id="cl-case" list="cases" value="C-1001" style="width:12ch" required>
+          <button class="btn small" type="submit">Show consents</button>
+        </form>
+        <p id="cl-msg" class="note" role="status"></p>
+        <div class="tablewrap"><table>
+          <caption class="vh">Consents on the case</caption>
+          <thead><tr><th>Organization</th><th>Status</th><th>From</th><th>Until</th><th>Given by</th><th>Stopped</th><th>Change</th></tr></thead>
+          <tbody id="cl-rows"><tr><td colspan="7"><div class="empty">Choose a case.</div></td></tr></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="p-audit" role="tabpanel" tabindex="0" aria-labelledby="t-audit" hidden>
+    <div class="panel">
+      <div class="rowline" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Audit log</h2><span id="audit-check" class="note"></span><button class="btn small ghost" type="button" id="refresh-audit">Refresh</button></div>
+      <div class="tablewrap"><table><thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Detail</th></tr></thead><tbody id="audit"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="p-partners" role="tabpanel" tabindex="0" aria-labelledby="t-partners" hidden>
+    <div class="stack">
+      <div class="panel">
+        <div class="rowline" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Partners and keys</h2><button class="btn small ghost" type="button" id="refresh-partners">Refresh</button></div>
+        <p class="note" style="margin-bottom:10px">A partner is known only by its Ed25519 public keys. It can hold 5 active keys, so it can add a new key before it revokes the old one. A revoked key is refused from the next request on and cannot be added back. Reports count only from partners with an active data sharing agreement (42 CFR 435.945(i)).</p>
+        <p id="pk-msg" class="note" role="status"></p>
+        <div id="pk-list"></div>
+      </div>
+      <form class="panel" id="pk-form">
+        <h2>Add a partner</h2>
+        <div class="field"><label for="pk-name">Organization name</label><input id="pk-name" type="text" maxlength="200" required></div>
+        <label class="rowline" style="font-weight:400;margin-bottom:12px"><input type="checkbox" id="pk-dsa"> The agency has an active data sharing agreement with this organization.</label>
+        <div class="field"><label for="pk-pem">First public key (PEM)</label><textarea id="pk-pem" required aria-describedby="pk-pem-hint" placeholder="-----BEGIN PUBLIC KEY-----"></textarea><span class="note" id="pk-pem-hint">The partner makes the key pair and sends only the public key. Never take a private key.</span></div>
+        <button class="btn small" type="submit">Add partner</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="p-accounts" role="tabpanel" tabindex="0" aria-labelledby="t-accounts" hidden>
+    <div class="stack">
+      <div class="panel">
+        <div class="rowline" style="justify-content:space-between;margin-bottom:6px"><h2 style="margin:0">Staff accounts</h2><button class="btn small ghost" type="button" id="refresh-accounts">Refresh</button></div>
+        <p class="note" style="margin-bottom:10px">Give accounts only to people held to the agency's confidentiality rules (42 CFR 431.306(b); 7 CFR 272.1(c)). Turning an account off ends its sessions. Turning it back on gives a new temporary password.</p>
+        <p id="ac-msg" class="note" role="status"></p>
+        <div class="tablewrap"><table>
+          <caption class="vh">Staff accounts</caption>
+          <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Programs</th><th>Status</th><th>Change</th></tr></thead>
+          <tbody id="ac-rows"></tbody></table></div>
+      </div>
+      <form class="panel" id="ac-form">
+        <h2>Add a staff account</h2>
+        <div class="row2">
+          <div class="field"><label for="ac-user">Username</label><input id="ac-user" type="text" autocomplete="off" pattern="[a-z0-9][a-z0-9._-]{2,31}" required aria-describedby="ac-user-hint"><span class="note" id="ac-user-hint">3 to 32 lower-case letters, digits, dots, dashes or underscores.</span></div>
+          <div class="field"><label for="ac-name">Full name</label><input id="ac-name" type="text" maxlength="100" required></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="ac-role">Role</label><select id="ac-role"><option value="caseworker">Caseworker: reviews reports</option><option value="admin">Admin: also manages accounts and partners</option></select></div>
+          <fieldset class="field"><legend class="lbl">Programs they review</legend><div class="seg">
+            <label><input type="checkbox" name="ac-program" value="snap" checked> SNAP</label>
+            <label><input type="checkbox" name="ac-program" value="medicaid"> Medicaid</label></div></fieldset>
+        </div>
+        <button class="btn small" type="submit">Add account</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="p-api" role="tabpanel" tabindex="0" aria-labelledby="t-api" hidden>
+    <div class="stack">
+      <div class="panel">
+        <h2>Call it yourself</h2>
+        <p class="note" style="margin-bottom:12px">Every partner request is signed twice with the partner's Ed25519 key: the report itself (RFC 8785 form) and the request (RFC 9421, covering the method, the address and the body digest). A signed request works once, within 2 minutes. This Node 22 script sends one as Eastside Workforce Center. Run <code>npm install canonicalize</code> first, then open Review reports.</p>
+        <div class="tablewrap"><pre id="ex-node"></pre></div>
+      </div>
+      <div class="panel">
+        <div class="rowline" style="justify-content:space-between;margin-bottom:8px"><h2 style="margin:0">OpenAPI 3.1</h2><a id="spec-link" class="btn small ghost" href="/openapi.json" target="_blank" rel="noopener">Open openapi.json</a></div>
+        <div class="tablewrap"><table><thead><tr><th>Method</th><th>Path</th><th>Purpose</th><th>Who</th></tr></thead><tbody id="paths"></tbody></table></div>
+        <h3 style="margin-top:16px">Sample partners</h3>
+        <p class="note">Their private key seeds are published so anyone can try the system. A real partner's private key never leaves the partner.</p>
+        <div class="tablewrap"><table><thead><tr><th>Organization</th><th>Key id</th><th>Private key seed</th><th>Agreement</th></tr></thead><tbody id="keys"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<details class="more"><summary>Rules this site follows</summary><p class="note">Each report is checked in order and waits for a staff member, signed in with their own account, to approve or return it. Staff passwords follow NIST SP 800-63B-4. Exemption bases follow section 6(o)(3) of the Food and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 section 10102(a), which removed the homeless, veteran and former foster youth exceptions and limited the caretaker exception to a child under 14 (FNS implementation memo). 7 CFR 273.24(c) still lists the removed exceptions. Partners are known only by their public keys.</p></details>
+</div></footer>
+
+<script>
+(function(){
+var $=function(s){return document.querySelector(s);};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});};
+var ORIGIN=location.origin, CRED=null, SESSION=null, CURRENT='partner';
+var money=function(n){return n==null?'none':((n<0?'-$':'$')+Math.abs(n));};
+
+function api(method,path,body,headers){
+  var h=Object.assign({'Content-Type':'application/json'},headers||{});
+  return fetch(path,{method:method,headers:h,body:body?JSON.stringify(body):undefined}).then(function(r){
+    return r.json().catch(function(){return {};}).then(function(j){return {status:r.status,body:j};});
+  });
+}
+// Staff calls carry the HttpOnly staff_session cookie. A 401 or a required password change shows the sign-in panel.
+function staff(method,path,body){
+  return api(method,path,body).then(function(r){
+    if(r.status===401){SESSION=null;clearStaffScreens();show(CURRENT);}
+    if(r.status===403&&r.body&&r.body.code==='PASSWORD_CHANGE_REQUIRED'&&SESSION){SESSION.mustChangePassword=true;showSignIn();}
+    return r;});
+}
+// Codes, temporary passwords and case data leave the page when staff sign out or a session ends,
+// so the next person at the same browser never sees them.
+function clearStaffScreens(){
+  SHOWN_CASE=null;
+  CONSENT_CASE=null;
+  ['#c-out','#cl-msg','#cl-rows','#ac-msg','#pk-msg','#a-msg','#queue-msg','#m-msg','#queue','#m-rows','#a-rows','#l-rows','#l-chips','#audit','#audit-check','#pk-list','#ac-rows'].forEach(function(id){$(id).replaceChildren();});
+  $('#m-title').textContent='Monthly results';$('#a-case').textContent='';
+}
+var SHOWN_CASE=null;
+var TABS=['partner','staff','ledger','months','consent','audit','partners','accounts','api'];
+var STAFF_TABS=['staff','ledger','months','consent','audit','partners','accounts'];
+var ADMIN_TABS=['audit','partners','accounts'];
+var PROGRAM_NAMES={snap:'SNAP',medicaid:'Medicaid'};
+function isAdmin(){return !!(SESSION&&SESSION.role==='admin');}
+// Admin screens are listed only for admins; the server refuses their routes to anyone else.
+function visibleTabs(){return TABS.filter(function(t){return ADMIN_TABS.indexOf(t)<0||isAdmin();});}
+function showSignIn(){
+  var needs=STAFF_TABS.indexOf(CURRENT)>=0;
+  var signedIn=SESSION&&!SESSION.mustChangePassword;
+  $('#staff-signin').hidden=!needs||signedIn;
+  $('#signin-form').hidden=!!SESSION; $('#change-form').hidden=!(SESSION&&SESSION.mustChangePassword);
+  $('#signed-in').hidden=!SESSION;
+  if(SESSION)$('#signed-in-name').textContent='Signed in as '+SESSION.displayName+' ('+SESSION.role+', '+(SESSION.programs.map(function(p){return PROGRAM_NAMES[p]||p;}).join(' and ')||'no programs')+').';
+  STAFF_TABS.forEach(function(t){$('#p-'+t).hidden=t!==CURRENT||!signedIn;});
+}
+
+// WAI-ARIA Authoring Practices tabs pattern: one tab in the tab order, arrow keys, Home and End move between tabs.
+function show(name,focusTab){
+  var tabs=visibleTabs();
+  if(tabs.indexOf(name)<0)name='partner';
+  CURRENT=name;
+  TABS.forEach(function(t){var b=$('#t-'+t);b.hidden=tabs.indexOf(t)<0;b.setAttribute('aria-selected',t===name);b.tabIndex=t===name?0:-1;$('#p-'+t).hidden=t!==name;});
+  if(focusTab)$('#t-'+name).focus();
+  showSignIn();
+  if(!CRED||!SESSION||SESSION.mustChangePassword)return;
+  if(name==='staff')loadQueue(); if(name==='ledger')loadLedger(); if(name==='audit')loadAudit();
+  if(name==='months'){fillAgencyPrograms();loadMonths();} if(name==='partners')loadPartners(); if(name==='accounts')loadAccounts();
+}
+function pick(t,focusTab){show(t,focusTab);try{history.replaceState(null,'','#'+t);}catch(e){}}
+TABS.forEach(function(t){
+  $('#t-'+t).addEventListener('click',function(){pick(t);});
+  $('#t-'+t).addEventListener('keydown',function(ev){
+    var tabs=visibleTabs(),i=tabs.indexOf(t),n=null;
+    if(ev.key==='ArrowRight')n=tabs[(i+1)%tabs.length]; else if(ev.key==='ArrowLeft')n=tabs[(i-1+tabs.length)%tabs.length];
+    else if(ev.key==='Home')n=tabs[0]; else if(ev.key==='End')n=tabs[tabs.length-1];
+    if(n){ev.preventDefault();pick(n,true);}
+  });
+});
+window.addEventListener('hashchange',function(){show(location.hash.slice(1));});
+
+function kind(){return document.querySelector('input[name=kind]:checked').value;}
+function program(){return document.querySelector('input[name=program]:checked').value;}
+function keyFor(){return $('#f-org').value;}
+// A record with no program is SNAP, so the SNAP form sends none, the same as partners' existing systems.
+function reqParts(){
+  var k=kind(), b;
+  if(k==='activity'){b={clientCaseId:$('#f-case').value,activityTypeCode:$('#f-code').value,hoursCertified:Number($('#f-hours').value),
+    activityStartDate:$('#f-start').value,activityEndDate:$('#f-end').value,certifyingOfficialName:$('#f-name').value,certifyingOfficialTitle:$('#f-title').value};
+    if(program()==='medicaid'&&$('#f-code').value==='community_service')b.confirmingContact=$('#f-contact').value;}
+  else b={clientCaseId:$('#f-case').value,exemptionBasis:$('#f-basis').value,providerStatementAttached:$('#f-statement').checked,
+    appliesFrom:$('#f-start').value,appliesThrough:$('#f-end').value,certifyingOfficialName:$('#f-name').value,certifyingOfficialTitle:$('#f-title').value};
+  if(program()==='medicaid')b=Object.assign({program:'medicaid'},b);
+  return {path:k==='activity'?'/v1/activity-certifications':'/v1/exemption-claims',body:b};
+}
+// The activity and exemption lists follow the program picked.
+function fillCodes(){
+  var med=program()==='medicaid',codes=med?CRED.medicaid.activityCodes:CRED.activityCodes,bases=med?CRED.medicaid.exemptionBases:CRED.exemptionBases;
+  $('#f-code').replaceChildren.apply($('#f-code'),codes.map(function(c){var o=document.createElement('option');o.value=c.code;o.textContent=med?c.label:(c.code+'  '+c.label);return o;}));
+  $('#f-basis').replaceChildren.apply($('#f-basis'),bases.map(function(e){var o=document.createElement('option');o.value=e.id;o.textContent=e.label+(e.claimable?'':' (removed)');return o;}));
+}
+// Partner signing in the browser with Web Crypto, the same way a partner's own system signs:
+// Ed25519 over the RFC 8785 form of the record, then an RFC 9421 signature over the request.
+function b64u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
+function b64(u){var s='';u=new Uint8Array(u);for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s);}
+function hex(u){return Array.prototype.map.call(new Uint8Array(u),function(x){return ('0'+x.toString(16)).slice(-2);}).join('');}
+function concat(a,b){var u=new Uint8Array(a.length+b.length);u.set(a);u.set(b,a.length);return u;}
+// RFC 8785: object keys sorted by UTF-16 code units (JavaScript's own sort), ECMAScript number and string forms, no spaces.
+function jcs(v){if(Array.isArray(v))return '['+v.map(jcs).join(',')+']';
+  if(v&&typeof v==='object'){return '{'+Object.keys(v).filter(function(k){return v[k]!==undefined;}).sort().map(function(k){return JSON.stringify(k)+':'+jcs(v[k]);}).join(',')+'}';}
+  return JSON.stringify(v);}
+var PKCS8=new Uint8Array([0x30,0x2e,0x02,0x01,0x00,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x04,0x22,0x04,0x20]);
+var SPKI=new Uint8Array([0x30,0x2a,0x30,0x05,0x06,0x03,0x2b,0x65,0x70,0x03,0x21,0x00]);
+function keyFromSeed(seed){
+  return crypto.subtle.importKey('pkcs8',concat(PKCS8,b64u(seed)),{name:'Ed25519'},true,['sign']).then(function(key){
+    return crypto.subtle.exportKey('jwk',key).then(function(jwk){
+      return crypto.subtle.digest('SHA-256',concat(SPKI,b64u(jwk.x))).then(function(d){return {key:key,keyid:hex(d)};});});});
+}
+var enc=new TextEncoder();
+function signedRequest(method,path,record,seed){
+  return keyFromSeed(seed).then(function(k){
+    var payload=record?{record:record}:null;
+    var sigRecord=record?crypto.subtle.sign('Ed25519',k.key,enc.encode(jcs(record))):Promise.resolve(null);
+    return sigRecord.then(function(rs){
+      if(payload)payload.signature=b64(rs);
+      var raw=payload?JSON.stringify(payload):'';
+      var digest=raw?crypto.subtle.digest('SHA-256',enc.encode(raw)):Promise.resolve(null);
+      return digest.then(function(d){
+        var now=Math.floor(Date.now()/1000),nonce=b64(crypto.getRandomValues(new Uint8Array(16))).replace(/[+/=]/g,'x');
+        var comps=['@method','@target-uri'],lines=['"@method": '+method,'"@target-uri": '+ORIGIN+path],headers={};
+        if(raw){headers['Content-Digest']='sha-256=:'+b64(d)+':';comps.push('content-digest');lines.push('"content-digest": '+headers['Content-Digest']);}
+        var params='('+comps.map(function(c){return '"'+c+'"';}).join(' ')+');created='+now+';expires='+(now+120)+';nonce="'+nonce+'";keyid="'+k.keyid+'";alg="ed25519"';
+        lines.push('"@signature-params": '+params);
+        return crypto.subtle.sign('Ed25519',k.key,enc.encode(lines.join('\n'))).then(function(sig){
+          headers['Signature-Input']='sig1='+params;headers['Signature']='sig1=:'+b64(sig)+':';
+          return {raw:raw,headers:headers};});});});});
+}
+function sendSigned(method,path,record,seed){
+  return signedRequest(method,path,record,seed).then(function(s){
+    var h=Object.assign({'Content-Type':'application/json'},s.headers);
+    return fetch(path,{method:method,headers:h,body:s.raw||undefined}).then(function(r){
+      return r.json().catch(function(){return {};}).then(function(j){return {status:r.status,body:j};});});});
+}
+function curlFor(path,s){
+  return "curl -s -X POST "+ORIGIN+path+" \\\n  -H 'Content-Type: application/json' \\\n"+Object.keys(s.headers).map(function(h){return "  -H '"+h+": "+s.headers[h]+"' \\\n";}).join('')+"  -d '"+s.raw+"'";
+}
+function sync(){
+  var k=kind();$('#g-activity').hidden=k!=='activity';$('#g-exemption').hidden=k!=='exemption';
+  $('#g-contact').hidden=!(program()==='medicaid'&&$('#f-code').value==='community_service');
+  if(!keyFor())return;
+  var p=reqParts();
+  signedRequest('POST',p.path,p.body,keyFor()).then(function(s){$('#curl').textContent=curlFor(p.path,s);},function(){
+    $('#curl').textContent='This browser cannot make Ed25519 signatures. Use a current Chrome, Edge, Firefox or Safari.';});
+}
+var CHECK_WORDS={pass:'Passed',flag:'Needs a look',fail:'Failed'};
+function renderResult(r){
+  var b=r.body||{}, checks=b.checks||[];
+  var html='<div class="http">HTTP '+r.status+(b.id?' &middot; '+esc(b.id)+' stored':'')+'</div>';
+  if(checks.length)html+='<ul class="steps">'+checks.map(function(c){
+    return '<li class="step"><span class="badge '+esc(c.result)+'">'+esc(CHECK_WORDS[c.result]||c.result)+'</span><div><b>'+esc(c.check)+'</b><div class="detail">'+esc(c.detail)+'</div></div></li>';}).join('')+'</ul>';
+  html+='<details class="more" style="margin-top:14px"><summary>Show the full reply (JSON)</summary><div class="tablewrap"><pre>'+esc(JSON.stringify(b,null,2))+'</pre></div></details>';
+  $('#result').innerHTML=html;
+}
+$('#form').addEventListener('submit',function(ev){
+  ev.preventDefault();var p=reqParts(),btn=$('#send');btn.disabled=true;btn.textContent='Sending...';
+  sendSigned('POST',p.path,p.body,keyFor()).then(renderResult).catch(function(){
+    $('#result').innerHTML='<div class="empty">The server did not answer. Check your connection and send again.</div>';
+  }).then(function(){btn.disabled=false;btn.textContent='Send report';});
+});
+$('#burst').addEventListener('click',function(){
+  var btn=this,seed=keyFor(),sent=0,codes={};btn.disabled=true;
+  var p=reqParts();
+  function one(){return sendSigned('POST',p.path,p.body,seed).then(function(r){codes[r.status]=(codes[r.status]||0)+1;sent++;
+    $('#burst-note').textContent='Sent '+sent+' of 101. Responses: '+Object.keys(codes).map(function(c){return c+' x'+codes[c];}).join(', ');return r;});}
+  var chain=Promise.resolve(),last;
+  for(var i=0;i<101;i+=10){(function(n){chain=chain.then(function(){var batch=[];for(var j=0;j<n;j++)batch.push(one());return Promise.all(batch).then(function(rs){last=rs[rs.length-1];});});})(Math.min(10,101-i));}
+  chain.then(function(){if(last)renderResult(last);btn.disabled=false;});
+});
+Array.prototype.forEach.call(document.querySelectorAll('#form select,#form input'),function(el){el.addEventListener('input',sync);el.addEventListener('change',sync);});
+Array.prototype.forEach.call(document.querySelectorAll('input[name=program]'),function(el){el.addEventListener('change',function(){fillCodes();sync();});});
+$('#copy-curl').addEventListener('click',function(){copy($('#curl'),this);});
+function copy(el,btn){
+  var t=el.textContent,orig=btn.textContent;
+  function ok(){btn.textContent='Copied';setTimeout(function(){btn.textContent=orig;},1500);}
+  function fb(){var r=document.createRange();r.selectNodeContents(el);var s=getSelection();s.removeAllRanges();s.addRange(r);btn.textContent='Selected';}
+  try{navigator.clipboard.writeText(t).then(ok,fb);}catch(e){fb();}
+}
+
+var PRESETS={
+  clean:{org:0,kind:'activity',caseId:'C-1001',code:'WEX',hours:40},
+  longsearch:{org:1,kind:'activity',caseId:'C-1002',code:'JSS',hours:60},
+  valid:{org:0,kind:'exemption',caseId:'C-1003',basis:'unfit',statement:true},
+  removed:{org:0,kind:'exemption',caseId:'C-1003',basis:'homeless',statement:false},
+  forged:{org:'fake',kind:'activity',caseId:'C-1001',code:'EDU',hours:20},
+  nodsa:{org:2,kind:'activity',caseId:'C-1001',code:'WKF',hours:30},
+  mcs:{org:0,program:'medicaid',kind:'activity',caseId:'C-1002',code:'community_service',hours:80},
+  mexempt:{org:0,program:'medicaid',kind:'exemption',caseId:'C-1003',basis:'pregnant_or_postpartum',statement:false}};
+Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'),function(b){b.addEventListener('click',function(){
+  if(!CRED)return;var s=PRESETS[b.getAttribute('data-preset')];
+  $('#f-org').value=s.org==='fake'?CRED.unregisteredKeySeed:CRED.partners[s.org].privateKeySeed;
+  document.querySelector('input[name=program][value='+(s.program||'snap')+']').checked=true;fillCodes();
+  document.querySelector('input[name=kind][value='+s.kind+']').checked=true;$('#f-case').value=s.caseId;
+  if(s.code)$('#f-code').value=s.code; if(s.hours)$('#f-hours').value=s.hours;
+  if(s.basis)$('#f-basis').value=s.basis; if(s.statement!==undefined)$('#f-statement').checked=s.statement; sync();});});
+
+function basisLabel(program,id){
+  var list=program==='medicaid'?CRED.medicaid.exemptionBases:CRED.exemptionBases;
+  return (list.filter(function(e){return e.id===id;})[0]||{label:id}).label;
+}
+function loadQueue(){
+  staff('GET','/v1/staff/queue').then(function(r){
+    var want=$('#q-program').value,tb=$('#queue');
+    var items=((r.body&&r.body.items)||[]).filter(function(a){return !want||a.program===want;});
+    if(!items.length){tb.innerHTML='<tr><td colspan="8"><div class="empty">No reports'+(want?' for '+esc(PROGRAM_NAMES[want]):'')+' waiting. New reports appear here.</div></td></tr>';return;}
+    tb.innerHTML=items.map(function(a){
+      var st=a.status==='approved'?'pass':(a.status==='returned'?'fail':'flag');
+      var r=a.report||{};
+      var what=a.kind==='activity'?(r.hoursCertified!=null?(r.hoursCertified+' hrs, '+r.activityTypeCode):'Earlier record, no details'):(r.exemptionBasis?('Exemption: '+basisLabel(a.program,r.exemptionBasis)):'Earlier record, no details');
+      return '<tr><td class="mono nw">'+esc(a.id)+'</td><td>'+esc(PROGRAM_NAMES[a.program]||a.program)+'</td><td>'+esc(a.organization)+'</td><td>'+esc(what)+'</td><td class="mono nw">'+esc(a.clientCaseId)+'</td><td class="mono">'+esc(new Date(a.receivedAt).toLocaleString())+'</td>'
+        +'<td><span class="badge '+st+'">'+esc(a.status)+'</span></td><td>'
+        +(a.status==='pending'?'<div class="rowline"><button class="btn small" data-act="approve" data-id="'+esc(a.id)+'" aria-label="Approve '+esc(a.id)+'">Approve</button><button class="btn ghost small" data-act="return" data-id="'+esc(a.id)+'" aria-label="Return '+esc(a.id)+'">Return</button></div>':'')+'</td></tr>';}).join('');
+  });
+}
+$('#queue').addEventListener('click',function(ev){
+  var b=ev.target.closest('button[data-act]');if(!b)return;b.disabled=true;
+  var id=b.getAttribute('data-id'),act=b.getAttribute('data-act');
+  staff('POST','/v1/staff/submissions/'+encodeURIComponent(id)+'/decision',{decision:act}).then(function(r){
+    $('#queue-msg').textContent=r.status===200?(id+(act==='approve'?' approved.':' returned.')):((r.body&&r.body.error)||'The decision was not saved.');
+    loadQueue();});
+});
+$('#refresh-queue').addEventListener('click',loadQueue);
+$('#q-program').addEventListener('change',loadQueue);
+$('#signin-form').addEventListener('submit',function(ev){
+  ev.preventDefault();$('#signin-msg').textContent='';
+  api('POST','/v1/staff/sign-in',{username:$('#s-user').value,password:$('#s-pass').value}).then(function(r){
+    $('#s-pass').value='';
+    if(r.status!==200){$('#signin-msg').textContent=(r.body&&r.body.error)||'Sign-in failed.';return;}
+    SESSION=r.body.user;show(CURRENT,true);});
+});
+$('#change-form').addEventListener('submit',function(ev){
+  ev.preventDefault();$('#signin-msg').textContent='';
+  api('POST','/v1/staff/password',{currentPassword:$('#c-current').value,newPassword:$('#c-new').value}).then(function(r){
+    if(r.status!==200){$('#signin-msg').textContent=(r.body&&r.body.error)||'The password was not saved.';return;}
+    $('#c-current').value='';$('#c-new').value='';SESSION.mustChangePassword=false;show(CURRENT,true);});
+});
+$('#sign-out').addEventListener('click',function(){
+  api('POST','/v1/staff/sign-out').then(function(r){
+    if(r.status!==200&&r.status!==401){$('#signout-msg').textContent='Sign-out was not confirmed. Try again before you leave this computer.';return;}
+    $('#signout-msg').textContent='';SESSION=null;clearStaffScreens();show(CURRENT);$('#t-'+CURRENT).focus();
+  },function(){$('#signout-msg').textContent='Sign-out was not confirmed. Try again before you leave this computer.';});
+});
+
+function loadLedger(){
+  staff('GET','/v1/staff/ledger/'+encodeURIComponent($('#l-case').value)).then(function(r){
+    var d=r.body||{},rows=d.rows||[];
+    $('#l-chips').innerHTML='<span class="chip">'+(d.balanced||0)+' of '+rows.length+' rows balanced</span>'
+      +'<span class="chip">'+(d.dollarsToReview?'<b>'+money(d.dollarsToReview)+'</b> to review':'No dollars to review')+'</span>'
+      +'<span class="chip">'+(d.partnerHours||0)+' hours certified by partners ('+(d.monthlyHoursNeeded||80)+' needed each month)</span>';
+    if(!rows.length){$('#l-rows').innerHTML='<tr><td colspan="6"><div class="empty">No ledger rows for this case. Approve a report in Review reports to add one.</div></td></tr>';return;}
+    $('#l-rows').innerHTML=rows.map(function(x){
+      var cls=x.result==='balanced'?'pass':(x.result==='undocumented'?'flag':'fail');
+      return '<tr><td>'+esc(x.month)+'</td><td>'+esc(x.inputChange)+'</td><td>'+esc(x.source)+'</td><td class="num">'+money(x.expectedChange)+'</td><td class="num">'+money(x.recordedChange)+'</td><td><span class="badge '+cls+'">'+esc(x.result)+'</span></td></tr>';}).join('');
+  });
+}
+$('#l-case').addEventListener('change',loadLedger);
+
+function loadAudit(){
+  staff('GET','/v1/staff/audit').then(function(r){
+    var e=(r.body&&r.body.entries)||[],c=(r.body&&r.body.check)||null;
+    if(c){$('#audit-check').textContent=c.changedEntryIds.length?('Changed entries found: '+c.changedEntryIds.join(', ')):('All '+c.entriesChecked+' entries match their hashes.'+(c.checkpoint?(' The latest signed checkpoint covers '+c.checkpoint.treeSize+' entries and '+(c.checkpointMatches?'matches.':'does not match.')):' No signed checkpoint yet.'));}
+    $('#audit').innerHTML=e.length?e.map(function(x){return '<tr><td class="mono">'+esc(new Date(x.at).toLocaleString())+'</td><td>'+esc(x.actor)+'</td><td class="mono">'+esc(x.action)+'</td><td class="mono">'+esc(JSON.stringify(x.detail))+'</td></tr>';}).join('')
+      :'<tr><td colspan="4"><div class="empty">No entries yet.</div></td></tr>';
+  });
+}
+$('#refresh-audit').addEventListener('click',loadAudit);
+
+// Monthly results: the agency's own records first, then approved partner records (42 CFR 435.557(b), (c)(1)).
+var RESULT_CLASS={met:'pass',exempt:'pass',excluded:'pass',short:'fail',unknown:'flag'};
+function caseOf(sel){return $(sel).value.trim();}
+function loadMonths(){
+  var c=caseOf('#m-case');if(!c)return;
+  // The case shown is the one the download and the add form act on, whatever is typed in the box later.
+  SHOWN_CASE=c;$('#a-case').textContent=' for '+c;
+  $('#m-title').textContent='Monthly results for '+c;
+  staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/months').then(function(r){
+    if(r.status!==200){$('#m-rows').replaceChildren();$('#m-msg').textContent=(r.body&&r.body.error)||'Results could not be loaded.';return;}
+    $('#m-msg').textContent='';
+    var rows=[];
+    (r.body.months||[]).slice().reverse().forEach(function(m){m.results.forEach(function(x,i){
+      var hrs=x.hours?(x.hours.total!=null?x.hours.total:(x.hours.agency+x.hours.partners)):'';
+      var how=x.decidedBy?('Decided by '+x.decidedBy+(x.exemption?': '+x.exemption.label:'')):(x.reason||'');
+      if(x.pendingPartnerRecords)how+=' '+x.pendingPartnerRecords+' pending report'+(x.pendingPartnerRecords===1?'':'s')+' not counted.';
+      if(x.jobSearchNotCounted)how+=' '+x.jobSearchNotCounted.hours+' job search hours not counted ('+x.jobSearchNotCounted.citation+').';
+      var src=(x.sourcesChecked||[]).map(function(s){return s.order+'. '+s.source+': '+(s.found?s.ids.join(', '):'none');}).join('; ');
+      rows.push('<tr><td>'+(i===0?esc(m.month):'')+'</td><td>'+esc(PROGRAM_NAMES[x.program])+'</td><td><span class="badge '+(RESULT_CLASS[x.status]||'flag')+'">'+esc(x.status)+'</span></td>'
+        +'<td class="num">'+esc(hrs===''?'':hrs+' of '+x.hoursRequired)+'</td><td>'+esc(how)+'</td><td class="note">'+esc(src)+'</td>'
+        +'<td>'+(i===0?'<button class="btn ghost small" type="button" data-record="'+esc(m.month)+'" aria-label="Download the case record for '+esc(m.month)+'">Download</button>':'')+'</td></tr>');});});
+    $('#m-rows').innerHTML=rows.join('')||'<tr><td colspan="7"><div class="empty">No months to show.</div></td></tr>';
+  });
+  loadAgency();
+}
+$('#m-form').addEventListener('submit',function(ev){ev.preventDefault();loadMonths();});
+// The case record is saved as a JSON file named for the case and month.
+$('#m-rows').addEventListener('click',function(ev){
+  var b=ev.target.closest('button[data-record]');if(!b)return;
+  var c=SHOWN_CASE,month=b.getAttribute('data-record');if(!c)return;
+  staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/months/'+encodeURIComponent(month)+'/record').then(function(r){
+    if(r.status!==200){$('#m-msg').textContent=(r.body&&r.body.error)||'The case record could not be made.';return;}
+    var url=URL.createObjectURL(new Blob([JSON.stringify(r.body,null,2)],{type:'application/json'}));
+    var a=document.createElement('a');a.href=url;a.download='case-record-'+c.replace(/[^A-Za-z0-9-]/g,'')+'-'+month+'.json';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(url);},1000);
+    $('#m-msg').textContent='Case record for '+c+', '+month+' downloaded. The download is in the audit log.';
+  });
+});
+// Staff may add a record only for programs they review; "Both" is offered only to staff who review both.
+function fillAgencyPrograms(){
+  var mine=SESSION?SESSION.programs:[];
+  var opts=(mine.length>1?[['','Both']]:[]).concat(mine.map(function(p){return [p,PROGRAM_NAMES[p]];}));
+  $('#a-program').replaceChildren.apply($('#a-program'),opts.map(function(o){var e=document.createElement('option');e.value=o[0];e.textContent=o[1];return e;}));
+  fillAgencyCodes();
+}
+function fillAgencyCodes(){
+  // An agency exemption must be claimable in each program it is for, so the list follows the program picked.
+  if(!CRED)return;
+  var pr=$('#a-program').value,lists=pr?[pr]:['snap','medicaid'];
+  var all=lists.map(function(p){return (p==='medicaid'?CRED.medicaid.exemptionBases:CRED.exemptionBases).filter(function(e){return e.claimable;});});
+  var codes=all[0].filter(function(e){return all.every(function(l){return l.some(function(x){return x.id===e.id;});});});
+  $('#a-code').replaceChildren.apply($('#a-code'),codes.map(function(e){var o=document.createElement('option');o.value=e.id;o.textContent=e.label;return o;}));
+}
+// Fields for the other kinds are hidden and turned off, so the browser never checks a field no one can see.
+function syncAgency(){var k=$('#a-kind').value;[['hours','#a-hours'],['income','#a-income'],['exemption','#a-code']].forEach(function(x){$('#a-g-'+x[0]).hidden=k!==x[0];$(x[1]).disabled=k!==x[0];});}
+$('#a-kind').addEventListener('change',syncAgency);
+$('#a-program').addEventListener('change',fillAgencyCodes);
+function loadAgency(){
+  var c=SHOWN_CASE;if(!c)return;
+  staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/agency-records').then(function(r){
+    var rec=(r.body&&r.body.records)||[];
+    $('#a-rows').innerHTML=rec.length?rec.map(function(x){
+      var v=x.kind==='hours'?x.hours+' hours':(x.kind==='income'?'$'+x.monthlyIncome:x.exemptionCode);
+      return '<tr><td class="mono">'+esc(x.id)+'</td><td>'+esc(x.month)+'</td><td>'+esc(x.program?PROGRAM_NAMES[x.program]:'Both')+'</td><td>'+esc(x.kind)+'</td><td>'+esc(v)+'</td><td>'+esc(x.source)+'</td><td>'+esc(x.addedBy)+'</td></tr>';}).join('')
+      :'<tr><td colspan="7"><div class="empty">No agency records for this case.</div></td></tr>';
+  });
+}
+$('#a-form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  if(!SHOWN_CASE){$('#a-msg').textContent='Show a case\'s results first.';return;}
+  var k=$('#a-kind').value,b={month:$('#a-month').value,kind:k,source:$('#a-source').value};
+  if($('#a-program').value)b.program=$('#a-program').value;
+  if(k==='hours')b.hours=Number($('#a-hours').value); if(k==='income')b.monthlyIncome=Number($('#a-income').value); if(k==='exemption')b.exemptionCode=$('#a-code').value;
+  staff('POST','/v1/staff/cases/'+encodeURIComponent(SHOWN_CASE)+'/agency-records',b).then(function(r){
+    $('#a-msg').textContent=r.status===201?('Added '+r.body.id+'.'):((r.body&&r.body.error)||'The record was not added.');
+    if(r.status===201)loadMonths();
+  });
+});
+
+// A code for the person's consent page, shown once.
+$('#c-form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  if(!$('#c-checked').checked){$('#c-out').innerHTML='<p class="err">Check who the person is first, then tick the box.</p>';$('#c-checked').focus();return;}
+  var c=caseOf('#c-case');
+  staff('POST','/v1/staff/people/'+encodeURIComponent(c)+'/access-code').then(function(r){
+    $('#c-checked').checked=false;
+    if(r.status!==201){$('#c-out').innerHTML='<p class="err">'+esc((r.body&&r.body.error)||'No code was made.')+'</p>';return;}
+    $('#c-out').innerHTML='<p>Code for case '+esc(r.body.caseId)+':</p><div class="secret">'+esc(r.body.code)+'</div><p class="note">'+esc(r.body.note)+' The person enters it at '+esc(ORIGIN)+'/consent.html.</p>';
+  });
+});
+
+// Every yes and stop on a case. Stopping takes two presses, like revoking a key.
+var CONSENT_CASE=null;
+function loadConsents(){
+  var c=caseOf('#cl-case');if(!c)return;CONSENT_CASE=c;
+  staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/consents').then(function(r){
+    if(r.status!==200){$('#cl-rows').replaceChildren();$('#cl-msg').textContent=(r.body&&r.body.error)||'Consents could not be loaded.';return;}
+    var cs=r.body.consents||[];
+    $('#cl-rows').innerHTML=cs.length?cs.map(function(x){
+      var st=x.inEffect?['pass','in effect']:(x.status==='active'?['flag','ended']:['fail','stopped']);
+      return '<tr><td>'+esc(x.partner)+'</td><td><span class="badge '+st[0]+'">'+st[1]+'</span></td><td>'+esc(x.startsOn)+'</td><td>'+esc(x.endsOn)+'</td><td>'+esc(x.grantedBy)+'</td>'
+        +'<td>'+(x.stoppedAt?esc(new Date(x.stoppedAt).toLocaleString())+' by '+esc(x.stoppedBy):'')+'</td>'
+        +'<td>'+(x.status==='active'?'<button class="btn ghost small" type="button" data-stop="'+esc(x.partnerId)+'" data-name="'+esc(x.partner)+'" aria-label="Stop the yes to '+esc(x.partner)+'">Stop</button>':'')+'</td></tr>';}).join('')
+      :'<tr><td colspan="7"><div class="empty">No consents on case '+esc(c)+'.</div></td></tr>';
+  });
+}
+$('#cl-form').addEventListener('submit',function(ev){ev.preventDefault();$('#cl-msg').textContent='';loadConsents();});
+$('#cl-rows').addEventListener('click',function(ev){
+  var b=ev.target.closest('button[data-stop]');if(!b||!CONSENT_CASE)return;
+  var name=b.getAttribute('data-name');
+  if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','');b.textContent='Press again to stop';b.setAttribute('aria-label','Press again to stop the yes to '+name+' on case '+CONSENT_CASE);return;}
+  b.disabled=true;
+  staff('POST','/v1/staff/cases/'+encodeURIComponent(CONSENT_CASE)+'/consents/revoke',{partnerId:Number(b.getAttribute('data-stop'))}).then(function(r){
+    $('#cl-msg').textContent=r.status===200?('Stopped the yes to '+name+' on case '+CONSENT_CASE+'.'):((r.body&&r.body.error)||'Nothing was stopped.');loadConsents();});
+});
+
+// Admin: partners and their keys.
+function loadPartners(){
+  staff('GET','/v1/staff/partners').then(function(r){
+    var ps=(r.body&&r.body.partners)||[];
+    if(r.status!==200){$('#pk-msg').textContent=(r.body&&r.body.error)||'Partners could not be loaded.';return;}
+    $('#pk-list').innerHTML=ps.map(function(p){
+      return '<div class="panel" style="margin-top:12px"><h3 style="text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink)">'+esc(p.name)+' <span class="badge '+(p.dataSharingAgreement?'pass':'flag')+'">'+(p.dataSharingAgreement?'agreement active':'no agreement')+'</span></h3>'
+        +'<div class="tablewrap"><table><caption class="vh">Keys for '+esc(p.name)+'</caption><thead><tr><th>Key</th><th>Fingerprint</th><th>Status</th><th>Added</th><th>Change</th></tr></thead><tbody>'
+        +p.keys.map(function(k){return '<tr><td class="mono">'+esc(k.id)+'</td><td class="mono">'+esc(k.fingerprint.slice(0,16))+'</td><td><span class="badge '+(k.status==='active'?'pass':'fail')+'">'+esc(k.status)+'</span></td><td>'+esc(new Date(k.addedAt).toLocaleDateString())+' by '+esc(k.addedBy)+'</td>'
+          +'<td>'+(k.status==='active'?'<button class="btn ghost small" type="button" data-revoke="'+esc(k.id)+'" data-partner="'+esc(p.id)+'" aria-label="Revoke key '+esc(k.id)+' of '+esc(p.name)+'">Revoke</button>':'')+'</td></tr>';}).join('')
+        +'</tbody></table></div>'
+        +'<form class="rowline" data-addkey="'+esc(p.id)+'" style="margin-top:10px;align-items:flex-end"><div class="field" style="flex:1;margin:0"><label for="nk-'+esc(p.id)+'">New public key for '+esc(p.name)+' (PEM)</label><textarea id="nk-'+esc(p.id)+'" required></textarea></div><button class="btn small" type="submit">Add key</button></form></div>';
+    }).join('');
+  });
+}
+// Revoking takes two presses, because a revoked key cannot be added back.
+$('#pk-list').addEventListener('click',function(ev){
+  var b=ev.target.closest('button[data-revoke]');if(!b)return;
+  if(!b.hasAttribute('data-sure')){b.setAttribute('data-sure','');b.textContent='Press again to revoke';b.setAttribute('aria-label','Press again to revoke key '+b.getAttribute('data-revoke')+'. A revoked key cannot be added back.');return;}
+  b.disabled=true;
+  staff('POST','/v1/staff/partners/'+encodeURIComponent(b.getAttribute('data-partner'))+'/keys/'+encodeURIComponent(b.getAttribute('data-revoke'))+'/revoke').then(function(r){
+    $('#pk-msg').textContent=r.status===200?('Key '+r.body.key.id+' revoked.'):((r.body&&r.body.error)||'The key was not revoked.');loadPartners();});
+});
+$('#pk-list').addEventListener('submit',function(ev){
+  var f=ev.target.closest('form[data-addkey]');if(!f)return;ev.preventDefault();
+  staff('POST','/v1/staff/partners/'+encodeURIComponent(f.getAttribute('data-addkey'))+'/keys',{publicKeyPem:f.querySelector('textarea').value}).then(function(r){
+    $('#pk-msg').textContent=r.status===201?('Key '+r.body.key.id+' added.'):((r.body&&r.body.error)||'The key was not added.');if(r.status===201)loadPartners();});
+});
+$('#pk-form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  staff('POST','/v1/staff/partners',{name:$('#pk-name').value,dataSharingAgreement:$('#pk-dsa').checked,publicKeyPem:$('#pk-pem').value}).then(function(r){
+    $('#pk-msg').textContent=r.status===201?(r.body.partner.name+' added.'):((r.body&&r.body.error)||'The partner was not added.');
+    if(r.status===201){$('#pk-form').reset();loadPartners();}});
+});
+$('#refresh-partners').addEventListener('click',loadPartners);
+
+// Admin: staff accounts. Temporary passwords are shown once.
+function showPassword(r){
+  return '<span>'+esc(r.body.note)+'</span> <span class="secret">'+esc(r.body.temporaryPassword)+'</span>';
+}
+function loadAccounts(){
+  staff('GET','/v1/staff/users').then(function(r){
+    var us=(r.body&&r.body.users)||[];
+    $('#ac-rows').innerHTML=us.map(function(u){
+      var self=SESSION&&u.username===SESSION.username,locked=u.isOwner||self;
+      var progs=['snap','medicaid'].map(function(p){return '<label style="font-weight:400"><input type="checkbox" aria-label="'+PROGRAM_NAMES[p]+' for '+esc(u.username)+'" data-prog="'+p+'" data-user="'+esc(u.username)+'"'+(u.programs.indexOf(p)>=0?' checked':'')+(self?' disabled':'')+'> '+PROGRAM_NAMES[p]+'</label>';}).join(' ');
+      return '<tr><td class="mono">'+esc(u.username)+'</td><td>'+esc(u.displayName)+(u.isOwner?' (owner)':'')+'</td><td>'+esc(u.role)+'</td><td><div class="seg">'+progs+'</div></td>'
+        +'<td><span class="badge '+(u.status==='active'?'pass':'fail')+'">'+esc(u.status)+'</span></td><td>'
+        +(locked?'':'<button class="btn ghost small" type="button" aria-label="'+(u.status==='active'?'Turn off ':'Turn on ')+esc(u.username)+'" data-status="'+(u.status==='active'?'off':'on')+'" data-user="'+esc(u.username)+'">'+(u.status==='active'?'Turn off':'Turn on')+'</button>')+'</td></tr>';}).join('');
+  });
+}
+$('#ac-rows').addEventListener('click',function(ev){
+  var b=ev.target.closest('button[data-status]');if(!b)return;b.disabled=true;var u=b.getAttribute('data-user');
+  staff('POST','/v1/staff/users/'+encodeURIComponent(u)+'/status',{active:b.getAttribute('data-status')==='on'}).then(function(r){
+    if(r.status===200&&r.body.temporaryPassword)$('#ac-msg').innerHTML=showPassword(r);
+    else $('#ac-msg').textContent=r.status===200?(u+' turned off. Their sessions ended.'):((r.body&&r.body.error)||'Nothing changed.');
+    loadAccounts();});
+});
+$('#ac-rows').addEventListener('change',function(ev){
+  var c=ev.target.closest('input[data-prog]');if(!c)return;var u=c.getAttribute('data-user');
+  var progs=Array.prototype.filter.call(document.querySelectorAll('#ac-rows input[data-user="'+CSS.escape(u)+'"]'),function(x){return x.checked;}).map(function(x){return x.getAttribute('data-prog');});
+  staff('POST','/v1/staff/users/'+encodeURIComponent(u)+'/program-access',{programs:progs}).then(function(r){
+    $('#ac-msg').textContent=r.status===200?(u+' now reviews '+(progs.map(function(p){return PROGRAM_NAMES[p];}).join(' and ')||'no programs')+'.'):((r.body&&r.body.error)||'Nothing changed.');
+    loadAccounts();});
+});
+$('#ac-form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  var progs=Array.prototype.filter.call(document.querySelectorAll('input[name=ac-program]'),function(x){return x.checked;}).map(function(x){return x.value;});
+  staff('POST','/v1/staff/users',{username:$('#ac-user').value,displayName:$('#ac-name').value,role:$('#ac-role').value,programs:progs}).then(function(r){
+    if(r.status===201){$('#ac-msg').innerHTML=showPassword(r);$('#ac-form').reset();loadAccounts();}
+    else $('#ac-msg').textContent=(r.body&&r.body.error)||'The account was not added.';});
+});
+$('#refresh-accounts').addEventListener('click',loadAccounts);
+
+function fillApi(){
+  var east=CRED.partners[0];
+  $('#ex-node').textContent=[
+    "import crypto from 'node:crypto';",
+    "import canonicalize from 'canonicalize';",
+    "",
+    "const seed = '"+east.privateKeySeed+"';",
+    "const key = crypto.createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.from(seed, 'base64url')]), format: 'der', type: 'pkcs8' });",
+    "const keyid = '"+east.keyid+"';",
+    "const url = '"+ORIGIN+"/v1/activity-certifications';",
+    "const record = { clientCaseId: 'C-1001', activityTypeCode: 'WEX', hoursCertified: 40, activityStartDate: '2026-11-01',",
+    "  activityEndDate: '2026-11-30', certifyingOfficialName: 'A. Rivera', certifyingOfficialTitle: 'Program Manager' };",
+    "const body = JSON.stringify({ record, signature: crypto.sign(null, Buffer.from(canonicalize(record)), key).toString('base64') });",
+    "const digest = `sha-256=:${crypto.createHash('sha256').update(body).digest('base64')}:`;",
+    "const created = Math.floor(Date.now() / 1000);",
+    "const params = `(\"@method\" \"@target-uri\" \"content-digest\");created=${created};expires=${created + 120};nonce=\"${crypto.randomBytes(16).toString('base64url')}\";keyid=\"${keyid}\";alg=\"ed25519\"`;",
+    "const base = `\"@method\": POST\\n\"@target-uri\": ${url}\\n\"content-digest\": ${digest}\\n\"@signature-params\": ${params}`;",
+    "const signature = crypto.sign(null, Buffer.from(base), key).toString('base64');",
+    "const res = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'Content-Digest': digest,",
+    "  'Signature-Input': `sig1=${params}`, Signature: `sig1=:${signature}:` } });",
+    "console.log(res.status, await res.json());"].join('\n');
+  $('#spec-link').href=ORIGIN+'/openapi.json';
+  $('#keys').innerHTML=CRED.partners.map(function(p){return '<tr><td>'+esc(p.organization)+'</td><td class="mono">'+esc(p.keyid.slice(0,16))+'</td><td class="mono">'+esc(p.privateKeySeed)+'</td><td>'+(p.dataSharingAgreement?'Active':'None')+'</td></tr>';}).join('')
+    +'<tr><td>Not registered</td><td></td><td class="mono">'+esc(CRED.unregisteredKeySeed)+'</td><td>None</td></tr>';
+  fetch('/openapi.json').then(function(r){return r.json();}).then(function(s){
+    var rows=[];Object.keys(s.paths).forEach(function(p){Object.keys(s.paths[p]).forEach(function(m){var o=s.paths[p][m];
+      var sec=(o.security||[]).map(function(x){return Object.keys(x)[0];}).join('')||'none';
+      rows.push('<tr><td class="mono">'+m.toUpperCase()+'</td><td class="mono">'+esc(p)+'</td><td>'+esc(o.summary)+'</td><td class="mono">'+esc(sec==='partnerSignature'?'partner':(sec==='staffSession'?'staff':(sec==='personSession'?'person':'anyone')))+'</td></tr>');});});
+    $('#paths').innerHTML=rows.join('');
+  });
+}
+
+fetch('/v1/health').then(function(r){return r.json();}).then(function(h){
+  $('#live').textContent=h.success?'Live API, database connected':'Server error';$('#live').className='badge '+(h.success?'pass':'fail');
+}).catch(function(){$('#live').textContent='Server not reachable';$('#live').className='badge fail';});
+api('GET','/v1/demo/credentials').then(function(r){
+  CRED=r.body;
+  CRED.partners.forEach(function(p){var o=document.createElement('option');o.value=p.privateKeySeed;o.textContent=p.organization+(p.dataSharingAgreement?'':' (no agreement)');$('#f-org').appendChild(o);});
+  var f=document.createElement('option');f.value=CRED.unregisteredKeySeed;f.textContent='Unknown organization key';$('#f-org').appendChild(f);
+  fillCodes();fillAgencyCodes();syncAgency();$('#a-month').value=new Date().toISOString().slice(0,7);
+  $('#f-code').value='WEX';sync();fillApi();
+  api('GET','/v1/staff/session').then(function(r){if(r.status===200)SESSION=r.body.user;show(location.hash.slice(1));});
+});
+})();
+</script>
+</body>
+</html>
