@@ -1,6 +1,0 @@
-{
-  "rewrites": [
-    { "source": "/openapi.json", "destination": "/api/index?doc=openapi" },
-    { "source": "/v1/:path*", "destination": "/api/index?route=:path*" }
-  ]
-}

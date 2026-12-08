@@ -5,19 +5,15 @@ import {
   isStorableText, parseHours, jobSearchNote,
   MEDICAID_ACTIVITIES, MEDICAID_EXEMPTION_BASES, MEDICAID_MONTHLY_HOURS_NEEDED, programOf,
 } from './rules.js';
-import { hashKey, keyPrefix, DEMO_PARTNERS, UNREGISTERED_DEMO_KEY } from './store.js';
+import { DEMO_PARTNERS, UNREGISTERED_DEMO_SEED } from './store.js';
+import { verifyPartnerRequest, verifyRecord, partnerAdminRoutes } from './partner-signatures.js';
+import { hasActiveConsent, issueAccessCode, listCaseConsents, personRoutes, staffStopConsent } from './person-consent.js';
+import { getMonths, getCaseRecord, addAgencyRecord, listAgencyRecords } from './monthly-results.js';
 import { openApiSpec } from './openapi.js';
 import { audit, checkpointIfDue, checkAuditLog, latestCheckpointNote } from './audit-log.js';
 import { staffAccountRoutes } from './staff-accounts.js';
 
 const json = (status, body) => ({ status, body });
-
-function partnerKeyFrom(headers) {
-  const h = headers['x-partner-api-key'];
-  if (h) return String(h);
-  const auth = headers.authorization || '';
-  return auth.startsWith('Bearer ') ? auth.slice(7) : '';
-}
 
 // Rolling 60-second window, one row per bucket per second. The upsert takes a row lock, so
 // requests in the same second count exactly; earlier seconds are already committed.
@@ -34,70 +30,100 @@ async function rateCheck(q, bucket) {
   return Number(rows[0].hits);
 }
 
-// Steps every partner report goes through, in the platform's order. A matched key is limited
-// per partner; a missing or unknown key is limited per client address, so it cannot use up a
-// real partner's allowance.
-async function partnerGate(q, req, checks) {
-  const key = partnerKeyFrom(req.headers);
-  const found = key && isStorableText(key) && key.length <= 200
-    ? await q('select id, name, dsa_active, allowed_activity_codes from partners where key_prefix = $1 and key_hash = $2', [keyPrefix(key), hashKey(key)])
-    : [];
-  const partner = found[0];
-  const hits = await rateCheck(q, partner ? 'partner:' + partner.id : 'ip:' + req.ip);
+// Steps every partner request goes through, in order. The request signature is checked first
+// (RFC 9421, lib/partner-signatures.js). A verified partner is limited per partner; anything else is
+// limited per client address, so an unsigned request cannot use up a real partner's allowance.
+async function partnerGate(q, req, env, checks) {
+  const verified = await verifyPartnerRequest(q, req, env);
+  const hits = await rateCheck(q, verified.partner ? 'partner:' + verified.partner.id : 'ip:' + req.ip);
   if (hits > RATE_LIMIT_PER_MINUTE) {
     checks.push({ check: 'Rate limit', result: 'fail', detail: `Request ${hits} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}.` });
     return { stop: json(429, { success: false, error: `Too many requests. Wait one minute. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`, checks }) };
   }
   checks.push({ check: 'Rate limit', result: 'pass', detail: `Request ${hits} of ${RATE_LIMIT_PER_MINUTE} in the last 60 seconds.` });
-  if (!key) {
-    await audit(q, 'partner:unknown', 'PARTNER_KEY_REFUSED', { reason: 'no key', ip: req.ip, path: req.path });
-    checks.push({ check: 'Partner key', result: 'fail', detail: 'No key sent.' });
-    return { stop: json(401, { success: false, error: 'Send your partner key in the X-Partner-API-Key header.', checks }) };
+  if (!verified.partner) {
+    await audit(q, 'partner:unknown', 'PARTNER_SIGNATURE_REFUSED', { code: verified.code, ip: req.ip, path: req.path.slice(0, 100) });
+    checks.push(verified.check);
+    return { stop: json(verified.status, { success: false, code: verified.code, error: verified.error, checks }) };
   }
-  if (!partner) {
-    await audit(q, 'partner:unknown', 'PARTNER_KEY_REFUSED', { reason: 'no matching key', ip: req.ip, path: req.path });
-    checks.push({ check: 'Partner key', result: 'fail', detail: 'No partner matches this key prefix and SHA-256 hash.' });
-    return { stop: json(401, { success: false, error: 'This key is not valid. Ask the agency for a new key.', checks }) };
-  }
-  checks.push({ check: 'Partner key', result: 'pass', detail: `${partner.name} matched by key prefix and SHA-256 hash.` });
+  const { partner, key } = verified;
+  checks.push({ check: 'Request signature', result: 'pass', detail: `${partner.name} signed with key ${key.fingerprint.slice(0, 16)}. RFC 9421, ed25519.` });
   if (!partner.dsa_active) {
-    await audit(q, 'partner:' + partner.name, 'DSA_REFUSED', { ip: req.ip, path: req.path });
+    await audit(q, 'partner:' + partner.name, 'DSA_REFUSED', { ip: req.ip, path: req.path.slice(0, 100) });
     checks.push({ check: 'Data sharing agreement', result: 'fail', detail: 'No active agreement on file.' });
     return { stop: json(403, { success: false, code: 'DSA_REQUIRED', error: 'Your organization needs a signed data sharing agreement before it can send reports.', checks }) };
   }
   checks.push({ check: 'Data sharing agreement', result: 'pass', detail: 'Active partner data sharing agreement on file.' });
-  return { partner };
+  return { partner, key };
+}
+
+// A partner may send or read reports on a case only while the person on it has said yes to that partner.
+async function consentCheck(q, partner, caseId, checks) {
+  if (await hasActiveConsent(q, caseId, partner.id)) {
+    checks.push({ check: 'Person consent', result: 'pass', detail: 'The person on this case has said yes to your organization, and the yes is in effect today.' });
+    return null;
+  }
+  await audit(q, 'partner:' + partner.name, 'CONSENT_REFUSED', { caseId });
+  checks.push({ check: 'Person consent', result: 'fail', detail: 'No yes from the person on this case is in effect for your organization.' });
+  return json(403, { success: false, code: 'CONSENT_REQUIRED', error: 'The person on this case has not said yes to your organization, or the yes has ended. Ask them to give consent through the agency.', checks });
+}
+
+// The report inside the body, after its own signature is checked against the same key.
+function signedRecord(req, key, checks) {
+  const b = req.body;
+  if (!b || typeof b !== 'object' || !b.record || typeof b.record !== 'object' || Array.isArray(b.record)) {
+    checks.push({ check: 'Record signature', result: 'fail', detail: 'The body must be { "record": {...}, "signature": "..." }.' });
+    return { stop: json(422, { success: false, code: 'RECORD_REQUIRED', error: 'Send the report as "record" with its "signature".', checks }) };
+  }
+  if (!verifyRecord(b.record, b.signature, key.publicKeyPem)) {
+    checks.push({ check: 'Record signature', result: 'fail', detail: 'signature is not Ed25519 over the RFC 8785 form of record with the key that signed the request.' });
+    return { stop: json(422, { success: false, code: 'RECORD_SIGNATURE_MISMATCH', error: 'The record signature does not match. Sign the RFC 8785 form of record with the same key.', checks }) };
+  }
+  checks.push({ check: 'Record signature', result: 'pass', detail: 'Ed25519 over the RFC 8785 form of record, same key as the request.' });
+  return { record: b.record, signature: b.signature };
 }
 
 // Store a report for staff review. Nothing here judges the person: staff decide every report.
-async function storeReport(q, partner, kind, caseId, body, hours, citation, checks) {
+async function storeReport(q, partner, key, signature, kind, caseId, body, hours, citation, checks) {
   const tracked = (await q('select 1 from tracked_cases where case_id = $1', [caseId])).length > 0;
   checks.push(tracked
     ? { check: 'Case lookup', result: 'pass', detail: 'Case is in work requirement tracking.' }
     : { check: 'Case lookup', result: 'flag', detail: 'No tracking record for this case. Accepted; staff will see that the case is not tracked.' });
   const ins = await q(
     `with sub as (
-       insert into submissions (partner_id, kind, case_id, body, hours, citation)
-       values ($1,$2,$3,$4::jsonb,$5,$6) returning id, created_at),
+       insert into submissions (partner_id, kind, case_id, body, hours, citation, partner_key_id, signature)
+       select $1,$2,$3,$4::jsonb,$5,$6,$9,$10
+       -- The consent is checked again in the insert itself, so a yes stopped a moment ago cannot let a report in.
+       where exists (select 1 from partner_consents c where c.case_id = $3 and c.partner_id = $1 and c.status = 'active'
+                       and current_date between c.starts_on and c.ends_on)
+       returning id, created_at),
      aud as (
        insert into audit_log (actor, action, detail)
        select $7, $8, jsonb_build_object('id', 'S-' || sub.id, 'caseId', $3::text) from sub returning 1)
      select id, created_at from sub`,
-    [partner.id, kind, caseId, JSON.stringify(body), hours, citation, 'partner:' + partner.name, kind === 'activity' ? 'ACTIVITY_REPORTED' : 'EXEMPTION_CLAIMED']);
+    [partner.id, kind, caseId, JSON.stringify(body), hours, citation, 'partner:' + partner.name, kind === 'activity' ? 'ACTIVITY_REPORTED' : 'EXEMPTION_CLAIMED', key.id, signature]);
+  if (!ins.length) {
+    checks.push({ check: 'Person consent', result: 'fail', detail: 'The yes for your organization ended while the report was being saved.' });
+    return json(403, { success: false, code: 'CONSENT_REQUIRED', error: 'The person on this case has not said yes to your organization, or the yes has ended. Ask them to give consent through the agency.', checks });
+  }
   return json(201, { success: true, id: 'S-' + ins[0].id, status: 'pending_review', citation, receivedAt: ins[0].created_at, checks });
 }
 
-async function postActivity(q, req) {
+async function postActivity(q, req, env) {
   const checks = [];
-  const g = await partnerGate(q, req, checks);
+  const g = await partnerGate(q, req, env, checks);
   if (g.stop) return g.stop;
-  const b = req.body;
+  const signed = signedRecord(req, g.key, checks);
+  if (signed.stop) return signed.stop;
+  const b = signed.record;
   const problems = validateActivity(b);
   if (problems.length) {
     checks.push({ check: 'Request shape', result: 'fail', detail: problems.join(' ') });
     return json(422, { success: false, error: 'Fix the fields listed in details and send again.', details: problems, checks });
   }
   checks.push({ check: 'Request shape', result: 'pass', detail: 'All required fields present and dates in order.' });
+  const refused = await consentCheck(q, g.partner, b.clientCaseId, checks);
+  if (refused) return refused;
   const program = programOf(b);
   // Medicaid takes only the activities in 42 CFR 435.552(a); a partner's own SNAP codes do not carry over.
   const codes = program === 'medicaid' ? MEDICAID_ACTIVITIES : ACTIVITY_COMPONENTS;
@@ -111,27 +137,25 @@ async function postActivity(q, req) {
   checks.push({ check: 'Activity component', result: 'pass', detail: `${b.activityTypeCode} is an approved activity. ${citation}` });
   const note = program === 'snap' ? jobSearchNote(b.activityTypeCode, parseHours(b.hoursCertified)) : null;
   if (note) checks.push({ check: 'Time-limit hours', result: 'flag', detail: note });
-  const body = {
-    ...(program === 'medicaid' ? { program } : {}),
-    clientCaseId: b.clientCaseId, activityTypeCode: b.activityTypeCode, hoursCertified: parseHours(b.hoursCertified),
-    activityStartDate: b.activityStartDate, activityEndDate: b.activityEndDate,
-    certifyingOfficialName: b.certifyingOfficialName, certifyingOfficialTitle: b.certifyingOfficialTitle,
-    supportingEvidence: b.supportingEvidence || null,
-  };
-  return storeReport(q, g.partner, 'activity', b.clientCaseId, body, body.hoursCertified, citation, checks);
+  // The signed record is stored exactly as signed, so its signature can be checked again later.
+  return storeReport(q, g.partner, g.key, signed.signature, 'activity', b.clientCaseId, b, parseHours(b.hoursCertified), citation, checks);
 }
 
-async function postExemption(q, req) {
+async function postExemption(q, req, env) {
   const checks = [];
-  const g = await partnerGate(q, req, checks);
+  const g = await partnerGate(q, req, env, checks);
   if (g.stop) return g.stop;
-  const b = req.body;
+  const signed = signedRecord(req, g.key, checks);
+  if (signed.stop) return signed.stop;
+  const b = signed.record;
   const problems = validateExemption(b);
   if (problems.length) {
     checks.push({ check: 'Request shape', result: 'fail', detail: problems.join(' ') });
     return json(422, { success: false, error: 'Fix the fields listed in details and send again.', details: problems, checks });
   }
   checks.push({ check: 'Request shape', result: 'pass', detail: 'All required fields present and dates in order.' });
+  const refused = await consentCheck(q, g.partner, b.clientCaseId, checks);
+  if (refused) return refused;
   const program = programOf(b);
   const bases = program === 'medicaid' ? MEDICAID_EXEMPTION_BASES : EXEMPTION_BASES;
   const basis = bases.find((e) => e.id === b.exemptionBasis);
@@ -149,19 +173,15 @@ async function postExemption(q, req) {
     return json(422, { success: false, code: 'STATEMENT_REQUIRED', error: 'Attach a provider statement and send again.', checks });
   }
   checks.push({ check: 'Provider statement', result: 'pass', detail: basis.needsStatement ? 'Provider statement attached.' : 'No statement needed for this basis.' });
-  const body = {
-    ...(program === 'medicaid' ? { program } : {}),
-    clientCaseId: b.clientCaseId, exemptionBasis: basis.id, providerStatementAttached: b.providerStatementAttached === true,
-    appliesFrom: b.appliesFrom, appliesThrough: b.appliesThrough || null,
-    certifyingOfficialName: b.certifyingOfficialName, certifyingOfficialTitle: b.certifyingOfficialTitle,
-  };
-  return storeReport(q, g.partner, 'exemption', b.clientCaseId, body, 0, basis.citation, checks);
+  return storeReport(q, g.partner, g.key, signed.signature, 'exemption', b.clientCaseId, b, 0, basis.citation, checks);
 }
 
-async function getCompliance(q, req, caseId) {
+async function getCompliance(q, req, env, caseId) {
   const checks = [];
-  const g = await partnerGate(q, req, checks);
+  const g = await partnerGate(q, req, env, checks);
   if (g.stop) return g.stop;
+  const refused = await consentCheck(q, g.partner, caseId, checks);
+  if (refused) return refused;
   const rows = await q(
     `select id, kind, body, status, created_at, reviewed_at from submissions
      where partner_id = $1 and case_id = $2 order by created_at desc limit 50`, [g.partner.id, caseId]);
@@ -307,20 +327,43 @@ export async function handle(req, q, env) {
     }
     if (method === 'GET' && path === '/v1/demo/credentials')
       return json(200, {
-        success: true, note: 'Synthetic demo credentials. No real people or agencies.',
-        partners: DEMO_PARTNERS.map((p) => ({ organization: p.name, key: p.key, dataSharingAgreement: p.dsa })),
-        unregisteredKey: UNREGISTERED_DEMO_KEY,
+        success: true, note: 'Sample partners for trying the system. Each signs with the Ed25519 key made from privateKeySeed (the JWK "d" value). A real partner keeps its private key to itself.',
+        partners: DEMO_PARTNERS.map((p) => ({ organization: p.name, keyid: p.keyid, privateKeySeed: p.seed, dataSharingAgreement: p.dsa })),
+        unregisteredKeySeed: UNREGISTERED_DEMO_SEED,
         activityCodes: ACTIVITY_COMPONENTS, exemptionBases: EXEMPTION_BASES,
         medicaid: { activityCodes: MEDICAID_ACTIVITIES, exemptionBases: MEDICAID_EXEMPTION_BASES },
       });
-    if (method === 'POST' && path === '/v1/activity-certifications') return await postActivity(q, req);
-    if (method === 'POST' && path === '/v1/exemption-claims') return await postExemption(q, req);
+    const person = await personRoutes(q, req, rateCheck);
+    if (person) return person;
+    if (method === 'POST' && path === '/v1/activity-certifications') return await postActivity(q, req, env);
+    if (method === 'POST' && path === '/v1/exemption-claims') return await postExemption(q, req, env);
     let m = path.match(/^\/v1\/cases\/([^/]+)\/compliance$/);
-    if (method === 'GET' && m) { const id = segment(m[1]); return id === null ? badPath() : await getCompliance(q, req, id); }
+    if (method === 'GET' && m) { const id = segment(m[1]); return id === null ? badPath() : await getCompliance(q, req, env, id); }
     if (path.startsWith('/v1/staff/')) {
       const account = await staffAccountRoutes(q, req, env, rateCheck);
       if (account.response) return account.response;
       const { staff } = account;
+      const partnerAdmin = await partnerAdminRoutes(q, req, staff);
+      if (partnerAdmin) return partnerAdmin;
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/(months|agency-records)$/);
+      if (m) {
+        const id = segment(m[1]);
+        if (id === null) return badPath();
+        if (m[2] === 'months' && method === 'GET') return await getMonths(q, staff, id);
+        if (m[2] === 'agency-records' && method === 'GET') return await listAgencyRecords(q, staff, id);
+        if (m[2] === 'agency-records' && method === 'POST') return await addAgencyRecord(q, req, staff, id);
+      }
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/consents(\/revoke)?$/);
+      if (m) {
+        const id = segment(m[1]);
+        if (id === null) return badPath();
+        if (!m[2] && method === 'GET') return await listCaseConsents(q, staff, id);
+        if (m[2] && method === 'POST') return await staffStopConsent(q, req, staff, id);
+      }
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/months\/([^/]+)\/record$/);
+      if (method === 'GET' && m) { const id = segment(m[1]); return id === null ? badPath() : await getCaseRecord(q, req, staff, id, m[2]); }
+      m = path.match(/^\/v1\/staff\/people\/([^/]+)\/access-code$/);
+      if (method === 'POST' && m) { const id = segment(m[1]); return id === null ? badPath() : await issueAccessCode(q, req, staff, id); }
       if (method === 'GET' && path === '/v1/staff/queue') return await getQueue(q, staff);
       if (method === 'GET' && path === '/v1/staff/audit') return await getAudit(q, env);
       m = path.match(/^\/v1\/staff\/submissions\/([^/]+)\/decision$/);
