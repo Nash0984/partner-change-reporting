@@ -17,7 +17,7 @@ export function openApiSpec(origin) {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'Partner Change Reporting API',
+      title: 'Community Partner Verification Reporting Portal API',
       version: '0.8.0',
       description: 'Community organizations report certified work activity and time-limit exemption claims to a benefits agency, for SNAP or for Medicaid community engagement. Every report waits for staff review. Every change is recorded in an audit log that cannot be quietly changed (RFC 9162 hashing, C2SP signed checkpoints).',
     },

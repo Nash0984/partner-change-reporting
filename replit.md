@@ -1,6 +1,6 @@
-# Partner Change Reporting
+# community-partner-verification-reporting-portal
 
-A partner change reporting API and staff review console for public-benefit agencies, with a separate consent page for benefit recipients.
+A community partner verification and change reporting API and staff review console for public-benefit agencies, with a separate consent page for benefit recipients.
 
 ## Run & Operate
 
