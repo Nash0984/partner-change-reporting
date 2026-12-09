@@ -14,6 +14,7 @@
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { assertVideoTargets } from './preflight.mjs';
 
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -23,6 +24,7 @@ export function buildEndCardMarkup(base, next) {
 }
 
 export async function record({ name, video, base, out, pwPath = process.env.PW_PATH || 'playwright', extraEnv = {} }) {
+assertVideoTargets(name, video);
 const require = createRequire(import.meta.url);
 const { chromium } = require(pwPath);
 const BASE = base.replace(/\/$/, '');
