@@ -13,41 +13,55 @@ Run the linked videos in this order: `caseworker`, then `person`. Before running
 ## Before recording
 
 1. Use a staging service backed by a staging database that contains only recording fixtures. Never point the recorder at a live service. The recorder has no default URL and refuses to run unless `RECORDING_ENVIRONMENT=staging`.
-2. Provision three distinct staging-only cases. Their IDs must start with `WALKTHROUGH-`: one SNAP case with active partner consent and a pending report submitted via the signed API, plus two separate reserved staging case IDs required by the recording guard configuration.
-3. Use the staging partner configured for walkthrough submissions. Do not copy a live partner key or create a browser-visible private key.
-4. Create separate, non-owner staff accounts for the caseworker and administrator walkthroughs. Give each only the programs and role needed for its video. Set and store their passwords through the agency’s normal account process; pass them to the recorder through environment variables, never in command history or a checked-in file.
-5. Confirm the staging service is running the version you intend to record. The recorder runs a fail-closed guard that stops immediately and loudly (`RECORDING GUARD BLOCKED [...]`, exit code 1) before any write can reach the server if:
+2. Configure the staging API with `RECORDING_ENVIRONMENT=staging` and a dedicated `RECORDING_DATABASE_URL`. The API and the setup/cleanup commands must use the same staging connection. In this mode the API refuses to fall back to `NEON_DATABASE_URL` or `DATABASE_URL`, and refuses a recording URL that resolves to the same host and database as either value. Keep this setting out of production. Run setup and cleanup in the staging API service environment; do not substitute the development workspace database.
+3. Set `BASE_URL` to the running staging web app. Setup and cleanup check that the API at this origin reports its staging environment. Both the API and the commands resolve the same `RECORDING_DATABASE_URL`; run them in the same staging service environment. Recording still uses the real running app, not a local mock or fixture-only UI.
+4. Run fixture setup from the staging API service environment:
+
+   ```
+   pnpm --filter @workspace/api-server recording:setup
+   ```
+
+   Setup creates or updates the three configured `WALKTHROUGH-*` cases, grants consent to the named staging partner on the SNAP case, and provisions the two dedicated staff accounts. It requires the partner to have an active data-sharing agreement. It returns an error before writing if the staging service, database schema, partner, or account inputs are not ready.
+5. Use the staging partner configured for walkthrough submissions. Do not copy a live partner key or create a browser-visible private key. Submit the walkthrough report through the signed API after setup and save its ID as `report-id.txt` inside `OUT_DIR`.
+6. Use separate non-owner staff accounts for the caseworker and administrator walkthroughs. Reserve the `walkthrough.` username prefix and all three configured case IDs for these fixtures. Generate passwords with a password manager and store them in the staging service's Secrets; setup checks the password rules and never prints the passwords.
+7. Confirm the staging service is running the version you intend to record. The recorder runs a fail-closed guard that stops immediately and loudly (`RECORDING GUARD BLOCKED [...]`, exit code 1) before any write can reach the server if:
    - `RECORDING_ENVIRONMENT` is not `staging`, `BASE_URL` is missing or insecure, or any case ID lacks the `WALKTHROUGH-` prefix;
    - a report submission, consent change, access-code issue, or staff approval targets a case outside the three configured walkthrough cases;
    - a partner key revocation or staff account status change targets a partner or staff user not created during that recording run;
    - a write request targets another site, sends invalid JSON, or hits an unapproved write route;
    - `caseworker` runs without `report-id.txt`, or `person` runs without `person-code.txt`.
-6. Run the offline preflight before recording:
+8. Run the offline preflight before recording:
 
    ```
    node docs/videos/preflight.mjs
    ```
 
    It checks every video target and named page label against the authored `index.html` and `public/consent.html` files. It does not open a browser, sign in, call the API, or change data. The recorder runs the same check before opening Chromium and stops if any target is stale.
-7. If the check fails, update the affected selector or spoken label in `beats.mjs` to match the current page source, then rerun the check. If a target page or action no longer exists, remove or rewrite that beat to describe a supported page; do not change the product page merely to satisfy an old caption. Do not record until the check passes.
-8. Tools: Playwright with Chromium (`PW_PATH` points at its folder), ffmpeg built with libass, and the Inter font installed.
+9. If the check fails, update the affected selector or spoken label in `beats.mjs` to match the current page source, then rerun the check. If a target page or action no longer exists, remove or rewrite that beat to describe a supported page; do not change the product page merely to satisfy an old caption. Do not record until the check passes.
+10. Tools: Playwright with Chromium (`PW_PATH` points at its folder), ffmpeg built with libass, and the Inter font installed.
 
 ## Record
 
-Set these environment variables in the workspace before recording:
+Set the staging-only database and environment variables in the staging API service. Set the recording credentials and browser variables in the recorder's environment:
 
 | Variable | Use |
 | --- | --- |
 | `RECORDING_ENVIRONMENT` | Must be `staging` |
+| `RECORDING_DATABASE_URL` | Dedicated staging database connection used by both the staging API and fixture commands |
 | `BASE_URL` | The approved staging site |
 | `RECORDING_CASE_SNAP` | Dedicated SNAP case ID with the `WALKTHROUGH-` prefix |
 | `RECORDING_CASE_MEDICAID` | Separate dedicated staging case ID with the `WALKTHROUGH-` prefix |
 | `RECORDING_CASE_REFUSED` | Separate dedicated staging case ID with the `WALKTHROUGH-` prefix |
+| `RECORDING_PARTNER_NAME` | Exact name of the staging partner with an active agreement |
+| `RECORDING_JURISDICTION` | Jurisdiction recorded on the three cases |
+| `RECORDING_CONSENT_DAYS` | Consent length in whole days, from 1 through 365 |
 | `RECORDING_CASEWORKER_USER`, `RECORDING_CASEWORKER_PASS` | Dedicated caseworker account |
+| `RECORDING_CASEWORKER_NAME` | Caseworker display name |
 | `RECORDING_ADMIN_USER`, `RECORDING_ADMIN_PASS` | Dedicated administrator account |
+| `RECORDING_ADMIN_NAME` | Administrator display name |
 | `PW_PATH`, `OUT_DIR` | Optional Playwright module location and output folder |
 
-The case IDs must already exist in the approved staging database; the recorder does not create records. Use a password manager to generate account passwords, then store them in the workspace’s environment-variable settings. Do not put passwords in shell commands or checked-in files.
+Run setup and cleanup in the environment hosting the staging API so the commands and running service resolve the same `RECORDING_DATABASE_URL`. The database URL must be different from the normal `DATABASE_URL` and `NEON_DATABASE_URL` targets. Do not place database URLs or passwords in shell commands or checked-in files.
 
 With those variables set and the pending staging report ID saved in `report-id.txt`, run:
 
@@ -66,11 +80,15 @@ The page is recorded at 1024 by 496 and scaled up 1.25 times. Captions sit in a 
 ## After recording
 
 1. Watch each video, or sample frames at full size. Check that no caption covers or misdescribes the screen, and that nothing reads "undefined".
-2. Sign in with the dedicated staging staff account and stop the walkthrough partner’s consent on the SNAP case. Return any remaining pending walkthrough reports. Do not reset or truncate the staging database as a cleanup shortcut.
-3. Turn off the two dedicated recording staff accounts in Staff accounts. Revoke or remove any recording-only partner key through the staging admin page if the staging owner’s cleanup policy calls for it.
-4. Delete `report-id.txt` and `person-code.txt` from the output folder after the recording run. The one-time code is sensitive even after use.
-5. Copy the files to each site that shows them, under `public/videos/partner-change-reporting/`. Keep each video key (`person`, `caseworker`, or `admin`) associated with its title in the site's inventory. Re-encode to about 1.5 MB first (`-crf 28`, no sound), as the sites do for their other videos.
-6. Update each site's video inventory, and any page copy that names a screen or a step.
+2. Run fixture cleanup in the staging API service environment:
+
+   ```
+   pnpm --filter @workspace/api-server recording:cleanup
+   ```
+
+   Cleanup revokes consent for the walkthrough partner on the three walkthrough cases, returns pending reports for those cases, disables only the two named non-owner `walkthrough.*` accounts, ends their sessions, and deletes only `report-id.txt` and `person-code.txt` from `OUT_DIR`. It writes audit entries and does not reset or truncate the database.
+3. Copy the files to each site that shows them, under `public/videos/partner-change-reporting/`. Keep each video key (`person`, `caseworker`, or `admin`) associated with its title in the site's inventory. Re-encode to about 1.5 MB first (`-crf 28`, no sound), as the sites do for their other videos.
+4. Update each site's video inventory, and any page copy that names a screen or a step.
 
 ## Verify the safety checks
 

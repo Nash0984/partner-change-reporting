@@ -137,7 +137,7 @@ test('staff owner setup sets its HttpOnly cookie through Express, and checkpoint
   assert.equal(checkpoint.status, 404);
 });
 
-test('resolveDatabaseUrl prefers NEON_DATABASE_URL and falls back to DATABASE_URL', () => {
+test('resolveDatabaseUrl prefers NEON_DATABASE_URL and falls back to DATABASE_URL outside recording staging', () => {
   assert.equal(
     resolveDatabaseUrl({ NEON_DATABASE_URL: 'postgres://neon', DATABASE_URL: 'postgres://fallback' }),
     'postgres://neon',
@@ -147,6 +147,40 @@ test('resolveDatabaseUrl prefers NEON_DATABASE_URL and falls back to DATABASE_UR
     'postgres://fallback',
   );
   assert.equal(resolveDatabaseUrl({}), '');
+});
+
+test('recording staging uses only its separate database and confirms identical normal targets are refused', () => {
+  assert.equal(
+    resolveDatabaseUrl({
+      RECORDING_ENVIRONMENT: 'staging',
+      RECORDING_DATABASE_URL: 'postgres://staging.db.example/recording',
+      DATABASE_URL: 'postgres://dev.db.example/app',
+      NEON_DATABASE_URL: 'postgres://prod.db.example/app',
+    }),
+    'postgres://staging.db.example/recording',
+  );
+  assert.equal(
+    resolveDatabaseUrl({
+      RECORDING_ENVIRONMENT: 'staging',
+      RECORDING_DATABASE_URL: 'postgres://recording.db.example/app',
+      NEON_DATABASE_URL: 'postgresql://other-user@recording.db.example/app',
+    }),
+    '',
+  );
+  assert.equal(
+    resolveDatabaseUrl({
+      RECORDING_ENVIRONMENT: 'staging',
+      RECORDING_DATABASE_URL: 'https://staging.db.example/recording',
+    }),
+    '',
+  );
+  assert.equal(
+    resolveDatabaseUrl({
+      RECORDING_ENVIRONMENT: 'staging',
+      DATABASE_URL: 'postgres://dev:secret@dev.db.example/app',
+    }),
+    '',
+  );
 });
 
 test('production mode serves built static UI with anti-framing and content-type headers, and /openapi.json works without a database', async () => {

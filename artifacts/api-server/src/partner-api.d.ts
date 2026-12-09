@@ -12,6 +12,8 @@ export type QueryFn = ((
 export interface PartnerApiEnv {
   NEON_DATABASE_URL?: string;
   DATABASE_URL?: string;
+  RECORDING_ENVIRONMENT?: string;
+  RECORDING_DATABASE_URL?: string;
   OWNER_SETUP_CODE?: string;
   AUDIT_CHECKPOINT_SIGNING_KEY?: string;
   PUBLIC_ORIGIN?: string;

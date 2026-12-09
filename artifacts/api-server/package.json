@@ -8,6 +8,8 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "db:migrate": "node ./src/migrate-dev.mjs",
+    "recording:setup": "node ./scripts/walkthrough-staging.mjs setup",
+    "recording:cleanup": "node ./scripts/walkthrough-staging.mjs cleanup",
     "test": "tsx --test test/*.test.js",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

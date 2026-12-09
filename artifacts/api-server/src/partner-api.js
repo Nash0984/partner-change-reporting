@@ -1,15 +1,13 @@
 import { neon } from "@neondatabase/serverless";
 import { handle } from "./partner-reporting/routes.js";
+import { resolveDatabaseUrl } from "./database-url.js";
+
+export { resolveDatabaseUrl } from "./database-url.js";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
 let cachedConnectionString;
 let cachedQuery;
-
-export function resolveDatabaseUrl(env = process.env) {
-  const raw = env?.NEON_DATABASE_URL || env?.DATABASE_URL || "";
-  return typeof raw === "string" && raw.trim() ? raw.trim() : "";
-}
 
 function getNeonQuery(connectionString) {
   if (!connectionString) {
@@ -121,6 +119,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     query,
     {
       OWNER_SETUP_CODE: runtimeEnv.OWNER_SETUP_CODE,
+      RECORDING_ENVIRONMENT: runtimeEnv.RECORDING_ENVIRONMENT,
+      RECORDING_DATABASE_URL: runtimeEnv.RECORDING_DATABASE_URL,
       AUDIT_CHECKPOINT_SIGNING_KEY: runtimeEnv.AUDIT_CHECKPOINT_SIGNING_KEY,
       PUBLIC_ORIGIN: resolvePublicOrigin(req, runtimeEnv.PUBLIC_ORIGIN),
       TELNYX_API_KEY: runtimeEnv.TELNYX_API_KEY,

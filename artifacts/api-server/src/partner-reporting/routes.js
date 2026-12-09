@@ -395,7 +395,12 @@ export async function handle(req, q, env) {
     }
     if (method === 'GET' && path === '/v1/health') {
       const r = await q('select count(*)::int as n from partners');
-      return json(200, { success: true, database: 'connected', partners: r[0].n });
+      return json(200, {
+        success: true,
+        database: 'connected',
+        partners: r[0].n,
+        recordingEnvironment: env.RECORDING_ENVIRONMENT === 'staging' ? 'staging' : null,
+      });
     }
     if (method === 'GET' && path === '/v1/reference-data')
       return json(200, {
