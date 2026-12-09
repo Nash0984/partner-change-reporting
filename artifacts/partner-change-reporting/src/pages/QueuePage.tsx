@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { api, type QueueItem, type StaffUser } from "../api";
 import { DateText, Empty, ErrorState, Loading, Notice, PageIntro, Panel } from "../components";
 import { useRemote } from "../useRemote";
@@ -36,7 +37,7 @@ export function QueuePage({ user }: { user: StaffUser }) {
           const pending = item.status === "pending";
           return <article className="report-card" key={item.id} data-testid={`card-report-${item.id}`}>
             <div className="report-top"><div><h3>{item.organization}</h3><div className="report-meta"><span className="mono">{item.id}</span><span>{item.program.toUpperCase()}</span><span>Case {item.clientCaseId}</span><span>{item.kind === "activity" ? "Activity report" : "Exemption report"}</span></div></div><span className={`badge ${pending ? "pending" : item.status === "approved" ? "approved" : "returned"}`} data-testid={`status-report-${item.id}`}>{pending ? "Pending review" : item.status === "approved" ? "Approved" : "Returned"}</span></div>
-            <div className="report-meta"><span>Received <DateText value={item.receivedAt} /></span>{item.reviewedAt && <span>Reviewed <DateText value={item.reviewedAt} /></span>}</div>
+            <div className="report-meta"><span>Received <DateText value={item.receivedAt} /></span>{item.reviewedAt && <span>Reviewed <DateText value={item.reviewedAt} /></span>}<Link href={`/staff/eligibility?caseId=${encodeURIComponent(item.clientCaseId)}`} data-testid={`link-queue-eligibility-${item.id}`}>Eligibility profile</Link><Link href={`/staff/ex-parte?caseId=${encodeURIComponent(item.clientCaseId)}`} data-testid={`link-queue-ex-parte-${item.id}`}>Ex parte renewal</Link></div>
              {item.responseDue && <Notice tone="warning" testId={`alert-medicaid-case-deadline-${item.id}`}>
                Medicaid notice response deadline for this case: <DateText value={item.responseDue} />.
              </Notice>}

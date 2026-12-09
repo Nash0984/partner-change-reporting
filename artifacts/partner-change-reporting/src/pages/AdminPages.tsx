@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { api, type Program } from "../api";
+import { useEffect, useMemo, useState } from "react";
+import { api, formatStaffRole, STAFF_ROLE_LABELS, type Program, type ProgramKey, type StaffRole } from "../api";
 import { ConfirmDialog, Empty, ErrorState, Field, Loading, Notice, PageIntro, Panel } from "../components";
 import { formatDate, safeText, useRemote } from "../useRemote";
 
@@ -62,15 +62,60 @@ export function PartnersPage() {
   </>;
 }
 
-type UserRow = { username: string; displayName: string; role: string; programs: Program[]; status: string; isOwner?: boolean };
+type UserRow = { username: string; displayName: string; role: string; programs: ProgramKey[]; status: string; isOwner?: boolean };
 export function AccountsPage({ currentUsername }: { currentUsername: string }) {
   const remote = useRemote(() => api.users(), []);
+  const catalog = useRemote(() => api.eligibilityPrograms(), []);
+  const scopeRemote = useRemote(() => api.instanceScope(), []);
+  const [scopeJurisdiction, setScopeJurisdiction] = useState("");
+  const [scopeAgencyName, setScopeAgencyName] = useState("");
+  const [scopeSaving, setScopeSaving] = useState(false);
   const [username, setUsername] = useState(""); const [displayName, setDisplayName] = useState("");
-  const [role, setRole] = useState<"caseworker" | "admin">("caseworker"); const [programs, setPrograms] = useState<Program[]>([]);
+  useEffect(() => {
+    if (scopeRemote.data?.instanceScope) {
+      setScopeJurisdiction(scopeRemote.data.instanceScope.jurisdictionCode || "");
+      setScopeAgencyName(scopeRemote.data.instanceScope.agencyName || "");
+    }
+  }, [scopeRemote.data?.instanceScope?.jurisdictionCode, scopeRemote.data?.instanceScope?.agencyName]);
+  async function saveScope(e: React.FormEvent) {
+    e.preventDefault();
+    setScopeSaving(true); setError(""); setMessage("");
+    try {
+      const res = await api.saveInstanceScope({
+        jurisdictionCode: scopeJurisdiction || null,
+        agencyName: scopeAgencyName.trim() || null,
+      });
+      setMessage(
+        res.instanceScope.locked
+          ? `White-label agency scope locked to ${res.instanceScope.jurisdictionName} (${res.instanceScope.jurisdictionCode}).`
+          : "Agency jurisdiction lock cleared (multi-jurisdiction mode).",
+      );
+      scopeRemote.reload();
+      catalog.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update agency jurisdiction scope.");
+    } finally {
+      setScopeSaving(false);
+    }
+  }
+  const [role, setRole] = useState<StaffRole>("caseworker"); const [programs, setPrograms] = useState<ProgramKey[]>([]);
+  const [programFilter, setProgramFilter] = useState("");
   const [tempPassword, setTempPassword] = useState(""); const [message, setMessage] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState("");
   const usersData = remote.data as Record<string, unknown> | null;
   const users = Array.isArray(usersData?.users) ? usersData.users as UserRow[] : [];
-  function toggleProgram(p: Program) { setPrograms((old) => old.includes(p) ? old.filter((x) => x !== p) : [...old, p]); }
+  const allCatalogPrograms = catalog.data?.programs || [];
+  const additionalCatalogPrograms = useMemo(
+    () => allCatalogPrograms.filter((p) => p.key !== "snap" && p.key !== "medicaid"),
+    [allCatalogPrograms],
+  );
+  const filteredNewPrograms = useMemo(() => {
+    const q = programFilter.trim().toLowerCase();
+    if (!q) return additionalCatalogPrograms;
+    return additionalCatalogPrograms.filter(
+      (p) => p.code.toLowerCase().includes(q) || p.label.toLowerCase().includes(q) || p.fullName.toLowerCase().includes(q),
+    );
+  }, [additionalCatalogPrograms, programFilter]);
+  function toggleProgram(p: ProgramKey) { setPrograms((old) => old.includes(p) ? old.filter((x) => x !== p) : [...old, p]); }
   async function create(e: React.FormEvent) {
     e.preventDefault(); setError(""); setMessage(""); setTempPassword("");
     if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) { setError("Username must be 3 to 32 lower-case letters, numbers, dots, dashes or underscores."); return; }
@@ -83,18 +128,67 @@ export function AccountsPage({ currentUsername }: { currentUsername: string }) {
     try { const result = await api.userStatus(user.username, active) as Record<string, unknown>; if (typeof result.temporaryPassword === "string") setTempPassword(result.temporaryPassword); setMessage(active ? safeText(result.note, "Account turned on. Temporary password shown once.") : `${user.username} turned off; their sessions have ended.`); remote.reload(); }
     catch (e) { setError(e instanceof Error ? e.message : "Account status could not be changed."); } finally { setBusy(""); }
   }
-  async function savePrograms(user: UserRow, newPrograms: Program[]) {
+  async function savePrograms(user: UserRow, newPrograms: ProgramKey[]) {
     setBusy(user.username); setError(""); setMessage("");
     try { await api.userPrograms(user.username, newPrograms); setMessage(`Program access updated for ${user.username}.`); remote.reload(); }
     catch (e) { setError(e instanceof Error ? e.message : "Program access could not be updated."); } finally { setBusy(""); }
   }
-  return <><PageIntro eyebrow="Administration" title="Staff accounts">Manage staff access and program scope. Temporary passwords are displayed once and are not stored in this browser.</PageIntro>
+  return <><PageIntro eyebrow="Administration" title="Staff accounts">Manage staff access, agency roles, and program scope across all {allCatalogPrograms.length || 41} catalog programs. Temporary passwords are displayed once and are not stored in this browser.</PageIntro>
     {message && <Notice tone="success">{message}</Notice>}{error && <Notice tone="error">{error}</Notice>}{tempPassword && <Panel title="Temporary password — shown once"><p>Give this password to the staff member privately. They must change it at first sign-in.</p><div className="secret" data-testid="text-temporary-password">{tempPassword}</div></Panel>}
     <Panel title="Accounts" subtitle="Turning an account on issues a new temporary password."><button type="button" className="button secondary compact" onClick={remote.reload} data-testid="button-refresh-users">Refresh accounts</button>
-      {remote.loading ? <Loading /> : remote.error ? <ErrorState message={remote.error} retry={remote.reload} /> : users.length === 0 ? <Empty title="No staff accounts returned" /> : <div className="table-wrap" style={{ marginTop: 14 }}><table data-testid="table-staff-accounts"><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Program access</th><th>Status</th><th>Account action</th></tr></thead><tbody>{users.map((person) => <tr key={person.username} data-testid={`row-user-${person.username}`}><td className="mono">{person.username}</td><td>{person.displayName}</td><td>{person.isOwner ? "Protected owner" : person.role}</td><td><div className="stack" style={{ gap: 7 }}>{(["snap", "medicaid"] as Program[]).map((p) => <label className="checkline" key={p}><input type="checkbox" checked={person.programs.includes(p)} disabled={person.isOwner || busy === person.username} onChange={(e) => void savePrograms(person, e.target.checked ? [...person.programs, p] : person.programs.filter((x) => x !== p))} data-testid={`checkbox-program-${person.username}-${p}`} /><span>{p.toUpperCase()}</span></label>)}</div></td><td><span className={`badge ${person.status === "active" ? "active" : "inactive"}`}>{person.status}</span></td><td>{person.isOwner || person.username === currentUsername ? <span className="table-note">Protected account</span> : person.status === "active" ? <button className="button danger compact" type="button" disabled={busy === person.username} onClick={() => void updateStatus(person, false)} data-testid={`button-disable-${person.username}`}>Turn off</button> : <button className="button secondary compact" type="button" disabled={busy === person.username} onClick={() => void updateStatus(person, true)} data-testid={`button-enable-${person.username}`}>Turn on and reset</button>}</td></tr>)}</tbody></table></div>}
+      {remote.loading ? <Loading /> : remote.error ? <ErrorState message={remote.error} retry={remote.reload} /> : users.length === 0 ? <Empty title="No staff accounts returned" /> : <div className="table-wrap" style={{ marginTop: 14 }}><table data-testid="table-staff-accounts"><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Program access</th><th>Status</th><th>Account action</th></tr></thead><tbody>{users.map((person) => <tr key={person.username} data-testid={`row-user-${person.username}`}><td className="mono">{person.username}</td><td>{person.displayName}</td><td>{person.isOwner ? "Protected owner" : formatStaffRole(person.role)}</td><td><div className="stack" style={{ gap: 7 }}>{(["snap", "medicaid"] as Program[]).map((p) => <label className="checkline" key={p}><input type="checkbox" checked={person.programs.includes(p)} disabled={person.isOwner || busy === person.username} onChange={(e) => void savePrograms(person, e.target.checked ? [...person.programs, p] : person.programs.filter((x) => x !== p))} data-testid={`checkbox-program-${person.username}-${p}`} /><span>{p.toUpperCase()}</span></label>)}{additionalCatalogPrograms.length > 0 && <details><summary className="table-note">More programs ({person.programs.filter((k) => k !== "snap" && k !== "medicaid").length} assigned)</summary><div className="stack" style={{ gap: 6, marginTop: 8, maxHeight: 200, overflowY: "auto" }}>{additionalCatalogPrograms.map((prog) => <label className="checkline" key={prog.key}><input type="checkbox" checked={person.programs.includes(prog.key)} disabled={person.isOwner || busy === person.username} onChange={(e) => void savePrograms(person, e.target.checked ? [...person.programs, prog.key] : person.programs.filter((x) => x !== prog.key))} data-testid={`checkbox-program-${person.username}-${prog.key}`} /><span>{prog.code} — {prog.label}</span></label>)}</div></details>}</div></td><td><span className={`badge ${person.status === "active" ? "active" : "inactive"}`}>{person.status}</span></td><td>{person.isOwner || person.username === currentUsername ? <span className="table-note">Protected account</span> : person.status === "active" ? <button className="button danger compact" type="button" disabled={busy === person.username} onClick={() => void updateStatus(person, false)} data-testid={`button-disable-${person.username}`}>Turn off</button> : <button className="button secondary compact" type="button" disabled={busy === person.username} onClick={() => void updateStatus(person, true)} data-testid={`button-enable-${person.username}`}>Turn on and reset</button>}</td></tr>)}</tbody></table></div>}
     </Panel>
     <Panel title="Add a staff account" subtitle="Temporary password lasts 24 hours and must be changed at first sign-in.">
-      <form onSubmit={create} className="form-grid" data-testid="form-new-account"><Field label="Username" hint="3 to 32 lower-case letters, numbers, dots, dashes or underscores."><input value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} autoComplete="off" pattern="[a-z0-9][a-z0-9._-]{2,31}" maxLength={32} required data-testid="input-new-username" /></Field><Field label="Full name"><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={100} required data-testid="input-new-display-name" /></Field><Field label="Role"><select value={role} onChange={(e) => setRole(e.target.value as typeof role)} data-testid="select-new-role"><option value="caseworker">Caseworker</option><option value="admin">Administrator</option></select></Field><fieldset className="field"><legend>Programs they review</legend><label className="checkline"><input type="checkbox" checked={programs.includes("snap")} onChange={() => toggleProgram("snap")} data-testid="checkbox-new-snap" /><span>SNAP</span></label><label className="checkline"><input type="checkbox" checked={programs.includes("medicaid")} onChange={() => toggleProgram("medicaid")} data-testid="checkbox-new-medicaid" /><span>Medicaid</span></label></fieldset><div className="wide"><button className="button" type="submit" data-testid="button-create-account">Create account</button></div></form>
+      <form onSubmit={create} className="form-grid" data-testid="form-new-account"><Field label="Username" hint="3 to 32 lower-case letters, numbers, dots, dashes or underscores."><input value={username} onChange={(e) => setUsername(e.target.value.toLowerCase())} autoComplete="off" pattern="[a-z0-9][a-z0-9._-]{2,31}" maxLength={32} required data-testid="input-new-username" /></Field><Field label="Full name"><input value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={100} required data-testid="input-new-display-name" /></Field><Field label="Role"><select value={role} onChange={(e) => setRole(e.target.value as StaffRole)} data-testid="select-new-role">{(Object.keys(STAFF_ROLE_LABELS) as StaffRole[]).map((r) => <option key={r} value={r}>{STAFF_ROLE_LABELS[r]}</option>)}</select></Field><fieldset className="field"><legend>Core reporting programs</legend><label className="checkline"><input type="checkbox" checked={programs.includes("snap")} onChange={() => toggleProgram("snap")} data-testid="checkbox-new-snap" /><span>SNAP</span></label><label className="checkline"><input type="checkbox" checked={programs.includes("medicaid")} onChange={() => toggleProgram("medicaid")} data-testid="checkbox-new-medicaid" /><span>Medicaid</span></label></fieldset>{additionalCatalogPrograms.length > 0 && <details className="wide report-detail"><summary>Assign additional catalog programs ({programs.filter((k) => k !== "snap" && k !== "medicaid").length} selected)</summary><div className="field" style={{ marginTop: 10 }}><label htmlFor="new-account-program-filter">Filter programs</label><input id="new-account-program-filter" value={programFilter} onChange={(e) => setProgramFilter(e.target.value)} placeholder="Code or program name" data-testid="input-new-program-filter" /></div><div className="form-grid" style={{ marginTop: 10, maxHeight: 240, overflowY: "auto" }}>{filteredNewPrograms.map((prog) => <label className="checkline" key={prog.key}><input type="checkbox" checked={programs.includes(prog.key)} onChange={() => toggleProgram(prog.key)} data-testid={`checkbox-new-${prog.key}`} /><span>{prog.code} — {prog.label}</span></label>)}</div></details>}<div className="wide"><button className="button" type="submit" data-testid="button-create-account">Create account</button></div></form>
+    </Panel>
+    <Panel
+      title="White-label agency jurisdiction scope"
+      subtitle="Lock this agency instance to a single jurisdiction so applicants and staff never see programs or fields from other jurisdictions."
+      testId="panel-instance-scope"
+    >
+      {scopeRemote.loading ? (
+        <Loading label="Loading agency scope" />
+      ) : scopeRemote.error ? (
+        <ErrorState message={scopeRemote.error} retry={scopeRemote.reload} />
+      ) : (
+        <form onSubmit={saveScope} className="form-grid" data-testid="form-instance-scope">
+          <Field label="Locked jurisdiction" hint={scopeRemote.data?.instanceScope.lockedByEnv ? "Locked by deployment environment variable (AGENCY_JURISDICTION)." : "Leave unlocked for multi-jurisdiction evaluation, or pick one jurisdiction for white-label isolation."}>
+            <select
+              value={scopeJurisdiction}
+              disabled={Boolean(scopeRemote.data?.instanceScope.lockedByEnv)}
+              onChange={(e) => setScopeJurisdiction(e.target.value)}
+              data-testid="select-instance-jurisdiction"
+            >
+              <option value="">Unlocked (all jurisdictions)</option>
+              {(scopeRemote.data?.allJurisdictions || []).map((j) => (
+                <option key={j.code} value={j.code}>
+                  {j.name} ({j.code})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Agency display name" hint="Shown in the portal header for white-label deployments.">
+            <input
+              value={scopeAgencyName}
+              disabled={Boolean(scopeRemote.data?.instanceScope.lockedByEnv)}
+              onChange={(e) => setScopeAgencyName(e.target.value)}
+              maxLength={120}
+              placeholder="e.g. Maryland Department of Human Services"
+              data-testid="input-instance-agency-name"
+            />
+          </Field>
+          <div className="wide">
+            <button
+              className="button"
+              type="submit"
+              disabled={scopeSaving || Boolean(scopeRemote.data?.instanceScope.lockedByEnv)}
+              data-testid="button-save-instance-scope"
+            >
+              {scopeSaving ? "Saving scope…" : "Save agency jurisdiction scope"}
+            </button>
+          </div>
+        </form>
+      )}
     </Panel>
   </>;
 }

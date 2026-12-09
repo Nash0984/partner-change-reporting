@@ -1,38 +1,52 @@
 import { cloneElement, isValidElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useLocation } from "wouter";
-import { Activity, BookOpen, ClipboardList, FileClock, Fingerprint, KeyRound, LogOut, ShieldCheck, Users } from "lucide-react";
-import { api, type StaffUser } from "./api";
+import { Activity, BookOpen, ClipboardList, FileCheck2, FileClock, FilePlus2, Fingerprint, KeyRound, LogOut, Scale, ShieldCheck, Users } from "lucide-react";
+import { api, formatStaffRole, type InstanceScope, type StaffUser } from "./api";
 import { formatDate } from "./useRemote";
 
 export function Shell({ children, user, onSignOut }: { children: ReactNode; user: StaffUser | null; onSignOut: () => void }) {
   const [location] = useLocation();
   const [serviceStatus, setServiceStatus] = useState<"checking" | "available" | "unavailable">("checking");
+  const [instanceScope, setInstanceScope] = useState<InstanceScope | null>(null);
   useEffect(() => {
     let active = true;
     api.health().then((result) => { if (active) setServiceStatus(result.success ? "available" : "unavailable"); })
       .catch(() => { if (active) setServiceStatus("unavailable"); });
+    api.eligibilityPrograms().then((result) => {
+      if (active && result.instanceScope) setInstanceScope(result.instanceScope);
+    }).catch(() => {});
     return () => { active = false; };
   }, []);
   useEffect(() => {
     document.getElementById("main")?.focus();
   }, [location, user?.username, user?.mustChangePassword]);
   const links = [
-    { href: "/staff/queue", label: "Review reports", icon: ClipboardList, admin: false },
-    { href: "/staff/ledger", label: "Case ledger", icon: Activity, admin: false },
-    { href: "/staff/monthly-results", label: "Monthly results", icon: BookOpen, admin: false },
-    { href: "/staff/consents", label: "Consents and codes", icon: Fingerprint, admin: false },
-    { href: "/staff/audit", label: "Audit log", icon: FileClock, admin: true },
-    { href: "/staff/partners", label: "Partners and keys", icon: KeyRound, admin: true },
-    { href: "/staff/accounts", label: "Staff accounts", icon: Users, admin: true },
-    { href: "/developer/api", label: "API directory", icon: ShieldCheck, admin: false },
-  ].filter((item) => item.admin ? user?.role === "admin" : item.href === "/developer/api" || Boolean(user));
+    { href: "/apply", label: "Apply for benefits", icon: FilePlus2, admin: false, publicRoute: true },
+    { href: "/staff/queue", label: "Review reports", icon: ClipboardList, admin: false, publicRoute: false },
+    { href: "/staff/ledger", label: "Case ledger", icon: Activity, admin: false, publicRoute: false },
+    { href: "/staff/monthly-results", label: "Monthly results", icon: BookOpen, admin: false, publicRoute: false },
+    { href: "/staff/eligibility", label: "Eligibility screening", icon: Scale, admin: false, publicRoute: false },
+    { href: "/staff/ex-parte", label: "Ex parte renewals", icon: FileCheck2, admin: false, publicRoute: false },
+    { href: "/staff/consents", label: "Consents and codes", icon: Fingerprint, admin: false, publicRoute: false },
+    { href: "/staff/audit", label: "Audit log", icon: FileClock, admin: true, publicRoute: false },
+    { href: "/staff/partners", label: "Partners and keys", icon: KeyRound, admin: true, publicRoute: false },
+    { href: "/staff/accounts", label: "Staff accounts", icon: Users, admin: true, publicRoute: false },
+    { href: "/developer/api", label: "API directory", icon: ShieldCheck, admin: false, publicRoute: true },
+  ].filter((item) => item.admin ? user?.role === "admin" : item.publicRoute || Boolean(user));
   return <div className="app-frame">
     <a className="skip-link" href="#main">Skip to main content</a>
     <header className="masthead">
       <Link href="/staff/queue" className="brand-lockup" data-testid="link-home">
-        <span className="brand-mark" aria-hidden="true">B</span>
-        <span><span className="brand-title">Community partner reporting</span><span className="brand-subtitle">Benefits agency · secure service</span></span>
+        <span className="brand-mark" aria-hidden="true">{(instanceScope?.agencyName || "B").charAt(0).toUpperCase()}</span>
+        <span>
+          <span className="brand-title">{instanceScope?.agencyName || "Community partner reporting"}</span>
+          <span className="brand-subtitle">
+            {instanceScope?.locked && instanceScope.jurisdictionName
+              ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
+              : "Benefits agency · secure service"}
+          </span>
+        </span>
       </Link>
       <div className="mast-actions">
         <span className={`service-state ${serviceStatus}`} role="status" aria-live="polite" data-testid="status-service"><i className={`state-dot ${serviceStatus}`} aria-hidden="true" /> {serviceStatus === "checking" ? "Checking agency service" : serviceStatus === "available" ? "Agency service available" : "Agency service unavailable"}</span>
@@ -43,9 +57,9 @@ export function Shell({ children, user, onSignOut }: { children: ReactNode; user
       <aside className="sidebar" aria-label="Staff navigation">
         <p className="nav-caption">Workspace</p>
         <nav className="nav-list">
-          {links.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className="nav-link" aria-current={location === href ? "page" : undefined} data-testid={`link-nav-${href.split("/").pop()}`}><Icon className="nav-icon" size={17} aria-hidden="true" /><span>{label}</span></Link>)}
+          {links.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className="nav-link" aria-current={location === href || (href === "/apply" && location.startsWith("/apply/")) ? "page" : undefined} data-testid={`link-nav-${href.split("/").pop()}`}><Icon className="nav-icon" size={17} aria-hidden="true" /><span>{label}</span></Link>)}
         </nav>
-        <div className="sidebar-foot">{user ? <><strong>{user.displayName}</strong><br />{user.role === "admin" ? "Administrator" : "Caseworker"} · {user.programs.map((x) => x.toUpperCase()).join(", ") || "No programs"}</> : "Staff access is limited to authorized agency users."}</div>
+        <div className="sidebar-foot">{user ? <><strong>{user.displayName}</strong><br />{formatStaffRole(user.role)} · {user.programs.map((x) => x.toUpperCase()).join(", ") || "No programs"}</> : "Staff access is limited to authorized agency users."}</div>
       </aside>
       <main id="main" className="content" tabIndex={-1}><div className="content-inner">{children}</div></main>
     </div>

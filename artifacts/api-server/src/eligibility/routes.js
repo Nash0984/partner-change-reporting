@@ -29,6 +29,19 @@ import {
   queueVitaReturnForEfile,
   recordVitaCertification,
 } from './vita-workflow.js';
+import {
+  listStaffApplications,
+  screenPublicEligibility,
+  submitPublicApplication,
+} from './public-applications.js';
+import {
+  filterJurisdictionsForScope,
+  filterProgramsForScope,
+  resolveInstanceScope,
+  saveInstanceScope,
+  validateJurisdictionAgainstScope,
+  validateProgramAgainstScope,
+} from './instance-scope.js';
 
 const json = (status, body) => ({ status, body });
 
@@ -41,13 +54,17 @@ function decodeSegment(raw) {
   }
 }
 
-export function publicEligibilityRoutes(req) {
+export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
   if (req.method === 'GET' && req.path === '/v1/eligibility/programs') {
+    const instanceScope = await resolveInstanceScope(q, env);
+    const scopedPrograms = filterProgramsForScope(instanceScope);
+    const scopedJurisdictions = filterJurisdictionsForScope(instanceScope);
     return json(200, {
       success: true,
       rulePackageVersion: RULE_PACKAGE_VERSION,
-      programCount: PROGRAM_CATALOG.length,
-      programs: PROGRAM_CATALOG.map((p) => ({
+      instanceScope,
+      programCount: scopedPrograms.length,
+      programs: scopedPrograms.map((p) => ({
         code: p.code,
         key: p.key,
         label: p.label,
@@ -58,7 +75,7 @@ export function publicEligibilityRoutes(req) {
         jurisdictionScope: p.jurisdictionScope || 'US',
         authority: p.authority,
       })),
-      jurisdictions: Object.values(JURISDICTION_PACKAGES).map((j) => ({
+      jurisdictions: scopedJurisdictions.map((j) => ({
         code: j.code,
         name: j.name,
         unitType: j.unitType,
@@ -68,6 +85,25 @@ export function publicEligibilityRoutes(req) {
       vitaCertificationTiers: VITA_CERT_TIERS,
     });
   }
+  if (req.method === 'POST' && req.path === '/v1/public/eligibility-screen') {
+    if (q && rateCheck && (await rateCheck(q, 'public-screen:' + req.ip)) > 30) {
+      return json(429, { success: false, error: 'Too many screening requests from this address. Wait one minute.' });
+    }
+    const instanceScope = await resolveInstanceScope(q, env);
+    const out = await screenPublicEligibility(req.body, undefined, instanceScope);
+    if (out.errorStatus) return json(out.errorStatus, { success: false, error: out.error, ...(out.details ? { details: out.details } : {}) });
+    return json(200, { success: true, ...out });
+  }
+  if (req.method === 'POST' && req.path === '/v1/public/applications') {
+    if (!q) return json(503, { success: false, error: 'The application service is not configured.' });
+    if (rateCheck && (await rateCheck(q, 'public-app:' + req.ip)) > 15) {
+      return json(429, { success: false, error: 'Too many applications submitted from this address. Wait one minute.' });
+    }
+    const instanceScope = await resolveInstanceScope(q, env);
+    const out = await submitPublicApplication(q, req.body, undefined, instanceScope);
+    if (out.errorStatus) return json(out.errorStatus, { success: false, error: out.error, ...(out.details ? { details: out.details } : {}) });
+    return json(201, { success: true, application: out.application });
+  }
   return null;
 }
 
@@ -76,8 +112,42 @@ function hasProgramAccess(staff, programKey) {
   return Array.isArray(staff.programs) && staff.programs.includes(programKey);
 }
 
-export async function staffEligibilityRoutes(q, req, staff) {
+export async function staffEligibilityRoutes(q, req, staff, env = {}) {
   const { method, path } = req;
+
+  if (path === '/v1/staff/instance-scope') {
+    if (staff.role !== 'admin') {
+      return json(403, { success: false, error: 'Only an admin can manage agency jurisdiction scope.' });
+    }
+    if (method === 'GET') {
+      const instanceScope = await resolveInstanceScope(q, env);
+      return json(200, {
+        success: true,
+        instanceScope,
+        allJurisdictions: Object.values(JURISDICTION_PACKAGES).map((j) => ({
+          code: j.code,
+          name: j.name,
+          unitType: j.unitType,
+          parentCode: j.parentCode,
+        })),
+      });
+    }
+    if (method === 'PUT' || method === 'POST') {
+      const out = await saveInstanceScope(q, req.body, env);
+      if (out.errorStatus) return json(out.errorStatus, { success: false, error: out.error, ...(out.details ? { details: out.details } : {}) });
+      await audit(q, 'staff:' + staff.username, 'INSTANCE_SCOPE_UPDATED', {
+        jurisdictionCode: out.scope.jurisdictionCode,
+        agencyName: out.scope.agencyName,
+        enabledProgramCount: out.scope.enabledPrograms ? out.scope.enabledPrograms.length : null,
+      });
+      return json(200, { success: true, instanceScope: out.scope });
+    }
+  }
+
+  if (method === 'GET' && path === '/v1/staff/applications') {
+    const applications = await listStaffApplications(q, staff);
+    return json(200, { success: true, applications });
+  }
 
   // Case eligibility profile
   let m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/eligibility-profile$/);
@@ -91,6 +161,9 @@ export async function staffEligibilityRoutes(q, req, staff) {
     if (method === 'PUT' || method === 'POST') {
       const problems = validateProfileInput(req.body);
       if (problems.length) return json(422, { success: false, error: problems[0], details: problems });
+      const instanceScope = await resolveInstanceScope(q, env);
+      const jProblem = validateJurisdictionAgainstScope(instanceScope, req.body?.jurisdictionCode);
+      if (jProblem) return json(422, { success: false, error: jProblem });
       const profile = await upsertEligibilityProfile(q, caseId, req.body, 'staff:' + staff.username);
       return json(200, { success: true, profile });
     }
@@ -131,6 +204,15 @@ export async function staffEligibilityRoutes(q, req, staff) {
     if (!hasProgramAccess(staff, prog.key)) {
       await audit(q, 'staff:' + staff.username, 'ACCESS_REFUSED', { caseId, program: prog.key, reason: 'no program access' });
       return json(403, { success: false, error: `You do not have access to ${prog.code}. Ask an admin.` });
+    }
+    const instanceScope = await resolveInstanceScope(q, env);
+    if (instanceScope.locked) {
+      if (b.jurisdictionCode) {
+        const jProblem = validateJurisdictionAgainstScope(instanceScope, b.jurisdictionCode);
+        if (jProblem) return json(422, { success: false, error: jProblem });
+      }
+      const pProblem = validateProgramAgainstScope(instanceScope, prog.code, b.jurisdictionCode || instanceScope.jurisdictionCode);
+      if (pProblem) return json(422, { success: false, error: pProblem });
     }
     const res = await runExParteDetermination(q, {
       caseId,

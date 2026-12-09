@@ -1,8 +1,239 @@
 export type Program = "snap" | "medicaid";
+export type ProgramKey = string;
+export type StaffRole =
+  | "admin"
+  | "caseworker"
+  | "eligibility_supervisor"
+  | "vita_preparer"
+  | "vita_quality_reviewer"
+  | "vita_site_coordinator";
 export type StaffUser = {
-  username: string; displayName: string; role: "admin" | "caseworker";
-  programs: Program[]; mustChangePassword: boolean; isOwner?: boolean;
+  username: string; displayName: string; role: StaffRole;
+  programs: ProgramKey[]; mustChangePassword: boolean; isOwner?: boolean;
 };
+
+export type EligibilityProgram = {
+  code: string;
+  key: string;
+  label: string;
+  fullName: string;
+  agency: string;
+  category: string;
+  ruleEngine: string;
+  jurisdictionScope: string;
+  authority: string;
+};
+
+export type JurisdictionOption = {
+  code: string;
+  name: string;
+  unitType: string;
+  parentCode: string | null;
+};
+
+export type AgencyAdminExclusionOption = {
+  code: string;
+  label: string;
+  citation: string;
+  pathway: string;
+};
+
+export type InstanceScope = {
+  jurisdictionCode: string | null;
+  jurisdictionName: string | null;
+  agencyName: string | null;
+  enabledPrograms: string[] | null;
+  locked: boolean;
+  lockedByEnv: boolean;
+};
+
+export type EligibilityCatalogResponse = {
+  success: true;
+  rulePackageVersion: string;
+  instanceScope?: InstanceScope;
+  programCount: number;
+  programs: EligibilityProgram[];
+  jurisdictions: JurisdictionOption[];
+  agencyAdminExclusions: AgencyAdminExclusionOption[];
+  vitaCertificationTiers: Array<Record<string, unknown>>;
+};
+
+export type EligibilityPathway = "magi" | "non_magi";
+export type MedicaidCategory =
+  | "adult_expansion"
+  | "pregnant"
+  | "child"
+  | "parent_caretaker"
+  | "aged"
+  | "blind"
+  | "disabled"
+  | "ssi_linked"
+  | "mandatory_other";
+
+export type EligibilityProfile = {
+  caseId: string;
+  jurisdictionCode: string;
+  pathway: EligibilityPathway;
+  medicaidCategory: MedicaidCategory;
+  householdSize: number;
+  applicantAge: number;
+  monthlyEarnedIncome: number;
+  monthlyUnearnedIncome: number;
+  countableResources: number;
+  dependentCareExpenses: number;
+  medicalExpenses: number;
+  shelterCosts: number;
+  hasMinorChild: boolean;
+  isPregnant: boolean;
+  hasDisability: boolean;
+  medicareEnrolled: boolean;
+  ssiRecipient: boolean;
+  mandatoryGroup: boolean;
+  categoricallyEligible: boolean;
+  ssnVerified: boolean;
+  investmentIncomeAnnual: number;
+  qualifyingChildren: number;
+  isPhiladelphiaResident: boolean | null;
+  guardianConsentPresent: boolean;
+  isOwnerOccupied: boolean | null;
+  isPhiladelphiaBusiness: boolean | null;
+  businessGrossReceiptsAnnual: number | null;
+  updatedAt?: string;
+  updatedBy?: string;
+};
+
+export type AgencyFactKind =
+  | "admin_exclusion"
+  | "income_verification"
+  | "resource_verification"
+  | "residency_verification"
+  | "household_verification";
+
+export type FactVerificationStatus =
+  | "verified"
+  | "unverified"
+  | "conflicting"
+  | "stale"
+  | "missing";
+
+export type AgencyEligibilityFact = {
+  id: string;
+  caseId: string;
+  programCode: string | null;
+  factKind: AgencyFactKind;
+  factCode: string;
+  factValue: Record<string, unknown>;
+  sourceName: string;
+  verificationStatus: FactVerificationStatus;
+  reliable: boolean;
+  observedOn: string;
+  citation: string;
+  recordedBy: string;
+  recordedAt: string;
+};
+
+export type SourceCheckEntry = {
+  order: number;
+  source: string;
+  found: number;
+  ids?: string[];
+  citation?: string;
+};
+
+export type MissingInformationItem = {
+  item: string;
+  reason: string;
+  detail: string;
+};
+
+export type Z3ProofSummary = {
+  solverVersion: string | null;
+  status: string;
+  uniqueness: string | null;
+  proofVerified: boolean;
+  model: Record<string, unknown> | null;
+  smtlibPreview: string | null;
+};
+
+export type EligibilityDetermination = {
+  id: string;
+  caseId: string;
+  programCode: string;
+  jurisdictionCode: string;
+  pathway: string;
+  outcome: string;
+  controllingAuthority: string;
+  rulePackageVersion: string;
+  sourcesChecked: SourceCheckEntry[];
+  z3Proof: Z3ProofSummary | null;
+  missingInformation: MissingInformationItem[];
+  summary: string;
+  determinedBy: string;
+  determinedAt: string;
+};
+
+export type PublicScreenResult = {
+  programCode: string;
+  programKey: string;
+  label: string;
+  fullName: string;
+  agency: string;
+  category: string;
+  authority: string;
+  pathway: string;
+  outcome: string;
+  summary: string;
+  z3Verified: boolean;
+  estimatedMonthlyAllotment?: number;
+};
+
+export type PublicScreenResponse = {
+  success: true;
+  rulePackageVersion: string;
+  jurisdictionCode: string;
+  evaluatedCount: number;
+  eligibleCount: number;
+  actionNeededCount: number;
+  results: PublicScreenResult[];
+};
+
+export type SubmittedBenefitApplication = {
+  id: string;
+  caseId: string;
+  applicationKind: "multi_benefit" | "single_program";
+  selectedPrograms: string[];
+  jurisdictionCode: string;
+  applicantName?: string;
+  preferredContactMethod: "email" | "phone" | "mail" | "none";
+  status: string;
+  screeningResults: PublicScreenResult[];
+  submittedAt: string;
+};
+
+export type ActiveAdminExclusion = {
+  code: string;
+  label: string;
+  citation: string;
+  source: string;
+};
+
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  caseworker: "Caseworker",
+  eligibility_supervisor: "Eligibility supervisor",
+  vita_preparer: "VITA preparer",
+  vita_quality_reviewer: "VITA quality reviewer",
+  vita_site_coordinator: "VITA site coordinator",
+  admin: "Administrator",
+};
+
+export function formatStaffRole(role: string): string {
+  return STAFF_ROLE_LABELS[role as StaffRole] || role;
+}
+
+export function staffHasProgramAccess(user: StaffUser, programKey: string): boolean {
+  if (user.role === "admin") return true;
+  return user.programs.includes(programKey.toLowerCase());
+}
 export type ApiError = Error & { status?: number; code?: string };
 type JsonRecord = Record<string, unknown>;
 
@@ -57,8 +288,70 @@ export const api = {
   users: () => request<JsonRecord>("/v1/staff/users"),
   addUser: (body: JsonRecord) => request<JsonRecord>("/v1/staff/users", "POST", body),
   userStatus: (username: string, active: boolean) => request<JsonRecord>(`/v1/staff/users/${encodeURIComponent(username)}/status`, "POST", { active }),
-  userPrograms: (username: string, programs: Program[]) => request(`/v1/staff/users/${encodeURIComponent(username)}/program-access`, "POST", { programs }),
+  userPrograms: (username: string, programs: ProgramKey[]) => request(`/v1/staff/users/${encodeURIComponent(username)}/program-access`, "POST", { programs }),
   reference: () => request<JsonRecord>("/v1/reference-data"),
+  eligibilityPrograms: () => request<EligibilityCatalogResponse>("/v1/eligibility/programs"),
+  instanceScope: () =>
+    request<{ success: true; instanceScope: InstanceScope; allJurisdictions: JurisdictionOption[] }>(
+      "/v1/staff/instance-scope",
+    ),
+  saveInstanceScope: (body: {
+    jurisdictionCode: string | null;
+    agencyName: string | null;
+    enabledPrograms?: string[] | null;
+  }) =>
+    request<{ success: true; instanceScope: InstanceScope }>(
+      "/v1/staff/instance-scope",
+      "PUT",
+      body,
+    ),
+  publicEligibilityScreen: (body: { profile: Partial<EligibilityProfile>; programCodes?: string[] }) =>
+    request<PublicScreenResponse>("/v1/public/eligibility-screen", "POST", body),
+  submitPublicApplication: (body: {
+    applicationKind: "multi_benefit" | "single_program";
+    selectedPrograms: string[];
+    profile: Partial<EligibilityProfile>;
+    applicantName: string;
+    preferredContactMethod: "email" | "phone" | "mail" | "none";
+    contactValue?: string;
+    attestationAccepted: boolean;
+    attestationSignedBy: string;
+  }) => request<{ success: true; application: SubmittedBenefitApplication }>("/v1/public/applications", "POST", body),
+  staffApplications: () =>
+    request<{ success: true; applications: SubmittedBenefitApplication[] }>("/v1/staff/applications"),
+  eligibilityProfile: (caseId: string) =>
+    request<{ success: true; caseId: string; profile: EligibilityProfile | null }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
+    ),
+  saveEligibilityProfile: (caseId: string, body: Partial<EligibilityProfile>) =>
+    request<{ success: true; profile: EligibilityProfile }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
+      "PUT",
+      body,
+    ),
+  agencyFacts: (caseId: string) =>
+    request<{ success: true; caseId: string; facts: AgencyEligibilityFact[] }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-facts`,
+    ),
+  addAgencyFact: (caseId: string, body: JsonRecord) =>
+    request<{ success: true; fact: AgencyEligibilityFact }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-facts`,
+      "POST",
+      body,
+    ),
+  runExParteRenewal: (
+    caseId: string,
+    body: { programCode: string; pathway?: EligibilityPathway; jurisdictionCode?: string; effectiveOn?: string },
+  ) =>
+    request<{ success: true; determination: EligibilityDetermination; adminExclusions: ActiveAdminExclusion[] }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/ex-parte-renewal`,
+      "POST",
+      body,
+    ),
+  determinations: (caseId: string) =>
+    request<{ success: true; caseId: string; determinations: EligibilityDetermination[] }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/determinations`,
+    ),
   openapi: () => request<JsonRecord>("/openapi.json"),
   personSession: () => request<JsonRecord>("/v1/person/session"),
   personSignIn: (caseId: string, code: string) => request<JsonRecord>("/v1/person/sign-in", "POST", { caseId, code }),

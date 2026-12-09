@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "wouter";
 import { api, type Program, type StaffUser } from "../api";
 import { Empty, ErrorState, Field, Loading, Notice, PageIntro, Panel } from "../components";
 import { caseIdValid, formatDate, safeText, useRemote } from "../useRemote";
@@ -17,8 +18,12 @@ export function MonthlyPage({ user }: { user: StaffUser }) {
   const months = useRemote(() => caseId ? api.months(caseId) : Promise.resolve(null), [caseId]);
   const records = useRemote(() => caseId ? api.agencyRecords(caseId) : Promise.resolve(null), [caseId]);
   const refData = useRemote(() => api.reference(), []);
+  const monthlyPrograms = useMemo(
+    () => user.programs.filter((p): p is Program => p === "snap" || p === "medicaid"),
+    [user.programs],
+  );
   const [month, setMonth] = useState("");
-  const [program, setProgram] = useState<Program | "">(user.programs.length === 1 ? user.programs[0] : "");
+  const [program, setProgram] = useState<Program | "">(monthlyPrograms.length === 1 ? monthlyPrograms[0] : "");
   const [kind, setKind] = useState<"hours" | "income" | "exemption">("hours");
   const [hours, setHours] = useState("");
   const [income, setIncome] = useState("");
@@ -84,7 +89,7 @@ export function MonthlyPage({ user }: { user: StaffUser }) {
     <Panel title="Find a case" subtitle="Enter the case number from an agency notice."><form className="toolbar" onSubmit={findCase}><div className="field"><label htmlFor="months-case">Case number</label><input id="months-case" value={entry} onChange={(e) => setEntry(e.target.value)} autoComplete="off" maxLength={64} required data-testid="input-months-case" /></div><button className="button" type="submit" data-testid="button-months-search">Show results</button></form>{validation && <Notice tone="error">{validation}</Notice>}</Panel>
     {message && <Notice tone="success" testId="status-monthly-success">{message}</Notice>}{error && <Notice tone="error" testId="status-monthly-error">{error}</Notice>}
     {caseId && <div className="stack" style={{ marginTop: 18 }}>
-      <Panel title={`Monthly results · ${caseId}`} subtitle="Results and source trails returned by the agency service." action={<button type="button" className="button secondary compact" onClick={() => { months.reload(); records.reload(); }} data-testid="button-refresh-months">Refresh</button>}>
+      <Panel title={`Monthly results · ${caseId}`} subtitle="Results and source trails returned by the agency service." action={<div className="page-actions"><Link className="button secondary compact" href={`/staff/eligibility?caseId=${encodeURIComponent(caseId)}`} data-testid="link-monthly-to-eligibility">Eligibility profile</Link><Link className="button secondary compact" href={`/staff/ex-parte?caseId=${encodeURIComponent(caseId)}`} data-testid="link-monthly-to-ex-parte">Ex parte renewal</Link><button type="button" className="button secondary compact" onClick={() => { months.reload(); records.reload(); }} data-testid="button-refresh-months">Refresh</button></div>}>
         {months.loading ? <Loading /> : months.error ? <ErrorState message={months.error} retry={months.reload} /> : grouped.length === 0 ? <Empty title="No monthly results available">No result periods were returned for this case.</Empty> : <div className="stack">{grouped.map((period) => <details className="period-card" key={period.month} open data-testid={`period-${period.month}`}><summary><span>{period.month}</span><span className="table-note">{period.results.length} program {period.results.length === 1 ? "result" : "results"}</span></summary><div className="period-body">{period.results.map((result, i) => {
           const sources = Array.isArray(result.sourcesChecked) ? result.sourcesChecked as Array<Record<string, unknown>> : [];
           const hours = result.hours as Record<string, unknown> | undefined;
@@ -100,7 +105,7 @@ export function MonthlyPage({ user }: { user: StaffUser }) {
       <Panel title="Add an agency record" subtitle="Use a verified agency source. Fields are checked again by the service.">
         {refData.error ? <ErrorState message={refData.error} retry={refData.reload} /> : <form onSubmit={addRecord} className="form-grid" data-testid="form-agency-record">
           <Field label="Month"><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} required data-testid="input-record-month" /></Field>
-          <Field label="Program" hint={!user.programs.includes("snap") || !user.programs.includes("medicaid") ? "Only programs assigned to your account are shown." : "A record for both programs is allowed only when assigned to both."}><select value={program} onChange={(e) => setProgram(e.target.value as Program | "")} data-testid="select-record-program">{user.programs.length > 1 && <option value="">Both programs</option>}{user.programs.map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}</select></Field>
+          <Field label="Program" hint={!monthlyPrograms.includes("snap") || !monthlyPrograms.includes("medicaid") ? "Only programs assigned to your account are shown." : "A record for both programs is allowed only when assigned to both."}><select value={program} onChange={(e) => setProgram(e.target.value as Program | "")} data-testid="select-record-program">{monthlyPrograms.length > 1 && <option value="">Both programs</option>}{monthlyPrograms.map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}</select></Field>
           <Field label="Record type"><select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} data-testid="select-record-kind"><option value="hours">Hours</option><option value="income">Monthly income (Medicaid)</option><option value="exemption">Exemption</option></select></Field>
           {kind === "hours" && <Field label="Hours" hint="Enter a value from 0 to 744."><input type="number" min="0" max="744" step="0.5" value={hours} onChange={(e) => setHours(e.target.value)} required data-testid="input-record-hours" /></Field>}
           {kind === "income" && <Field label="Monthly income in dollars"><input type="number" min="0" step="0.01" value={income} onChange={(e) => setIncome(e.target.value)} required data-testid="input-record-income" /></Field>}

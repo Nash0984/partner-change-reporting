@@ -445,7 +445,7 @@ export async function handle(req, q, env) {
         updatedAt: rows[0]?.updated_at || new Date().toISOString(),
       });
     }
-    const publicEligibility = publicEligibilityRoutes(req);
+    const publicEligibility = await publicEligibilityRoutes(req, q, rateCheck, env);
     if (publicEligibility) return publicEligibility;
     const person = await personRoutes(q, req, rateCheck);
     if (person) return person;
@@ -459,7 +459,7 @@ export async function handle(req, q, env) {
       const { staff } = account;
       const partnerAdmin = await partnerAdminRoutes(q, req, staff);
       if (partnerAdmin) return partnerAdmin;
-      const eligibilityRoute = await staffEligibilityRoutes(q, req, staff);
+      const eligibilityRoute = await staffEligibilityRoutes(q, req, staff, env);
       if (eligibilityRoute) return eligibilityRoute;
       if (method === 'GET' && path === '/v1/staff/reporting') {
         const qMonth = req.query && typeof req.query.month === 'string' ? req.query.month : undefined;

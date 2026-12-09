@@ -1,10 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation } from "wouter";
-import { api, type StaffUser } from "./api";
+import { api, formatStaffRole, type StaffUser } from "./api";
 import { Field, Loading, Notice, PageIntro, Panel, Shell } from "./components";
 import { AccountsPage, AuditPage, PartnersPage } from "./pages/AdminPages";
 import { ApiPage } from "./pages/ApiPage";
+import { ApplyPage } from "./pages/ApplyPage";
 import { ConsentsPage } from "./pages/ConsentsPage";
+import { EligibilityPage } from "./pages/EligibilityPage";
+import { ExPartePage } from "./pages/ExPartePage";
 import { LedgerPage } from "./pages/LedgerPage";
 import { MonthlyPage } from "./pages/MonthlyPage";
 import { PersonPage } from "./pages/PersonPage";
@@ -21,7 +24,7 @@ function SignIn({ onSuccess }: { onSuccess: (user: StaffUser) => void }) {
   }
   return <div className="person-shell" style={{ maxWidth: 600, paddingTop: 26 }}><PageIntro eyebrow="Staff access" title="Sign in">Use your individual agency account. If you need access, ask an administrator.</PageIntro><Panel title="Staff sign in">
     <form onSubmit={submit} className="stack" data-testid="form-staff-sign-in"><Field label="Username"><input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required data-testid="input-staff-username" /></Field><Field label="Password"><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required data-testid="input-staff-password" /></Field>{error && <Notice tone="error" testId="status-staff-sign-in-error">{error}</Notice>}<div><button type="submit" className="button" disabled={busy} data-testid="button-staff-sign-in">{busy ? "Signing in…" : "Sign in"}</button></div></form>
-  </Panel></div>;
+  </Panel><Panel title="Applying for benefits?" subtitle="No account or sign-in is required to screen and apply across all 41 programs directly on this site."><Link className="button secondary" href="/apply" data-testid="link-signin-to-apply">Start multi-benefit application</Link></Panel></div>;
 }
 
 function PasswordChange({ user, onComplete }: { user: StaffUser; onComplete: () => void }) {
@@ -59,7 +62,23 @@ export default function App() {
     return () => { alive = false; window.removeEventListener("agency-session-expired", expired); };
   }, []);
   useEffect(() => {
-    document.title = isConsentPath(location) ? "Your sharing choices | Benefits agency" : "Partner reporting | Benefits agency";
+    const titles: Record<string, string> = {
+      "/staff/queue": "Review reports | Benefits agency",
+      "/staff/ledger": "Case ledger | Benefits agency",
+      "/staff/monthly-results": "Monthly results | Benefits agency",
+      "/staff/eligibility": "Eligibility screening | Benefits agency",
+      "/staff/ex-parte": "Ex parte renewals | Benefits agency",
+      "/staff/consents": "Consents and codes | Benefits agency",
+      "/staff/audit": "Audit log | Benefits agency",
+      "/staff/partners": "Partners and keys | Benefits agency",
+      "/staff/accounts": "Staff accounts | Benefits agency",
+      "/developer/api": "API directory | Benefits agency",
+    };
+    document.title = isConsentPath(location)
+      ? "Your sharing choices | Benefits agency"
+      : location === "/apply" || location.startsWith("/apply/")
+        ? "Apply for benefits | Benefits agency"
+        : titles[location] || "Partner reporting | Benefits agency";
   }, [location]);
   async function signOut() {
     try {
@@ -82,18 +101,22 @@ export default function App() {
   const protectedPage = (children: (current: StaffUser) => ReactNode, admin = false) => {
     if (!user) return <div className="person-shell">{sessionError && <Notice tone="error">{sessionError}</Notice>}<SignIn onSuccess={(signedUser) => { setUser(signedUser); setSessionError(""); setLocation(signedUser.mustChangePassword ? "/staff/queue" : location); }} /></div>;
     if (user.mustChangePassword) return <PasswordChange user={user} onComplete={() => setUser({ ...user, mustChangePassword: false })} />;
-    if (admin && user.role !== "admin") return <><PageIntro eyebrow="Access restricted" title="Administrator access required">This page is available only to agency administrators.</PageIntro><Panel title="Return to your work"><p>Your caseworker access remains available.</p><Link className="button" href="/staff/queue" data-testid="link-restricted-queue">Review reports</Link></Panel></>;
+    if (admin && user.role !== "admin") return <><PageIntro eyebrow="Access restricted" title="Administrator access required">This page is available only to agency administrators.</PageIntro><Panel title="Return to your work"><p>Your {formatStaffRole(user.role).toLowerCase()} access remains available.</p><Link className="button" href="/staff/queue" data-testid="link-restricted-queue">Review reports</Link></Panel></>;
     return children(user);
   };
   return <Shell user={user} onSignOut={() => void signOut()}>
     <Switch>
-      <Route path="/staff/queue">{protectedPage((current) => <QueuePage user={current} />)}</Route>
-      <Route path="/staff/ledger">{protectedPage(() => <LedgerPage />)}</Route>
-      <Route path="/staff/monthly-results">{protectedPage((current) => <MonthlyPage user={current} />)}</Route>
-      <Route path="/staff/consents">{protectedPage(() => <ConsentsPage />)}</Route>
-      <Route path="/staff/audit">{protectedPage(() => <AuditPage />, true)}</Route>
-      <Route path="/staff/partners">{protectedPage(() => <PartnersPage />, true)}</Route>
-      <Route path="/staff/accounts">{protectedPage((current) => <AccountsPage currentUsername={current.username} />, true)}</Route>
+      <Route path="/apply">{() => <ApplyPage />}</Route>
+      <Route path="/apply/:programCode">{(params) => <ApplyPage initialProgramCode={params.programCode} />}</Route>
+      <Route path="/staff/queue">{protectedPage((current) => <QueuePage key={current.username} user={current} />)}</Route>
+      <Route path="/staff/ledger">{protectedPage((current) => <LedgerPage key={current.username} />)}</Route>
+      <Route path="/staff/monthly-results">{protectedPage((current) => <MonthlyPage key={current.username} user={current} />)}</Route>
+      <Route path="/staff/eligibility">{protectedPage((current) => <EligibilityPage key={current.username} user={current} />)}</Route>
+      <Route path="/staff/ex-parte">{protectedPage((current) => <ExPartePage key={current.username} user={current} />)}</Route>
+      <Route path="/staff/consents">{protectedPage((current) => <ConsentsPage key={current.username} />)}</Route>
+      <Route path="/staff/audit">{protectedPage((current) => <AuditPage key={current.username} />, true)}</Route>
+      <Route path="/staff/partners">{protectedPage((current) => <PartnersPage key={current.username} />, true)}</Route>
+      <Route path="/staff/accounts">{protectedPage((current) => <AccountsPage key={current.username} currentUsername={current.username} />, true)}</Route>
       <Route path="/developer/api"><ApiPage /></Route>
       <Route component={NotFound} />
     </Switch>
