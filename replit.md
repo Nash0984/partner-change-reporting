@@ -1,45 +1,36 @@
-# [Project name]
+# Partner Change Reporting
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+A partner change reporting API and staff review console for public-benefit agencies, with a separate consent page for benefit recipients.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+- `pnpm --filter @workspace/api-server run dev` — build and run the API server (managed workflow on port 8080)
+- `pnpm --filter @workspace/partner-change-reporting run dev` — run the web frontend (managed workflow on port 22930)
+- `pnpm run typecheck` — full workspace TypeScript check
+- `pnpm --filter @workspace/api-server test` — run backend, policy rule, Express, and static page tests against in-memory PGlite
+- `pnpm --filter @workspace/api-server run build` — bundle the API server to `artifacts/api-server/dist/index.mjs`
+- `PORT=22930 BASE_PATH=/ pnpm --filter @workspace/partner-change-reporting run build` — build the static web bundle to `artifacts/partner-change-reporting/dist/public`
+- Required secrets: `NEON_DATABASE_URL` (Neon Postgres connection string), `OWNER_SETUP_CODE` (one-time bootstrap secret for the first admin account), `AUDIT_CHECKPOINT_SIGNING_KEY` (Ed25519 PKCS#8 PEM private key for daily audit checkpoints)
 
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- API: Express 5, `@neondatabase/serverless`, `canonicalize`, Pino
+- Frontend: Vite 6 static HTML/CSS/JS (`artifacts/partner-change-reporting/index.html` and `public/consent.html`)
+- Database: Neon PostgreSQL (tested locally with `@electric-sql/pglite`)
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/api-server/src/app.ts` — Express app factory (`createApp`), middleware, client IP resolution, and error handling
+- `artifacts/api-server/src/partner-api.js` — Neon query adapter and request dispatcher to domain routes
+- `artifacts/api-server/src/partner-reporting/` — policy rules, RFC 9421 / RFC 8785 partner signature verification, staff accounts, person consent, monthly results, audit log, OpenAPI 3.1 spec, and SQL schema
+- `artifacts/api-server/test/` — automated test suite covering API routes, signatures, consent, staff accounts, audit log, Express integration, and static page checks
+- `artifacts/partner-change-reporting/index.html` — staff review console and public API reference
+- `artifacts/partner-change-reporting/public/consent.html` — benefit recipient consent management page
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
-
-## Product
-
-_Describe the high-level user-facing capabilities of this app once they exist._
-
-## User preferences
-
-_Populate as you build — explicit user instructions worth remembering across sessions._
-
-## Gotchas
-
-_Populate as you build — sharp edges, "always run X before Y" rules._
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- **No browser partner tester or exposed demo signing keys**: Partners submit signed reports via the RFC 9421 / RFC 8785 API; the public `/v1/demo/credentials` endpoint and browser-side signing form were intentionally removed.
+- **Standalone web artifact only**: The Canvas mockup sandbox was removed so only the production web artifact (`artifacts/partner-change-reporting`) and API server (`artifacts/api-server`) exist in the workspace.
+- **Proxy-aware rate limiting**: Client IP for rate limiting prefers `cf-connecting-ip`, then the rightmost `x-forwarded-for` entry, then the socket remote address, so spoofed leftmost headers cannot bypass limits.
+- **Anti-framing headers**: Non-framing security headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`) are sent in all modes; clickjacking headers (`X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`) are enabled on preview/production serving without blocking Replit's embedded dev preview.

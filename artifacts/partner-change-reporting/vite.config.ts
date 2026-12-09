@@ -22,6 +22,9 @@ if (!basePath) {
   );
 }
 
+const apiPort = process.env.API_PORT || '8080';
+const apiTarget = `http://127.0.0.1:${apiPort}`;
+
 export default defineConfig({
   base: basePath,
   build: {
@@ -33,12 +36,16 @@ export default defineConfig({
     strictPort: true,
     host: '0.0.0.0',
     allowedHosts: true,
+    headers: {
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    },
     proxy: {
       '/v1': {
-        target: 'http://127.0.0.1:8080',
+        target: apiTarget,
       },
       '/openapi.json': {
-        target: 'http://127.0.0.1:8080',
+        target: apiTarget,
       },
     },
   },
@@ -47,5 +54,11 @@ export default defineConfig({
     host: '0.0.0.0',
     allowedHosts: true,
     strictPort: true,
+    headers: {
+      'Content-Security-Policy': "frame-ancestors 'none'",
+      'X-Frame-Options': 'DENY',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    },
   },
 });

@@ -1,12 +1,12 @@
 import { neon } from "@neondatabase/serverless";
-import { handle } from "../../../.migration-backup/lib/routes.js";
+import { handle } from "./partner-reporting/routes.js";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
 let cachedConnectionString;
 let cachedQuery;
 
-function getQuery() {
+function getNeonQuery() {
   const connectionString = process.env.NEON_DATABASE_URL;
   if (!connectionString) {
     throw new Error("NEON_DATABASE_URL is not configured");
@@ -26,11 +26,27 @@ function getQuery() {
   return cachedQuery;
 }
 
-export async function checkDatabaseReadiness() {
-  if (!process.env.NEON_DATABASE_URL) return false;
+function firstHeaderValue(value) {
+  if (Array.isArray(value)) return firstHeaderValue(value[0]);
+  if (typeof value !== "string") return "";
+  return value.split(",")[0]?.trim() || "";
+}
+
+function resolvePublicOrigin(req, configuredOrigin) {
+  if (configuredOrigin) return configuredOrigin.replace(/\/+$/, "");
+
+  const rawProto = firstHeaderValue(req.headers["x-forwarded-proto"]) || req.protocol || "http";
+  const proto = rawProto === "https" ? "https" : "http";
+  const host = firstHeaderValue(req.headers["x-forwarded-host"]) || firstHeaderValue(req.headers.host);
+  return host ? `${proto}://${host}` : undefined;
+}
+
+export async function checkDatabaseReadiness(options = {}) {
+  const query = options.query || (process.env.NEON_DATABASE_URL ? getNeonQuery() : null);
+  if (!query) return false;
 
   try {
-    const rows = await getQuery()(
+    const rows = await query(
       `select
         to_regclass('public.agency_records') as agency_records,
         to_regclass('public.audit_checkpoints') as audit_checkpoints,
@@ -57,14 +73,16 @@ export async function checkDatabaseReadiness() {
   }
 }
 
-export async function dispatchPartnerApi(req, res, clientIp) {
-  if (!process.env.NEON_DATABASE_URL) {
+export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
+  const query = options.query || (process.env.NEON_DATABASE_URL ? getNeonQuery() : null);
+  if (!query) {
     return res
       .status(503)
       .set("Cache-Control", "no-store")
       .json({ success: false, error: "The reporting service is not configured." });
   }
 
+  const runtimeEnv = options.env || process.env;
   const rawBody =
     req.method === "GET" || !Buffer.isBuffer(req.body)
       ? Buffer.alloc(0)
@@ -87,12 +105,11 @@ export async function dispatchPartnerApi(req, res, clientIp) {
       rawBody,
       ip: clientIp,
     },
-    getQuery(),
+    query,
     {
-      OWNER_SETUP_CODE: process.env.OWNER_SETUP_CODE,
-      AUDIT_CHECKPOINT_SIGNING_KEY:
-        process.env.AUDIT_CHECKPOINT_SIGNING_KEY,
-      PUBLIC_ORIGIN: process.env.PUBLIC_ORIGIN,
+      OWNER_SETUP_CODE: runtimeEnv.OWNER_SETUP_CODE,
+      AUDIT_CHECKPOINT_SIGNING_KEY: runtimeEnv.AUDIT_CHECKPOINT_SIGNING_KEY,
+      PUBLIC_ORIGIN: resolvePublicOrigin(req, runtimeEnv.PUBLIC_ORIGIN),
     },
   );
 

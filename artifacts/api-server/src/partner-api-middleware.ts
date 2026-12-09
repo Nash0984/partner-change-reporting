@@ -1,11 +1,15 @@
 import type { NextFunction, Request, Response } from "express";
-import { dispatchPartnerApi } from "./partner-api.js";
+import {
+  dispatchPartnerApi,
+  type PartnerApiRuntimeOptions,
+} from "./partner-api.js";
 import { logger } from "./lib/logger";
 
 export type ClientIpResolver = (req: Request) => string;
 
 export function createPartnerApiMiddleware(
   resolveClientIp: ClientIpResolver,
+  options?: PartnerApiRuntimeOptions,
 ) {
   return function partnerApiMiddleware(
     req: Request,
@@ -21,18 +25,20 @@ export function createPartnerApiMiddleware(
       return next();
     }
 
-    return dispatchPartnerApi(req, res, resolveClientIp(req)).catch((err) => {
-      logger.error(
-        {
-          requestId: req.id,
-          errorType: err instanceof Error ? err.name : "UnknownError",
-        },
-        "Partner reporting request failed",
-      );
+    return dispatchPartnerApi(req, res, resolveClientIp(req), options).catch(
+      (err) => {
+        logger.error(
+          {
+            requestId: req.id,
+            errorType: err instanceof Error ? err.name : "UnknownError",
+          },
+          "Partner reporting request failed",
+        );
 
-      if (!res.headersSent) {
-        res.status(500).json({ success: false, error: "Internal error." });
-      }
-    });
+        if (!res.headersSent) {
+          res.status(500).json({ success: false, error: "Internal error." });
+        }
+      },
+    );
   };
 }
