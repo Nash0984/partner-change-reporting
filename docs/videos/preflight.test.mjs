@@ -85,6 +85,8 @@ test('the recorder stops before launching a browser or creating output for stale
         name: 'sample',
         video,
         base: 'https://example.invalid',
+        environment: 'staging',
+        caseIds: ['WALKTHROUGH-SNAP-01', 'WALKTHROUGH-MEDICAID-01', 'WALKTHROUGH-REFUSED-01'],
         out,
         pwPath: 'missing-playwright-package',
       }),

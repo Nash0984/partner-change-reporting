@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { assertVideoTargets } from './preflight.mjs';
+import { RecordingGuardError, createRecordingCasePolicy, validateRecordingSetup } from './recording-safety.mjs';
 
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -23,13 +24,32 @@ export function buildEndCardMarkup(base, next) {
   return `<div class=t style="font-size:64px">Try it yourself</div><div class=u>${escapeHtml(displayUrl)}</div><div class=s>${escapeHtml(next)}</div>`;
 }
 
-export async function record({ name, video, base, out, pwPath = process.env.PW_PATH || 'playwright', extraEnv = {} }) {
+export async function record({
+  name, video, base, out, environment, caseIds,
+  pwPath = process.env.PW_PATH || 'playwright', extraEnv = {},
+}) {
+const setup = validateRecordingSetup({ baseUrl: base, environment, caseIds });
+const BASE = setup.baseUrl;
+const OUT = out;
+const reportId = existsSync(OUT + 'report-id.txt') ? readFileSync(OUT + 'report-id.txt', 'utf8').trim() : null;
+const code = existsSync(OUT + 'person-code.txt') ? readFileSync(OUT + 'person-code.txt', 'utf8').trim() : null;
+if (name === 'caseworker' && !reportId) {
+  throw new RecordingGuardError(
+    'MISSING_HANDOFF_REPORT',
+    'Caseworker recording requires report-id.txt from the partner walkthrough so it approves only the walkthrough report. Recording refused.',
+  );
+}
+if (name === 'person' && !code) {
+  throw new RecordingGuardError(
+    'MISSING_HANDOFF_CODE',
+    'Person recording requires person-code.txt from the caseworker walkthrough so it signs in only to the walkthrough case. Recording refused.',
+  );
+}
 assertVideoTargets(name, video);
+mkdirSync(OUT, { recursive: true });
 const require = createRequire(import.meta.url);
 const { chromium } = require(pwPath);
-const BASE = base.replace(/\/$/, '');
-const OUT = out;
-mkdirSync(OUT, { recursive: true });
+const casePolicy = createRecordingCasePolicy(setup.caseIds);
 
 const W = 1024, H = 496;                 // what the browser shows
 const WORD_MS = 320, GAP_MS = 250, MIN_MS = 1900, HOLD_MS = 2600;
@@ -58,11 +78,94 @@ await context.addInitScript((css) => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start); else start();
 }, OVERLAY_CSS);
 const page = await context.newPage();
+let safetyFailure = null;
+let rejectSafetyAbort;
+const safetyAbortPromise = new Promise((_, reject) => { rejectSafetyAbort = reject; });
+// Prevent Node from raising an unhandledRejection before a beat awaits the race.
+safetyAbortPromise.catch(() => {});
+const appOrigin = new URL(BASE).origin;
+const triggerSafetyFailure = (message) => {
+  if (!safetyFailure) {
+    safetyFailure = message;
+    console.error('\n=== RECORDING GUARD BLOCKED ===\n' + message + '\nThe request was aborted before changing any case data. Stopping recording immediately.\n');
+    rejectSafetyAbort(new Error(message));
+  }
+};
+const blockMutation = async (route, message) => {
+  triggerSafetyFailure(message);
+  await route.abort('blockedbyclient').catch(() => {});
+};
+const readResponse = async (response) => {
+  const responseBody = await response.text().catch(() => '');
+  let body = null;
+  try { body = JSON.parse(responseBody); } catch { /* not JSON */ }
+  return { body, responseBody };
+};
+
+await context.route('**/*', async (route) => {
+  const request = route.request();
+  const method = request.method();
+  const url = new URL(request.url());
+  const pathname = url.pathname;
+  const isAppRequest = url.origin === appOrigin;
+
+  if (method === 'GET' && isAppRequest && pathname === '/v1/staff/queue') {
+    const response = await route.fetch();
+    const { body, responseBody } = await readResponse(response);
+    casePolicy.observeQueue(body && body.items);
+    await route.fulfill({ response, body: responseBody });
+    return;
+  }
+  if (method === 'GET' && isAppRequest && pathname === '/v1/person/session') {
+    const response = await route.fetch();
+    const { body, responseBody } = await readResponse(response);
+    if (response.ok() && body && body.caseId) {
+      try { casePolicy.setPersonCase(body.caseId); }
+      catch (err) { triggerSafetyFailure(err instanceof Error ? err.message : 'Recording blocked: person session belongs to an unrelated case.'); }
+    }
+    await route.fulfill({ response, body: responseBody });
+    return;
+  }
+
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+    await route.continue();
+    return;
+  }
+
+  try {
+    const decision = casePolicy.evaluateWriteRequest({
+      method,
+      url: request.url(),
+      appOrigin,
+      postData: request.postData(),
+    });
+    if (decision.mode === 'continue') {
+      await route.continue();
+      return;
+    }
+
+    const response = await route.fetch();
+    const { body: result, responseBody } = await readResponse(response);
+    if (response.ok() && result) {
+      if (decision.kind === 'submission' && result.id) {
+        casePolicy.recordSubmission(result.id, decision.caseId);
+      } else if (decision.kind === 'person_sign_in' && result.caseId) {
+        casePolicy.setPersonCase(result.caseId);
+      } else if (decision.kind === 'partner_create' && result.partner && result.partner.id) {
+        casePolicy.recordCreatedPartner(result.partner.id);
+      } else if (decision.kind === 'staff_user_create' && result.user && result.user.username) {
+        casePolicy.recordCreatedStaffUser(result.user.username);
+      }
+    }
+    await route.fulfill({ response, body: responseBody });
+  } catch (err) {
+    await blockMutation(route, err instanceof Error ? err.message : 'RECORDING GUARD BLOCKED: case safety check failed.');
+  }
+});
+
 const t0 = Date.now();
 const cues = [];
-const env = { BASE, out: OUT, ...extraEnv,
-  reportId: existsSync(OUT + 'report-id.txt') ? readFileSync(OUT + 'report-id.txt', 'utf8').trim() : process.env.REPORT_ID,
-  code: existsSync(OUT + 'person-code.txt') ? readFileSync(OUT + 'person-code.txt', 'utf8').trim() : process.env.PERSON_CODE };
+const env = { BASE, out: OUT, ...extraEnv, reportId, code };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Scroll so the target is fully visible, centred, or its top is in view when it is taller than the frame.
@@ -122,29 +225,34 @@ const api = {
   async fill(sel, text) { await api.click(sel); await page.locator(sel).first().fill(text); await sleep(200); },
 };
 
+const runGuarded = (fn) => Promise.race([fn(), safetyAbortPromise]);
+
 for (const beat of video.beats) {
   try {
     if (beat.say.length > 140) throw new Error('Caption is over 140 characters, so it would run past two lines: ' + beat.say);
     const speak = Math.max(MIN_MS, beat.say.trim().split(/\s+/).length * WORD_MS);
-    if (beat.pre) await beat.pre(api);
+    if (beat.pre) await runGuarded(() => beat.pre(api));
+    if (safetyFailure) throw new Error(safetyFailure);
     const focus = typeof beat.focus === 'function' ? beat.focus(api) : beat.focus;
     // With an after step the page changes during the action, so only the content that appears is spotlit.
-    if (focus) { await bring(focus); await highlight(focus, beat.spot && !beat.after); }
+    if (focus) { await runGuarded(() => bring(focus)); await runGuarded(() => highlight(focus, beat.spot && !beat.after)); }
     const capStartAbs = Date.now(), capStart = capStartAbs - t0;
-    if (beat.do) await beat.do(api);
+    if (beat.do) await runGuarded(() => beat.do(api));
+    if (safetyFailure) throw new Error(safetyFailure);
     let shownAt = 0;
-    if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await bring(f2); await highlight(f2, beat.spot); shownAt = Date.now(); }
-    else if (focus && beat.do) { try { await highlight(focus, false, 800); } catch { /* the page replaced it */ } }
+    if (beat.after) { const f2 = typeof beat.after === 'function' ? beat.after(api) : beat.after; await runGuarded(() => bring(f2)); await runGuarded(() => highlight(f2, beat.spot)); shownAt = Date.now(); }
+    else if (focus && beat.do) { try { await runGuarded(() => highlight(focus, false, 800)); } catch (err) { if (safetyFailure) throw err; /* the page replaced it */ } }
     const visible = Date.now() - capStartAbs;
-    if (visible < speak) await drift(focus, speak - visible);
+    if (visible < speak) await runGuarded(() => drift(focus, speak - visible));
     // What appeared after the action stays on screen long enough to read.
-    if (shownAt && Date.now() - shownAt < HOLD_MS) await sleep(HOLD_MS - (Date.now() - shownAt));
+    if (shownAt && Date.now() - shownAt < HOLD_MS) await runGuarded(() => sleep(HOLD_MS - (Date.now() - shownAt)));
     cues.push({ from: capStart, to: Date.now() - t0, text: beat.say });
     await highlight(null);
     await sleep(GAP_MS);
   } catch (err) {
-    await page.screenshot({ path: OUT + name + '-failed.png' });
-    console.error('Beat failed: ' + beat.say + '\n' + err.message.split('\n')[0]);
+    await page.screenshot({ path: OUT + name + '-failed.png' }).catch(() => {});
+    const reason = safetyFailure || (err instanceof Error ? err.message.split('\n')[0] : String(err));
+    console.error('Beat failed: ' + beat.say + '\n' + reason);
     await context.close(); await browser.close(); process.exit(1);
   }
 }
