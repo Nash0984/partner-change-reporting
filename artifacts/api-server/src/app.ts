@@ -88,6 +88,8 @@ export function createApp(options?: AppRuntimeOptions): Express {
         "Content-Digest",
         "Signature-Input",
         "Signature",
+        "Authorization",
+        "X-Session-Mode",
       ],
     }),
   );

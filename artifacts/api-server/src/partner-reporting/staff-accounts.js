@@ -158,6 +158,16 @@ function cookieValue(headers) {
   }
   return '';
 }
+function bearerValue(headers) {
+  const auth = String(headers.authorization || '');
+  const m = /^Bearer\s+([A-Za-z0-9_-]{43})$/.exec(auth.trim());
+  return m ? m[1] : '';
+}
+function sessionTokenFrom(headers) {
+  return cookieValue(headers) || bearerValue(headers);
+}
+const wantsBearerToken = (headers) =>
+  String(headers['x-session-mode'] || '').toLowerCase() === 'bearer';
 const sessionCookie = (token, maxAge) =>
   `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/v1/staff; Max-Age=${maxAge}`;
 
@@ -180,7 +190,7 @@ async function startSession(q, user, req) {
 
 // The signed-in staff member for this request, or null. Ends sessions past their limits.
 export async function currentStaff(q, req) {
-  const token = cookieValue(req.headers);
+  const token = sessionTokenFrom(req.headers);
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const rows = await q(
     `update staff_sessions s set last_seen_at = now()
@@ -214,7 +224,9 @@ async function signIn(q, req) {
   }
   await q('update staff_users set failed_sign_ins = 0 where id = $1', [row.id]);
   const token = await startSession(q, row, req);
-  return json(200, { success: true, user: publicUser(row, await programsOf(q, row.id)) }, { 'Set-Cookie': sessionCookie(token, ABSOLUTE_HOURS * 3600) });
+  const payload = { success: true, user: publicUser(row, await programsOf(q, row.id)) };
+  if (wantsBearerToken(req.headers)) payload.sessionToken = token;
+  return json(200, payload, { 'Set-Cookie': sessionCookie(token, ABSOLUTE_HOURS * 3600) });
 }
 
 // Add one failed try to an account, and lock it at the limit. Called with null to take the same steps
@@ -287,7 +299,9 @@ async function ownerSetup(q, req, env) {
   for (const program of PROGRAMS_STAFF_CAN_REVIEW) await q('insert into staff_program_assignments (user_id, program) values ($1, $2)', [row.id, program]);
   await audit(q, 'staff:' + row.username, 'OWNER_SET_UP', { ip: req.ip, breachedPasswordCheck: breachCheck });
   const token = await startSession(q, row, req);
-  return json(201, { success: true, user: publicUser(row, [...PROGRAMS_STAFF_CAN_REVIEW].sort()) }, { 'Set-Cookie': sessionCookie(token, ABSOLUTE_HOURS * 3600) });
+  const payload = { success: true, user: publicUser(row, [...PROGRAMS_STAFF_CAN_REVIEW].sort()) };
+  if (wantsBearerToken(req.headers)) payload.sessionToken = token;
+  return json(201, payload, { 'Set-Cookie': sessionCookie(token, ABSOLUTE_HOURS * 3600) });
 }
 
 function accountFields(b) {
@@ -395,7 +409,7 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
     // A request with no well-formed session cookie attempted nothing, such as the page checking whether
     // anyone is signed in. A well-formed cookie that opens no session is logged, at most 100 times a
     // minute per address, so nobody can fill the audit log without signing in.
-    if (/^[A-Za-z0-9_-]{43}$/.test(cookieValue(req.headers)) && (await rateCheck(q, 'staff-refused:' + req.ip)) <= 100)
+    if (/^[A-Za-z0-9_-]{43}$/.test(sessionTokenFrom(req.headers)) && (await rateCheck(q, 'staff-refused:' + req.ip)) <= 100)
       await audit(q, 'staff:unknown', 'STAFF_ACCESS_REFUSED', { ip: req.ip, path: path.slice(0, 100) });
     return { response: json(401, { success: false, error: 'Sign in to continue.' }) };
   }

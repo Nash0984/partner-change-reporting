@@ -11,6 +11,7 @@ import { getMonths, getCaseRecord, addAgencyRecord, listAgencyRecords } from './
 import { openApiSpec } from './openapi.js';
 import { audit, checkpointIfDue, checkAuditLog, latestCheckpointNote } from './audit-log.js';
 import { staffAccountRoutes } from './staff-accounts.js';
+import { DEFAULT_THEME_ID, THEME_OPTIONS, isValidThemeId } from '@workspace/design-tokens';
 
 const json = (status, body) => ({ status, body });
 
@@ -330,12 +331,43 @@ export async function handle(req, q, env) {
         exemptionBases: EXEMPTION_BASES,
         medicaidExemptionBases: MEDICAID_EXEMPTION_BASES,
       });
-    if (method === 'GET' && path === '/v1/reference-data')
+    if (method === 'GET' && path === '/v1/design-theme') {
+      await q(`create table if not exists agency_settings (key text primary key, value jsonb not null, updated_at timestamptz not null default now())`);
+      const rows = await q(`select value, updated_at from agency_settings where key = 'design_theme'`);
+      const storedId = rows[0]?.value?.themeId;
+      const themeId = isValidThemeId(storedId) ? storedId : DEFAULT_THEME_ID;
       return json(200, {
         success: true,
-        exemptionBases: EXEMPTION_BASES,
-        medicaidExemptionBases: MEDICAID_EXEMPTION_BASES,
+        themeId,
+        updatedAt: rows[0]?.updated_at || null,
+        themes: THEME_OPTIONS,
       });
+    }
+    if (method === 'POST' && path === '/v1/design-theme') {
+      if ((await rateCheck(q, 'design-theme:' + req.ip)) > 60) {
+        return json(429, { success: false, error: 'Too many theme changes from this address. Wait one minute.' });
+      }
+      const themeId = req.body && typeof req.body.themeId === 'string' ? req.body.themeId.trim() : '';
+      if (!isValidThemeId(themeId)) {
+        return json(422, {
+          success: false,
+          error: `Choose one of: ${THEME_OPTIONS.map((t) => t.id).join(', ')}.`,
+        });
+      }
+      await q(`create table if not exists agency_settings (key text primary key, value jsonb not null, updated_at timestamptz not null default now())`);
+      const rows = await q(
+        `insert into agency_settings (key, value, updated_at) values ('design_theme', $1::jsonb, now())
+         on conflict (key) do update set value = excluded.value, updated_at = now()
+         returning updated_at`,
+        [JSON.stringify({ themeId })],
+      );
+      await audit(q, 'agency:theme', 'DESIGN_THEME_CHANGED', { themeId, ip: req.ip });
+      return json(200, {
+        success: true,
+        themeId,
+        updatedAt: rows[0]?.updated_at || new Date().toISOString(),
+      });
+    }
     const person = await personRoutes(q, req, rateCheck);
     if (person) return person;
     if (method === 'POST' && path === '/v1/activity-certifications') return await postActivity(q, req, env);

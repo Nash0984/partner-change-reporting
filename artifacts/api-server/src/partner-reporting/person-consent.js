@@ -14,7 +14,9 @@
 // HttpOnly person_session cookie. Codes and tokens are stored only as SHA-256. Five wrong codes in a row
 // lock the case for 15 minutes.
 import crypto from 'node:crypto';
+import { NO_ACTION_CONFIRMATION } from '@workspace/design-tokens';
 import { audit } from './audit-log.js';
+import { getPersonMonths } from './monthly-results.js';
 import { isDate } from './rules.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows.
@@ -75,6 +77,16 @@ function cookieValue(headers) {
   }
   return '';
 }
+function bearerValue(headers) {
+  const auth = String(headers.authorization || '');
+  const m = /^Bearer\s+([A-Za-z0-9_-]{43})$/.exec(auth.trim());
+  return m ? m[1] : '';
+}
+function sessionTokenFrom(headers) {
+  return cookieValue(headers) || bearerValue(headers);
+}
+const wantsBearerToken = (headers) =>
+  String(headers['x-session-mode'] || '').toLowerCase() === 'bearer';
 const personCookie = (token, maxAge) => `${PERSON_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/v1/person; Max-Age=${maxAge}`;
 
 // Is there an active consent for this case and partner today?
@@ -136,7 +148,9 @@ async function signIn(q, req) {
   const token = crypto.randomBytes(32).toString('base64url');
   await q('insert into person_sessions (token_hash, case_id) values ($1, $2)', [sha256hex(token), caseId]);
   await audit(q, 'person:' + caseId, 'PERSON_SIGNED_IN', { ip: req.ip });
-  return json(200, { success: true, caseId, notice: consentNotice() }, { 'Set-Cookie': personCookie(token, PERSON_ABSOLUTE_MINUTES * 60) });
+  const payload = { success: true, caseId, notice: consentNotice() };
+  if (wantsBearerToken(req.headers)) payload.sessionToken = token;
+  return json(200, payload, { 'Set-Cookie': personCookie(token, PERSON_ABSOLUTE_MINUTES * 60) });
 }
 
 // What the person is told before they give consent (42 CFR 435.945(f); 431.306(d); 7 CFR 273.2(f)(4)).
@@ -151,7 +165,7 @@ export function consentNotice() {
 }
 
 async function currentPerson(q, req) {
-  const token = cookieValue(req.headers);
+  const token = sessionTokenFrom(req.headers);
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const rows = await q(
     `update person_sessions set last_seen_at = now()
@@ -259,6 +273,19 @@ export async function personRoutes(q, req, rateCheck) {
   const person = await currentPerson(q, req);
   if (!person) return json(401, { success: false, error: 'Sign in with the code from the agency to continue.' });
   if (method === 'GET' && path === '/v1/person/session') return json(200, { success: true, caseId: person.caseId, notice: consentNotice() });
+  if (method === 'GET' && path === '/v1/person/status') {
+    const months = await getPersonMonths(q, person.caseId);
+    const active = await q(
+      `select count(*)::int as n from partner_consents
+       where case_id = $1 and status = 'active' and current_date between starts_on and ends_on`, [person.caseId]);
+    return json(200, {
+      success: true,
+      caseId: person.caseId,
+      activeConsentsCount: Number(active[0]?.n || 0),
+      months,
+      noActionNotice: NO_ACTION_CONFIRMATION,
+    });
+  }
   if (method === 'POST' && path === '/v1/person/sign-out') {
     await q('delete from person_sessions where token_hash = $1', [person.tokenHash]);
     await audit(q, 'person:' + person.caseId, 'PERSON_SIGNED_OUT', { ip: req.ip });

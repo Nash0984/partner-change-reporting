@@ -5,56 +5,14 @@
 // Copy follows the Plain Language Public Benefits Glossary v6.0.1 (Dec 8, 2026)
 // and its five-part no-action notice profile.
 
-export const OPTIONS = [
-  {
-    id: 'uswds',
-    name: 'Public-Service Clarity',
-    shortName: '1. Public-Service',
-    patternLabel: 'Official agency standard',
-    hypothesis:
-      'Maximizes institutional trust with an official agency banner, Public Sans typography, numbered step indicators, left-rail side navigation, and high-contrast structured tables.',
-  },
-  {
-    id: 'cfa',
-    name: 'Guided Intake & Staff Hub',
-    shortName: '2. Guided Hub',
-    patternLabel: 'Split-surface intake & triage',
-    hypothesis:
-      'Separates each audience by job to be done: an ultra-calm centered mobile-first intake card for people, paired with a dark-rail split-pane Staff Hub for caseworkers, admins, and partners.',
-  },
-  {
-    id: 'govuk',
-    name: 'Plain Service Paper',
-    shortName: '3. Plain Service',
-    patternLabel: 'High-contrast print-first layout',
-    hypothesis:
-      'Eliminates card clutter in favor of stark black-on-white typography, high-contrast primary buttons, bold focus highlights, notification banners, and hairline summary lists that load fast and print cleanly.',
-  },
-  {
-    id: 'benefitscal',
-    name: 'Modern State Hub',
-    shortName: '4. State Hub',
-    patternLabel: 'Hero snapshot & modular cards',
-    hypothesis:
-      'Leads with a welcoming hero band and three overlapping snapshot tiles so residents immediately see "Am I okay this month?" and staff spot urgent counts in one glance.',
-  },
-  {
-    id: 'editorial',
-    name: 'Civic Editorial',
-    shortName: '5. Civic Editorial',
-    patternLabel: 'Warm paper & serif readability',
-    hypothesis:
-      'Lowers stress with warm linen paper surfaces, Merriweather serif headlines paired with Public Sans body copy, generous breathing room, and calm expandable period folders.',
-  },
-  {
-    id: 'timeline',
-    name: 'Case Timeline Workbench',
-    shortName: '6. Case Timeline',
-    patternLabel: 'Chronological case console',
-    hypothesis:
-      'Frames every visit around a live chronological timeline and step-by-step verification checklist so residents know what is done and caseworkers follow consent-first verification in order.',
-  },
-];
+import {
+  NO_ACTION_CONFIRMATION,
+  PRE_CONSENT_NOTICE,
+  THEME_OPTIONS,
+} from '@workspace/design-tokens';
+
+export { NO_ACTION_CONFIRMATION, PRE_CONSENT_NOTICE };
+export const OPTIONS = THEME_OPTIONS;
 
 export const SURFACES = [
   { id: 'portal', label: 'Web portal', hint: 'Desktop portal' },
@@ -94,32 +52,6 @@ export const ROLES = [
     subtitle: 'Community organization workspace for submitting certified work or exemption records and tracking caseworker review status.',
   },
 ];
-
-export const PRE_CONSENT_NOTICE = [
-  'Saying yes is optional. You choose which organization may share your information and for how long.',
-  'An organization can send only your work hours, training hours, or why work rules do not apply.',
-  'The agency checks its own records first, including wage information, before using an organization’s report.',
-  'A caseworker reviews every report before it can be used in your case.',
-  'You can stop sharing at any time. In a live service, you can also stop sharing by phone or at a local office.',
-];
-
-// Five-part no-action notice profile from the Plain Language Glossary v6.0.1.
-// Free of contradictory "action required / submit form by [date]" boilerplate.
-export const NO_ACTION_CONFIRMATION = {
-  title: 'Your health coverage continues',
-  coverageStatus:
-    'Your Medicaid health coverage continues. We renewed it using records we already have.',
-  noAction:
-    'You do not need to fill out or return a form.',
-  coveragePeriod:
-    'Your coverage continues through December 31, 2027.',
-  contactIfWrong:
-    'Contact your agency only if something on this notice is wrong or has changed.',
-  contactAndAccess:
-    'Call the number on your notice with questions or updates. You can ask for a free interpreter or disability help.',
-  scopeNote:
-    'This health coverage notice is separate from your monthly work update above.',
-};
 
 export const AVAILABLE_PARTNERS = [
   { id: 1, name: 'Community Job Center', detail: 'Work hours & job training' },

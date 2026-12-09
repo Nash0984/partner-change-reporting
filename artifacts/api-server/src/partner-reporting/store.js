@@ -30,6 +30,7 @@ export const SCHEMA = [
      income_delta int not null default 0, recorded_change int not null default 0, hours numeric not null default 0,
      created_at timestamptz not null default now())`,
   `create table if not exists rate_hits (bucket text not null, window_start timestamptz not null, hits int not null, primary key (bucket, window_start))`,
+  `create table if not exists agency_settings (key text primary key, value jsonb not null, updated_at timestamptz not null default now())`,
   ...AUDIT_SCHEMA,
   ...STAFF_SCHEMA,
   ...PARTNER_KEY_SCHEMA,

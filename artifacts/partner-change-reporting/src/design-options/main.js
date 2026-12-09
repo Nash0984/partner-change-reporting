@@ -1099,6 +1099,11 @@ root.addEventListener('click', (event) => {
     state.option = target.dataset.option;
     state.showCompare = false;
     state.notice = '';
+    fetch('/v1/design-theme', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ themeId: state.option }),
+    }).catch(() => {});
   } else if (action === 'choose-role') {
     state.role = target.dataset.role;
     state.notice = '';
@@ -1210,3 +1215,15 @@ root.addEventListener('change', (event) => {
 });
 
 render();
+
+fetch('/v1/design-theme')
+  .then((res) => (res.ok ? res.json() : null))
+  .then((data) => {
+    if (data && data.success && data.themeId && OPTIONS.some((o) => o.id === data.themeId)) {
+      if (state.option !== data.themeId) {
+        state.option = data.themeId;
+        render();
+      }
+    }
+  })
+  .catch(() => {});

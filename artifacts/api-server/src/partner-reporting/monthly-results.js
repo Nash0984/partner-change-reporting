@@ -165,6 +165,17 @@ export async function getMonths(q, staff, caseId) {
   });
 }
 
+// Resident-facing monthly summary for their own case across SNAP and Medicaid.
+export async function getPersonMonths(q, caseId) {
+  const records = await loadCase(q, caseId);
+  const programs = ['snap', 'medicaid'];
+  const months = monthsToShow(records).reverse();
+  return months.map((month) => ({
+    month,
+    results: programs.map((program) => monthResult(program, month, records)),
+  }));
+}
+
 // One month's case record: the results, every record that bears on them, the consents in effect and the
 // audit entries for those records. 42 CFR 431.17(b)(1)(iii) and the interim final rule (91 FR 33348) ask
 // for records that can be produced for audit.
