@@ -92,8 +92,17 @@ test('public eligibility catalog exposes all 41 jawn_iee program codes, jurisdic
   assert.equal(res.body.programCount, 41);
   assert.equal(res.body.programs.length, 41);
   assert.equal(PROGRAM_CATALOG.length, 41);
+  // All 41 programs now have formal rule packages (none left in manual_review_required).
+  assert.equal(
+    res.body.programs.filter((p) => p.ruleEngine === 'manual_review_required').length,
+    0,
+  );
+  const byCode = new Map(res.body.programs.map((p) => [p.code, p]));
+  assert.equal(byCode.get('PHL_CITY_ID')?.ruleEngine, 'z3_phl_city_id');
+  assert.equal(byCode.get('PHL_HOMESTEAD')?.ruleEngine, 'z3_phl_homestead');
+  assert.equal(byCode.get('PHL_BIRT_EXEMPT')?.ruleEngine, 'z3_phl_birt_exempt');
   const codes = new Set(res.body.programs.map((p) => p.code));
-  for (const required of ['MEDICAID', 'SNAP', 'VITA', 'EITC', 'CTC', 'CA_CALEITC', 'PHL_BSRP', 'PA_PACE', 'SSI']) {
+  for (const required of ['MEDICAID', 'SNAP', 'VITA', 'EITC', 'CTC', 'CA_CALEITC', 'PHL_BSRP', 'PHL_CITY_ID', 'PHL_HOMESTEAD', 'PHL_BIRT_EXEMPT', 'PA_PACE', 'SSI']) {
     assert.ok(codes.has(required), `missing program code ${required}`);
   }
   // Jurisdictions include municipal and district units, not only states.
@@ -213,7 +222,7 @@ test('live Z3 Non-MAGI Medicaid enforces resource tests in US-MD, SSI categorica
   assert.match(ssiRun.body.determination.controllingAuthority, /435\.120/);
 });
 
-test('live Z3 SNAP benefit verification and explicit manual_review_required routing for unconfigured rules', async () => {
+test('live Z3 SNAP benefit verification and jurisdiction-scoped eligibility enforcement', async () => {
   await call('PUT', '/v1/staff/cases/C-SNAP-1/eligibility-profile', {
     jurisdictionCode: 'US-PA-PHL',
     pathway: 'magi',
@@ -230,15 +239,198 @@ test('live Z3 SNAP benefit verification and explicit manual_review_required rout
   assert.equal(snap.body.determination.z3Proof.proofVerified, true);
   assert.ok(snap.body.determination.z3Proof.model.benefit > 0);
 
-  // Unconfigured rule package explicitly routes to manual_review_required instead of guessing.
-  const cityId = await call('POST', '/v1/staff/cases/C-SNAP-1/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
-  assert.equal(cityId.status, 200);
-  assert.equal(cityId.body.determination.outcome, 'manual_review_required');
+  // Without residency verification on file, PHL_CITY_ID deterministically proves additional_info_needed in Z3.
+  const cityIdMissing = await call('POST', '/v1/staff/cases/C-SNAP-1/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
+  assert.equal(cityIdMissing.status, 200);
+  assert.equal(cityIdMissing.body.determination.outcome, 'additional_info_needed');
+  assert.equal(cityIdMissing.body.determination.z3Proof.proofVerified, true);
+  assert.equal(cityIdMissing.body.determination.z3Proof.uniqueness, 'unsat');
 
   // Jurisdiction-scoped program enforces scope (CA_CALEITC not eligible in US-PA-PHL).
   const caOnly = await call('POST', '/v1/staff/cases/C-SNAP-1/ex-parte-renewal', { programCode: 'CA_CALEITC' }, adminCookie);
   assert.equal(caOnly.status, 200);
   assert.equal(caOnly.body.determination.outcome, 'ineligible');
+});
+
+test('live Z3 PHL_CITY_ID proves residency, minimum age 13, guardian consent under 14, and jurisdiction scope', async () => {
+  // High income still eligible — no income test for PHL City ID.
+  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', {
+    jurisdictionCode: 'US-PA-PHL',
+    applicantAge: 28,
+    monthlyEarnedIncome: 12000,
+    isPhiladelphiaResident: true,
+    guardianConsentPresent: false,
+  }, adminCookie);
+
+  const adultOk = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
+  assert.equal(adultOk.status, 200);
+  assert.equal(adultOk.body.determination.outcome, 'eligible');
+  assert.equal(adultOk.body.determination.z3Proof.proofVerified, true);
+  assert.equal(adultOk.body.determination.z3Proof.uniqueness, 'unsat');
+  assert.equal(adultOk.body.determination.z3Proof.model.outcome_code, 0);
+
+  // Boundary: age 14 requires no guardian consent.
+  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 14, guardianConsentPresent: false }, adminCookie);
+  const age14 = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
+  assert.equal(age14.status, 200);
+  assert.equal(age14.body.determination.outcome, 'eligible');
+  assert.equal(age14.body.determination.z3Proof.proofVerified, true);
+
+  // Boundary: age 13 without guardian consent -> additional_info_needed (Z3 outcome_code = 3).
+  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 13, guardianConsentPresent: false }, adminCookie);
+  const age13NoConsent = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
+  assert.equal(age13NoConsent.status, 200);
+  assert.equal(age13NoConsent.body.determination.outcome, 'additional_info_needed');
+  assert.equal(age13NoConsent.body.determination.z3Proof.proofVerified, true);
+  assert.equal(age13NoConsent.body.determination.z3Proof.model.outcome_code, 3);
+  assert.ok(age13NoConsent.body.determination.missingInformation.some((m) => m.item === 'guardian_consent'));
+
+  // Boundary: age 13 WITH guardian consent -> eligible (Z3 outcome_code = 0).
+  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 13, guardianConsentPresent: true }, adminCookie);
+  const age13WithConsent = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
+  assert.equal(age13WithConsent.status, 200);
+  assert.equal(age13WithConsent.body.determination.outcome, 'eligible');
+  assert.equal(age13WithConsent.body.determination.z3Proof.proofVerified, true);
+
+  // Boundary: age 12 (< 13 minimum) -> ineligible even with guardian consent (Z3 outcome_code = 2).
+  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 12, guardianConsentPresent: true }, adminCookie);
+  const age12 = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
+  assert.equal(age12.status, 200);
+  assert.equal(age12.body.determination.outcome, 'ineligible');
+  assert.equal(age12.body.determination.z3Proof.proofVerified, true);
+  assert.equal(age12.body.determination.z3Proof.model.outcome_code, 2);
+
+  // Non-resident -> ineligible (Z3 outcome_code = 1).
+  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 28, isPhiladelphiaResident: false }, adminCookie);
+  const nonResident = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
+  assert.equal(nonResident.status, 200);
+  assert.equal(nonResident.body.determination.outcome, 'ineligible');
+  assert.equal(nonResident.body.determination.z3Proof.proofVerified, true);
+  assert.equal(nonResident.body.determination.z3Proof.model.outcome_code, 1);
+
+  // Out-of-jurisdiction case -> Z3 proves ineligible (outcome_code = 5).
+  const outOfJuris = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', {
+    programCode: 'PHL_CITY_ID',
+    jurisdictionCode: 'US-MD',
+  }, adminCookie);
+  assert.equal(outOfJuris.status, 200);
+  assert.equal(outOfJuris.body.determination.outcome, 'ineligible');
+  assert.equal(outOfJuris.body.determination.z3Proof.proofVerified, true);
+  assert.equal(outOfJuris.body.determination.z3Proof.model.outcome_code, 5);
+});
+
+test('live Z3 PHL_HOMESTEAD proves owner-occupancy, $100,000 exemption amount, and agency-fact verification', async () => {
+  await call('PUT', '/v1/staff/cases/C-PHL-HOME/eligibility-profile', {
+    jurisdictionCode: 'US-PA-PHL',
+    applicantAge: 45,
+    monthlyEarnedIncome: 15000, // No income limit for Homestead Exemption
+  }, adminCookie);
+
+  // Missing owner-occupancy verification -> additional_info_needed (Z3 outcome_code = 2).
+  const missing = await call('POST', '/v1/staff/cases/C-PHL-HOME/ex-parte-renewal', { programCode: 'PHL_HOMESTEAD' }, adminCookie);
+  assert.equal(missing.status, 200);
+  assert.equal(missing.body.determination.outcome, 'additional_info_needed');
+  assert.equal(missing.body.determination.z3Proof.proofVerified, true);
+  assert.equal(missing.body.determination.z3Proof.model.applied_exemption_dollars, 0);
+
+  // Non-owner-occupied -> ineligible (Z3 outcome_code = 1, $0 exemption).
+  await call('PUT', '/v1/staff/cases/C-PHL-HOME/eligibility-profile', { isOwnerOccupied: false }, adminCookie);
+  const renter = await call('POST', '/v1/staff/cases/C-PHL-HOME/ex-parte-renewal', { programCode: 'PHL_HOMESTEAD' }, adminCookie);
+  assert.equal(renter.status, 200);
+  assert.equal(renter.body.determination.outcome, 'ineligible');
+  assert.equal(renter.body.determination.z3Proof.proofVerified, true);
+  assert.equal(renter.body.determination.z3Proof.model.applied_exemption_dollars, 0);
+
+  // Verified OPA owner-occupancy agency fact overrides profile -> eligible with $100,000 exemption.
+  const opaFact = await call('POST', '/v1/staff/cases/C-PHL-HOME/agency-facts', {
+    programCode: 'PHL_HOMESTEAD',
+    factKind: 'residency_verification',
+    factCode: 'opa_owner_occupied_primary_residence',
+    factValue: { isOwnerOccupied: true },
+    sourceName: 'Philadelphia Office of Property Assessment (OPA)',
+    verificationStatus: 'verified',
+  }, adminCookie);
+  assert.equal(opaFact.status, 201);
+
+  const eligible = await call('POST', '/v1/staff/cases/C-PHL-HOME/ex-parte-renewal', { programCode: 'PHL_HOMESTEAD' }, adminCookie);
+  assert.equal(eligible.status, 200);
+  assert.equal(eligible.body.determination.outcome, 'eligible');
+  assert.equal(eligible.body.determination.z3Proof.proofVerified, true);
+  assert.equal(eligible.body.determination.z3Proof.uniqueness, 'unsat');
+  assert.equal(eligible.body.determination.z3Proof.model.applied_exemption_dollars, 100000);
+  assert.equal(eligible.body.determination.z3Proof.model.applied_exemption_cents, 10000000);
+});
+
+test('live Z3 PHL_BIRT_EXEMPT proves $100,000 gross receipts boundaries, business nexus, and exempt/taxable split', async () => {
+  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
+    jurisdictionCode: 'US-PA-PHL',
+    applicantAge: 38,
+  }, adminCookie);
+
+  // Missing gross receipts -> additional_info_needed (Z3 outcome_code = 3).
+  const missing = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
+  assert.equal(missing.status, 200);
+  assert.equal(missing.body.determination.outcome, 'additional_info_needed');
+  assert.equal(missing.body.determination.z3Proof.proofVerified, true);
+  assert.equal(missing.body.determination.z3Proof.model.outcome_code, 3);
+
+  // Boundary: exactly $100,000 gross receipts -> eligible ($100,000 exempt, $0 taxable).
+  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
+    isPhiladelphiaBusiness: true,
+    businessGrossReceiptsAnnual: 100000,
+  }, adminCookie);
+  const atBoundary = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
+  assert.equal(atBoundary.status, 200);
+  assert.equal(atBoundary.body.determination.outcome, 'eligible');
+  assert.equal(atBoundary.body.determination.z3Proof.proofVerified, true);
+  assert.equal(atBoundary.body.determination.z3Proof.uniqueness, 'unsat');
+  assert.equal(atBoundary.body.determination.z3Proof.model.exempt_receipts_dollars, 100000);
+  assert.equal(atBoundary.body.determination.z3Proof.model.taxable_receipts_dollars, 0);
+
+  // Boundary: $100,001 gross receipts ($1 over threshold) -> ineligible ($100,000 exempt, $1 taxable).
+  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
+    businessGrossReceiptsAnnual: 100001,
+  }, adminCookie);
+  const overBoundary = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
+  assert.equal(overBoundary.status, 200);
+  assert.equal(overBoundary.body.determination.outcome, 'ineligible');
+  assert.equal(overBoundary.body.determination.z3Proof.proofVerified, true);
+  assert.equal(overBoundary.body.determination.z3Proof.model.outcome_code, 1);
+  assert.equal(overBoundary.body.determination.z3Proof.model.exempt_receipts_dollars, 100000);
+  assert.equal(overBoundary.body.determination.z3Proof.model.taxable_receipts_dollars, 1);
+
+  // Non-Philadelphia business -> ineligible (Z3 outcome_code = 2).
+  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
+    isPhiladelphiaBusiness: false,
+    businessGrossReceiptsAnnual: 45000,
+  }, adminCookie);
+  const nonPhlBiz = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
+  assert.equal(nonPhlBiz.status, 200);
+  assert.equal(nonPhlBiz.body.determination.outcome, 'ineligible');
+  assert.equal(nonPhlBiz.body.determination.z3Proof.proofVerified, true);
+  assert.equal(nonPhlBiz.body.determination.z3Proof.model.outcome_code, 2);
+
+  // Verified Philadelphia Revenue agency fact supplying gross receipts below threshold -> eligible.
+  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
+    isPhiladelphiaBusiness: true,
+    businessGrossReceiptsAnnual: null,
+  }, adminCookie);
+  const revFact = await call('POST', '/v1/staff/cases/C-PHL-BIRT/agency-facts', {
+    programCode: 'PHL_BIRT_EXEMPT',
+    factKind: 'income_verification',
+    factCode: 'phl_birt_gross_receipts',
+    factValue: { annualGrossReceipts: 72500, isPhiladelphiaBusiness: true },
+    sourceName: 'Philadelphia Department of Revenue BIRT Filing',
+    verificationStatus: 'verified',
+  }, adminCookie);
+  assert.equal(revFact.status, 201);
+
+  const fromFact = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
+  assert.equal(fromFact.status, 200);
+  assert.equal(fromFact.body.determination.outcome, 'eligible');
+  assert.equal(fromFact.body.determination.z3Proof.proofVerified, true);
+  assert.equal(fromFact.body.determination.z3Proof.model.exempt_receipts_dollars, 72500);
+  assert.equal(fromFact.body.determination.z3Proof.model.taxable_receipts_dollars, 0);
 });
 
 test('program-access isolation blocks SNAP-only staff from Medicaid renewals, Medicaid determinations, and VITA', async () => {

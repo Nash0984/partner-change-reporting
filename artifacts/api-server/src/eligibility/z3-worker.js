@@ -277,6 +277,114 @@ async function solveJob(c, solver, solverVersion, job) {
       ),
     );
     outputs = ['outcome_code', 'income_phaseout_limit_dollars'];
+  } else if (kind === 'phl_city_id') {
+    // Philadelphia Municipal ID (PHL City ID): jurisdiction scope, residency, minimum age 13
+    // (Regs. Sec. E), and guardian consent under age 14 (Phila. Code Sec. 9-3201(3)-(4); Ch. 21-2700).
+    // No income test and no citizenship/immigration documentation requirement.
+    const jurisdictionMatches = integer('jurisdiction_matches_phl', facts.jurisdictionMatches ? 1 : 0);
+    const isResident = integer('is_phl_resident', facts.isPhiladelphiaResident ? 1 : 0);
+    const residencyVerified = integer('residency_verified', facts.residencyVerified ? 1 : 0);
+    const age = integer('applicant_age', facts.age);
+    const minAge = integer('min_age_required', rules.minAge);
+    const guardianConsentUnderAge = integer('guardian_consent_under_age', rules.guardianConsentUnderAge);
+    const guardianConsentPresent = integer('guardian_consent_present', facts.guardianConsentPresent ? 1 : 0);
+    const verified = integer('agency_facts_verified', facts.agencyFactsVerified ? 1 : 0);
+    const conflictingOrStale = integer('conflicting_or_stale', facts.conflictingOrStale ? 1 : 0);
+
+    const ageMeetsMinimum = age.ge(minAge);
+    const guardianConsentSatisfied = c.Or(age.ge(guardianConsentUnderAge), guardianConsentPresent.eq(1));
+
+    // outcome_code: 0 = eligible, 1 = not_philadelphia_resident, 2 = below_minimum_age,
+    // 3 = guardian_consent_required, 4 = additional_info_needed, 5 = out_of_jurisdiction
+    derived(
+      'outcome_code',
+      c.If(
+        jurisdictionMatches.eq(0),
+        5,
+        c.If(
+          c.Or(conflictingOrStale.eq(1), verified.eq(0), residencyVerified.eq(0)),
+          4,
+          c.If(
+            isResident.eq(0),
+            1,
+            c.If(
+              c.Not(ageMeetsMinimum),
+              2,
+              c.If(c.Not(guardianConsentSatisfied), 3, 0),
+            ),
+          ),
+        ),
+      ),
+    );
+    outputs = ['outcome_code'];
+  } else if (kind === 'phl_homestead') {
+    // Philadelphia Homestead Exemption (Phila. Code 19-1301.1(2)(a); 19-1301.2(2.4)):
+    // Owner-occupied primary residence in Philadelphia yields $100,000 assessed value reduction. No income test.
+    const jurisdictionMatches = integer('jurisdiction_matches_phl', facts.jurisdictionMatches ? 1 : 0);
+    const isOwnerOccupied = integer('is_owner_occupied', facts.isOwnerOccupied ? 1 : 0);
+    const ownerOccupancyVerified = integer('owner_occupancy_verified', facts.ownerOccupancyVerified ? 1 : 0);
+    const exemptionDollars = integer('exemption_amount_dollars', rules.exemptionAmountDollars);
+    const exemptionCents = integer('exemption_amount_cents', rules.exemptionAmountCents);
+    const verified = integer('agency_facts_verified', facts.agencyFactsVerified ? 1 : 0);
+    const conflictingOrStale = integer('conflicting_or_stale', facts.conflictingOrStale ? 1 : 0);
+
+    // outcome_code: 0 = eligible, 1 = not_owner_occupied, 2 = additional_info_needed, 3 = out_of_jurisdiction
+    const outcome = derived(
+      'outcome_code',
+      c.If(
+        jurisdictionMatches.eq(0),
+        3,
+        c.If(
+          c.Or(conflictingOrStale.eq(1), verified.eq(0), ownerOccupancyVerified.eq(0)),
+          2,
+          c.If(isOwnerOccupied.eq(1), 0, 1),
+        ),
+      ),
+    );
+    derived('applied_exemption_dollars', c.If(outcome.eq(0), exemptionDollars, 0));
+    derived('applied_exemption_cents', c.If(outcome.eq(0), exemptionCents, 0));
+    outputs = ['outcome_code', 'applied_exemption_dollars', 'applied_exemption_cents'];
+  } else if (kind === 'phl_birt_exempt') {
+    // Philadelphia BIRT Small Business Exemption (Phila. Code 19-2601; 19-2604):
+    // First $100,000 of annual Philadelphia gross receipts is exempt from BIRT.
+    const jurisdictionMatches = integer('jurisdiction_matches_phl', facts.jurisdictionMatches ? 1 : 0);
+    const grossReceipts = integer('annual_gross_receipts_dollars', facts.annualGrossReceiptsDollars);
+    const threshold = integer('gross_receipts_threshold_dollars', rules.grossReceiptsThresholdDollars);
+    const isPhlBusiness = integer('is_phl_business', facts.isPhiladelphiaBusiness ? 1 : 0);
+    const businessVerified = integer('business_verified', facts.businessVerified ? 1 : 0);
+    const receiptsVerified = integer('gross_receipts_verified', facts.grossReceiptsVerified ? 1 : 0);
+    const verified = integer('agency_facts_verified', facts.agencyFactsVerified ? 1 : 0);
+    const conflictingOrStale = integer('conflicting_or_stale', facts.conflictingOrStale ? 1 : 0);
+
+    const withinThreshold = grossReceipts.le(threshold);
+
+    // outcome_code: 0 = eligible (fully exempt), 1 = over_gross_receipts_threshold,
+    // 2 = not_philadelphia_business, 3 = additional_info_needed, 4 = out_of_jurisdiction
+    const outcome = derived(
+      'outcome_code',
+      c.If(
+        jurisdictionMatches.eq(0),
+        4,
+        c.If(
+          c.Or(conflictingOrStale.eq(1), verified.eq(0), businessVerified.eq(0), receiptsVerified.eq(0)),
+          3,
+          c.If(
+            isPhlBusiness.eq(0),
+            2,
+            c.If(withinThreshold, 0, 1),
+          ),
+        ),
+      ),
+    );
+    derived(
+      'exempt_receipts_dollars',
+      c.If(outcome.eq(0), grossReceipts, c.If(outcome.eq(1), threshold, 0)),
+    );
+    derived(
+      'taxable_receipts_dollars',
+      c.If(outcome.eq(1), grossReceipts.sub(threshold), 0),
+    );
+    outputs = ['outcome_code', 'exempt_receipts_dollars', 'taxable_receipts_dollars'];
   } else {
     throw new Error(`Unsupported Z3 solver job kind: ${kind}`);
   }

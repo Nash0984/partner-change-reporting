@@ -6,6 +6,7 @@ import { isStorableText, programOf } from '../partner-reporting/rules.js';
 import {
   AGENCY_ADMIN_EXCLUSIONS,
   AGENCY_ADMIN_EXCLUSION_CODES,
+  PHL_LOCAL_RULES_2026,
   RULE_PACKAGE_VERSION,
   SNAP_RULES_2026,
   findProgram,
@@ -41,8 +42,18 @@ export const ELIGIBILITY_SCHEMA = [
      ssn_verified boolean not null default true,
      investment_income_annual numeric not null default 0 check (investment_income_annual >= 0),
      qualifying_children int not null default 0 check (qualifying_children >= 0 and qualifying_children <= 20),
+     is_philadelphia_resident boolean,
+     guardian_consent_present boolean not null default false,
+     is_owner_occupied boolean,
+     is_philadelphia_business boolean,
+     business_gross_receipts_annual numeric check (business_gross_receipts_annual >= 0),
      updated_at timestamptz not null default now(),
      updated_by text not null default 'system')`,
+  `alter table case_eligibility_profiles add column if not exists is_philadelphia_resident boolean`,
+  `alter table case_eligibility_profiles add column if not exists guardian_consent_present boolean not null default false`,
+  `alter table case_eligibility_profiles add column if not exists is_owner_occupied boolean`,
+  `alter table case_eligibility_profiles add column if not exists is_philadelphia_business boolean`,
+  `alter table case_eligibility_profiles add column if not exists business_gross_receipts_annual numeric check (business_gross_receipts_annual >= 0)`,
   `create table if not exists agency_eligibility_facts (
      id serial primary key,
      case_id text not null,
@@ -132,6 +143,16 @@ export function validateProfileInput(body) {
   moneyField('medicalExpenses');
   moneyField('shelterCosts');
   moneyField('investmentIncomeAnnual');
+  if (body.businessGrossReceiptsAnnual !== undefined && body.businessGrossReceiptsAnnual !== null) {
+    if (
+      typeof body.businessGrossReceiptsAnnual !== 'number'
+      || !Number.isFinite(body.businessGrossReceiptsAnnual)
+      || body.businessGrossReceiptsAnnual < 0
+      || body.businessGrossReceiptsAnnual > 1e10
+    ) {
+      problems.push('businessGrossReceiptsAnnual must be a non-negative dollar amount or null.');
+    }
+  }
   for (const flag of [
     'hasMinorChild',
     'isPregnant',
@@ -141,9 +162,15 @@ export function validateProfileInput(body) {
     'mandatoryGroup',
     'categoricallyEligible',
     'ssnVerified',
+    'guardianConsentPresent',
   ]) {
     if (body[flag] !== undefined && typeof body[flag] !== 'boolean') {
       problems.push(`${flag} must be true or false.`);
+    }
+  }
+  for (const nullableFlag of ['isPhiladelphiaResident', 'isOwnerOccupied', 'isPhiladelphiaBusiness']) {
+    if (body[nullableFlag] !== undefined && body[nullableFlag] !== null && typeof body[nullableFlag] !== 'boolean') {
+      problems.push(`${nullableFlag} must be true, false, or null.`);
     }
   }
   return problems;
@@ -174,6 +201,14 @@ export function formatProfileRow(row) {
     ssnVerified: Boolean(row.ssn_verified),
     investmentIncomeAnnual: Number(row.investment_income_annual),
     qualifyingChildren: Number(row.qualifying_children),
+    isPhiladelphiaResident: row.is_philadelphia_resident === null || row.is_philadelphia_resident === undefined ? null : Boolean(row.is_philadelphia_resident),
+    guardianConsentPresent: Boolean(row.guardian_consent_present),
+    isOwnerOccupied: row.is_owner_occupied === null || row.is_owner_occupied === undefined ? null : Boolean(row.is_owner_occupied),
+    isPhiladelphiaBusiness: row.is_philadelphia_business === null || row.is_philadelphia_business === undefined ? null : Boolean(row.is_philadelphia_business),
+    businessGrossReceiptsAnnual:
+      row.business_gross_receipts_annual === null || row.business_gross_receipts_annual === undefined
+        ? null
+        : Number(row.business_gross_receipts_annual),
     updatedAt: row.updated_at,
     updatedBy: row.updated_by,
   };
@@ -208,6 +243,14 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
     ssnVerified: body.ssnVerified ?? existing.ssnVerified ?? true,
     investmentIncomeAnnual: body.investmentIncomeAnnual ?? existing.investmentIncomeAnnual ?? 0,
     qualifyingChildren: body.qualifyingChildren ?? existing.qualifyingChildren ?? 0,
+    isPhiladelphiaResident: body.isPhiladelphiaResident !== undefined ? body.isPhiladelphiaResident : (existing.isPhiladelphiaResident ?? null),
+    guardianConsentPresent: body.guardianConsentPresent ?? existing.guardianConsentPresent ?? false,
+    isOwnerOccupied: body.isOwnerOccupied !== undefined ? body.isOwnerOccupied : (existing.isOwnerOccupied ?? null),
+    isPhiladelphiaBusiness: body.isPhiladelphiaBusiness !== undefined ? body.isPhiladelphiaBusiness : (existing.isPhiladelphiaBusiness ?? null),
+    businessGrossReceiptsAnnual:
+      body.businessGrossReceiptsAnnual !== undefined
+        ? body.businessGrossReceiptsAnnual
+        : (existing.businessGrossReceiptsAnnual ?? null),
   };
 
   const rows = await q(
@@ -216,8 +259,9 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
        monthly_earned_income, monthly_unearned_income, countable_resources, dependent_care_expenses,
        medical_expenses, shelter_costs, has_minor_child, is_pregnant, has_disability,
        medicare_enrolled, ssi_recipient, mandatory_group, categorically_eligible, ssn_verified,
-       investment_income_annual, qualifying_children, updated_at, updated_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,now(),$23)
+       investment_income_annual, qualifying_children, is_philadelphia_resident, guardian_consent_present,
+       is_owner_occupied, is_philadelphia_business, business_gross_receipts_annual, updated_at, updated_by)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,now(),$28)
      on conflict (case_id) do update set
        jurisdiction_code = excluded.jurisdiction_code,
        pathway = excluded.pathway,
@@ -240,6 +284,11 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
        ssn_verified = excluded.ssn_verified,
        investment_income_annual = excluded.investment_income_annual,
        qualifying_children = excluded.qualifying_children,
+       is_philadelphia_resident = excluded.is_philadelphia_resident,
+       guardian_consent_present = excluded.guardian_consent_present,
+       is_owner_occupied = excluded.is_owner_occupied,
+       is_philadelphia_business = excluded.is_philadelphia_business,
+       business_gross_receipts_annual = excluded.business_gross_receipts_annual,
        updated_at = now(),
        updated_by = excluded.updated_by
      returning *`,
@@ -266,6 +315,11 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
       merged.ssnVerified,
       merged.investmentIncomeAnnual,
       merged.qualifyingChildren,
+      merged.isPhiladelphiaResident,
+      merged.guardianConsentPresent,
+      merged.isOwnerOccupied,
+      merged.isPhiladelphiaBusiness,
+      merged.businessGrossReceiptsAnnual,
       actor,
     ],
   );
@@ -405,6 +459,36 @@ function resolveMedicaidMagiFplPct(profile, pkg) {
   return pkg.medicaidAdultFplPct;
 }
 
+function resolveVerifiedBooleanFact(profileValue, relevantAgencyFacts, matcher, valueKey) {
+  for (const f of relevantAgencyFacts) {
+    if (f.verificationStatus === 'verified' && f.reliable && matcher(f)) {
+      if (f.factValue && typeof f.factValue[valueKey] === 'boolean') {
+        return { verified: true, value: f.factValue[valueKey] };
+      }
+      return { verified: true, value: true };
+    }
+  }
+  if (typeof profileValue === 'boolean') {
+    return { verified: true, value: profileValue };
+  }
+  return { verified: false, value: false };
+}
+
+function resolveVerifiedNumericFact(profileValue, relevantAgencyFacts, matcher, valueKey) {
+  for (const f of relevantAgencyFacts) {
+    if (f.verificationStatus === 'verified' && f.reliable && matcher(f)) {
+      const raw = f.factValue?.[valueKey];
+      if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
+        return { verified: true, value: Math.round(raw) };
+      }
+    }
+  }
+  if (typeof profileValue === 'number' && Number.isFinite(profileValue) && profileValue >= 0) {
+    return { verified: true, value: Math.round(profileValue) };
+  }
+  return { verified: false, value: 0 };
+}
+
 function taxCreditParams(programDef, qualifyingChildren) {
   // 2026 statutory thresholds (whole dollars).
   const kids = Math.min(3, Math.max(0, Number(qualifyingChildren) || 0));
@@ -517,7 +601,18 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
   }
 
   // Jurisdiction scope guard for jurisdiction-specific programs (e.g., CA_CALEITC, PHL_*, PA_PACE).
-  if (prog.jurisdictionScope && jurisdictionCode !== prog.jurisdictionScope && !jurisdictionCode.startsWith(prog.jurisdictionScope + '-')) {
+  // Programs with Z3-modeled jurisdiction scope (PHL_CITY_ID, PHL_HOMESTEAD, PHL_BIRT_EXEMPT)
+  // evaluate jurisdiction scope directly inside Z3 so even out-of-jurisdiction denials carry a Z3 proof.
+  const z3HandlesJurisdiction =
+    prog.ruleEngine === 'z3_phl_city_id'
+    || prog.ruleEngine === 'z3_phl_homestead'
+    || prog.ruleEngine === 'z3_phl_birt_exempt';
+  const jurisdictionMatches =
+    !prog.jurisdictionScope
+    || jurisdictionCode === prog.jurisdictionScope
+    || jurisdictionCode.startsWith(prog.jurisdictionScope + '-');
+
+  if (!jurisdictionMatches && !z3HandlesJurisdiction) {
     const det = await persistDetermination(q, {
       caseId,
       programCode: prog.code,
@@ -791,6 +886,199 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       code === 0
         ? `Eligible for VITA free tax preparation (annual income $${annualIncome} <= $${cap} IRS VITA threshold). Proceed in the Tax & VITA workflow.`
         : `Annual income ($${annualIncome}) exceeds the $${cap} IRS VITA income threshold.`;
+  } else if (prog.ruleEngine === 'z3_phl_city_id') {
+    pathway = 'phl_city_id';
+    const residency = resolveVerifiedBooleanFact(
+      profile.isPhiladelphiaResident,
+      relevantAgencyFacts,
+      (f) =>
+        f.factKind === 'residency_verification'
+        && (typeof f.factValue?.isPhiladelphiaResident === 'boolean'
+          || (/phl|philadelphia/i.test(f.factCode) && !/owner|homestead/i.test(f.factCode))),
+      'isPhiladelphiaResident',
+    );
+    const guardian = resolveVerifiedBooleanFact(
+      profile.guardianConsentPresent ? true : null,
+      relevantAgencyFacts,
+      (f) => f.factKind === 'household_verification' && /guardian/i.test(f.factCode),
+      'guardianConsentPresent',
+    );
+    if (!residency.verified) {
+      missingInformation.push({
+        item: 'philadelphia_residency',
+        reason: 'missing',
+        detail: 'Verify current Philadelphia residency before determining PHL_CITY_ID eligibility (no income or citizenship documentation required).',
+      });
+    }
+    const rules = PHL_LOCAL_RULES_2026.cityId;
+    z3Result = await solver({
+      kind: 'phl_city_id',
+      facts: {
+        jurisdictionMatches,
+        isPhiladelphiaResident: residency.value,
+        residencyVerified: residency.verified,
+        age: profile.applicantAge,
+        guardianConsentPresent: guardian.verified ? guardian.value : profile.guardianConsentPresent,
+        agencyFactsVerified: missingInformation.length === 0,
+        conflictingOrStale,
+      },
+      rules: {
+        minAge: rules.minAge,
+        guardianConsentUnderAge: rules.guardianConsentUnderAge,
+      },
+    });
+
+    const code = z3Result?.model?.outcome_code;
+    controllingAuthority = rules.citation;
+    if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
+      outcome = 'manual_review_required';
+      summary = 'Z3 solver could not produce a unique proof for PHL_CITY_ID; routed to staff review.';
+    } else if (code === 5) {
+      outcome = 'ineligible';
+      summary = `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
+    } else if (code === 0) {
+      outcome = 'eligible';
+      summary = `PHL City ID eligible (Z3-proved): verified Philadelphia resident, age ${profile.applicantAge} meets minimum age ${rules.minAge} (no income or citizenship test).`;
+    } else if (code === 1) {
+      outcome = 'ineligible';
+      summary = 'PHL City ID requires current Philadelphia residency under Phila. Code Ch. 21-2700 / Sec. 9-3201(3).';
+    } else if (code === 2) {
+      outcome = 'ineligible';
+      summary = `Applicant age (${profile.applicantAge}) is below the PHL City ID minimum age of ${rules.minAge} (Phila. Municipal ID Regs. Sec. E).`;
+    } else if (code === 3) {
+      outcome = 'additional_info_needed';
+      missingInformation.push({
+        item: 'guardian_consent',
+        reason: 'missing',
+        detail: `Applicant under age ${rules.guardianConsentUnderAge} requires documented parent or legal guardian consent (Phila. Code Sec. 9-3201(4)).`,
+      });
+      summary = `PHL City ID requires documented parent or legal guardian consent for applicants under age ${rules.guardianConsentUnderAge}.`;
+    } else {
+      outcome = 'additional_info_needed';
+      summary = 'Verified Philadelphia residency facts are required before determining PHL_CITY_ID eligibility.';
+    }
+  } else if (prog.ruleEngine === 'z3_phl_homestead') {
+    pathway = 'phl_homestead';
+    const ownerOcc = resolveVerifiedBooleanFact(
+      profile.isOwnerOccupied,
+      relevantAgencyFacts,
+      (f) => f.factKind === 'residency_verification' && /owner|homestead|domicile/i.test(f.factCode),
+      'isOwnerOccupied',
+    );
+    if (!ownerOcc.verified) {
+      missingInformation.push({
+        item: 'owner_occupied_primary_residence',
+        reason: 'missing',
+        detail: 'Verify owner-occupied primary residence status with OPA records before determining PHL_HOMESTEAD eligibility.',
+      });
+    }
+    const rules = PHL_LOCAL_RULES_2026.homestead;
+    z3Result = await solver({
+      kind: 'phl_homestead',
+      facts: {
+        jurisdictionMatches,
+        isOwnerOccupied: ownerOcc.value,
+        ownerOccupancyVerified: ownerOcc.verified,
+        agencyFactsVerified: missingInformation.length === 0,
+        conflictingOrStale,
+      },
+      rules: {
+        exemptionAmountDollars: rules.exemptionAmountDollars,
+        exemptionAmountCents: rules.exemptionAmountCents,
+      },
+    });
+
+    const code = z3Result?.model?.outcome_code;
+    const appliedDollars = z3Result?.model?.applied_exemption_dollars ?? 0;
+    controllingAuthority = rules.citation;
+    if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
+      outcome = 'manual_review_required';
+      summary = 'Z3 solver could not produce a unique proof for PHL_HOMESTEAD; routed to staff review.';
+    } else if (code === 3) {
+      outcome = 'ineligible';
+      summary = `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
+    } else if (code === 0) {
+      outcome = 'eligible';
+      summary = `Philadelphia Homestead Exemption eligible (Z3-proved): owner-occupied primary residence qualifies for $${appliedDollars.toLocaleString('en-US')} assessed value reduction (no income limit).`;
+    } else if (code === 1) {
+      outcome = 'ineligible';
+      summary = 'Philadelphia Homestead Exemption requires the property to be an owner-occupied primary residence (Phila. Code 19-1301.1(2)(a)).';
+    } else {
+      outcome = 'additional_info_needed';
+      summary = 'Verified owner-occupancy facts are required before determining PHL_HOMESTEAD eligibility.';
+    }
+  } else if (prog.ruleEngine === 'z3_phl_birt_exempt') {
+    pathway = 'phl_birt_exempt';
+    const receipts = resolveVerifiedNumericFact(
+      profile.businessGrossReceiptsAnnual,
+      relevantAgencyFacts,
+      (f) => f.factKind === 'income_verification' && /birt|gross_receipts|receipts/i.test(f.factCode),
+      'annualGrossReceipts',
+    );
+    const phlBusiness = resolveVerifiedBooleanFact(
+      profile.isPhiladelphiaBusiness !== null
+        ? profile.isPhiladelphiaBusiness
+        : (receipts.verified ? true : null),
+      relevantAgencyFacts,
+      (f) =>
+        (f.factKind === 'residency_verification' && /birt|business/i.test(f.factCode))
+        || (f.factKind === 'income_verification' && typeof f.factValue?.isPhiladelphiaBusiness === 'boolean'),
+      'isPhiladelphiaBusiness',
+    );
+    if (!receipts.verified) {
+      missingInformation.push({
+        item: 'business_gross_receipts_annual',
+        reason: 'missing',
+        detail: 'Record verified annual Philadelphia gross receipts before determining PHL_BIRT_EXEMPT eligibility.',
+      });
+    }
+    if (!phlBusiness.verified) {
+      missingInformation.push({
+        item: 'philadelphia_business_nexus',
+        reason: 'missing',
+        detail: 'Verify Philadelphia business activity before determining PHL_BIRT_EXEMPT eligibility.',
+      });
+    }
+    const rules = PHL_LOCAL_RULES_2026.birtExempt;
+    z3Result = await solver({
+      kind: 'phl_birt_exempt',
+      facts: {
+        jurisdictionMatches,
+        annualGrossReceiptsDollars: receipts.value,
+        isPhiladelphiaBusiness: phlBusiness.value,
+        businessVerified: phlBusiness.verified,
+        grossReceiptsVerified: receipts.verified,
+        agencyFactsVerified: missingInformation.length === 0,
+        conflictingOrStale,
+      },
+      rules: {
+        grossReceiptsThresholdDollars: rules.grossReceiptsThresholdDollars,
+      },
+    });
+
+    const code = z3Result?.model?.outcome_code;
+    const exemptDollars = z3Result?.model?.exempt_receipts_dollars ?? 0;
+    const taxableDollars = z3Result?.model?.taxable_receipts_dollars ?? 0;
+    controllingAuthority = rules.citation;
+    if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
+      outcome = 'manual_review_required';
+      summary = 'Z3 solver could not produce a unique proof for PHL_BIRT_EXEMPT; routed to staff review.';
+    } else if (code === 4) {
+      outcome = 'ineligible';
+      summary = `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
+    } else if (code === 0) {
+      outcome = 'eligible';
+      summary = `Philadelphia BIRT Small Business Exemption eligible (Z3-proved): annual gross receipts ($${receipts.value.toLocaleString('en-US')}) are within the $${rules.grossReceiptsThresholdDollars.toLocaleString('en-US')} exemption threshold ($${exemptDollars.toLocaleString('en-US')} exempt, $0 taxable).`;
+    } else if (code === 1) {
+      outcome = 'ineligible';
+      summary = `Annual Philadelphia gross receipts ($${receipts.value.toLocaleString('en-US')}) exceed the $${rules.grossReceiptsThresholdDollars.toLocaleString('en-US')} BIRT full-exemption threshold ($${exemptDollars.toLocaleString('en-US')} exempt, $${taxableDollars.toLocaleString('en-US')} taxable above threshold).`;
+    } else if (code === 2) {
+      outcome = 'ineligible';
+      summary = 'PHL_BIRT_EXEMPT applies only to businesses operating in the City of Philadelphia (Phila. Code 19-2601).';
+    } else {
+      outcome = 'additional_info_needed';
+      summary = 'Verified annual Philadelphia gross receipts are required before determining PHL_BIRT_EXEMPT eligibility.';
+    }
   } else {
     // z3_fpl_benefit
     pathway = 'fpl_benefit';

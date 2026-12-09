@@ -1,7 +1,7 @@
 // Authoritative 41-program catalog aligned with jawn_iee, jurisdiction rule packages,
 // agency-held administrative exclusions, and FTI log redaction utilities.
 
-export const RULE_PACKAGE_VERSION = 'us-jawn-2026.1-z3';
+export const RULE_PACKAGE_VERSION = 'us-jawn-2026.2-z3';
 
 // 2026 HHS Federal Poverty Guidelines (monthly whole dollars, 48 contiguous states + DC).
 // Annual baseline: $15,650 + $5,500 per additional person (90 FR 5917 / HHS 2025-2026 schedule).
@@ -40,6 +40,33 @@ export const SNAP_RULES_2026 = {
   netMonthlyIncomeLimit: { 1: 1255, 2: 1704, 3: 2152, 4: 2600, 5: 3049, 6: 3497, 7: 3945, 8: 4394, perAdditional: 449 },
   resourceLimitStandard: 3000,
   resourceLimitElderlyDisabled: 4500,
+};
+
+// Verified local Philadelphia program rule packages (imported from benefit-and-tax-rules,
+// jawn_the_younger, and JAWNmono1 statutory registers).
+export const PHL_LOCAL_RULES_2026 = {
+  cityId: {
+    id: 'phl-city-id-2026-z3',
+    citation: 'Phila. Code Ch. 21-2700 (Bill No. 160151); Phila. Municipal ID Regs. Sec. E; Phila. Code Sec. 9-3201(3)-(4)',
+    minAge: 13,
+    guardianConsentUnderAge: 14,
+    noIncomeTest: true,
+    noCitizenshipTest: true,
+  },
+  homestead: {
+    id: 'phl-homestead-2026-z3',
+    citation: 'Phila. Code 19-1301.1(2)(a); Phila. Code 19-1301.2(2.4) (Bill No. 240492); PA Act 72 of 2004',
+    exemptionAmountDollars: 100000,
+    exemptionAmountCents: 10000000,
+    noIncomeTest: true,
+    noCitizenshipTest: true,
+  },
+  birtExempt: {
+    id: 'phl-birt-exempt-2026-z3',
+    citation: 'Phila. Code 19-2601; Phila. Code 19-2604; Phila. Rev. Reg. 301-15',
+    grossReceiptsThresholdDollars: 100000,
+    grossReceiptsThresholdCents: 10000000,
+  },
 };
 
 // Jurisdiction codes represent geographic / government units (states, cities, counties, districts,
@@ -285,17 +312,17 @@ export const PROGRAM_CATALOG = [
   { code: 'NM_EITC', key: 'nm_eitc', label: 'NM EITC', fullName: 'New Mexico Earned Income Tax Credit', agency: 'NM TRD', category: 'tax_credit', ruleEngine: 'z3_tax_credit', creditType: 'state_eitc', jurisdictionScope: 'US-NM', authority: 'N.M. Stat. 7-2-18.15' },
   { code: 'PA_EITC', key: 'pa_eitc', label: 'PA EITC', fullName: 'Pennsylvania EITC / Tax Forgiveness Path', agency: 'PA DOR', category: 'tax_credit', ruleEngine: 'z3_tax_credit', creditType: 'state_eitc', jurisdictionScope: 'US-PA', authority: '72 P.S. 7304 (PA Schedule SP)' },
   { code: 'PHL_BSRP', key: 'phl_bsrp', label: 'PHL BSRP', fullName: 'Philadelphia Basic Systems Repair Program', agency: 'PHLa / PHDC', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 200, jurisdictionScope: 'US-PA-PHL', authority: 'Philadelphia PHDC BSRP Guidelines' },
-  { code: 'PHL_CITY_ID', key: 'phl_city_id', label: 'PHL City ID', fullName: 'Philadelphia City ID Program', agency: 'PHLa', category: 'local_benefit', ruleEngine: 'manual_review_required', jurisdictionScope: 'US-PA-PHL', authority: 'Phila. Code Ch. 17-2400 (Residency Verification)' },
+  { code: 'PHL_CITY_ID', key: 'phl_city_id', label: 'PHL City ID', fullName: 'Philadelphia City ID Program', agency: 'PHLa', category: 'local_benefit', ruleEngine: 'z3_phl_city_id', jurisdictionScope: 'US-PA-PHL', authority: PHL_LOCAL_RULES_2026.cityId.citation },
   { code: 'PHL_SPLASH', key: 'phl_splash', label: 'PHL SPLASH', fullName: 'Philadelphia SPLASH Water Assistance Program', agency: 'PWD', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 200, jurisdictionScope: 'US-PA-PHL', authority: 'PWD SPLASH Assistance Guidelines' },
   { code: 'PHL_UESF', key: 'phl_uesf', label: 'PHL UESF', fullName: 'Philadelphia Utility Emergency Services Fund', agency: 'PHLa', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 175, jurisdictionScope: 'US-PA-PHL', authority: 'UESF Utility Grant Standards' },
   { code: 'PHL_TAX_FREEZE', key: 'phl_tax_freeze', label: 'PHL Tax Freeze', fullName: 'Philadelphia Property Tax Freeze (Low-Income Senior)', agency: 'PHLa', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 225, minAge: 65, jurisdictionScope: 'US-PA-PHL', authority: 'Phila. Code 19-1301.2' },
-  { code: 'PHL_HOMESTEAD', key: 'phl_homestead', label: 'PHL Homestead', fullName: 'Philadelphia Homestead Exemption', agency: 'PHLa / OPA', category: 'local_benefit', ruleEngine: 'manual_review_required', jurisdictionScope: 'US-PA-PHL', authority: 'Phila. Code 19-1301.1 (Owner-Occupancy Verification)' },
+  { code: 'PHL_HOMESTEAD', key: 'phl_homestead', label: 'PHL Homestead', fullName: 'Philadelphia Homestead Exemption', agency: 'PHLa / OPA', category: 'local_benefit', ruleEngine: 'z3_phl_homestead', jurisdictionScope: 'US-PA-PHL', authority: PHL_LOCAL_RULES_2026.homestead.citation },
   { code: 'PHL_LOOP', key: 'phl_loop', label: 'PHL LOOP', fullName: 'Philadelphia Low-Income Owner-Occupant Program (LOOP)', agency: 'PHLa / PHDC', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 250, jurisdictionScope: 'US-PA-PHL', authority: 'Phila. Code 19-1305' },
   { code: 'PHL_SENIOR_FREEZE', key: 'phl_senior_freeze', label: 'PHL Senior Freeze', fullName: 'Philadelphia Senior Property Tax Freeze', agency: 'PHLa / OPA', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 225, minAge: 65, jurisdictionScope: 'US-PA-PHL', authority: 'Phila. Code 19-1301.2' },
   { code: 'PHL_TAP', key: 'phl_tap', label: 'PHL TAP', fullName: 'Philadelphia Tiered Assistance Program (TAP)', agency: 'PWD', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 150, jurisdictionScope: 'US-PA-PHL', authority: 'Phila. Code 19-1605' },
   { code: 'PHL_WRAP', key: 'phl_wrap', label: 'PHL WRAP', fullName: 'Philadelphia Water Revenue Assistance Program (WRAP)', agency: 'PWD', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 250, jurisdictionScope: 'US-PA-PHL', authority: 'PWD WRAP Regulations' },
   { code: 'PHL_WAGE_TAX_REFUND', key: 'phl_wage_tax_refund', label: 'PHL Wage Tax Refund', fullName: 'Philadelphia Wage Tax Refund', agency: 'PHLa / Revenue', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 150, jurisdictionScope: 'US-PA-PHL', authority: 'Phila. Code 19-1508' },
-  { code: 'PHL_BIRT_EXEMPT', key: 'phl_birt_exempt', label: 'PHL BIRT Exempt', fullName: 'Philadelphia Business Income & Receipts Tax Exemption', agency: 'PHLa / Revenue', category: 'local_benefit', ruleEngine: 'manual_review_required', jurisdictionScope: 'US-PA-PHL', authority: 'Phila. Code 19-2604 (Gross Receipts Threshold)' },
+  { code: 'PHL_BIRT_EXEMPT', key: 'phl_birt_exempt', label: 'PHL BIRT Exempt', fullName: 'Philadelphia Business Income & Receipts Tax Exemption', agency: 'PHLa / Revenue', category: 'local_benefit', ruleEngine: 'z3_phl_birt_exempt', jurisdictionScope: 'US-PA-PHL', authority: PHL_LOCAL_RULES_2026.birtExempt.citation },
   { code: 'PA_PACE', key: 'pa_pace', label: 'PA PACE/PACENET', fullName: 'Pennsylvania PACE/PACENET (Senior Drug Cost Reduction)', agency: 'PA DHS / PACE', category: 'local_benefit', ruleEngine: 'z3_fpl_benefit', fplPct: 250, minAge: 65, jurisdictionScope: 'US-PA', authority: '62 P.S. 2901-2918' },
 ];
 
@@ -316,7 +343,7 @@ export function findProgram(raw) {
 }
 
 // Redact Federal Tax Information (FTI) and taxpayer identifiers before writing audit metadata (IRS Pub 1075).
-const SENSITIVE_KEYS = /ssn|tin|itin|ein|password|secret|token|wages|income|agi|refund|taxable|account|routing/i;
+const SENSITIVE_KEYS = /ssn|tin|itin|ein|password|secret|token|wages|income|agi|refund|taxable|account|routing|receipts/i;
 const SSN_PATTERN = /\b\d{3}-?\d{2}-?\d{4}\b/g;
 
 export function redactAuditDetail(detail) {
