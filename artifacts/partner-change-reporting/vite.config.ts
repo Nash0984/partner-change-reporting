@@ -1,64 +1,73 @@
 import { defineConfig } from 'vite';
 
-const rawPort = process.env.PORT;
+function requireServePort(): number {
+  const rawPort = process.env.PORT;
 
-if (!rawPort) {
-  throw new Error(
-    'PORT environment variable is required but was not provided.',
-  );
+  if (!rawPort) {
+    throw new Error(
+      'PORT environment variable is required but was not provided.',
+    );
+  }
+
+  const port = Number(rawPort);
+
+  if (!Number.isSafeInteger(port) || port <= 0) {
+    throw new Error(`Invalid PORT value: "${rawPort}"`);
+  }
+
+  return port;
 }
 
-const port = Number(rawPort);
+export default defineConfig(({ command }) => {
+  const basePath = process.env.BASE_PATH || '/';
+  const apiPort = process.env.API_PORT || '8080';
+  const apiTarget = `http://127.0.0.1:${apiPort}`;
 
-if (!Number.isSafeInteger(port) || port <= 0) {
-  throw new Error(`Invalid PORT value: "${rawPort}"`);
-}
-
-const basePath = process.env.BASE_PATH;
-
-if (!basePath) {
-  throw new Error(
-    'BASE_PATH environment variable is required but was not provided.',
-  );
-}
-
-const apiPort = process.env.API_PORT || '8080';
-const apiTarget = `http://127.0.0.1:${apiPort}`;
-
-export default defineConfig({
-  base: basePath,
-  build: {
-    outDir: 'dist/public',
-    emptyOutDir: true,
-  },
-  server: {
-    port,
-    strictPort: true,
-    host: '0.0.0.0',
-    allowedHosts: true,
-    headers: {
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
+  const config = {
+    base: basePath,
+    build: {
+      outDir: 'dist/public',
+      emptyOutDir: true,
     },
-    proxy: {
-      '/v1': {
-        target: apiTarget,
+  };
+
+  if (command !== 'serve') {
+    return config;
+  }
+
+  const port = requireServePort();
+
+  return {
+    ...config,
+    server: {
+      port,
+      strictPort: true,
+      host: '0.0.0.0',
+      allowedHosts: true as const,
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
       },
-      '/openapi.json': {
-        target: apiTarget,
+      proxy: {
+        '/v1': {
+          target: apiTarget,
+        },
+        '/openapi.json': {
+          target: apiTarget,
+        },
       },
     },
-  },
-  preview: {
-    port,
-    host: '0.0.0.0',
-    allowedHosts: true,
-    strictPort: true,
-    headers: {
-      'Content-Security-Policy': "frame-ancestors 'none'",
-      'X-Frame-Options': 'DENY',
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
+    preview: {
+      port,
+      host: '0.0.0.0',
+      allowedHosts: true as const,
+      strictPort: true,
+      headers: {
+        'Content-Security-Policy': "frame-ancestors 'none'",
+        'X-Frame-Options': 'DENY',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'no-referrer',
+      },
     },
-  },
+  };
 });

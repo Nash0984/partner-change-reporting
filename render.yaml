@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: partner-change-reporting
+    runtime: node
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm run build
+    startCommand: pnpm run start
+    healthCheckPath: /api/healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEON_DATABASE_URL
+        sync: false
+      - key: OWNER_SETUP_CODE
+        sync: false
+      - key: AUDIT_CHECKPOINT_SIGNING_KEY
+        sync: false

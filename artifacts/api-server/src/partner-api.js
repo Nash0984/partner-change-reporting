@@ -6,10 +6,14 @@ const MAX_REQUEST_BYTES = 1024 * 1024;
 let cachedConnectionString;
 let cachedQuery;
 
-function getNeonQuery() {
-  const connectionString = process.env.NEON_DATABASE_URL;
+export function resolveDatabaseUrl(env = process.env) {
+  const raw = env?.NEON_DATABASE_URL || env?.DATABASE_URL || "";
+  return typeof raw === "string" && raw.trim() ? raw.trim() : "";
+}
+
+function getNeonQuery(connectionString) {
   if (!connectionString) {
-    throw new Error("NEON_DATABASE_URL is not configured");
+    throw new Error("Neither NEON_DATABASE_URL nor DATABASE_URL is configured");
   }
 
   if (!cachedQuery || cachedConnectionString !== connectionString) {
@@ -42,7 +46,9 @@ function resolvePublicOrigin(req, configuredOrigin) {
 }
 
 export async function checkDatabaseReadiness(options = {}) {
-  const query = options.query || (process.env.NEON_DATABASE_URL ? getNeonQuery() : null);
+  const runtimeEnv = options.env || process.env;
+  const dbUrl = resolveDatabaseUrl(runtimeEnv);
+  const query = options.query || (dbUrl ? getNeonQuery(dbUrl) : null);
   if (!query) return false;
 
   try {
@@ -74,15 +80,17 @@ export async function checkDatabaseReadiness(options = {}) {
 }
 
 export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
-  const query = options.query || (process.env.NEON_DATABASE_URL ? getNeonQuery() : null);
-  if (!query) {
+  const runtimeEnv = options.env || process.env;
+  const dbUrl = resolveDatabaseUrl(runtimeEnv);
+  const query = options.query || (dbUrl ? getNeonQuery(dbUrl) : null);
+  const requiresDatabase =
+    req.method !== "OPTIONS" && !(req.method === "GET" && req.path === "/openapi.json");
+  if (!query && requiresDatabase) {
     return res
       .status(503)
       .set("Cache-Control", "no-store")
       .json({ success: false, error: "The reporting service is not configured." });
   }
-
-  const runtimeEnv = options.env || process.env;
   const rawBody =
     req.method === "GET" || !Buffer.isBuffer(req.body)
       ? Buffer.alloc(0)

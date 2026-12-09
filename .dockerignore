@@ -1,0 +1,16 @@
+.git
+.github
+.local
+.cache
+.agents
+node_modules
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+attached_assets
+docs
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store

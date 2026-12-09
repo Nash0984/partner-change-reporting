@@ -10,6 +10,8 @@ export type QueryFn = ((
 };
 
 export interface PartnerApiEnv {
+  NEON_DATABASE_URL?: string;
+  DATABASE_URL?: string;
   OWNER_SETUP_CODE?: string;
   AUDIT_CHECKPOINT_SIGNING_KEY?: string;
   PUBLIC_ORIGIN?: string;
@@ -21,6 +23,7 @@ export interface PartnerApiRuntimeOptions {
 }
 
 export const MAX_REQUEST_BYTES: number;
+export function resolveDatabaseUrl(env?: PartnerApiEnv): string;
 export function checkDatabaseReadiness(
   options?: PartnerApiRuntimeOptions,
 ): Promise<boolean>;

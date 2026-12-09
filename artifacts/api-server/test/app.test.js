@@ -1,8 +1,12 @@
 // End-to-end tests of the Express API server against in-memory Postgres (PGlite).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { createApp } from '../src/app.ts';
+import { resolveDatabaseUrl } from '../src/partner-api.js';
 import { resetDemo, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { signRequest, signRecord } from '../src/partner-reporting/partner-signatures.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
@@ -131,4 +135,53 @@ test('staff owner setup sets its HttpOnly cookie through Express, and checkpoint
   assert.equal((await session.json()).user.username, 'owner');
   const checkpoint = await fetch(`${base}/v1/audit-log/checkpoint`);
   assert.equal(checkpoint.status, 404);
+});
+
+test('resolveDatabaseUrl prefers NEON_DATABASE_URL and falls back to DATABASE_URL', () => {
+  assert.equal(
+    resolveDatabaseUrl({ NEON_DATABASE_URL: 'postgres://neon', DATABASE_URL: 'postgres://fallback' }),
+    'postgres://neon',
+  );
+  assert.equal(
+    resolveDatabaseUrl({ DATABASE_URL: 'postgres://fallback' }),
+    'postgres://fallback',
+  );
+  assert.equal(resolveDatabaseUrl({}), '');
+});
+
+test('production mode serves built static UI with anti-framing and content-type headers, and /openapi.json works without a database', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pcr-static-'));
+  await fs.writeFile(path.join(tmpDir, 'index.html'), '<!doctype html><title>Console</title>');
+  await fs.writeFile(path.join(tmpDir, 'consent.html'), '<!doctype html><title>Consent</title>');
+
+  const prodApp = createApp({ serveStatic: true, staticDir: tmpDir, env: {} });
+  const prodServer = prodApp.listen(0, '127.0.0.1');
+  await new Promise((resolve) => prodServer.once('listening', resolve));
+  const prodBase = `http://127.0.0.1:${prodServer.address().port}`;
+
+  try {
+    const rootRes = await fetch(`${prodBase}/`);
+    assert.equal(rootRes.status, 200);
+    assert.match(await rootRes.text(), /<title>Console<\/title>/);
+    assert.equal(rootRes.headers.get('content-security-policy'), "frame-ancestors 'none'");
+    assert.equal(rootRes.headers.get('x-frame-options'), 'DENY');
+    assert.equal(rootRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(rootRes.headers.get('referrer-policy'), 'no-referrer');
+
+    const consentRes = await fetch(`${prodBase}/consent.html`);
+    assert.equal(consentRes.status, 200);
+    assert.match(await consentRes.text(), /<title>Consent<\/title>/);
+    assert.equal(consentRes.headers.get('x-frame-options'), 'DENY');
+
+    const openapiRes = await fetch(`${prodBase}/openapi.json`);
+    assert.equal(openapiRes.status, 200);
+    assert.equal((await openapiRes.json()).openapi, '3.1.0');
+
+    const healthRes = await fetch(`${prodBase}/api/healthz`);
+    assert.equal(healthRes.status, 503);
+    assert.deepEqual(await healthRes.json(), { status: 'unavailable' });
+  } finally {
+    await new Promise((resolve) => prodServer.close(resolve));
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
 });

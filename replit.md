@@ -7,10 +7,10 @@ A partner change reporting API and staff review console for public-benefit agenc
 - `pnpm --filter @workspace/api-server run dev` — build and run the API server (managed workflow on port 8080)
 - `pnpm --filter @workspace/partner-change-reporting run dev` — run the web frontend (managed workflow on port 22930)
 - `pnpm run typecheck` — full workspace TypeScript check
-- `pnpm --filter @workspace/api-server test` — run backend, policy rule, Express, and static page tests against in-memory PGlite
-- `pnpm --filter @workspace/api-server run build` — bundle the API server to `artifacts/api-server/dist/index.mjs`
-- `PORT=22930 BASE_PATH=/ pnpm --filter @workspace/partner-change-reporting run build` — build the static web bundle to `artifacts/partner-change-reporting/dist/public`
-- Required secrets: `NEON_DATABASE_URL` (Neon Postgres connection string), `OWNER_SETUP_CODE` (one-time bootstrap secret for the first admin account), `AUDIT_CHECKPOINT_SIGNING_KEY` (Ed25519 PKCS#8 PEM private key for daily audit checkpoints)
+- `pnpm test` — run backend, policy rule, Express, and static page tests against in-memory PGlite
+- `pnpm run build` — typecheck and build both the API server (`artifacts/api-server/dist/index.mjs`) and static web bundle (`artifacts/partner-change-reporting/dist/public`) without requiring Replit-only env vars
+- `NODE_ENV=production PORT=8080 pnpm run start` — run the production server on `0.0.0.0:$PORT`, serving API routes and the built static frontend
+- Required secrets: `NEON_DATABASE_URL` (or `DATABASE_URL` fallback — Neon Postgres connection string), `OWNER_SETUP_CODE` (one-time bootstrap secret for the first admin account), `AUDIT_CHECKPOINT_SIGNING_KEY` (optional Ed25519 PKCS#8 PEM private key for daily audit checkpoints)
 
 ## Stack
 

@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express, { type Express, type Request } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
@@ -8,6 +11,25 @@ import {
 } from "./partner-api.js";
 import { createPartnerApiMiddleware } from "./partner-api-middleware";
 import { logger } from "./lib/logger";
+
+export interface AppRuntimeOptions extends PartnerApiRuntimeOptions {
+  /**
+   * Directory containing the built static frontend (`index.html`, `consent.html`).
+   * Pass `false` to disable static serving, or a path string to override the default.
+   */
+  staticDir?: string | false;
+  /**
+   * Serve built static assets and attach anti-framing security headers.
+   * Defaults to `true` when `NODE_ENV === "production"`.
+   */
+  serveStatic?: boolean;
+}
+
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+const defaultStaticDir = path.resolve(
+  moduleDir,
+  "../../partner-change-reporting/dist/public",
+);
 
 export function resolveClientIp(req: Request): string {
   const cfIp = req.headers["cf-connecting-ip"];
@@ -32,9 +54,12 @@ export function resolveClientIp(req: Request): string {
   return req.socket.remoteAddress || "unknown";
 }
 
-export function createApp(options?: PartnerApiRuntimeOptions): Express {
+export function createApp(options?: AppRuntimeOptions): Express {
   const app: Express = express();
   app.disable("x-powered-by");
+
+  const isProduction =
+    options?.serveStatic ?? process.env["NODE_ENV"] === "production";
 
   app.use(
     pinoHttp({
@@ -69,6 +94,10 @@ export function createApp(options?: PartnerApiRuntimeOptions): Express {
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
+    if (isProduction) {
+      res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+      res.setHeader("X-Frame-Options", "DENY");
+    }
     next();
   });
   app.use(
@@ -87,6 +116,19 @@ export function createApp(options?: PartnerApiRuntimeOptions): Express {
   });
 
   app.use(createPartnerApiMiddleware(resolveClientIp, options));
+
+  if (isProduction && options?.staticDir !== false) {
+    const resolvedStaticDir =
+      options?.staticDir || process.env["STATIC_DIR"] || defaultStaticDir;
+    if (fs.existsSync(path.join(resolvedStaticDir, "index.html"))) {
+      app.use(
+        express.static(resolvedStaticDir, {
+          index: "index.html",
+          extensions: ["html"],
+        }),
+      );
+    }
+  }
 
   app.use(
     (
