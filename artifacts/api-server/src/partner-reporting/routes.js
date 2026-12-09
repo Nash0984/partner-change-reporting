@@ -13,6 +13,10 @@ import { audit, checkpointIfDue, checkAuditLog, latestCheckpointNote } from './a
 import { staffAccountRoutes } from './staff-accounts.js';
 import { DEFAULT_THEME_ID, THEME_OPTIONS, isValidThemeId } from '@workspace/design-tokens';
 
+import { publicEligibilityRoutes, staffEligibilityRoutes } from '../eligibility/routes.js';
+
+// Request handling for the partner change reporting API. The database is passed in as q(text, params) => rows.
+
 const json = (status, body) => ({ status, body });
 
 // Rolling 60-second window, one row per bucket per second. The upsert takes a row lock, so
@@ -368,6 +372,8 @@ export async function handle(req, q, env) {
         updatedAt: rows[0]?.updated_at || new Date().toISOString(),
       });
     }
+    const publicEligibility = publicEligibilityRoutes(req);
+    if (publicEligibility) return publicEligibility;
     const person = await personRoutes(q, req, rateCheck);
     if (person) return person;
     if (method === 'POST' && path === '/v1/activity-certifications') return await postActivity(q, req, env);
@@ -380,6 +386,8 @@ export async function handle(req, q, env) {
       const { staff } = account;
       const partnerAdmin = await partnerAdminRoutes(q, req, staff);
       if (partnerAdmin) return partnerAdmin;
+      const eligibilityRoute = await staffEligibilityRoutes(q, req, staff);
+      if (eligibilityRoute) return eligibilityRoute;
       m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/(months|agency-records)$/);
       if (m) {
         const id = segment(m[1]);

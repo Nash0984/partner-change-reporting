@@ -5,6 +5,8 @@ import { STAFF_SCHEMA } from './staff-accounts.js';
 import { PARTNER_KEY_SCHEMA, keyFingerprint } from './partner-signatures.js';
 import { CONSENT_SCHEMA, CONSENT_PURPOSE } from './person-consent.js';
 import { AGENCY_RECORDS_SCHEMA } from './monthly-results.js';
+import { ELIGIBILITY_SCHEMA } from '../eligibility/ex-parte-engine.js';
+import { VITA_SCHEMA } from '../eligibility/vita-workflow.js';
 
 export const SCHEMA = [
   `create table if not exists partners (
@@ -36,6 +38,8 @@ export const SCHEMA = [
   ...PARTNER_KEY_SCHEMA,
   ...CONSENT_SCHEMA,
   ...AGENCY_RECORDS_SCHEMA,
+  ...ELIGIBILITY_SCHEMA,
+  ...VITA_SCHEMA,
 ];
 
 // Create or update every table in one transaction. A transaction-level advisory lock makes two cold
@@ -85,7 +89,7 @@ export async function runAll(q, statements) {
 // the reset itself becomes an entry.
 export async function resetDemo(q) {
   await ensureSchema(q);
-  const st = [['truncate submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_keys, partners restart identity cascade', []]];
+  const st = [['truncate submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_keys, partners, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, vita_certifications, vita_returns restart identity cascade', []]];
   for (const p of DEMO_PARTNERS) {
     st.push(['insert into partners (name, dsa_active) values ($1, $2)', [p.name, p.dsa]]);
     st.push([`insert into partner_keys (partner_id, public_key_pem, fingerprint, added_by)

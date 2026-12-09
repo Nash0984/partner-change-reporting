@@ -84,7 +84,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const query = options.query || (dbUrl ? getNeonQuery(dbUrl) : null);
   const requiresDatabase =
-    req.method !== "OPTIONS" && !(req.method === "GET" && req.path === "/openapi.json");
+    req.method !== "OPTIONS" &&
+    !(req.method === "GET" && (req.path === "/openapi.json" || req.path === "/v1/eligibility/programs"));
   if (!query && requiresDatabase) {
     return res
       .status(503)

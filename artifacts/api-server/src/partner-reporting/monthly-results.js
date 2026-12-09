@@ -11,6 +11,11 @@ import {
   EXEMPTION_BASES, MEDICAID_EXEMPTION_BASES, MONTHLY_HOURS_NEEDED, MEDICAID_MONTHLY_HOURS_NEEDED,
   MEDICAID_MINIMUM_MONTHLY_INCOME, MEDICAID_REQUIREMENT_STARTS, programOf, isStorableText,
 } from './rules.js';
+import {
+  getEligibilityProfile,
+  listAgencyEligibilityFacts,
+  listCaseDeterminations,
+} from '../eligibility/ex-parte-engine.js';
 
 export const AGENCY_RECORD_KINDS = ['hours', 'income', 'exemption'];
 
@@ -156,8 +161,9 @@ function monthsToShow(records) {
 }
 
 export async function getMonths(q, staff, caseId) {
-  const records = visibleRecords(await loadCase(q, caseId), staff.programs);
-  const programs = staff.programs;
+  const monthlyPrograms = staff.programs.filter((p) => p === 'snap' || p === 'medicaid');
+  const records = visibleRecords(await loadCase(q, caseId), monthlyPrograms);
+  const programs = monthlyPrograms;
   const months = monthsToShow(records);
   return json(200, {
     success: true, caseId, programs,
@@ -181,8 +187,9 @@ export async function getPersonMonths(q, caseId) {
 // for records that can be produced for audit.
 export async function getCaseRecord(q, req, staff, caseId, month) {
   if (!MONTH.test(month)) return json(422, { success: false, error: 'The month is written like 2027-03.' });
-  const records = visibleRecords(await loadCase(q, caseId), staff.programs);
-  const results = staff.programs.map((program) => monthResult(program, month, records));
+  const monthlyPrograms = staff.programs.filter((p) => p === 'snap' || p === 'medicaid');
+  const records = visibleRecords(await loadCase(q, caseId), monthlyPrograms);
+  const results = monthlyPrograms.map((program) => monthResult(program, month, records));
   const inMonth = (r) => (r.kind === 'activity' ? monthOf(r.body.activityStartDate) === month : exemptionCovers(r.body, month));
   const partnerRecords = records.partner.filter(inMonth);
   const agencyRecords = records.agency.filter((r) => r.month === month);
@@ -196,10 +203,16 @@ export async function getCaseRecord(q, req, staff, caseId, month) {
      from partner_consents c join partners p on p.id = c.partner_id
      where c.case_id = $1 and c.starts_on <= ($2 || '-01')::date + interval '1 month' - interval '1 day' and c.ends_on >= ($2 || '-01')::date
      order by c.id`, [caseId, month]);
+  const eligibilityProfile = await getEligibilityProfile(q, caseId);
+  const agencyEligibilityFacts = await listAgencyEligibilityFacts(q, caseId, staff.role === 'admin' ? null : staff.programs);
+  const exParteDeterminations = await listCaseDeterminations(q, caseId, staff.role === 'admin' ? null : staff.programs);
   await audit(q, 'staff:' + staff.username, 'CASE_RECORD_EXPORTED', { caseId, month, programs: staff.programs, ip: req.ip });
   return json(200, {
     success: true, recordType: 'case record for one month', caseId, month, generatedAt: new Date().toISOString(), generatedBy: staff.username,
     results,
+    eligibilityProfile,
+    agencyEligibilityFacts,
+    exParteDeterminations,
     agencyRecords: agencyRecords
       .map((r) => ({ id: 'A-' + r.id, program: r.program, kind: r.kind, hours: r.hours === null ? null : Number(r.hours),
         monthlyIncome: r.monthly_income === null ? null : Number(r.monthly_income), exemptionCode: r.exemption_code, source: r.source, addedAt: r.added_at, addedBy: r.added_by })),

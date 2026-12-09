@@ -128,6 +128,8 @@ td.num,th.num{text-align:right}
     <button role="tab" id="t-staff" aria-selected="false" aria-controls="p-staff">Review reports</button>
     <button role="tab" id="t-ledger" aria-selected="false" aria-controls="p-ledger">Case ledger</button>
     <button role="tab" id="t-months" aria-selected="false" aria-controls="p-months">Monthly results</button>
+    <button role="tab" id="t-eligibility" aria-selected="false" aria-controls="p-eligibility">Eligibility &amp; renewals</button>
+    <button role="tab" id="t-vita" aria-selected="false" aria-controls="p-vita">Tax &amp; VITA</button>
     <button role="tab" id="t-consent" aria-selected="false" aria-controls="p-consent">Consent and codes</button>
     <button role="tab" id="t-audit" aria-selected="false" aria-controls="p-audit" data-admin>Audit log</button>
     <button role="tab" id="t-partners" aria-selected="false" aria-controls="p-partners" data-admin>Partners and keys</button>
@@ -231,6 +233,127 @@ td.num,th.num{text-align:right}
           <button class="btn small" type="submit">Add record</button>
           <p id="a-msg" class="note" role="status" style="margin-top:8px"></p>
         </form>
+      </div>
+    </div>
+  </section>
+
+  <section id="p-eligibility" role="tabpanel" tabindex="0" aria-labelledby="t-eligibility" hidden>
+    <div class="stack">
+      <div class="panel">
+        <form id="e-load-form" class="rowline" style="margin-bottom:10px">
+          <label for="e-case">Case</label><input id="e-case" placeholder="Case number from notice" style="width:18ch" required>
+          <button class="btn small" type="submit">Load case eligibility</button>
+        </form>
+        <h2 id="e-title">Case eligibility profile and ex parte renewal</h2>
+        <p class="note" style="margin-bottom:10px">Record agency-held eligibility facts and run deterministic Z3 neurosymbolic ex parte renewals across MAGI Medicaid, Non-MAGI Medicaid, SNAP, and all 41 integrated program codes. Agency-held records are checked before approved partner records (42 CFR 435.916; 435.557(b)).</p>
+        <form id="e-profile-form">
+          <div class="row2">
+            <div class="field"><label for="e-jurisdiction">Jurisdiction code</label><input id="e-jurisdiction" value="US-MD" maxlength="32" required></div>
+            <div class="field"><label for="e-pathway">Medicaid pathway</label><select id="e-pathway"><option value="magi">MAGI (42 CFR 435.603)</option><option value="non_magi">Non-MAGI Aged/Blind/Disabled (42 CFR 435.121)</option></select></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="e-category">Medicaid category</label><select id="e-category"><option value="adult_expansion">Adult expansion</option><option value="pregnant">Pregnant</option><option value="child">Child</option><option value="parent_caretaker">Parent / caretaker</option><option value="aged">Aged (65+)</option><option value="blind">Blind</option><option value="disabled">Disabled</option><option value="ssi_linked">SSI-linked</option><option value="mandatory_other">Other mandatory group</option></select></div>
+            <div class="field"><label for="e-hhsize">Household size</label><input id="e-hhsize" type="number" min="1" max="20" value="1" required></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="e-age">Applicant age</label><input id="e-age" type="number" min="0" max="130" value="32" required></div>
+            <div class="field"><label for="e-earned">Monthly earned income ($)</label><input id="e-earned" type="number" min="0" step="1" value="1200" required></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="e-unearned">Monthly unearned income ($)</label><input id="e-unearned" type="number" min="0" step="1" value="0" required></div>
+            <div class="field"><label for="e-resources">Countable resources ($)</label><input id="e-resources" type="number" min="0" step="1" value="500" required></div>
+          </div>
+          <div class="rowline" style="margin:8px 0">
+            <label><input id="e-medicare" type="checkbox"> Medicare enrolled</label>
+            <label><input id="e-ssi" type="checkbox"> SSI recipient</label>
+            <label><input id="e-mandatory" type="checkbox"> Mandatory group</label>
+            <label><input id="e-disability" type="checkbox"> Disability verified</label>
+            <label><input id="e-child" type="checkbox"> Minor child in household</label>
+          </div>
+          <button class="btn small" type="submit">Save eligibility profile</button>
+          <p id="e-profile-msg" class="note" role="status" style="margin-top:8px"></p>
+        </form>
+      </div>
+
+      <div class="panel">
+        <h2>Agency-held administrative exclusions and facts</h2>
+        <form id="e-fact-form" style="margin-bottom:12px">
+          <div class="row2">
+            <div class="field"><label for="ef-kind">Fact kind</label><select id="ef-kind"><option value="admin_exclusion">Administrative exclusion</option><option value="income_verification">Income verification</option><option value="resource_verification">Resource verification</option><option value="residency_verification">Residency verification</option><option value="household_verification">Household verification</option></select></div>
+            <div class="field"><label for="ef-code">Exclusion or fact code</label><select id="ef-code"></select></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="ef-source">Agency data source</label><input id="ef-source" value="SSA SDX / State Medicaid Eligibility System" maxlength="200" required></div>
+            <div class="field"><label for="ef-status">Verification status</label><select id="ef-status"><option value="verified">Verified</option><option value="unverified">Unverified</option><option value="conflicting">Conflicting</option><option value="stale">Stale</option><option value="missing">Missing</option></select></div>
+          </div>
+          <button class="btn small" type="submit">Record agency fact</button>
+          <p id="ef-msg" class="note" role="status" style="margin-top:8px"></p>
+        </form>
+        <div class="tablewrap"><table>
+          <caption class="vh">Agency eligibility facts</caption>
+          <thead><tr><th>Id</th><th>Kind</th><th>Code</th><th>Status</th><th>Source</th><th>Citation</th></tr></thead>
+          <tbody id="ef-rows"><tr><td colspan="6"><div class="empty">Load a case to view agency facts.</div></td></tr></tbody></table></div>
+      </div>
+
+      <div class="panel">
+        <h2>Run Z3 ex parte renewal or eligibility determination</h2>
+        <form id="e-run-form" class="rowline" style="margin-bottom:10px">
+          <label for="e-program">Program</label><select id="e-program" style="width:auto"></select>
+          <button class="btn small" type="submit">Run Z3 determination</button>
+        </form>
+        <p id="e-run-msg" class="note" role="status"></p>
+        <div class="tablewrap"><table>
+          <caption class="vh">Persisted eligibility determinations</caption>
+          <thead><tr><th>Id</th><th>Program</th><th>Jurisdiction</th><th>Outcome</th><th>Z3 proof</th><th>Controlling authority &amp; rule version</th><th>Summary</th></tr></thead>
+          <tbody id="e-det-rows"><tr><td colspan="7"><div class="empty">No determinations yet for this case.</div></td></tr></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="p-vita" role="tabpanel" tabindex="0" aria-labelledby="t-vita" hidden>
+    <div class="stack">
+      <div class="panel">
+        <h2>VITA tax returns (IRS Pub 1084 / Pub 5101)</h2>
+        <p class="note" style="margin-bottom:10px">Preparers need an active IRS Link &amp; Learn certification. Independent quality review requires a different Advanced-certified reviewer before taxpayer consent and e-file queueing. All returns carry the tax_7yr retention tag and FTI-redacted audit logs.</p>
+        <form id="v-ret-form" style="margin-bottom:12px">
+          <div class="row2">
+            <div class="field"><label for="v-case">Case</label><input id="v-case" placeholder="Case number from notice" required></div>
+            <div class="field"><label for="v-jurisdiction">Jurisdiction code</label><input id="v-jurisdiction" value="US-MD" maxlength="32" required></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="v-year">Tax year</label><input id="v-year" type="number" min="2024" max="2030" value="2026" required></div>
+            <div class="field"><label for="v-status">Filing status</label><select id="v-status"><option value="single">Single</option><option value="married_joint">Married filing jointly</option><option value="married_separate">Married filing separately</option><option value="head_of_household">Head of household</option></select></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="v-wages">W-2 wages ($)</label><input id="v-wages" type="number" min="0" step="1" value="24000" required></div>
+            <div class="field"><label for="v-withholding">Federal withholding ($)</label><input id="v-withholding" type="number" min="0" step="1" value="1800" required></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="v-kids">Qualifying children</label><input id="v-kids" type="number" min="0" max="20" value="1" required></div>
+            <div class="field"><label for="v-edu">Qualified education expenses ($)</label><input id="v-edu" type="number" min="0" step="1" value="0" required></div>
+          </div>
+          <button class="btn small" type="submit">Create tax return</button>
+          <p id="v-msg" class="note" role="status" style="margin-top:8px"></p>
+        </form>
+        <div class="tablewrap"><table>
+          <caption class="vh">VITA tax returns</caption>
+          <thead><tr><th>Id</th><th>Case</th><th>Year</th><th>Status</th><th>Preparer / Reviewer</th><th>Federal refund &amp; Z3 EITC</th><th>Actions</th></tr></thead>
+          <tbody id="v-rows"><tr><td colspan="7"><div class="empty">No tax returns yet.</div></td></tr></tbody></table></div>
+      </div>
+
+      <div class="panel">
+        <h2>IRS Link &amp; Learn certifications</h2>
+        <form id="v-cert-form" class="rowline" style="margin-bottom:10px">
+          <label for="vc-user">Username</label><input id="vc-user" style="width:16ch" required>
+          <label for="vc-tier">Tier</label><select id="vc-tier" style="width:auto"><option value="basic">Basic</option><option value="advanced">Advanced</option><option value="military">Military</option><option value="international">International</option></select>
+          <label for="vc-exp">Expires</label><input id="vc-exp" type="date" value="2027-04-15" required>
+          <button class="btn small" type="submit">Record certification</button>
+        </form>
+        <p id="vc-msg" class="note" role="status"></p>
+        <div class="tablewrap"><table>
+          <caption class="vh">IRS VITA certifications</caption>
+          <thead><tr><th>Id</th><th>Username</th><th>Tier</th><th>Expires</th><th>Verified by</th></tr></thead>
+          <tbody id="vc-rows"><tr><td colspan="5"><div class="empty">No certifications recorded.</div></td></tr></tbody></table></div>
       </div>
     </div>
   </section>
@@ -360,14 +483,17 @@ function staff(method,path,body){
 function clearStaffScreens(){
   SHOWN_CASE=null;
   CONSENT_CASE=null;
-  ['#c-out','#cl-msg','#cl-rows','#ac-msg','#pk-msg','#a-msg','#queue-msg','#m-msg','#queue','#m-rows','#a-rows','#l-rows','#l-chips','#audit','#audit-check','#pk-list','#ac-rows'].forEach(function(id){$(id).replaceChildren();});
-  $('#m-title').textContent='Monthly results';$('#a-case').textContent='';
+  ELIG_CASE=null;
+  ['#c-out','#cl-msg','#cl-rows','#ac-msg','#pk-msg','#a-msg','#queue-msg','#m-msg','#queue','#m-rows','#a-rows','#l-rows','#l-chips','#audit','#audit-check','#pk-list','#ac-rows','#e-profile-msg','#ef-msg','#ef-rows','#e-run-msg','#e-det-rows','#v-msg','#v-rows','#vc-msg','#vc-rows'].forEach(function(id){$(id).replaceChildren();});
+  $('#m-title').textContent='Monthly results';$('#a-case').textContent='';$('#e-title').textContent='Case eligibility profile and ex parte renewal';
 }
 var SHOWN_CASE=null;
-var TABS=['staff','ledger','months','consent','audit','partners','accounts','api'];
-var STAFF_TABS=['staff','ledger','months','consent','audit','partners','accounts'];
+var ELIG_CASE=null;
+var ELIG_CATALOG=null;
+var TABS=['staff','ledger','months','eligibility','vita','consent','audit','partners','accounts','api'];
+var STAFF_TABS=['staff','ledger','months','eligibility','vita','consent','audit','partners','accounts'];
 var ADMIN_TABS=['audit','partners','accounts'];
-var PROGRAM_NAMES={snap:'SNAP',medicaid:'Medicaid'};
+var PROGRAM_NAMES={snap:'SNAP',medicaid:'Medicaid',vita:'VITA'};
 function isAdmin(){return !!(SESSION&&SESSION.role==='admin');}
 // Admin screens are listed only for admins; the server refuses their routes to anyone else.
 function visibleTabs(){return TABS.filter(function(t){return ADMIN_TABS.indexOf(t)<0||isAdmin();});}
@@ -391,7 +517,7 @@ function show(name,focusTab){
   showSignIn();
   if(!SESSION||SESSION.mustChangePassword)return;
   if(name==='staff')loadQueue(); if(name==='ledger')loadLedger(); if(name==='audit')loadAudit();
-  if(name==='months'){fillAgencyPrograms();loadMonths();} if(name==='partners')loadPartners(); if(name==='accounts')loadAccounts();
+  if(name==='months'){fillAgencyPrograms();loadMonths();} if(name==='eligibility'){loadEligibility();} if(name==='vita'){loadVita();} if(name==='partners')loadPartners(); if(name==='accounts')loadAccounts();
 }
 function pick(t,focusTab){show(t,focusTab);try{history.replaceState(null,'','#'+t);}catch(e){}}
 TABS.forEach(function(t){
@@ -687,6 +813,138 @@ function loadApiSpec(){
     $('#paths').innerHTML='<tr><td colspan="4"><div class="empty">API documentation could not be loaded.</div></td></tr>';
   });
 }
+
+function fillEligibilityCatalog(){
+  if(!ELIG_CATALOG)return;
+  var progs=ELIG_CATALOG.programs||[];
+  progs.forEach(function(p){PROGRAM_NAMES[p.key]=p.label;});
+  $('#e-program').replaceChildren.apply($('#e-program'),progs.map(function(p){
+    var o=document.createElement('option');o.value=p.code;o.textContent=p.code+' — '+p.fullName;return o;
+  }));
+  var ex=ELIG_CATALOG.agencyAdminExclusions||[];
+  $('#ef-code').replaceChildren.apply($('#ef-code'),ex.map(function(x){
+    var o=document.createElement('option');o.value=x.code;o.textContent=x.label+' ('+x.citation+')';return o;
+  }));
+}
+function loadEligibility(){
+  var c=caseOf('#e-case');if(!c)return;
+  ELIG_CASE=c;$('#e-title').textContent='Case eligibility profile and ex parte renewal for '+c;
+  staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/eligibility-profile').then(function(r){
+    var p=r.body&&r.body.profile;
+    if(!p)return;
+    $('#e-jurisdiction').value=p.jurisdictionCode||'US-MD';
+    $('#e-pathway').value=p.pathway||'magi';
+    $('#e-category').value=p.medicaidCategory||'adult_expansion';
+    $('#e-hhsize').value=p.householdSize;
+    $('#e-age').value=p.applicantAge;
+    $('#e-earned').value=p.monthlyEarnedIncome;
+    $('#e-unearned').value=p.monthlyUnearnedIncome;
+    $('#e-resources').value=p.countableResources;
+    $('#e-medicare').checked=!!p.medicareEnrolled;
+    $('#e-ssi').checked=!!p.ssiRecipient;
+    $('#e-mandatory').checked=!!p.mandatoryGroup;
+    $('#e-disability').checked=!!p.hasDisability;
+    $('#e-child').checked=!!p.hasMinorChild;
+  });
+  staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/agency-facts').then(function(r){
+    var rows=(r.body&&r.body.facts)||[];
+    $('#ef-rows').innerHTML=rows.length?rows.map(function(f){
+      return '<tr><td class="mono">'+esc(f.id)+'</td><td>'+esc(f.factKind)+'</td><td class="mono">'+esc(f.factCode)+'</td><td><span class="badge '+(f.verificationStatus==='verified'?'pass':'flag')+'">'+esc(f.verificationStatus)+'</span></td><td>'+esc(f.sourceName)+'</td><td class="note">'+esc(f.citation)+'</td></tr>';
+    }).join(''):'<tr><td colspan="6"><div class="empty">No agency facts recorded for '+esc(c)+'.</div></td></tr>';
+  });
+  staff('GET','/v1/staff/cases/'+encodeURIComponent(c)+'/determinations').then(function(r){
+    var rows=(r.body&&r.body.determinations)||[];
+    $('#e-det-rows').innerHTML=rows.length?rows.map(function(d){
+      var cls=(d.outcome==='ex_parte_renewed'||d.outcome==='eligible'||d.outcome==='excluded')?'pass':(d.outcome==='ineligible'?'fail':'flag');
+      var proof=d.z3Proof?(d.z3Proof.proofVerified?'Z3 proved':'Z3 unverified'):'Manual / rule guard';
+      return '<tr><td class="mono">'+esc(d.id)+'</td><td class="mono">'+esc(d.programCode)+'</td><td class="mono">'+esc(d.jurisdictionCode)+'</td><td><span class="badge '+cls+'">'+esc(d.outcome)+'</span></td><td>'+esc(proof)+'</td><td class="note">'+esc(d.controllingAuthority)+' ('+esc(d.rulePackageVersion)+')</td><td>'+esc(d.summary)+'</td></tr>';
+    }).join(''):'<tr><td colspan="7"><div class="empty">No determinations yet for '+esc(c)+'.</div></td></tr>';
+  });
+}
+$('#e-load-form').addEventListener('submit',function(ev){ev.preventDefault();loadEligibility();});
+$('#e-profile-form').addEventListener('submit',function(ev){
+  ev.preventDefault();var c=ELIG_CASE||caseOf('#e-case');if(!c)return;
+  staff('PUT','/v1/staff/cases/'+encodeURIComponent(c)+'/eligibility-profile',{
+    jurisdictionCode:$('#e-jurisdiction').value,pathway:$('#e-pathway').value,medicaidCategory:$('#e-category').value,
+    householdSize:Number($('#e-hhsize').value),applicantAge:Number($('#e-age').value),
+    monthlyEarnedIncome:Number($('#e-earned').value),monthlyUnearnedIncome:Number($('#e-unearned').value),
+    countableResources:Number($('#e-resources').value),medicareEnrolled:$('#e-medicare').checked,
+    ssiRecipient:$('#e-ssi').checked,mandatoryGroup:$('#e-mandatory').checked,
+    hasDisability:$('#e-disability').checked,hasMinorChild:$('#e-child').checked
+  }).then(function(r){
+    $('#e-profile-msg').textContent=r.status===200?'Eligibility profile saved.':((r.body&&r.body.error)||'Profile could not be saved.');
+    if(r.status===200)loadEligibility();
+  });
+});
+$('#e-fact-form').addEventListener('submit',function(ev){
+  ev.preventDefault();var c=ELIG_CASE||caseOf('#e-case');if(!c)return;
+  staff('POST','/v1/staff/cases/'+encodeURIComponent(c)+'/agency-facts',{
+    factKind:$('#ef-kind').value,factCode:$('#ef-code').value,sourceName:$('#ef-source').value,verificationStatus:$('#ef-status').value
+  }).then(function(r){
+    $('#ef-msg').textContent=r.status===201?('Recorded '+r.body.fact.id+'.'):((r.body&&r.body.error)||'Fact was not recorded.');
+    if(r.status===201)loadEligibility();
+  });
+});
+$('#e-run-form').addEventListener('submit',function(ev){
+  ev.preventDefault();var c=ELIG_CASE||caseOf('#e-case');if(!c)return;
+  $('#e-run-msg').textContent='Running Z3 solver...';
+  staff('POST','/v1/staff/cases/'+encodeURIComponent(c)+'/ex-parte-renewal',{programCode:$('#e-program').value}).then(function(r){
+    $('#e-run-msg').textContent=r.status===200?(r.body.determination.id+': '+r.body.determination.outcome+' — '+r.body.determination.summary):((r.body&&r.body.error)||'Determination failed.');
+    if(r.status===200)loadEligibility();
+  });
+});
+
+function loadVita(){
+  staff('GET','/v1/staff/vita/returns').then(function(r){
+    if(r.status!==200){$('#v-msg').textContent=(r.body&&r.body.error)||'VITA returns could not be loaded.';return;}
+    var rows=(r.body&&r.body.returns)||[];
+    $('#v-rows').innerHTML=rows.length?rows.map(function(x){
+      var calc=x.calculation?('Refund $'+x.calculation.federalRefund+', EITC $'+x.calculation.credits.eitc+(x.z3CreditVerification&&x.z3CreditVerification.proofVerified?' (Z3 proved)':'')):'Not calculated';
+      var acts='<div class="rowline">'
+        +(x.status==='draft'||x.status==='calculated'?'<button class="btn ghost small" type="button" data-vact="calculate" data-vid="'+esc(x.id)+'">Calculate</button>':'')
+        +(x.status==='calculated'?'<button class="btn ghost small" type="button" data-vact="quality-review" data-vid="'+esc(x.id)+'">Quality review</button>':'')
+        +(x.status==='quality_reviewed'?'<button class="btn small" type="button" data-vact="queue-efile" data-vid="'+esc(x.id)+'">Queue e-file</button>':'')
+        +'</div>';
+      return '<tr><td class="mono">'+esc(x.id)+'</td><td class="mono">'+esc(x.caseId)+'</td><td>'+esc(x.taxYear)+'</td><td><span class="badge '+(x.status==='queued_efile'||x.status==='quality_reviewed'?'pass':'flag')+'">'+esc(x.status)+'</span></td><td>'+esc(x.preparedBy)+(x.reviewedBy?' / '+esc(x.reviewedBy):'')+'</td><td>'+esc(calc)+'</td><td>'+acts+'</td></tr>';
+    }).join(''):'<tr><td colspan="7"><div class="empty">No VITA tax returns yet.</div></td></tr>';
+  });
+  staff('GET','/v1/staff/vita/certifications').then(function(r){
+    var rows=(r.body&&r.body.certifications)||[];
+    $('#vc-rows').innerHTML=rows.length?rows.map(function(c){
+      return '<tr><td class="mono">'+esc(c.id)+'</td><td class="mono">'+esc(c.username)+'</td><td>'+esc(c.certificationTier)+'</td><td>'+esc(c.expiresOn)+'</td><td>'+esc(c.verifiedBy)+'</td></tr>';
+    }).join(''):'<tr><td colspan="5"><div class="empty">No IRS certifications recorded.</div></td></tr>';
+  });
+}
+$('#v-ret-form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  staff('POST','/v1/staff/vita/returns',{
+    caseId:$('#v-case').value,jurisdictionCode:$('#v-jurisdiction').value,taxYear:Number($('#v-year').value),filingStatus:$('#v-status').value,
+    returnData:{wages:Number($('#v-wages').value),federalWithholding:Number($('#v-withholding').value),qualifyingChildren:Number($('#v-kids').value),qualifiedEducationExpenses:Number($('#v-edu').value)}
+  }).then(function(r){
+    $('#v-msg').textContent=r.status===201?('Created '+r.body.taxReturn.id+'.'):((r.body&&r.body.error)||'Could not create return.');
+    if(r.status===201)loadVita();
+  });
+});
+$('#v-rows').addEventListener('click',function(ev){
+  var b=ev.target.closest('button[data-vact]');if(!b)return;b.disabled=true;
+  var act=b.getAttribute('data-vact'),id=b.getAttribute('data-vid');
+  var body=act==='queue-efile'?{consentAccepted:true,signerName:'Taxpayer e-signature recorded by staff'}:{};
+  staff('POST','/v1/staff/vita/returns/'+encodeURIComponent(id)+'/'+act,body).then(function(r){
+    $('#v-msg').textContent=r.status===200?(id+' updated to '+r.body.taxReturn.status+'.'):((r.body&&r.body.error)||'Action refused.');
+    loadVita();
+  });
+});
+$('#v-cert-form').addEventListener('submit',function(ev){
+  ev.preventDefault();
+  staff('POST','/v1/staff/vita/certifications',{username:$('#vc-user').value,certificationTier:$('#vc-tier').value,expiresOn:$('#vc-exp').value}).then(function(r){
+    $('#vc-msg').textContent=r.status===201?('Recorded '+r.body.certification.id+'.'):((r.body&&r.body.error)||'Certification not recorded.');
+    if(r.status===201)loadVita();
+  });
+});
+
+api('GET','/v1/eligibility/programs').then(function(r){
+  if(r.status===200&&r.body&&Array.isArray(r.body.programs)){ELIG_CATALOG=r.body;fillEligibilityCatalog();}
+});
 
 fetch('/v1/health').then(function(r){return r.json();}).then(function(h){
   $('#live').textContent=h.success?'Live API, database connected':'Server error';$('#live').className='badge '+(h.success?'pass':'fail');

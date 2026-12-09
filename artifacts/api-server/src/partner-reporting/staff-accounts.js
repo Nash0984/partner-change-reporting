@@ -17,9 +17,18 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { audit } from './audit-log.js';
 import { isStorableText } from './rules.js';
+import { ALL_PROGRAM_KEYS } from '../eligibility/program-catalog.js';
 
-export const ROLES = ['caseworker', 'admin'];
-export const PROGRAMS_STAFF_CAN_REVIEW = ['snap', 'medicaid'];
+export const ROLES = [
+  'caseworker',
+  'eligibility_supervisor',
+  'vita_preparer',
+  'vita_quality_reviewer',
+  'vita_site_coordinator',
+  'admin',
+];
+export const PROGRAMS_STAFF_CAN_REVIEW = ALL_PROGRAM_KEYS;
+const DEFAULT_OWNER_PROGRAMS = ['snap', 'medicaid'];
 export const MINIMUM_PASSWORD_LENGTH = 15;
 export const MAXIMUM_PASSWORD_LENGTH = 200;
 export const MAXIMUM_FAILED_SIGN_INS = 100;
@@ -31,10 +40,11 @@ export const SESSION_COOKIE = 'staff_session';
 export const STAFF_SCHEMA = [
   `create table if not exists staff_users (
      id serial primary key, username text not null unique, display_name text not null,
-     role text not null check (role in ('caseworker','admin')), password_hash text not null,
+     role text not null, password_hash text not null,
      is_owner boolean not null default false, must_change_password boolean not null default true,
      password_set_at timestamptz not null default now(), failed_sign_ins int not null default 0,
      locked_at timestamptz, disabled_at timestamptz, created_at timestamptz not null default now())`,
+  `alter table staff_users drop constraint if exists staff_users_role_check`,
   `create unique index if not exists staff_users_one_owner on staff_users (is_owner) where is_owner`,
   `create table if not exists staff_sessions (
      token_hash text primary key, user_id int not null references staff_users(id) on delete cascade,
@@ -42,7 +52,8 @@ export const STAFF_SCHEMA = [
   `create index if not exists staff_sessions_user on staff_sessions (user_id)`,
   `create table if not exists staff_program_assignments (
      user_id int not null references staff_users(id) on delete cascade,
-     program text not null check (program in ('snap','medicaid')), primary key (user_id, program))`,
+     program text not null, primary key (user_id, program))`,
+  `alter table staff_program_assignments drop constraint if exists staff_program_assignments_program_check`,
 ];
 
 const SCRYPT = { N: 2 ** 17, r: 8, p: 1, keyLength: 32, maxmem: 256 * 1024 * 1024 };
@@ -296,10 +307,10 @@ async function ownerSetup(q, req, env) {
     if (err && err.code === '23505') return json(409, { success: false, error: 'An owner is already set up, or that username is taken.' });
     throw err;
   }
-  for (const program of PROGRAMS_STAFF_CAN_REVIEW) await q('insert into staff_program_assignments (user_id, program) values ($1, $2)', [row.id, program]);
+  for (const program of DEFAULT_OWNER_PROGRAMS) await q('insert into staff_program_assignments (user_id, program) values ($1, $2)', [row.id, program]);
   await audit(q, 'staff:' + row.username, 'OWNER_SET_UP', { ip: req.ip, breachedPasswordCheck: breachCheck });
   const token = await startSession(q, row, req);
-  const payload = { success: true, user: publicUser(row, [...PROGRAMS_STAFF_CAN_REVIEW].sort()) };
+  const payload = { success: true, user: publicUser(row, [...DEFAULT_OWNER_PROGRAMS].sort()) };
   if (wantsBearerToken(req.headers)) payload.sessionToken = token;
   return json(201, payload, { 'Set-Cookie': sessionCookie(token, ABSOLUTE_HOURS * 3600) });
 }

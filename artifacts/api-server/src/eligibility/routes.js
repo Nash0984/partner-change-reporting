@@ -1,0 +1,202 @@
+// API routes for the 41-program neurosymbolic eligibility engine, agency-held administrative facts,
+// ex parte renewals, and integrated VITA tax workflows.
+import { audit } from '../partner-reporting/audit-log.js';
+import { isStorableText } from '../partner-reporting/rules.js';
+import {
+  AGENCY_ADMIN_EXCLUSIONS,
+  JURISDICTION_PACKAGES,
+  PROGRAM_CATALOG,
+  RULE_PACKAGE_VERSION,
+  findProgram,
+} from './program-catalog.js';
+import {
+  addAgencyEligibilityFact,
+  getEligibilityProfile,
+  listAgencyEligibilityFacts,
+  listCaseDeterminations,
+  runExParteDetermination,
+  upsertEligibilityProfile,
+  validateAgencyFactInput,
+  validateProfileInput,
+} from './ex-parte-engine.js';
+import {
+  VITA_CERT_TIERS,
+  calculateVitaReturn,
+  createVitaReturn,
+  listVitaCertifications,
+  listVitaReturns,
+  qualityReviewVitaReturn,
+  queueVitaReturnForEfile,
+  recordVitaCertification,
+} from './vita-workflow.js';
+
+const json = (status, body) => ({ status, body });
+
+function decodeSegment(raw) {
+  try {
+    const v = decodeURIComponent(raw);
+    return isStorableText(v) && v.length > 0 && v.length <= 100 ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function publicEligibilityRoutes(req) {
+  if (req.method === 'GET' && req.path === '/v1/eligibility/programs') {
+    return json(200, {
+      success: true,
+      rulePackageVersion: RULE_PACKAGE_VERSION,
+      programCount: PROGRAM_CATALOG.length,
+      programs: PROGRAM_CATALOG.map((p) => ({
+        code: p.code,
+        key: p.key,
+        label: p.label,
+        fullName: p.fullName,
+        agency: p.agency,
+        category: p.category,
+        ruleEngine: p.ruleEngine,
+        jurisdictionScope: p.jurisdictionScope || 'US',
+        authority: p.authority,
+      })),
+      jurisdictions: Object.values(JURISDICTION_PACKAGES).map((j) => ({
+        code: j.code,
+        name: j.name,
+        unitType: j.unitType,
+        parentCode: j.parentCode,
+      })),
+      agencyAdminExclusions: AGENCY_ADMIN_EXCLUSIONS,
+      vitaCertificationTiers: VITA_CERT_TIERS,
+    });
+  }
+  return null;
+}
+
+function hasProgramAccess(staff, programKey) {
+  if (staff.role === 'admin') return true;
+  return Array.isArray(staff.programs) && staff.programs.includes(programKey);
+}
+
+export async function staffEligibilityRoutes(q, req, staff) {
+  const { method, path } = req;
+
+  // Case eligibility profile
+  let m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/eligibility-profile$/);
+  if (m) {
+    const caseId = decodeSegment(m[1]);
+    if (!caseId) return json(400, { success: false, error: 'Invalid case id.' });
+    if (method === 'GET') {
+      const profile = await getEligibilityProfile(q, caseId);
+      return json(200, { success: true, caseId, profile });
+    }
+    if (method === 'PUT' || method === 'POST') {
+      const problems = validateProfileInput(req.body);
+      if (problems.length) return json(422, { success: false, error: problems[0], details: problems });
+      const profile = await upsertEligibilityProfile(q, caseId, req.body, 'staff:' + staff.username);
+      return json(200, { success: true, profile });
+    }
+  }
+
+  // Agency-held eligibility facts and administrative exclusions
+  m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/agency-facts$/);
+  if (m) {
+    const caseId = decodeSegment(m[1]);
+    if (!caseId) return json(400, { success: false, error: 'Invalid case id.' });
+    if (method === 'GET') {
+      const facts = await listAgencyEligibilityFacts(q, caseId, staff.role === 'admin' ? null : staff.programs);
+      return json(200, { success: true, caseId, facts });
+    }
+    if (method === 'POST') {
+      const problems = validateAgencyFactInput(req.body);
+      if (problems.length) return json(422, { success: false, error: problems[0], details: problems });
+      const prog = req.body.programCode ? findProgram(req.body.programCode) : null;
+      if (prog && !hasProgramAccess(staff, prog.key)) {
+        await audit(q, 'staff:' + staff.username, 'ACCESS_REFUSED', { caseId, program: prog.key, reason: 'no program access' });
+        return json(403, { success: false, error: `You do not have access to ${prog.code}. Ask an admin.` });
+      }
+      const fact = await addAgencyEligibilityFact(q, caseId, req.body, 'staff:' + staff.username);
+      return json(201, { success: true, fact });
+    }
+  }
+
+  // Run Z3 ex parte renewal / eligibility determination
+  m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/ex-parte-renewal$/);
+  if (m && method === 'POST') {
+    const caseId = decodeSegment(m[1]);
+    if (!caseId) return json(400, { success: false, error: 'Invalid case id.' });
+    const b = req.body || {};
+    const prog = findProgram(b.programCode || 'MEDICAID');
+    if (!prog) {
+      return json(422, { success: false, error: `Unknown programCode "${b.programCode}". See /v1/eligibility/programs.` });
+    }
+    if (!hasProgramAccess(staff, prog.key)) {
+      await audit(q, 'staff:' + staff.username, 'ACCESS_REFUSED', { caseId, program: prog.key, reason: 'no program access' });
+      return json(403, { success: false, error: `You do not have access to ${prog.code}. Ask an admin.` });
+    }
+    const res = await runExParteDetermination(q, {
+      caseId,
+      programCode: prog.code,
+      pathwayOverride: b.pathway,
+      jurisdictionOverride: b.jurisdictionCode,
+      effectiveOn: b.effectiveOn,
+      actor: 'staff:' + staff.username,
+    });
+    if (res.errorStatus) return json(res.errorStatus, { success: false, error: res.error });
+    return json(200, { success: true, determination: res.determination, adminExclusions: res.adminExclusions || [] });
+  }
+
+  // List case determinations (program-isolated)
+  m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/determinations$/);
+  if (m && method === 'GET') {
+    const caseId = decodeSegment(m[1]);
+    if (!caseId) return json(400, { success: false, error: 'Invalid case id.' });
+    const determinations = await listCaseDeterminations(q, caseId, staff.role === 'admin' ? null : staff.programs);
+    return json(200, { success: true, caseId, determinations });
+  }
+
+  // VITA tax workflows (requires vita program access or admin/vita staff role)
+  if (path.startsWith('/v1/staff/vita/')) {
+    const vitaAllowed =
+      staff.role === 'admin'
+      || ['vita_preparer', 'vita_quality_reviewer', 'vita_site_coordinator'].includes(staff.role)
+      || hasProgramAccess(staff, 'vita');
+    if (!vitaAllowed) {
+      await audit(q, 'staff:' + staff.username, 'ACCESS_REFUSED', { path, reason: 'no vita access' });
+      return json(403, { success: false, error: 'You do not have access to VITA tax workflows. Ask an admin.' });
+    }
+
+    if (path === '/v1/staff/vita/certifications') {
+      if (method === 'GET') return json(200, { success: true, certifications: await listVitaCertifications(q) });
+      if (method === 'POST') {
+        if (!['admin', 'vita_site_coordinator'].includes(staff.role)) {
+          return json(403, { success: false, error: 'Only an admin or VITA site coordinator can record IRS certifications.' });
+        }
+        const out = await recordVitaCertification(q, req.body, 'staff:' + staff.username);
+        if (out.errorStatus) return json(out.errorStatus, { success: false, error: out.error });
+        return json(201, { success: true, certification: out.certification });
+      }
+    }
+
+    if (path === '/v1/staff/vita/returns') {
+      if (method === 'GET') return json(200, { success: true, returns: await listVitaReturns(q) });
+      if (method === 'POST') {
+        const out = await createVitaReturn(q, req.body, staff);
+        if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error });
+        return json(201, { success: true, taxReturn: out.taxReturn });
+      }
+    }
+
+    m = path.match(/^\/v1\/staff\/vita\/returns\/([^/]+)\/(calculate|quality-review|queue-efile)$/);
+    if (m && method === 'POST') {
+      const idRaw = decodeSegment(m[1]);
+      if (!idRaw) return json(400, { success: false, error: 'Invalid return id.' });
+      let out;
+      if (m[2] === 'calculate') out = await calculateVitaReturn(q, idRaw, staff);
+      else if (m[2] === 'quality-review') out = await qualityReviewVitaReturn(q, idRaw, req.body, staff);
+      else out = await queueVitaReturnForEfile(q, idRaw, req.body, staff);
+      if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error });
+      return json(200, { success: true, taxReturn: out.taxReturn });
+    }
+  }
+
+  return null;
+}

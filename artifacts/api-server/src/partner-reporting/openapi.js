@@ -195,6 +195,102 @@ export function openApiSpec(origin) {
           },
         },
       },
+      '/v1/eligibility/programs': {
+        get: {
+          summary: 'Public catalog of all 41 integrated eligibility and tax program codes, jurisdiction packages, agency administrative exclusions, and VITA certification tiers',
+          responses: { 200: { description: 'Program catalog and rule-package metadata' } },
+        },
+      },
+      '/v1/staff/cases/{caseId}/eligibility-profile': {
+        get: {
+          summary: 'Read a case eligibility profile (jurisdiction code, MAGI/Non-MAGI pathway, household income, resources, and agency flags)',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Case eligibility profile' } },
+        },
+        put: {
+          summary: 'Create or update a case eligibility profile',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { jurisdictionCode: { type: 'string' }, pathway: { type: 'string', enum: ['magi', 'non_magi'] }, medicaidCategory: { type: 'string' }, householdSize: { type: 'integer' }, applicantAge: { type: 'integer' }, monthlyEarnedIncome: { type: 'number' }, monthlyUnearnedIncome: { type: 'number' }, countableResources: { type: 'number' }, medicareEnrolled: { type: 'boolean' }, ssiRecipient: { type: 'boolean' }, mandatoryGroup: { type: 'boolean' } } } } } },
+          responses: { 200: { description: 'Profile saved' }, 422: err('Invalid profile fields') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/agency-facts': {
+        get: {
+          summary: 'List agency-held administrative exclusions and verification facts for a case',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Agency-held facts' } },
+        },
+        post: {
+          summary: 'Record an agency-held administrative exclusion or verified fact (checked before partner records)',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['factKind', 'factCode', 'sourceName'], properties: { programCode: { type: 'string' }, factKind: { type: 'string', enum: ['admin_exclusion', 'income_verification', 'resource_verification', 'residency_verification', 'household_verification'] }, factCode: { type: 'string' }, sourceName: { type: 'string' }, verificationStatus: { type: 'string', enum: ['verified', 'unverified', 'conflicting', 'stale', 'missing'] }, reliable: { type: 'boolean' }, observedOn: { type: 'string', format: 'date' } } } } } },
+          responses: { 201: { description: 'Agency fact recorded' }, 403: err('No access to that program'), 422: err('Invalid fact fields') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/ex-parte-renewal': {
+        post: {
+          summary: 'Run a deterministic Z3 neurosymbolic ex parte renewal or eligibility determination across MAGI Medicaid, Non-MAGI Medicaid, SNAP, or any of the 41 program codes',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { programCode: { type: 'string', example: 'MEDICAID' }, pathway: { type: 'string', enum: ['magi', 'non_magi'] }, jurisdictionCode: { type: 'string', example: 'US-MD' }, effectiveOn: { type: 'string', format: 'date' } } } } } },
+          responses: { 200: { description: 'Determination persisted with controlling authority, rule package version, ordered sources checked, and Z3 proof metadata' }, 403: err('No access to that program'), 422: err('Unknown programCode') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/determinations': {
+        get: {
+          summary: 'List persisted ex parte eligibility determinations for a case, filtered by the staff member\'s assigned programs',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Determinations' } },
+        },
+      },
+      '/v1/staff/vita/certifications': {
+        get: { summary: 'List IRS Link & Learn preparer and quality-reviewer certifications', security: [{ staffSession: [] }], responses: { 200: { description: 'Certifications' } } },
+        post: {
+          summary: 'Admin or VITA site coordinator: record an IRS Link & Learn certification (IRS Pub 1084)',
+          security: [{ staffSession: [] }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['username', 'certificationTier', 'expiresOn'], properties: { username: { type: 'string' }, certificationTier: { type: 'string' }, jurisdictionCode: { type: 'string' }, expiresOn: { type: 'string', format: 'date' } } } } } },
+          responses: { 201: { description: 'Certification recorded' }, 403: err('Admin or site coordinator required') },
+        },
+      },
+      '/v1/staff/vita/returns': {
+        get: { summary: 'List VITA tax returns (tagged tax_7yr per IRS Pub 4600)', security: [{ staffSession: [] }], responses: { 200: { description: 'Tax returns' } } },
+        post: {
+          summary: 'Create a VITA tax return (requires active basic+ IRS Link & Learn certification)',
+          security: [{ staffSession: [] }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['caseId', 'filingStatus'], properties: { caseId: { type: 'string' }, jurisdictionCode: { type: 'string' }, taxYear: { type: 'integer' }, filingStatus: { type: 'string' }, returnData: { type: 'object' } } } } } },
+          responses: { 201: { description: 'Return created' }, 403: err('IRS certification required') },
+        },
+      },
+      '/v1/staff/vita/returns/{id}/calculate': {
+        post: {
+          summary: 'Calculate federal and state tax totals and verify EITC bounds via the live Z3 solver',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
+          responses: { 200: { description: 'Calculated return with Z3 verification metadata' } },
+        },
+      },
+      '/v1/staff/vita/returns/{id}/quality-review': {
+        post: {
+          summary: 'Independent quality review (requires advanced+ IRS certification and separation of duties from preparer per IRS Pub 5101)',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
+          responses: { 200: { description: 'Quality review approved' }, 403: err('Advanced IRS certification required'), 422: err('Separation of duties violation') },
+        },
+      },
+      '/v1/staff/vita/returns/{id}/queue-efile': {
+        post: {
+          summary: 'Record taxpayer IRS consent and e-signature hash and queue a quality-reviewed return for e-file',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['consentAccepted', 'signerName'], properties: { consentAccepted: { type: 'boolean' }, signerName: { type: 'string' } } } } } },
+          responses: { 200: { description: 'Queued for e-file' }, 409: err('Quality review required first') },
+        },
+      },
       '/v1/health': { get: { summary: 'Database connection check', responses: { 200: { description: 'Connected' } } } },
     },
     components: {

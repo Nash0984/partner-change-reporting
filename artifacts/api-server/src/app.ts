@@ -82,7 +82,7 @@ export function createApp(options?: AppRuntimeOptions): Express {
   app.use(
     cors({
       origin: "*",
-      methods: ["GET", "POST", "OPTIONS"],
+      methods: ["GET", "POST", "PUT", "OPTIONS"],
       allowedHeaders: [
         "Content-Type",
         "Content-Digest",
