@@ -10,6 +10,39 @@ export function ApiPage() {
   const paths = data?.paths && typeof data.paths === "object" ? data.paths as Record<string, Record<string, ApiOperation>> : {};
   const rows = Object.entries(paths).flatMap(([path, methods]) => Object.entries(methods || {}).filter(([method]) => METHODS.includes(method.toLowerCase())).map(([method, operation]) => ({ path, method: method.toUpperCase(), operation })));
   return <><PageIntro eyebrow="For integrators" title="API directory">Browse the current OpenAPI document served by the agency. Partner reports are sent from partner systems using their own signing keys.</PageIntro>
+    <Panel title="If the API refuses a report">
+      <p>The submission endpoints document refusals with HTTP 401, 403, 422 or 429. Read the response's <code>error</code>, any <code>code</code> or <code>details</code>, and the <code>checks</code> that explain which check failed. A 201 response means the report was received with status <code>pending_review</code>; staff still need to review it.</p>
+
+      <h3>401 — Check the request signature</h3>
+      <p>The request signature is missing, invalid, expired or already used. Sign the exact request again with the active Ed25519 key registered with the agency. Include the method and full URL in the signature; for a request with a body, include the SHA-256 digest of the exact body bytes. Use a fresh nonce (16–128 characters) and set <code>expires</code> no more than 300 seconds after <code>created</code>.</p>
+      <ul>
+        <li><code>SIGNATURE_REQUIRED</code>: send the required <code>Signature</code> and <code>Signature-Input</code> headers.</li>
+        <li><code>SIGNATURE_COVERAGE</code> or <code>SIGNATURE_ALGORITHM</code>: cover the required request parts and use Ed25519.</li>
+        <li><code>SIGNATURE_TIME</code>: check the creation and expiry times, then sign with a fresh nonce.</li>
+        <li><code>DIGEST_MISMATCH</code>: calculate the digest from the exact bytes you send, then sign again.</li>
+        <li><code>KEY_NOT_ACTIVE</code>: ask the agency to register an active key. A revoked key cannot be reused.</li>
+        <li><code>SIGNATURE_MISMATCH</code>: check that the URL, body and signing key match the request.</li>
+        <li><code>REPLAYED</code>: do not resend the same signed request. Check your reports through the compliance endpoint if the person's consent is still active; otherwise ask the agency whether it was received. If another request is needed, sign it with a fresh nonce.</li>
+      </ul>
+
+      <h3>403 — Check the agreement or the person's consent</h3>
+      <ul>
+        <li><code>DSA_REQUIRED</code>: ask the agency to put an active data sharing agreement in place for your organization.</li>
+        <li><code>CONSENT_REQUIRED</code>: the person has not given your organization consent, or that consent has ended. Ask the agency how the person can give or renew consent; send the report only after consent is active.</li>
+      </ul>
+
+      <h3>422 — Correct the report or its record signature</h3>
+      <ul>
+        <li><code>RECORD_REQUIRED</code> or <code>RECORD_SIGNATURE_MISMATCH</code>: send a <code>record</code> and its Ed25519 <code>signature</code>, signed with the same key as the request. The record signature covers the RFC 8785 form of the record.</li>
+        <li>For field errors, correct each item in <code>details</code>. Check required fields, allowed fields, program, dates, hours, certifying official, and—for Medicaid community service—the confirming contact. Activity dates must be real dates in the same month, and hours must be above 0 and no more than 744.</li>
+        <li>For an activity-code error, use a code accepted for the selected program. The allowed code list is returned when available; the OpenAPI description distinguishes SNAP and Medicaid codes.</li>
+        <li><code>EXEMPTION_NOT_AVAILABLE</code> or an exemption-basis error: use a basis accepted for the selected program. The response may include the available bases; check the OpenAPI contract for each program's supported values.</li>
+        <li><code>STATEMENT_REQUIRED</code>: provide the required provider statement and set <code>providerStatementAttached</code> to <code>true</code>. This field confirms a statement exists; it does not upload the document.</li>
+      </ul>
+
+      <h3>429 — Wait, then sign a new request</h3>
+      <p>The partner exceeded 100 requests in the last 60 seconds. Wait one minute before trying again. Sign the retry with a fresh nonce; the refused request's nonce has already been used.</p>
+    </Panel>
     <Panel title={safeText((data?.info as Record<string, unknown> | undefined)?.title, "Live API specification")} subtitle={data ? `OpenAPI ${safeText(data.openapi)} · version ${safeText((data.info as Record<string, unknown> | undefined)?.version)}` : "Loaded directly from the service."} action={<a className="button secondary compact" href="/openapi.json" target="_blank" rel="noopener noreferrer" data-testid="link-open-openapi">Open raw specification</a>}>
       {remote.loading ? <Loading /> : remote.error ? <ErrorState message={remote.error} retry={remote.reload} /> : rows.length === 0 ? <Empty title="No API operations returned">The live specification did not include any paths.</Empty> : <div data-testid="list-api-operations">{rows.map(({ path, method, operation }, index) => <article className="api-path" key={`${method}-${path}`} data-testid={`api-operation-${index}`}><span className="api-method">{method}</span><div><div className="api-route">{path}</div><p className="table-note">{safeText(operation.summary, "No summary available.")}</p><details><summary>Operation details</summary><pre className="mono">{JSON.stringify(operation, null, 2)}</pre></details></div></article>)}</div>}
       <p className="table-note" style={{ marginTop: 18 }}>This directory is informational. It does not send partner requests, store credentials, or sign reports.</p>
