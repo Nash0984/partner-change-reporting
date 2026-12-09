@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
 
 function requireServePort(): number {
   const rawPort = process.env.PORT;
@@ -21,18 +22,21 @@ function requireServePort(): number {
 
 export default defineConfig(({ command }) => {
   const basePath = process.env.BASE_PATH || '/';
-  const apiPort = process.env.API_PORT || '8080';
-  const apiTarget = `http://127.0.0.1:${apiPort}`;
 
   const config = {
     base: basePath,
+    plugins: [react()],
+    optimizeDeps: {
+      esbuildOptions: { target: 'esnext' },
+    },
     build: {
+      target: 'esnext',
       outDir: 'dist/public',
       emptyOutDir: true,
       rollupOptions: {
         input: {
           main: resolve(__dirname, 'index.html'),
-          designOptions: resolve(__dirname, 'design-options.html'),
+          consent: resolve(__dirname, 'consent.html'),
         },
       },
     },
@@ -54,14 +58,6 @@ export default defineConfig(({ command }) => {
       headers: {
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
-      },
-      proxy: {
-        '/v1': {
-          target: apiTarget,
-        },
-        '/openapi.json': {
-          target: apiTarget,
-        },
       },
     },
     preview: {

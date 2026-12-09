@@ -1,0 +1,101 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, Redirect, Route, Switch, useLocation } from "wouter";
+import { api, type StaffUser } from "./api";
+import { Field, Loading, Notice, PageIntro, Panel, Shell } from "./components";
+import { AccountsPage, AuditPage, PartnersPage } from "./pages/AdminPages";
+import { ApiPage } from "./pages/ApiPage";
+import { ConsentsPage } from "./pages/ConsentsPage";
+import { LedgerPage } from "./pages/LedgerPage";
+import { MonthlyPage } from "./pages/MonthlyPage";
+import { PersonPage } from "./pages/PersonPage";
+import { QueuePage } from "./pages/QueuePage";
+
+function SignIn({ onSuccess }: { onSuccess: (user: StaffUser) => void }) {
+  const [username, setUsername] = useState(""); const [password, setPassword] = useState("");
+  const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError(""); setBusy(true);
+    try { const result = await api.signIn(username.trim().toLowerCase(), password); setPassword(""); onSuccess(result.user); }
+    catch (e) { setError(e instanceof Error ? e.message : "Sign-in was not successful. Try again."); }
+    finally { setBusy(false); }
+  }
+  return <div className="person-shell" style={{ maxWidth: 600, paddingTop: 26 }}><PageIntro eyebrow="Staff access" title="Sign in">Use your individual agency account. If you need access, ask an administrator.</PageIntro><Panel title="Staff sign in">
+    <form onSubmit={submit} className="stack" data-testid="form-staff-sign-in"><Field label="Username"><input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required data-testid="input-staff-username" /></Field><Field label="Password"><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required data-testid="input-staff-password" /></Field>{error && <Notice tone="error" testId="status-staff-sign-in-error">{error}</Notice>}<div><button type="submit" className="button" disabled={busy} data-testid="button-staff-sign-in">{busy ? "Signing in…" : "Sign in"}</button></div></form>
+  </Panel></div>;
+}
+
+function PasswordChange({ user, onComplete }: { user: StaffUser; onComplete: () => void }) {
+  const [current, setCurrent] = useState(""); const [next, setNext] = useState(""); const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState(""); const [done, setDone] = useState(false);
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setError("");
+    if (next.length < 15) { setError("Use at least 15 characters."); return; }
+    if (next !== confirm) { setError("The new passwords do not match."); return; }
+    try { await api.changePassword(current, next); setCurrent(""); setNext(""); setConfirm(""); setDone(true); onComplete(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Password could not be changed."); }
+  }
+  return <div className="person-shell" style={{ maxWidth: 650, paddingTop: 28 }}><PageIntro eyebrow="Secure your account" title="Choose a new password">A temporary password was used for this sign-in. Change it before continuing.</PageIntro><Panel title={`Hello, ${user.displayName}`}><form onSubmit={submit} className="stack" data-testid="form-password-change"><Field label="Current password"><input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required data-testid="input-current-password" /></Field><Field label="New password" hint="Use at least 15 characters. A few ordinary words in a row work well."><input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" minLength={15} maxLength={200} required data-testid="input-new-password" /></Field><Field label="Confirm new password"><input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" minLength={15} maxLength={200} required data-testid="input-confirm-password" /></Field>{error && <Notice tone="error">{error}</Notice>}{done && <Notice tone="success">Password changed. Your other active sessions have ended.</Notice>}<div><button type="submit" className="button" data-testid="button-save-password">Save password</button></div></form></Panel></div>;
+}
+
+function NotFound() {
+  return <><PageIntro eyebrow="Page not found" title="We could not find that page">The address may be out of date, or the page may have moved.</PageIntro><Panel title="Continue in the service"><p>Use the staff navigation to open a reporting task, or go back to the review queue.</p><Link className="button" href="/staff/queue" data-testid="link-return-queue">Go to review reports</Link></Panel></>;
+}
+
+const isConsentPath = (pathname: string) => pathname === "/consent.html" || pathname === "/consent";
+
+export default function App() {
+  const [location, setLocation] = useLocation();
+  const [user, setUser] = useState<StaffUser | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState("");
+  useEffect(() => {
+    if (isConsentPath(window.location.pathname)) { setLoading(false); return; }
+    let alive = true;
+    api.staffSession().then((result) => { if (alive) setUser(result.user); }).catch((e) => {
+      if (alive && (e as { status?: number }).status !== 401) setSessionError(e instanceof Error ? e.message : "Could not check staff access.");
+    }).finally(() => { if (alive) setLoading(false); });
+    const expired = () => { setUser(null); setSessionError("Your staff session ended. Sign in again to continue."); };
+    window.addEventListener("agency-session-expired", expired);
+    return () => { alive = false; window.removeEventListener("agency-session-expired", expired); };
+  }, []);
+  useEffect(() => {
+    document.title = isConsentPath(location) ? "Your sharing choices | Benefits agency" : "Partner reporting | Benefits agency";
+  }, [location]);
+  async function signOut() {
+    try {
+      await api.signOut();
+      setSessionError("");
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      setSessionError(status === 401
+        ? "Your staff session has already ended."
+        : "We could not confirm sign-out. Close this browser window before leaving this device, then try again when the connection returns.");
+    } finally {
+      setUser(null);
+      setLocation("/staff/queue");
+    }
+  }
+  const personRoute = isConsentPath(location);
+  if (personRoute) return <PersonPage />;
+  if (loading) return <Shell user={null} onSignOut={() => undefined}><div className="person-shell"><Loading label="Checking staff session" /></div></Shell>;
+  if (location === "/") return <Redirect to="/staff/queue" />;
+  const protectedPage = (children: (current: StaffUser) => ReactNode, admin = false) => {
+    if (!user) return <div className="person-shell">{sessionError && <Notice tone="error">{sessionError}</Notice>}<SignIn onSuccess={(signedUser) => { setUser(signedUser); setSessionError(""); setLocation(signedUser.mustChangePassword ? "/staff/queue" : location); }} /></div>;
+    if (user.mustChangePassword) return <PasswordChange user={user} onComplete={() => setUser({ ...user, mustChangePassword: false })} />;
+    if (admin && user.role !== "admin") return <><PageIntro eyebrow="Access restricted" title="Administrator access required">This page is available only to agency administrators.</PageIntro><Panel title="Return to your work"><p>Your caseworker access remains available.</p><Link className="button" href="/staff/queue" data-testid="link-restricted-queue">Review reports</Link></Panel></>;
+    return children(user);
+  };
+  return <Shell user={user} onSignOut={() => void signOut()}>
+    <Switch>
+      <Route path="/staff/queue">{protectedPage((current) => <QueuePage user={current} />)}</Route>
+      <Route path="/staff/ledger">{protectedPage(() => <LedgerPage />)}</Route>
+      <Route path="/staff/monthly-results">{protectedPage((current) => <MonthlyPage user={current} />)}</Route>
+      <Route path="/staff/consents">{protectedPage(() => <ConsentsPage />)}</Route>
+      <Route path="/staff/audit">{protectedPage(() => <AuditPage />, true)}</Route>
+      <Route path="/staff/partners">{protectedPage(() => <PartnersPage />, true)}</Route>
+      <Route path="/staff/accounts">{protectedPage((current) => <AccountsPage currentUsername={current.username} />, true)}</Route>
+      <Route path="/developer/api"><ApiPage /></Route>
+      <Route component={NotFound} />
+    </Switch>
+  </Shell>;
+}

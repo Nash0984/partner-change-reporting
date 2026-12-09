@@ -203,14 +203,17 @@ async function getCompliance(q, req, env, caseId) {
   });
 }
 
-// Pending reports first. Among them, a case with a noncompliance notice comes first, nearest response
-// deadline first: receipt is 5 days after the notice date and the person has 30 days from receipt
-// (42 CFR 435.558(a)(2), (c)(4)). The rest go oldest first. Then the 20 most recent decisions.
+// Pending Medicaid reports with a case notice come first, nearest deadline first. Receipt is
+// 5 days after the notice date and the 30-day period starts on receipt day, so its last day is
+// 34 days after the notice date (42 CFR 435.558(a)(2), (c)(4)). Other pending reports go oldest
+// first. Then the 20 most recent decisions.
 // No score orders the queue.
 async function getQueue(q, staff) {
   const rows = await q(
     `select * from (
-     (select s.*, p.name as partner_name, 0 as part, t.noncompliance_notice_date + 35 as response_due
+     (select s.*, p.name as partner_name, 0 as part,
+        case when coalesce(s.body->>'program', 'snap') = 'medicaid'
+          then t.noncompliance_notice_date + 34 else null::date end as response_due
        from submissions s join partners p on p.id = s.partner_id left join tracked_cases t on t.case_id = s.case_id
        where s.status = 'pending' and coalesce(s.body->>'program', 'snap') = any($1))
      union all
@@ -224,7 +227,8 @@ async function getQueue(q, staff) {
     items: rows.map((r) => ({
       id: 'S-' + r.id, organization: r.partner_name, kind: r.kind, program: programOf(r.body), clientCaseId: r.case_id, status: r.status,
       citation: r.citation,
-      receivedAt: r.created_at, reviewedAt: r.reviewed_at, reviewNotes: r.review_notes, report: r.body,
+       receivedAt: r.created_at, reviewedAt: r.reviewed_at, reviewNotes: r.review_notes, report: r.body,
+       responseDue: r.response_due ? (r.response_due instanceof Date ? r.response_due.toISOString().slice(0, 10) : String(r.response_due).slice(0, 10)) : null,
     })),
   });
 }

@@ -1,0 +1,51 @@
+import { useMemo, useState } from "react";
+import { api, type QueueItem, type StaffUser } from "../api";
+import { DateText, Empty, ErrorState, Loading, Notice, PageIntro, Panel } from "../components";
+import { useRemote } from "../useRemote";
+
+export function QueuePage({ user }: { user: StaffUser }) {
+  const remote = useRemote(() => api.queue(), []);
+  const [filter, setFilter] = useState("");
+  const [busyId, setBusyId] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const visible = useMemo(() => (remote.data?.items || []).filter((item) => !filter || item.program === filter), [remote.data, filter]);
+  const nearestDeadline = visible.find((item) => item.status === "pending" && item.responseDue);
+  async function decide(item: QueueItem, decision: "approve" | "return") {
+    setBusyId(item.id); setMessage(""); setError("");
+    try {
+      await api.decision(item.id, decision, notes[item.id]);
+      setMessage(`${item.id} was ${decision === "approve" ? "approved" : "returned"}.`);
+      await remote.reload();
+    } catch (e) { setError(e instanceof Error ? e.message : "The decision could not be saved."); }
+    finally { setBusyId(""); }
+  }
+  return <>
+    <PageIntro eyebrow="Staff workspace" title="Review reports">Partner reports stay pending until a staff member records a decision. The queue order is supplied by the agency service.</PageIntro>
+    {message && <Notice tone="success" testId="status-queue-success">{message}</Notice>}
+    {error && <Notice tone="error" testId="status-queue-error">{error}</Notice>}
+    {nearestDeadline && <Notice tone="warning" testId="alert-nearest-medicaid-deadline">
+      The nearest Medicaid notice response deadline is for case {nearestDeadline.clientCaseId}: <DateText value={nearestDeadline.responseDue} />.
+      This date applies to the case notice, not to a program-wide deadline.
+    </Notice>}
+    <Panel title="Report queue" subtitle="Pending reports appear before recent decisions; the server's ordering is preserved." action={<button className="button secondary compact" onClick={() => remote.reload()} type="button" data-testid="button-refresh-queue">Refresh</button>}>
+      <div className="toolbar"><div className="field"><label htmlFor="queue-program">Filter by program</label><select id="queue-program" value={filter} onChange={(e) => setFilter(e.target.value)} data-testid="select-queue-program"><option value="">All assigned programs</option>{user.programs.map((p) => <option key={p} value={p}>{p.toUpperCase()}</option>)}</select></div><span className="table-note" data-testid="text-queue-count">{visible.length} {visible.length === 1 ? "report" : "reports"} shown</span></div>
+      {remote.loading ? <Loading label="Loading reports" /> : remote.error ? <ErrorState message={remote.error} retry={remote.reload} /> : visible.length === 0 ? <Empty title={filter ? "No reports for this program" : "No reports to show"}>When partner reports arrive, their review status will appear here.</Empty> :
+        <div className="list-cards" data-testid="list-review-reports">{visible.map((item) => {
+          const pending = item.status === "pending";
+          return <article className="report-card" key={item.id} data-testid={`card-report-${item.id}`}>
+            <div className="report-top"><div><h3>{item.organization}</h3><div className="report-meta"><span className="mono">{item.id}</span><span>{item.program.toUpperCase()}</span><span>Case {item.clientCaseId}</span><span>{item.kind === "activity" ? "Activity report" : "Exemption report"}</span></div></div><span className={`badge ${pending ? "pending" : item.status === "approved" ? "approved" : "returned"}`} data-testid={`status-report-${item.id}`}>{pending ? "Pending review" : item.status === "approved" ? "Approved" : "Returned"}</span></div>
+            <div className="report-meta"><span>Received <DateText value={item.receivedAt} /></span>{item.reviewedAt && <span>Reviewed <DateText value={item.reviewedAt} /></span>}</div>
+             {item.responseDue && <Notice tone="warning" testId={`alert-medicaid-case-deadline-${item.id}`}>
+               Medicaid notice response deadline for this case: <DateText value={item.responseDue} />.
+             </Notice>}
+            {item.citation && <p className="table-note">{item.citation}</p>}
+            {item.report && <details className="report-detail"><summary>View submitted record</summary><pre className="mono">{JSON.stringify(item.report, null, 2)}</pre></details>}
+            {item.reviewNotes && <p className="callout" data-testid={`text-review-notes-${item.id}`}>Review note: {item.reviewNotes}</p>}
+            {pending && <div className="report-detail"><div className="field"><label htmlFor={`notes-${item.id}`}>Decision note (optional)</label><textarea id={`notes-${item.id}`} maxLength={500} value={notes[item.id] || ""} onChange={(e) => setNotes((old) => ({ ...old, [item.id]: e.target.value }))} data-testid={`input-decision-notes-${item.id}`} /></div><div className="decision-actions"><button className="button compact" disabled={busyId === item.id} type="button" onClick={() => decide(item, "approve")} data-testid={`button-approve-${item.id}`}>{busyId === item.id ? "Saving…" : "Approve report"}</button><button className="button danger compact" disabled={busyId === item.id} type="button" onClick={() => decide(item, "return")} data-testid={`button-return-${item.id}`}>Return report</button></div></div>}
+          </article>;
+        })}</div>}
+    </Panel>
+  </>;
+}

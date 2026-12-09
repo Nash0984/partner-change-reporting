@@ -173,6 +173,18 @@ test('production mode serves built static UI with anti-framing and content-type 
     assert.match(await consentRes.text(), /<title>Consent<\/title>/);
     assert.equal(consentRes.headers.get('x-frame-options'), 'DENY');
 
+    const consentAliasRes = await fetch(`${prodBase}/consent`);
+    assert.equal(consentAliasRes.status, 200);
+    assert.match(await consentAliasRes.text(), /<title>Consent<\/title>/);
+
+    const spaRouteRes = await fetch(`${prodBase}/staff/queue`);
+    assert.equal(spaRouteRes.status, 200);
+    assert.match(await spaRouteRes.text(), /<title>Console<\/title>/);
+    assert.equal(spaRouteRes.headers.get('x-frame-options'), 'DENY');
+
+    const missingAssetRes = await fetch(`${prodBase}/assets/does-not-exist.js`);
+    assert.equal(missingAssetRes.status, 404);
+
     const openapiRes = await fetch(`${prodBase}/openapi.json`);
     assert.equal(openapiRes.status, 200);
     assert.equal((await openapiRes.json()).openapi, '3.1.0');

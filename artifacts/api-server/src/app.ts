@@ -129,6 +129,20 @@ export function createApp(options?: AppRuntimeOptions): Express {
           extensions: ["html"],
         }),
       );
+      app.use((req, res, next) => {
+        if (req.method !== "GET" && req.method !== "HEAD") return next();
+        if (
+          req.path === "/api" ||
+          req.path.startsWith("/api/") ||
+          req.path === "/v1" ||
+          req.path.startsWith("/v1/") ||
+          req.path === "/openapi.json" ||
+          path.extname(req.path) !== ""
+        ) {
+          return next();
+        }
+        return res.sendFile(path.join(resolvedStaticDir, "index.html"));
+      });
     }
   }
 

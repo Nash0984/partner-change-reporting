@@ -55,7 +55,10 @@ export function openApiSpec(origin) {
           responses: { 200: { description: 'Reports your organization sent for the case, and approved hours' }, 401: err('Request signature not valid') },
         },
       },
-      '/v1/staff/queue': { get: { summary: 'Review queue: reports facing a noncompliance deadline first, nearest deadline first, then oldest first', security: [{ staffSession: [] }], responses: { 200: { description: 'Pending and recently decided reports' } } } },
+      '/v1/staff/queue': { get: { summary: 'Review queue: Medicaid reports with a case notice deadline first, then other reports', security: [{ staffSession: [] }], responses: {
+        200: { description: 'Pending and recently decided reports. responseDue is the last day of the 30-calendar-day response period for a Medicaid notice on that case; it is null for other reports.',
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/StaffQueue' } } } },
+      } } },
       '/v1/staff/submissions/{id}/decision': {
         post: {
           summary: 'Approve or return a report',
@@ -301,6 +304,25 @@ export function openApiSpec(origin) {
         personSession: { type: 'apiKey', in: 'cookie', name: 'person_session' },
       },
       schemas: {
+        StaffQueue: {
+          type: 'object', required: ['success', 'items'],
+          properties: {
+            success: { const: true },
+            items: { type: 'array', items: {
+              type: 'object', required: ['id', 'program', 'clientCaseId', 'status', 'responseDue'],
+              properties: {
+                id: { type: 'string' },
+                program: { type: 'string', enum: PROGRAMS },
+                clientCaseId: { type: 'string' },
+                status: { type: 'string' },
+                responseDue: {
+                  anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }],
+                  description: 'Last day of the Medicaid noncompliance notice response period for this case; null when no such deadline applies to this report.',
+                },
+              },
+            } },
+          },
+        },
         ExemptionBasis: {
           type: 'object',
           required: ['id', 'label', 'claimable', 'citation'],

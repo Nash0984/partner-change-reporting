@@ -6,7 +6,7 @@ import { videos } from './beats.mjs';
 const appRoot = new URL('../../artifacts/partner-change-reporting/', import.meta.url);
 const pageFiles = new Map([
   ['/', 'index.html'],
-  ['/consent.html', 'public/consent.html'],
+  ['/consent.html', 'consent.html'],
 ]);
 
 function readPageSources() {

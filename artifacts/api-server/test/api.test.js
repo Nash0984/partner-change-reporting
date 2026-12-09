@@ -216,18 +216,26 @@ test('Medicaid exclusions use 42 CFR 435.554(c) bases; SNAP-only and removed bas
   assert.ok(badProgram.body.details.some((d) => d.startsWith('program must be')));
 });
 
-test('a case with a noncompliance notice goes to the top of the queue, oldest first after it', async () => {
+test('only Medicaid reports carry a case notice deadline and they sort before other reports', async () => {
+  await q(`update tracked_cases set noncompliance_notice_date = '2026-12-01' where case_id = 'C-1002'`);
   const older = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-1003', hoursCertified: 7 }), asPartner('Eastside'));
-  const urgent = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-1002', hoursCertified: 8 }), asPartner('Eastside'));
+  const urgent = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-1002', program: 'medicaid', activityTypeCode: 'work', hoursCertified: 8 }), asPartner('Eastside'));
+  const snapForSameCase = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-1002', hoursCertified: 9 }), asPartner('Eastside'));
   const pending = (await call('GET', '/v1/staff/queue', null, asStaff)).body.items.filter((i) => i.status === 'pending');
   assert.equal(pending[0].id, urgent.body.id);
-  const rest = pending.slice(1).map((i) => Date.parse(i.receivedAt));
+  assert.equal(pending[0].responseDue, '2027-01-04');
+  assert.equal(pending.find((i) => i.id === snapForSameCase.body.id).responseDue, null);
+  const rest = pending.filter((i) => i.id !== urgent.body.id).map((i) => Date.parse(i.receivedAt));
   assert.deepEqual(rest, [...rest].sort((a, b) => a - b));
   assert.ok(pending.some((i) => i.id === older.body.id));
 });
 
 test('spec and unknown route; the reset route is gone and the reset function keeps the audit log', async () => {
-  assert.equal((await call('GET', '/openapi.json')).body.openapi, '3.1.0');
+  const spec = (await call('GET', '/openapi.json')).body;
+  assert.equal(spec.openapi, '3.1.0');
+  const responseDue = spec.components.schemas.StaffQueue.properties.items.items.properties.responseDue;
+  assert.equal(responseDue.anyOf[0].format, 'date');
+  assert.equal(responseDue.anyOf[1].type, 'null');
   assert.equal((await call('GET', '/v1/nope')).status, 404);
   assert.equal((await call('POST', '/v1/staff/reset', null, asStaff)).status, 404);
   const before = (await q('select count(*)::int as n from audit_log'))[0].n;
