@@ -15,6 +15,13 @@ import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
+const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+export function buildEndCardMarkup(base, next) {
+  const displayUrl = base.replace(/^https:\/\//, '');
+  return `<div class=t style="font-size:64px">Try it yourself</div><div class=u>${escapeHtml(displayUrl)}</div><div class=s>${escapeHtml(next)}</div>`;
+}
+
 export async function record({ name, video, base, out, pwPath = process.env.PW_PATH || 'playwright', extraEnv = {} }) {
 const require = createRequire(import.meta.url);
 const { chromium } = require(pwPath);
@@ -145,15 +152,14 @@ const mainMs = Date.now() - t0;
 await context.close();
 
 // Title and end cards, drawn as pages so they use the same fonts as the site.
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const card = (inner) => `<!doctype html><meta charset=utf-8><style>*{box-sizing:border-box}body{margin:0;width:1280px;height:720px;background:#${NAVY};color:#fff;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;justify-content:center;padding:0 110px}
 .k{font-size:30px;font-weight:600;opacity:.85;margin-bottom:26px}.t{font-size:78px;line-height:1.06;font-weight:750;letter-spacing:-.01em;max-width:1040px;margin-bottom:34px}
 .pill{display:inline-block;align-self:flex-start;background:#face00;color:#1b1b1b;font-weight:700;font-size:30px;padding:8px 22px;border-radius:4px;margin-bottom:34px}
 .s{font-size:32px;line-height:1.4;max-width:980px;opacity:.95}.u{font-size:46px;font-weight:700;margin:6px 0 30px}.bar{position:absolute;left:0;top:0;bottom:0;width:18px;background:#face00}</style><div class=bar></div>${inner}`;
 const cardPage = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
-await cardPage.setContent(card(`<div class=k>Partner change reporting</div><div class=pill>${esc(video.role)}</div><div class=t>${esc(video.title)}</div><div class=s>${esc(video.subtitle)}</div>`));
+await cardPage.setContent(card(`<div class=k>Partner change reporting</div><div class=pill>${escapeHtml(video.role)}</div><div class=t>${escapeHtml(video.title)}</div><div class=s>${escapeHtml(video.subtitle)}</div>`));
 await cardPage.screenshot({ path: OUT + name + '.jpg', type: 'jpeg', quality: 90 });
-await cardPage.setContent(card(`<div class=k>Partner change reporting</div><div class=t style="font-size:64px">Try it yourself</div><div class=u>${esc(BASE.replace('https://', ''))}</div><div class=s>${esc(video.next)}</div><div class=s style="margin-top:22px;font-size:26px;opacity:.75">Every case, organization and key on the site is a sample record.</div>`));
+await cardPage.setContent(card(`<div class=k>Partner change reporting</div>${buildEndCardMarkup(BASE, video.next)}`));
 await cardPage.screenshot({ path: OUT + name + '-end.jpg', type: 'jpeg', quality: 90 });
 await browser.close();
 

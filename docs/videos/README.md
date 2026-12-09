@@ -1,6 +1,6 @@
 # Walkthrough videos
 
-Three silent videos show the product to the three people who use it. They follow one report on sample case C-1001.
+Three silent videos show the product to the three people who use it. The walkthrough scenario follows one report using example case C-1001.
 
 | File | Role | Starts at | Ends when |
 | --- | --- | --- | --- |
@@ -12,9 +12,9 @@ Record them in this order, in one run. The partner run saves the stored report i
 
 ## Before recording
 
-1. The live site runs the latest `main`: `curl -s https://partner-change-reporting.onrender.com/ | grep -c "Earlier record, no details"` prints 1, and the Render deploy shows `live`.
-2. The live database has the sample data: 7 active partner keys, 6 partners with an agreement, 3 tracked cases, and 6 active consents on C-1001 (check `partner_keys`, `partners`, `tracked_cases`, `partner_consents`). Without keys the partner form fails with HTTP 401. Without consents the consent page has nothing to show.
-3. A demo caseworker exists with SNAP and Medicaid, signed in with a password that is not shown on screen. Create it under Staff accounts, set its password at first sign-in, and pass `DEMO_CASEWORKER_USER` and `DEMO_CASEWORKER_PASS` in the environment. Turn the account off when you finish.
+1. Confirm the target URL serves the version you intend to record. Do not infer that from the URL alone.
+2. Use only an environment and records expressly approved for recording. Check that the partner, consent, and caseworker records required by the walkthrough are available in that environment; do not assume they exist in a hosted database.
+3. The caseworker walkthrough needs an account with SNAP and Medicaid access and a password that is not shown on screen. Create a dedicated recording account under Staff accounts, set its password at first sign-in, and pass `DEMO_CASEWORKER_USER` and `DEMO_CASEWORKER_PASS` in the environment.
 4. Tools: Playwright with Chromium (`PW_PATH` points at its folder), ffmpeg built with libass, and the Inter font installed.
 5. Every wording on screen matches the captions in `beats.mjs`: tab names, button names and field labels. Change the captions when the pages change.
 
@@ -33,7 +33,7 @@ The page is recorded at 1024 by 496 and scaled up 1.25 times. Captions sit in a 
 ## After recording
 
 1. Watch each video, or sample frames at full size. Check that no caption covers or misdescribes the screen, and that nothing reads "undefined".
-2. Turn the demo caseworker off. Each run adds one sample report and re-grants Harbor Adult Education for six months, which is harmless on a sample site.
+2. Deactivate the dedicated recording caseworker account if you created it for this run. Each run sends reports and may change consent for the selected case, so record only in an environment where those changes are authorized.
 3. Copy the files to each site that shows them, under `public/videos/partner-change-reporting/`, named `01-send-a-report`, `02-your-consent` and `03-review-a-report`. Re-encode to about 1.5 MB first (`-crf 28`, no sound), as the sites do for their other videos.
 4. Update each site's video inventory, and any page copy that names a screen or a step.
 

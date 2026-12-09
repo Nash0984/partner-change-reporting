@@ -130,7 +130,6 @@ ul.list li .badge{margin-left:8px}
 </head>
 <body>
 <a class="skip" href="#main">Skip to the main content</a>
-<div class="banner"><div class="wrap narrow"><span>Practice site. Every case and organization here is a sample record.</span></div></div>
 <header class="site"><div class="wrap narrow top">
   <div style="flex:1 1 360px"><h1>Who can send your information</h1>
   <p>You decide which organizations may send the agency your work hours or the reason you are exempt.</p></div>
@@ -190,7 +189,7 @@ function signInView(note){
   var code=h('input',{id:'code',type:'text',autocomplete:'one-time-code',autocapitalize:'characters',spellcheck:'false',required:true,'aria-describedby':'code-hint'});
   var btn=h('button',{class:'btn',type:'submit',text:'Continue'});
   var form=h('form',{novalidate:true},
-    h('div',{class:'field'},h('label',{for:'case-id',text:'Your case number'}),h('span',{class:'hint',id:'case-hint',text:'It is on your notice from the agency, such as C-1001.'}),caseId),
+    h('div',{class:'field'},h('label',{for:'case-id',text:'Your case number'}),h('span',{class:'hint',id:'case-hint',text:'Use the case number shown on your agency notice.'}),caseId),
     h('div',{class:'field'},h('label',{for:'code',text:'Your code'}),h('span',{class:'hint',id:'code-hint',text:'A staff member gives you this code after checking who you are. It looks like ABCD-EFGH-JKMN, works once, and ends after 24 hours.'}),code),
     btn,out);
   form.addEventListener('submit',function(ev){

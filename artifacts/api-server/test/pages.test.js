@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { buildEndCardMarkup } from '../../../docs/videos/engine.mjs';
 
 const pagePath = (file) =>
   file === 'consent.html'
@@ -50,8 +51,37 @@ test('the consent page sets text only, never HTML', () => {
   assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
 });
 
-test('the pages do not call their records made up', () => {
-  for (const file of ['index.html', 'consent.html']) assert.doesNotMatch(read(file), /synthetic/i);
+const MISLEADING_STATUS = /\b(?:practice|test|demo)\s+(?:system|site|service|environment|mode)\b|\b(?:sample|test|demo)\s+(?:records?|data|content)\b|\b(?:every|all)\s+(?:case|record|organization|key)s?\b[\s\S]{0,80}\b(?:are|is|contain|contains|have|has)\b[\s\S]{0,40}\b(?:sample|test|demo)\b|\b(?:service|site|database)\b[\s\S]{0,80}\b(?:are|is|contain|contains|have|has)\b[\s\S]{0,40}\b(?:practice|sample|test|demo)\b/i;
+
+test('user-facing pages avoid unsupported service and record status claims', () => {
+  for (const file of ['index.html', 'consent.html']) {
+    assert.doesNotMatch(read(file), MISLEADING_STATUS, `${file} must not label the service or its records`);
+  }
+  const instructions = readFileSync(new URL('../../../docs/videos/README.md', import.meta.url), 'utf8');
+  assert.doesNotMatch(instructions, MISLEADING_STATUS, 'walkthrough instructions must not assert a service or database status');
+});
+
+test('staff case searches use notice-based guidance without fixed example cases', () => {
+  const html = read('index.html');
+  assert.doesNotMatch(html, /<datalist id="cases"|C-100[123]|C-9999/);
+  assert.match(html, /Use the case number shown on the agency notice\./);
+  for (const id of ['l-case', 'm-case', 'c-case', 'cl-case']) {
+    assert.match(html, new RegExp(`id="${id}" type="text"`));
+  }
+});
+
+test('consent sign-in uses notice-based case guidance without a fixed example', () => {
+  const html = read('consent.html');
+  assert.doesNotMatch(html, /C-100[123]|C-9999/);
+  assert.match(html, /Use the case number shown on your agency notice\./);
+});
+
+test('generated walkthrough end-card copy avoids unsupported service status claims', () => {
+  const markup = buildEndCardMarkup('https://example.org/path', 'Next walkthrough');
+  assert.match(markup, /Try it yourself/);
+  assert.match(markup, /example\.org\/path/);
+  assert.match(markup, /Next walkthrough/);
+  assert.doesNotMatch(markup, MISLEADING_STATUS);
 });
 
 // The consent page's end dates: 3 and 6 calendar months (clamped to the month's last day) and 365 days for

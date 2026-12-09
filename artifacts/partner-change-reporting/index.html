@@ -116,9 +116,8 @@ td.num,th.num{text-align:right}
 </style>
 </head>
 <body>
-<datalist id="cases"><option value="C-1001"></option><option value="C-1002"></option><option value="C-1003"></option></datalist>
 <a class="skip" href="#main">Skip to main content</a>
-<div class="banner"><div class="wrap"><span class="badge" id="live" role="status">Connecting...</span><span>Practice system. Every case, organization and key here is a sample record.</span></div></div>
+<div class="banner"><div class="wrap"><span class="badge" id="live" role="status">Connecting...</span></div></div>
 <header class="site"><div class="wrap">
   <h1>Community Partner Verification Reporting Portal</h1>
   <p class="lede">Community organizations use this site to report a person's work, training or exemption to the benefits agency. Agency staff check each report before it counts. People choose who may send their information on <a href="/consent.html">the consent page</a>.</p>
@@ -179,8 +178,11 @@ td.num,th.num{text-align:right}
     <div class="panel">
       <div class="rowline" style="justify-content:space-between;margin-bottom:6px">
         <h2 style="margin:0">Case ledger</h2>
-        <div class="rowline"><label for="l-case">Case</label>
-          <select id="l-case" style="width:auto"><option>C-1001</option><option selected>C-1002</option><option>C-1003</option><option>C-9999</option></select></div>
+        <form id="l-form" class="rowline">
+          <label for="l-case">Case</label><input id="l-case" type="text" aria-describedby="l-case-hint" required style="width:16ch">
+          <button class="btn small" type="submit">Show case</button>
+          <span class="note" id="l-case-hint">Use the case number shown on the agency notice.</span>
+        </form>
       </div>
       <p class="note">Every input change needs a source and a matching benefit change. Rows that fail either test are flagged for review before they count as errors. Dollar figures are illustrative and use one rule: each $1 of earned income lowers the benefit by $0.24, which is 30 percent of net income after the 20 percent earned income deduction.</p>
       <div class="chips" id="l-chips"></div>
@@ -194,8 +196,9 @@ td.num,th.num{text-align:right}
     <div class="stack">
       <div class="panel">
         <form id="m-form" class="rowline" style="margin-bottom:10px">
-          <label for="m-case">Case</label><input id="m-case" list="cases" value="C-1001" style="width:12ch" required>
+          <label for="m-case">Case</label><input id="m-case" type="text" aria-describedby="m-case-hint" style="width:16ch" required>
           <button class="btn small" type="submit">Show results</button>
+          <span class="note" id="m-case-hint">Use the case number shown on the agency notice.</span>
         </form>
         <h2 id="m-title">Monthly results</h2>
         <p class="note" style="margin-bottom:10px">Each month is decided in this order: an agency exemption, Medicaid income of at least $580, the agency's own hours, an approved partner exemption, then agency and partner hours together (42 CFR 435.557(b), (c)(1); 7 CFR 273.24(l)). Pending reports are counted but never used. Download a month's case record to keep for audit; each download is logged.</p>
@@ -238,7 +241,7 @@ td.num,th.num{text-align:right}
         <h2>Give the person a code</h2>
         <p class="note" style="margin-bottom:10px">A person says yes or stops sharing on <a href="/consent.html" target="_blank" rel="noopener">the consent page</a> (opens in a new tab). They sign in with their case number and a one-time code. Give a code only after checking who the person is, in the office or on a call. The code works once, for 24 hours. An earlier unused code stops working.</p>
         <form id="c-form">
-          <div class="rowline" style="margin-bottom:10px"><label for="c-case">Case</label><input id="c-case" list="cases" value="C-1001" style="width:12ch" required></div>
+          <div class="rowline" style="margin-bottom:10px"><label for="c-case">Case</label><input id="c-case" type="text" aria-describedby="c-case-hint" style="width:16ch" required><span class="note" id="c-case-hint">Use the case number shown on the agency notice.</span></div>
           <label class="rowline" style="font-weight:400;margin-bottom:10px"><input type="checkbox" id="c-checked"> I checked who the person is.</label>
           <button class="btn small" type="submit">Make a code</button>
         </form>
@@ -248,8 +251,9 @@ td.num,th.num{text-align:right}
         <h2>Consents on a case</h2>
         <p class="note" style="margin-bottom:10px">Every yes and every stop, newest first. When a person asks you to stop a yes, by phone or in the office, check who they are and stop it here. The organization's reports are refused from then on.</p>
         <form id="cl-form" class="rowline" style="margin-bottom:10px">
-          <label for="cl-case">Case</label><input id="cl-case" list="cases" value="C-1001" style="width:12ch" required>
+          <label for="cl-case">Case</label><input id="cl-case" type="text" aria-describedby="cl-case-hint" style="width:16ch" required>
           <button class="btn small" type="submit">Show consents</button>
+          <span class="note" id="cl-case-hint">Use the case number shown on the agency notice.</span>
         </form>
         <p id="cl-msg" class="note" role="status"></p>
         <div class="tablewrap"><table>
@@ -449,7 +453,8 @@ $('#sign-out').addEventListener('click',function(){
 });
 
 function loadLedger(){
-  staff('GET','/v1/staff/ledger/'+encodeURIComponent($('#l-case').value)).then(function(r){
+  var c=caseOf('#l-case');if(!c)return;
+  staff('GET','/v1/staff/ledger/'+encodeURIComponent(c)).then(function(r){
     var d=r.body||{},rows=d.rows||[];
     $('#l-chips').innerHTML='<span class="chip">'+(d.balanced||0)+' of '+rows.length+' rows balanced</span>'
       +'<span class="chip">'+(d.dollarsToReview?'<b>'+money(d.dollarsToReview)+'</b> to review':'No dollars to review')+'</span>'
@@ -460,7 +465,7 @@ function loadLedger(){
       return '<tr><td>'+esc(x.month)+'</td><td>'+esc(x.inputChange)+'</td><td>'+esc(x.source)+'</td><td class="num">'+money(x.expectedChange)+'</td><td class="num">'+money(x.recordedChange)+'</td><td><span class="badge '+cls+'">'+esc(x.result)+'</span></td></tr>';}).join('');
   });
 }
-$('#l-case').addEventListener('change',loadLedger);
+$('#l-form').addEventListener('submit',function(ev){ev.preventDefault();loadLedger();});
 
 function loadAudit(){
   staff('GET','/v1/staff/audit').then(function(r){

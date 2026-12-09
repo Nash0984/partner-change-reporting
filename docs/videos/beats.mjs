@@ -1,7 +1,7 @@
 // The three walkthroughs of Partner change reporting. Each one starts where that person really starts, runs one
 // complete task and ends when the task ends. Every caption describes what is on screen when it is spoken:
 // the recorder scrolls the thing into view, outlines it and, for the key moments, dims everything else.
-// The example case is C-1001 in a sample county. Names on screen match the pages: "Send a report", "Review reports",
+// The example case is C-1001 in the walkthrough scenario. Names on screen match the pages: "Send a report", "Review reports",
 // "Case ledger", "Monthly results", "Consent and codes", "What the server said".
 
 const rowAny = (v) => `#queue tr:has(td:text-is("${v.env.reportId}"))`;
@@ -20,7 +20,7 @@ export const videos = {
       { say: 'Choose your organization, the program, and what you are reporting: Eastside Workforce Center, SNAP, certified activity hours.',
         focus: '#form h2',
         do: async (v) => { await v.choose('#f-org', { index: 0 }); await v.click('input[name="program"][value="snap"]'); await v.click('input[name="kind"][value="activity"]'); } },
-      { say: 'Enter the person\'s case number, the type of activity, and the hours: case C-1001, work experience, 40 hours.',
+      { say: 'For this walkthrough, use example case C-1001, work experience, and 40 hours.',
         focus: '#f-case',
         do: async (v) => { await v.choose('#f-case', 'C-1001'); await v.choose('#f-code', 'WEX'); await v.fill('#f-hours', '40'); } },
       { say: 'One report covers one calendar month. This one is November 2026, certified by A. Rivera, Program Manager.',
@@ -51,7 +51,7 @@ export const videos = {
     beats: [
       { say: 'Employers and training programs can send the agency your work hours, but only if you say yes. This page is where you decide.',
         focus: 'h1', pre: (v) => v.goto('/consent.html') },
-      { say: 'A staff member checked who you are and gave you a one-time code. Enter your case number and code, then select Continue.',
+      { say: 'For this walkthrough, use example case C-1001 and the one-time code the staff member gave you.',
         focus: '#case-id',
         do: async (v) => { await v.type('#case-id', 'C-1001'); await v.type('#code', v.env.code); await v.click('form button[type="submit"]'); await v.page.waitForSelector('text=Before you say yes'); } },
       { say: 'Read this first. Organizations see only what they send and whether it was accepted. Saying no does not change your benefits.',
@@ -160,7 +160,7 @@ export const videos = {
         do: async (v) => { await v.choose('#f-org', { index: 0 }); await v.click('input[name="program"][value="medicaid"]'); } },
       { say: 'Choose Medicaid community service. Medicaid also needs a person who can confirm the hours.',
         focus: '#f-code', do: async (v) => { await v.choose('#f-code', 'community_service'); }, after: '#g-contact', spot: true },
-      { say: 'Enter the case, the hours, and who can confirm them. Here it is case C-1002, 80 hours, confirmed by J. Park.',
+      { say: 'For this walkthrough, use example case C-1002, 80 hours, confirmed by J. Park.',
         focus: '#f-case', do: async (v) => { await v.choose('#f-case', 'C-1002'); await v.fill('#f-hours', '80'); } },
       { say: 'Select Send report.',
         focus: '#send', do: async (v) => {
