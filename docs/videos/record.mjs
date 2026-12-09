@@ -35,7 +35,6 @@ try {
   const requiredAccounts = {
     caseworker: ['RECORDING_CASEWORKER_USER', 'RECORDING_CASEWORKER_PASS'],
     admin: ['RECORDING_ADMIN_USER', 'RECORDING_ADMIN_PASS'],
-    medicaid: ['RECORDING_MEDICAID_USER', 'RECORDING_MEDICAID_PASS'],
   };
   for (const key of requiredAccounts[name] || []) requireValue(key);
 
@@ -48,9 +47,7 @@ try {
   ];
   const out = path.resolve(process.env.OUT_DIR || fileURLToPath(new URL('./out/', import.meta.url))) + path.sep;
 
-  if (name === 'partner') {
-    for (const filename of ['report-id.txt', 'person-code.txt']) rmSync(path.join(out, filename), { force: true });
-  } else if (name === 'caseworker') {
+  if (name === 'caseworker') {
     rmSync(path.join(out, 'person-code.txt'), { force: true });
   }
 
@@ -69,8 +66,6 @@ try {
       pass: process.env.RECORDING_CASEWORKER_PASS,
       adminUser: process.env.RECORDING_ADMIN_USER,
       adminPass: process.env.RECORDING_ADMIN_PASS,
-      mUser: process.env.RECORDING_MEDICAID_USER,
-      mPass: process.env.RECORDING_MEDICAID_PASS,
     },
   });
 } catch (err) {

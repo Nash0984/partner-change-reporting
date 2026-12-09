@@ -305,7 +305,7 @@ test('cross-origin writes, invalid JSON bodies, and unapproved write routes fail
 test('record.mjs CLI fails closed loudly before launching Playwright on unsafe or incomplete setup', () => {
   const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'walkthrough-guard-'));
   try {
-    const missingEnv = spawnSync(process.execPath, [recordScript, 'partner'], {
+    const missingEnv = spawnSync(process.execPath, [recordScript, 'person'], {
       env: { PATH: process.env.PATH, OUT_DIR: tmpOut },
       encoding: 'utf8',
     });
@@ -313,7 +313,7 @@ test('record.mjs CLI fails closed loudly before launching Playwright on unsafe o
     assert.match(missingEnv.stderr, /=== RECORDING GUARD BLOCKED ===/);
     assert.match(missingEnv.stderr, /MISSING_REQUIRED_ENV/);
 
-    const nonStaging = spawnSync(process.execPath, [recordScript, 'partner'], {
+    const nonStaging = spawnSync(process.execPath, [recordScript, 'person'], {
       env: {
         PATH: process.env.PATH,
         OUT_DIR: tmpOut,

@@ -6,11 +6,11 @@ Status on 6 December 2026. Roles come from each product's code and configuration
 
 | Product | Roles | Videos done and polished | Videos to add or polish |
 | --- | --- | --- | --- |
-| Partner change reporting | 5 | 3 | 3 new |
+| Partner change reporting | 5 | 2 | 1 new |
 | QC Platform | 18 (16 people, 2 connected systems) | 0 (11 older ones are not polished) | 11 to polish, 13 new, 1 explainer |
 | Tax and Benefits Policy Navigator | public visitor plus 5 signed-in roles, plus API and MCP users | 0 | 15 new |
 | Four public tools | public visitor | 0 (4 older ones are not polished) | 4 to polish |
-| **All** | | **3** | **50** |
+| **All** | | **2** | **48** |
 
 ## 1. Partner change reporting
 
@@ -18,14 +18,14 @@ Roles: partner organization (signs reports with a key), person (signs in with a 
 
 | # | Video | Role | Starts at | Ends when | Status |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Send a report | Partner | Send a report page | Report stored | Done |
+| 1 | Send a report | Partner | Unsupported web form; partner reports use the signed API | — | Retired |
 | 2 | Choose who can send your information | Person | Consent sign-in with a code | Signs out | Done |
 | 3 | Review a report and give a code | Caseworker (SNAP and Medicaid) | Staff sign in | Code given, signs out | Done |
 | 4 | Run the service: partners, keys and staff | Admin | Staff sign in | Adds a partner and a staff account, reads the audit log check, signs out | New |
-| 5 | Report Medicaid hours and exemptions | Partner, then a Medicaid-only caseworker | Send a report, then staff sign in | A Medicaid community service report with a confirming contact is approved by a caseworker who reviews only Medicaid | New |
-| 6 | When a report is refused | Partner | Send a report | The partner sees each refusal and its reason: unknown key, no agreement, no consent, removed exemption | New |
+| 5 | Report Medicaid hours and exemptions | Partner, then a Medicaid-only caseworker | Unsupported web form; partner reports use the signed API | — | Retired |
+| 6 | When a report is refused | Partner | Unsupported web form; partner reports use the signed API | — | Retired |
 
-Needs: a demo admin and a Medicaid-only demo caseworker, both created under Staff accounts and turned off after recording.
+Needs: a pending report for the dedicated staging SNAP walkthrough case (`WALKTHROUGH-*`) in `report-id.txt` and a demo admin account, turned off after recording.
 
 ## 2. QC Platform
 
