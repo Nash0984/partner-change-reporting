@@ -1,7 +1,7 @@
 // End-to-end tests of the API handler against an in-memory Postgres (PGlite).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { EXEMPTION_BASES, MEDICAID_EXEMPTION_BASES } from '../src/partner-reporting/rules.js';
+import { ACTIVITY_COMPONENTS, EXEMPTION_BASES, MEDICAID_EXEMPTION_BASES, RATE_LIMIT_PER_MINUTE } from '../src/partner-reporting/rules.js';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
@@ -73,18 +73,38 @@ test('an untracked case is accepted and flagged for staff', async () => {
 });
 
 test('bad input is rejected with 422', async () => {
+  const missingRecord = await call('POST', '/v1/activity-certifications', null, asPartner('Eastside'));
+  assert.equal(missingRecord.status, 422);
+  assert.equal(missingRecord.body.code, 'RECORD_REQUIRED');
+  assert.ok(Array.isArray(missingRecord.body.checks));
+
   for (const body of [activity({ activityTypeCode: 'ZZ' }), activity({ activityStartDate: '2026-11-30', activityEndDate: '2026-11-01' }), activity({ hoursCertified: 0 })]) {
     const r = await call('POST', '/v1/activity-certifications', body, asPartner('Eastside'));
     assert.equal(r.status, 422);
   }
+  const fields = await call('POST', '/v1/activity-certifications', activity({ hoursCertified: 0 }), asPartner('Eastside'));
+  assert.ok(Array.isArray(fields.body.details));
+  assert.ok(Array.isArray(fields.body.checks));
+  const code = await call('POST', '/v1/activity-certifications', activity({ activityTypeCode: 'ZZ' }), asPartner('Eastside'));
+  assert.deepEqual(code.body.allowedCodes, ACTIVITY_COMPONENTS.map(({ code: id }) => id));
+  assert.ok(Array.isArray(code.body.checks));
 });
 
 test('missing, unregistered and unauthorized keys are refused', async () => {
-  assert.equal((await call('POST', '/v1/activity-certifications', activity())).status, 401);
+  const missing = await call('POST', '/v1/activity-certifications', activity());
+  assert.equal(missing.status, 401);
+  assert.equal(missing.body.code, 'SIGNATURE_REQUIRED');
+  assert.ok(Array.isArray(missing.body.checks));
   assert.equal((await call('POST', '/v1/activity-certifications', activity(), unregistered)).status, 401);
   const r = await call('POST', '/v1/activity-certifications', activity(), asPartner('Riverbend'));
   assert.equal(r.status, 403);
   assert.equal(r.body.code, 'DSA_REQUIRED');
+  assert.ok(Array.isArray(r.body.checks));
+
+  const noConsent = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-8888' }), asPartner('Eastside'));
+  assert.equal(noConsent.status, 403);
+  assert.equal(noConsent.body.code, 'CONSENT_REQUIRED');
+  assert.ok(Array.isArray(noConsent.body.checks));
 });
 
 test('exemption rules follow the amended statute', async () => {
@@ -93,7 +113,13 @@ test('exemption rules follow the amended statute', async () => {
     const r = await call('POST', '/v1/exemption-claims', exemption({ exemptionBasis: basis }), asPartner('Eastside'));
     assert.equal(r.status, 422);
     assert.equal(r.body.code, 'EXEMPTION_NOT_AVAILABLE');
+    assert.equal(r.body.citation, EXEMPTION_BASES.find(({ id }) => id === basis).citation);
+    assert.ok(Array.isArray(r.body.checks));
   }
+  const unknown = await call('POST', '/v1/exemption-claims', exemption({ exemptionBasis: 'not_a_basis' }), asPartner('Eastside'));
+  assert.equal(unknown.status, 422);
+  assert.deepEqual(unknown.body.allowedBases, EXEMPTION_BASES.filter(({ claimable }) => claimable).map(({ id }) => id));
+  assert.ok(Array.isArray(unknown.body.checks));
   assert.equal((await call('POST', '/v1/exemption-claims', exemption({ providerStatementAttached: false }), asPartner('Eastside'))).body.code, 'STATEMENT_REQUIRED');
   assert.equal((await call('POST', '/v1/exemption-claims', exemption({ exemptionBasis: 'child_under_14', providerStatementAttached: false }), asPartner('Eastside'))).status, 201);
 });
@@ -114,6 +140,11 @@ test('a partner sees only its own reports', async () => {
   const other = await call('GET', '/v1/cases/C-1001/compliance', null, asPartner('Lakeshore'));
   assert.ok(own.body.reports.length > 0);
   assert.equal(other.body.reports.length, 0);
+
+  const noConsent = await call('GET', '/v1/cases/C-8888/compliance', null, asPartner('Eastside'));
+  assert.equal(noConsent.status, 403);
+  assert.equal(noConsent.body.code, 'CONSENT_REQUIRED');
+  assert.ok(Array.isArray(noConsent.body.checks));
 });
 
 test('seeded ledger for C-1002 shows $96 to review', async () => {
@@ -123,7 +154,15 @@ test('seeded ledger for C-1002 shows $96 to review', async () => {
 
 test('rate limit allows 100 requests in 60 seconds, then refuses', async () => {
   for (let i = 0; i < 100; i++) assert.notEqual((await call('POST', '/v1/activity-certifications', {}, asPartner('Northgate'))).status, 429);
-  assert.equal((await call('POST', '/v1/activity-certifications', activity(), asPartner('Northgate'))).status, 429);
+  const limited = await call('POST', '/v1/activity-certifications', activity(), asPartner('Northgate'));
+  assert.equal(limited.status, 429);
+  assert.equal(limited.body.success, false);
+  assert.match(limited.body.error, new RegExp(`limit is ${RATE_LIMIT_PER_MINUTE}`));
+  assert.deepEqual(limited.body.checks, [{
+    check: 'Rate limit',
+    result: 'fail',
+    detail: `Request ${RATE_LIMIT_PER_MINUTE + 1} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}.`,
+  }]);
 });
 
 test('bad path segments return 400, not 500', async () => {
@@ -191,6 +230,7 @@ test('Medicaid hours use the 42 CFR 435.552 activities and count apart from SNAP
   const snapCode = await call('POST', '/v1/activity-certifications', activity({ program: 'medicaid', clientCaseId: 'C-6000', activityTypeCode: 'WEX' }), asPartner('St. Anne'));
   assert.equal(snapCode.status, 422);
   assert.deepEqual(snapCode.body.allowedCodes, ['work', 'community_service', 'work_program', 'educational_program']);
+  assert.ok(Array.isArray(snapCode.body.checks));
   const snap = await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-6000', hoursCertified: 30 }), asPartner('St. Anne'));
   for (const id of [work.body.id, snap.body.id]) assert.equal((await call('POST', `/v1/staff/submissions/${id}/decision`, { decision: 'approve' }, asStaff)).status, 200);
   const r = await call('GET', '/v1/cases/C-6000/compliance', null, asPartner('St. Anne'));
@@ -207,8 +247,12 @@ test('Medicaid exclusions use 42 CFR 435.554(c) bases; SNAP-only and removed bas
   assert.equal(indian.body.citation, '42 CFR 435.554(c)(2)');
   const frail = await call('POST', '/v1/exemption-claims', exemption({ program: 'medicaid', exemptionBasis: 'medically_frail', providerStatementAttached: false }), asPartner('Eastside'));
   assert.equal(frail.body.code, 'STATEMENT_REQUIRED');
-  for (const exemptionBasis of ['unfit', 'homeless'])
-    assert.equal((await call('POST', '/v1/exemption-claims', exemption({ program: 'medicaid', exemptionBasis }), asPartner('Eastside'))).status, 422, exemptionBasis);
+  for (const exemptionBasis of ['unfit', 'homeless']) {
+    const refused = await call('POST', '/v1/exemption-claims', exemption({ program: 'medicaid', exemptionBasis }), asPartner('Eastside'));
+    assert.equal(refused.status, 422, exemptionBasis);
+    assert.deepEqual(refused.body.allowedBases, MEDICAID_EXEMPTION_BASES.map(({ id }) => id));
+    assert.ok(Array.isArray(refused.body.checks));
+  }
   const snapAsMedicaidBasis = await call('POST', '/v1/exemption-claims', exemption({ exemptionBasis: 'medically_frail' }), asPartner('Eastside'));
   assert.equal(snapAsMedicaidBasis.status, 422);
   const badProgram = await call('POST', '/v1/exemption-claims', exemption({ program: 'tanf' }), asPartner('Eastside'));

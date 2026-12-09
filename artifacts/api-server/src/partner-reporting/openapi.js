@@ -1,5 +1,12 @@
 // OpenAPI 3.1 description of the live API. Served at /openapi.json.
-import { ACTIVITY_COMPONENTS, EXEMPTION_BASES, MEDICAID_ACTIVITIES, MEDICAID_EXEMPTION_BASES, PROGRAMS } from './rules.js';
+import {
+  ACTIVITY_COMPONENTS, EXEMPTION_BASES, MEDICAID_ACTIVITIES, MEDICAID_EXEMPTION_BASES,
+  PROGRAMS, RATE_LIMIT_PER_MINUTE,
+} from './rules.js';
+import {
+  PARTNER_ERROR_CODES, PARTNER_FORBIDDEN_ERROR_CODES, PARTNER_RECORD_ERROR_CODES, PARTNER_SIGNATURE_ERROR_CODES,
+} from './error-codes.js';
+import { MAX_SIGNATURE_LIFETIME_SECONDS } from './partner-signatures.js';
 
 const program = { type: 'string', enum: PROGRAMS, default: 'snap',
   description: 'Leave out for SNAP. "medicaid" uses the Medicaid community engagement codes (42 CFR 435.552, 435.554(c)).' };
@@ -12,6 +19,177 @@ const signed = (schema) => ({
 });
 const pem = { type: 'string', description: 'Ed25519 public key, PEM (SubjectPublicKeyInfo).' };
 const err = (d) => ({ description: d, content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } });
+const partnerErr = (description, schema, examples) => ({
+  description,
+  content: { 'application/json': { schema: { $ref: `#/components/schemas/${schema}` }, examples } },
+});
+const partnerChecks = (check, result, detail, rateDetail = `Request 1 of ${RATE_LIMIT_PER_MINUTE} in the last 60 seconds.`) => [
+  { check: 'Rate limit', result: 'pass', detail: rateDetail },
+  { check, result, detail },
+];
+const signedPartnerChecks = (checks) => [
+  { check: 'Rate limit', result: 'pass', detail: `Request 1 of ${RATE_LIMIT_PER_MINUTE} in the last 60 seconds.` },
+  { check: 'Request signature', result: 'pass', detail: 'The request was signed with an active partner key.' },
+  ...checks,
+];
+const recordSignaturePassed = { check: 'Record signature', result: 'pass', detail: 'Ed25519 over the RFC 8785 form of record, same key as the request.' };
+const requestShapePassed = { check: 'Request shape', result: 'pass', detail: 'All required fields present and dates in order.' };
+const personConsentPassed = { check: 'Person consent', result: 'pass', detail: 'The person on this case has said yes to your organization, and the yes is in effect today.' };
+const partnerErrorExample = (summary, error, checks, fields = {}) => ({
+  summary,
+  value: { success: false, error, ...fields, checks },
+});
+const requestSignatureExamples = {
+  signature_required: partnerErrorExample(
+    'Signature fields are missing',
+    'Sign the request under RFC 9421 with your Ed25519 key. See /openapi.json.',
+    partnerChecks('Request signature', 'fail', 'No readable Signature-Input and Signature fields.'),
+    { code: PARTNER_ERROR_CODES.SIGNATURE_REQUIRED },
+  ),
+  signature_coverage: partnerErrorExample(
+    'Required request components are not signed',
+    'Cover the method, the full address and the body digest in the signature.',
+    partnerChecks('Request signature', 'fail', 'The signature must cover @method, @target-uri, content-digest.'),
+    { code: PARTNER_ERROR_CODES.SIGNATURE_COVERAGE },
+  ),
+  signature_algorithm: partnerErrorExample(
+    'The signature algorithm is unsupported',
+    'Sign with Ed25519.',
+    partnerChecks('Request signature', 'fail', 'alg must be ed25519.'),
+    { code: PARTNER_ERROR_CODES.SIGNATURE_ALGORITHM },
+  ),
+  signature_time: partnerErrorExample(
+    'The signature is expired or has invalid time values',
+    'Sign again with a fresh time and nonce.',
+    partnerChecks('Request signature', 'fail', `The signature needs created and expires (at most ${MAX_SIGNATURE_LIFETIME_SECONDS} seconds apart, not expired) and a nonce of 16 to 128 characters.`),
+    { code: PARTNER_ERROR_CODES.SIGNATURE_TIME },
+  ),
+  digest_mismatch: partnerErrorExample(
+    'The body digest does not match',
+    'Send Content-Digest: sha-256 over the exact body bytes.',
+    partnerChecks('Request signature', 'fail', 'Content-Digest does not match the body, or is not sha-256.'),
+    { code: PARTNER_ERROR_CODES.DIGEST_MISMATCH },
+  ),
+  key_not_active: partnerErrorExample(
+    'The signing key is not active',
+    'This key is not valid. Ask the agency to add your key.',
+    partnerChecks('Request signature', 'fail', 'No partner key has this keyid.'),
+    { code: PARTNER_ERROR_CODES.KEY_NOT_ACTIVE },
+  ),
+  signature_mismatch: partnerErrorExample(
+    'The request signature does not match',
+    'The signature does not match. Check the address you signed and the key.',
+    partnerChecks('Request signature', 'fail', 'The signature does not match the request.'),
+    { code: PARTNER_ERROR_CODES.SIGNATURE_MISMATCH },
+  ),
+  replayed: partnerErrorExample(
+    'The request nonce was already used',
+    'This request was already received. Sign a new one.',
+    partnerChecks('Request signature', 'fail', 'This nonce was already used with this key.'),
+    { code: PARTNER_ERROR_CODES.REPLAYED },
+  ),
+};
+const dsaErrorExample = partnerErrorExample(
+  'No active data sharing agreement is on file',
+  'Your organization needs a signed data sharing agreement before it can send reports.',
+  [
+    { check: 'Rate limit', result: 'pass', detail: `Request 1 of ${RATE_LIMIT_PER_MINUTE} in the last 60 seconds.` },
+    { check: 'Request signature', result: 'pass', detail: 'A valid partner request signature was received.' },
+    { check: 'Data sharing agreement', result: 'fail', detail: 'No active agreement on file.' },
+  ],
+  { code: PARTNER_ERROR_CODES.DSA_REQUIRED },
+);
+const consentErrorExample = partnerErrorExample(
+  'The person has not consented to this organization',
+  'The person on this case has not said yes to your organization, or the yes has ended. Ask them to give consent through the agency.',
+  [
+    { check: 'Rate limit', result: 'pass', detail: `Request 1 of ${RATE_LIMIT_PER_MINUTE} in the last 60 seconds.` },
+    { check: 'Request signature', result: 'pass', detail: 'A valid partner request signature was received.' },
+    { check: 'Data sharing agreement', result: 'pass', detail: 'Active partner data sharing agreement on file.' },
+    { check: 'Person consent', result: 'fail', detail: 'No yes from the person on this case is in effect for your organization.' },
+  ],
+  { code: PARTNER_ERROR_CODES.CONSENT_REQUIRED },
+);
+const recordRequiredExample = partnerErrorExample(
+  'The signed report record is missing',
+  'Send the report as "record" with its "signature".',
+  signedPartnerChecks([{ check: 'Record signature', result: 'fail', detail: 'The body must be { "record": {...}, "signature": "..." }.' }]),
+  { code: PARTNER_ERROR_CODES.RECORD_REQUIRED },
+);
+const recordSignatureExample = partnerErrorExample(
+  'The report record signature does not match',
+  'The record signature does not match. Sign the RFC 8785 form of record with the same key.',
+  signedPartnerChecks([{ check: 'Record signature', result: 'fail', detail: 'signature is not Ed25519 over the RFC 8785 form of record with the key that signed the request.' }]),
+  { code: PARTNER_ERROR_CODES.RECORD_SIGNATURE_MISMATCH },
+);
+const fieldValidationExample = (detail) => partnerErrorExample(
+  'One or more report fields are invalid',
+  'Fix the fields listed in details and send again.',
+  signedPartnerChecks([recordSignaturePassed, { check: 'Request shape', result: 'fail', detail }]),
+  { details: [detail] },
+);
+const activityCodeExample = (codes, detail) => partnerErrorExample(
+  'The activity code is not allowed for this program',
+  'Use one of the activity codes in allowedCodes.',
+  signedPartnerChecks([recordSignaturePassed, requestShapePassed, personConsentPassed, { check: 'Activity component', result: 'fail', detail }]),
+  { allowedCodes: codes },
+);
+const exemptionBasisExample = (bases, detail) => partnerErrorExample(
+  'The exemption basis is not allowed for this program',
+  'Use one of the bases in allowedBases.',
+  signedPartnerChecks([recordSignaturePassed, requestShapePassed, personConsentPassed, { check: 'Exemption basis', result: 'fail', detail }]),
+  { allowedBases: bases },
+);
+const activityExamples = {
+  record_required: recordRequiredExample,
+  record_signature_mismatch: recordSignatureExample,
+  invalid_fields: fieldValidationExample('hoursCertified must be a number above 0 and at most 744, such as 40.'),
+  snap_activity_code: activityCodeExample(
+    ACTIVITY_COMPONENTS.map((component) => component.code),
+    'ZZ is not an approved component.',
+  ),
+  medicaid_activity_code: activityCodeExample(
+    MEDICAID_ACTIVITIES.map((activity) => activity.code),
+    'WEX is not an approved Medicaid activity.',
+  ),
+};
+const unavailableBasis = EXEMPTION_BASES.find((basis) => !basis.claimable);
+const statementBasis = EXEMPTION_BASES.find((basis) => basis.claimable && basis.needsStatement);
+const exemptionExamples = {
+  record_required: recordRequiredExample,
+  record_signature_mismatch: recordSignatureExample,
+  invalid_fields: fieldValidationExample('appliesFrom must be a date like 2026-11-01.'),
+  snap_basis: exemptionBasisExample(
+    EXEMPTION_BASES.filter((basis) => basis.claimable).map((basis) => basis.id),
+    'not_a_basis is not a known SNAP basis.',
+  ),
+  medicaid_basis: exemptionBasisExample(
+    MEDICAID_EXEMPTION_BASES.filter((basis) => basis.claimable).map((basis) => basis.id),
+    'unfit is not a known Medicaid basis.',
+  ),
+  basis_unavailable: partnerErrorExample(
+    'The exemption basis is no longer claimable',
+    `${unavailableBasis.label} is no longer an exemption from the time limit. The client may qualify under another basis.`,
+    signedPartnerChecks([recordSignaturePassed, requestShapePassed, personConsentPassed, {
+      check: 'Exemption basis', result: 'fail', detail: `${unavailableBasis.label} is no longer an exemption. ${unavailableBasis.citation}`,
+    }]),
+    { code: PARTNER_ERROR_CODES.EXEMPTION_NOT_AVAILABLE, citation: unavailableBasis.citation },
+  ),
+  statement_required: partnerErrorExample(
+    'A provider statement is required',
+    'Attach a provider statement and send again.',
+    [
+      { check: 'Rate limit', result: 'pass', detail: `Request 1 of ${RATE_LIMIT_PER_MINUTE} in the last 60 seconds.` },
+      { check: 'Request signature', result: 'pass', detail: 'The request was signed with an active partner key.' },
+      recordSignaturePassed,
+      requestShapePassed,
+      personConsentPassed,
+      { check: 'Exemption basis', result: 'pass', detail: `${statementBasis.label} can be claimed. ${statementBasis.citation}` },
+      { check: 'Provider statement', result: 'fail', detail: 'This basis needs a statement from a medical or social work provider.' },
+    ],
+    { code: PARTNER_ERROR_CODES.STATEMENT_REQUIRED },
+  ),
+};
 
 export function openApiSpec(origin) {
   return {
@@ -30,8 +208,20 @@ export function openApiSpec(origin) {
           requestBody: { required: true, content: { 'application/json': { schema: signed('ActivityCertification') } } },
           responses: {
             201: { description: 'Accepted for staff review', content: { 'application/json': { schema: { $ref: '#/components/schemas/Accepted' } } } },
-            401: err('Request signature missing, not valid, expired or already used'), 403: err('No active data sharing agreement, or the person on the case has not said yes to your organization (code CONSENT_REQUIRED)'),
-            422: err('Record signature, fields or activity code not acceptable'), 429: err('More than 100 requests this minute for this partner'),
+            401: partnerErr('Request signature missing, invalid, expired, or already used.',
+              'PartnerSignatureError', requestSignatureExamples),
+            403: partnerErr('The organization has no active data sharing agreement or the person has not consented.',
+              'PartnerForbiddenError', { dsa_required: dsaErrorExample, consent_required: consentErrorExample }),
+            422: partnerErr('The signed activity report record, fields, or activity code is not acceptable.',
+              'ActivityCertificationError', activityExamples),
+            429: partnerErr(`The ${RATE_LIMIT_PER_MINUTE}-request rolling 60-second limit for the partner or unauthenticated source address was exceeded.`,
+              'PartnerRateLimitError', {
+                rate_limited: partnerErrorExample(
+                  'The partner exceeded its request limit',
+                  `Too many requests. Wait one minute. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
+                  [{ check: 'Rate limit', result: 'fail', detail: `Request ${RATE_LIMIT_PER_MINUTE + 1} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}.` }],
+                ),
+              }),
           },
         },
       },
@@ -42,8 +232,20 @@ export function openApiSpec(origin) {
           requestBody: { required: true, content: { 'application/json': { schema: signed('ExemptionClaim') } } },
           responses: {
             201: { description: 'Accepted for staff review', content: { 'application/json': { schema: { $ref: '#/components/schemas/Accepted' } } } },
-            401: err('Request signature missing, not valid, expired or already used'), 403: err('No active data sharing agreement, or the person on the case has not said yes to your organization (code CONSENT_REQUIRED)'),
-            422: err('Record signature not valid, basis no longer available, provider statement missing, or fields missing'), 429: err('Rate limit reached'),
+            401: partnerErr('Request signature missing, invalid, expired, or already used.',
+              'PartnerSignatureError', requestSignatureExamples),
+            403: partnerErr('The organization has no active data sharing agreement or the person has not consented.',
+              'PartnerForbiddenError', { dsa_required: dsaErrorExample, consent_required: consentErrorExample }),
+            422: partnerErr('The signed exemption claim record, basis, provider statement, or fields are not acceptable.',
+              'ExemptionClaimError', exemptionExamples),
+            429: partnerErr(`The ${RATE_LIMIT_PER_MINUTE}-request rolling 60-second limit for the partner or unauthenticated source address was exceeded.`,
+              'PartnerRateLimitError', {
+                rate_limited: partnerErrorExample(
+                  'The partner exceeded its request limit',
+                  `Too many requests. Wait one minute. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
+                  [{ check: 'Rate limit', result: 'fail', detail: `Request ${RATE_LIMIT_PER_MINUTE + 1} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}.` }],
+                ),
+              }),
           },
         },
       },
@@ -52,7 +254,21 @@ export function openApiSpec(origin) {
           summary: "Read your organization's reports for one case",
           security: [{ partnerSignature: [] }],
           parameters: [{ name: 'clientCaseId', in: 'path', required: true, schema: { type: 'string' } }],
-          responses: { 200: { description: 'Reports your organization sent for the case, and approved hours' }, 401: err('Request signature not valid') },
+          responses: {
+            200: { description: 'Reports your organization sent for the case, and approved hours' },
+            401: partnerErr('Request signature missing, invalid, expired, or already used.',
+              'PartnerSignatureError', requestSignatureExamples),
+            403: partnerErr('The organization has no active data sharing agreement or the person has not consented.',
+              'PartnerForbiddenError', { dsa_required: dsaErrorExample, consent_required: consentErrorExample }),
+            429: partnerErr(`The ${RATE_LIMIT_PER_MINUTE}-request rolling 60-second limit for the partner or unauthenticated source address was exceeded.`,
+              'PartnerRateLimitError', {
+                rate_limited: partnerErrorExample(
+                  'The partner exceeded its request limit',
+                  `Too many requests. Wait one minute. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
+                  [{ check: 'Rate limit', result: 'fail', detail: `Request ${RATE_LIMIT_PER_MINUTE + 1} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}.` }],
+                ),
+              }),
+          },
         },
       },
       '/v1/staff/queue': { get: { summary: 'Review queue: Medicaid reports with a case notice deadline first, then other reports', security: [{ staffSession: [] }], responses: {
@@ -362,11 +578,96 @@ export function openApiSpec(origin) {
     components: {
       securitySchemes: {
         partnerSignature: { type: 'apiKey', in: 'header', name: 'Signature',
-          description: 'RFC 9421 HTTP Message Signature with alg "ed25519", sent with Signature-Input. Must cover "@method", "@target-uri" and, with a body, "content-digest" (RFC 9530, sha-256 over the exact body). Must carry created, expires (at most 300 seconds later), a nonce of 16 to 128 characters used once, and keyid: the hex SHA-256 of the partner key\'s SubjectPublicKeyInfo DER.' },
+          description: `RFC 9421 HTTP Message Signature with alg "ed25519", sent with Signature-Input. Must cover "@method", "@target-uri" and, with a body, "content-digest" (RFC 9530, sha-256 over the exact body). Must carry created, expires (at most ${MAX_SIGNATURE_LIFETIME_SECONDS} seconds later), a nonce of 16 to 128 characters used once, and keyid: the hex SHA-256 of the partner key's SubjectPublicKeyInfo DER.` },
         staffSession: { type: 'apiKey', in: 'cookie', name: 'staff_session' },
         personSession: { type: 'apiKey', in: 'cookie', name: 'person_session' },
       },
       schemas: {
+        PartnerErrorCheck: {
+          type: 'object', additionalProperties: false, required: ['check', 'result', 'detail'],
+          properties: { check: { type: 'string' }, result: { type: 'string', enum: ['pass', 'flag', 'fail'] }, detail: { type: 'string' } },
+        },
+        PartnerSignatureError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'code', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' }, code: { type: 'string', enum: PARTNER_SIGNATURE_ERROR_CODES },
+            checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        PartnerForbiddenError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'code', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' }, code: { type: 'string', enum: PARTNER_FORBIDDEN_ERROR_CODES },
+            checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        PartnerRateLimitError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' },
+            checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        PartnerRecordError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'code', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' }, code: { type: 'string', enum: PARTNER_RECORD_ERROR_CODES },
+            checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        PartnerFieldValidationError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'details', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' }, details: { type: 'array', items: { type: 'string' } },
+            checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        ActivityCodeError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'allowedCodes', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' },
+            allowedCodes: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: [...new Set([...ACTIVITY_COMPONENTS, ...MEDICAID_ACTIVITIES].map((activity) => activity.code))] } },
+            checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        ExemptionBasisError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'allowedBases', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' },
+            allowedBases: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: [...new Set([...EXEMPTION_BASES, ...MEDICAID_EXEMPTION_BASES].filter((basis) => basis.claimable).map((basis) => basis.id))] } },
+            checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        ExemptionUnavailableError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'code', 'citation', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' }, code: { const: PARTNER_ERROR_CODES.EXEMPTION_NOT_AVAILABLE },
+            citation: { type: 'string' }, checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        ProviderStatementRequiredError: {
+          type: 'object', additionalProperties: false, required: ['success', 'error', 'code', 'checks'],
+          properties: {
+            success: { const: false }, error: { type: 'string' }, code: { const: PARTNER_ERROR_CODES.STATEMENT_REQUIRED },
+            checks: { type: 'array', items: { $ref: '#/components/schemas/PartnerErrorCheck' } },
+          },
+        },
+        ActivityCertificationError: {
+          oneOf: [
+            { $ref: '#/components/schemas/PartnerRecordError' },
+            { $ref: '#/components/schemas/PartnerFieldValidationError' },
+            { $ref: '#/components/schemas/ActivityCodeError' },
+          ],
+        },
+        ExemptionClaimError: {
+          oneOf: [
+            { $ref: '#/components/schemas/PartnerRecordError' },
+            { $ref: '#/components/schemas/PartnerFieldValidationError' },
+            { $ref: '#/components/schemas/ExemptionBasisError' },
+            { $ref: '#/components/schemas/ExemptionUnavailableError' },
+            { $ref: '#/components/schemas/ProviderStatementRequiredError' },
+          ],
+        },
         StaffQueue: {
           type: 'object', required: ['success', 'items'],
           properties: {

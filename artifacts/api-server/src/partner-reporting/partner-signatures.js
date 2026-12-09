@@ -16,6 +16,7 @@
 import crypto from 'node:crypto';
 import canonicalize from 'canonicalize';
 import { audit } from './audit-log.js';
+import { PARTNER_ERROR_CODES } from './error-codes.js';
 import { isStorableText } from './rules.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows. store.js imports this module,
@@ -156,40 +157,40 @@ const refuse = (status, check, detail, error, code) => ({ status, check: { check
 // Check a partner request's RFC 9421 signature. Returns { partner, key } or a refusal.
 export async function verifyPartnerRequest(q, req, env) {
   const parsed = parseSignatureFields(req.headers);
-  if (!parsed) return refuse(401, 'Request signature', 'No readable Signature-Input and Signature fields.', 'Sign the request under RFC 9421 with your Ed25519 key. See /openapi.json.', 'SIGNATURE_REQUIRED');
+  if (!parsed) return refuse(401, 'Request signature', 'No readable Signature-Input and Signature fields.', 'Sign the request under RFC 9421 with your Ed25519 key. See /openapi.json.', PARTNER_ERROR_CODES.SIGNATURE_REQUIRED);
   const { components, params, signatureParams, signature } = parsed;
   const hasBody = Boolean(req.rawBody && req.rawBody.length);
   // Checks that need no database come first.
   const needed = ['@method', '@target-uri', ...(hasBody ? ['content-digest'] : [])];
-  if (!needed.every((c) => components.includes(c))) return refuse(401, 'Request signature', `The signature must cover ${needed.join(', ')}.`, 'Cover the method, the full address and the body digest in the signature.', 'SIGNATURE_COVERAGE');
-  if (params.alg !== undefined && params.alg !== 'ed25519') return refuse(401, 'Request signature', 'alg must be ed25519.', 'Sign with Ed25519.', 'SIGNATURE_ALGORITHM');
+  if (!needed.every((c) => components.includes(c))) return refuse(401, 'Request signature', `The signature must cover ${needed.join(', ')}.`, 'Cover the method, the full address and the body digest in the signature.', PARTNER_ERROR_CODES.SIGNATURE_COVERAGE);
+  if (params.alg !== undefined && params.alg !== 'ed25519') return refuse(401, 'Request signature', 'alg must be ed25519.', 'Sign with Ed25519.', PARTNER_ERROR_CODES.SIGNATURE_ALGORITHM);
   const now = Math.floor(Date.now() / 1000);
   const { created, expires, nonce } = params;
   if (!Number.isInteger(created) || !Number.isInteger(expires) || typeof nonce !== 'string' || nonce.length < 16 || nonce.length > 128
     || created > now + ALLOWED_CLOCK_SKEW_SECONDS || expires <= now || expires <= created || expires - created > MAX_SIGNATURE_LIFETIME_SECONDS)
-    return refuse(401, 'Request signature', `The signature needs created and expires (at most ${MAX_SIGNATURE_LIFETIME_SECONDS} seconds apart, not expired) and a nonce of 16 to 128 characters.`, 'Sign again with a fresh time and nonce.', 'SIGNATURE_TIME');
+    return refuse(401, 'Request signature', `The signature needs created and expires (at most ${MAX_SIGNATURE_LIFETIME_SECONDS} seconds apart, not expired) and a nonce of 16 to 128 characters.`, 'Sign again with a fresh time and nonce.', PARTNER_ERROR_CODES.SIGNATURE_TIME);
   if (hasBody && String(req.headers['content-digest'] || '') !== contentDigest(req.rawBody))
-    return refuse(401, 'Request signature', 'Content-Digest does not match the body, or is not sha-256.', 'Send Content-Digest: sha-256 over the exact body bytes.', 'DIGEST_MISMATCH');
+    return refuse(401, 'Request signature', 'Content-Digest does not match the body, or is not sha-256.', 'Send Content-Digest: sha-256 over the exact body bytes.', PARTNER_ERROR_CODES.DIGEST_MISMATCH);
   const targetUri = `${env.PUBLIC_ORIGIN}${req.path}`;
   const base = signatureBase(components, signatureParams, { method: req.method, targetUri, headers: req.headers });
-  if (!base) return refuse(401, 'Request signature', 'A covered component is missing from the request.', 'Sign only the method, the address and the body digest.', 'SIGNATURE_COVERAGE');
+  if (!base) return refuse(401, 'Request signature', 'A covered component is missing from the request.', 'Sign only the method, the address and the body digest.', PARTNER_ERROR_CODES.SIGNATURE_COVERAGE);
   const keyid = typeof params.keyid === 'string' ? params.keyid : '';
   const rows = /^[0-9a-f]{64}$/.test(keyid)
     ? await q(`select k.id as key_id, k.public_key_pem, k.status, p.id, p.name, p.dsa_active, p.allowed_activity_codes
                from partner_keys k join partners p on p.id = k.partner_id where k.fingerprint = $1`, [keyid])
     : [];
   const row = rows[0];
-  if (!row || row.status !== 'active') return refuse(401, 'Request signature', row ? 'This key was revoked.' : 'No partner key has this keyid.', 'This key is not valid. Ask the agency to add your key.', 'KEY_NOT_ACTIVE');
+  if (!row || row.status !== 'active') return refuse(401, 'Request signature', row ? 'This key was revoked.' : 'No partner key has this keyid.', 'This key is not valid. Ask the agency to add your key.', PARTNER_ERROR_CODES.KEY_NOT_ACTIVE);
   let ok = false;
   try { ok = crypto.verify(null, Buffer.from(base), crypto.createPublicKey(row.public_key_pem), signature); } catch { ok = false; }
-  if (!ok) return refuse(401, 'Request signature', 'The signature does not match the request.', 'The signature does not match. Check the address you signed and the key.', 'SIGNATURE_MISMATCH');
+  if (!ok) return refuse(401, 'Request signature', 'The signature does not match the request.', 'The signature does not match. Check the address you signed and the key.', PARTNER_ERROR_CODES.SIGNATURE_MISMATCH);
   // Only a verified signature may use up a nonce, so nobody can block a partner's nonces in advance. The
   // nonce is kept past expiry by the allowed clock skew, so a database clock ahead of this server's cannot
   // drop it while the signature still counts as unexpired here.
   await q('delete from seen_request_ids where expires_at < now()');
   const fresh = await q(`insert into seen_request_ids (fingerprint, nonce, expires_at) values ($1, $2, to_timestamp($3))
     on conflict do nothing returning 1`, [keyid, nonce, expires + ALLOWED_CLOCK_SKEW_SECONDS]);
-  if (!fresh.length) return refuse(401, 'Request signature', 'This nonce was already used with this key.', 'This request was already received. Sign a new one.', 'REPLAYED');
+  if (!fresh.length) return refuse(401, 'Request signature', 'This nonce was already used with this key.', 'This request was already received. Sign a new one.', PARTNER_ERROR_CODES.REPLAYED);
   return { partner: { id: row.id, name: row.name, dsa_active: row.dsa_active, allowed_activity_codes: row.allowed_activity_codes }, key: { id: row.key_id, fingerprint: keyid, publicKeyPem: row.public_key_pem } };
 }
 

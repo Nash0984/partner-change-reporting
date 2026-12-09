@@ -1,8 +1,11 @@
 // Program rule lists, checked without a database.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MEDICAID_ACTIVITIES, MEDICAID_EXEMPTION_BASES, EXEMPTION_BASES, programOf, validateActivity, validateExemption } from '../src/partner-reporting/rules.js';
+import { ACTIVITY_COMPONENTS, MEDICAID_ACTIVITIES, MEDICAID_EXEMPTION_BASES, EXEMPTION_BASES, programOf, validateActivity, validateExemption } from '../src/partner-reporting/rules.js';
 import { openApiSpec } from '../src/partner-reporting/openapi.js';
+import {
+  PARTNER_ERROR_CODES, PARTNER_FORBIDDEN_ERROR_CODES, PARTNER_RECORD_ERROR_CODES, PARTNER_SIGNATURE_ERROR_CODES,
+} from '../src/partner-reporting/error-codes.js';
 
 test('every Medicaid code cites 42 CFR 435.552 or 435.554 and is claimable', () => {
   for (const item of [...MEDICAID_ACTIVITIES, ...MEDICAID_EXEMPTION_BASES]) assert.match(item.citation, /^42 CFR 435\.55[24]/, item.code ?? item.id);
@@ -30,6 +33,58 @@ test('the spec lists both programs and every Medicaid code', () => {
   assert.deepEqual(schemas.ActivityCertification.properties.program.enum, ['snap', 'medicaid']);
   for (const { code } of MEDICAID_ACTIVITIES) assert.ok(schemas.ActivityCertification.properties.activityTypeCode.enum.includes(code), code);
   for (const { id } of MEDICAID_EXEMPTION_BASES) assert.ok(schemas.ExemptionClaim.properties.exemptionBasis.enum.includes(id), id);
+});
+
+test('partner error responses document route fields, error codes, allowed values and examples', () => {
+  const spec = openApiSpec('http://test');
+  const activity = spec.paths['/v1/activity-certifications'].post.responses;
+  const exemption = spec.paths['/v1/exemption-claims'].post.responses;
+  const compliance = spec.paths['/v1/cases/{clientCaseId}/compliance'].get.responses;
+  const schemas = spec.components.schemas;
+
+  for (const responses of [activity, exemption]) {
+    assert.equal(responses[401].content['application/json'].schema.$ref, '#/components/schemas/PartnerSignatureError');
+    assert.equal(responses[403].content['application/json'].schema.$ref, '#/components/schemas/PartnerForbiddenError');
+    assert.equal(responses[429].content['application/json'].schema.$ref, '#/components/schemas/PartnerRateLimitError');
+    for (const status of [401, 403, 422, 429]) {
+      const examples = responses[status].content['application/json'].examples;
+      assert.ok(Object.keys(examples).length > 0, `${status} examples`);
+      for (const { value } of Object.values(examples)) {
+        assert.equal(value.success, false, `${status} success`);
+        assert.equal(typeof value.error, 'string', `${status} error`);
+        assert.ok(Array.isArray(value.checks), `${status} checks`);
+      }
+    }
+  }
+
+  assert.equal(activity[422].content['application/json'].schema.$ref, '#/components/schemas/ActivityCertificationError');
+  assert.equal(exemption[422].content['application/json'].schema.$ref, '#/components/schemas/ExemptionClaimError');
+  assert.equal(compliance[401].content['application/json'].schema.$ref, '#/components/schemas/PartnerSignatureError');
+  assert.equal(compliance[403].content['application/json'].schema.$ref, '#/components/schemas/PartnerForbiddenError');
+  assert.equal(compliance[429].content['application/json'].schema.$ref, '#/components/schemas/PartnerRateLimitError');
+  assert.deepEqual(schemas.PartnerSignatureError.properties.code.enum, PARTNER_SIGNATURE_ERROR_CODES);
+  assert.deepEqual(schemas.PartnerForbiddenError.properties.code.enum, PARTNER_FORBIDDEN_ERROR_CODES);
+  assert.deepEqual(schemas.PartnerRecordError.properties.code.enum, PARTNER_RECORD_ERROR_CODES);
+  assert.equal(schemas.ExemptionUnavailableError.properties.code.const, PARTNER_ERROR_CODES.EXEMPTION_NOT_AVAILABLE);
+  assert.equal(schemas.ProviderStatementRequiredError.properties.code.const, PARTNER_ERROR_CODES.STATEMENT_REQUIRED);
+  assert.deepEqual(
+    schemas.ActivityCodeError.properties.allowedCodes.items.enum,
+    [...new Set([...ACTIVITY_COMPONENTS, ...MEDICAID_ACTIVITIES].map(({ code }) => code))],
+  );
+  assert.deepEqual(
+    schemas.ExemptionBasisError.properties.allowedBases.items.enum,
+    [...new Set([...EXEMPTION_BASES, ...MEDICAID_EXEMPTION_BASES].filter(({ claimable }) => claimable).map(({ id }) => id))],
+  );
+  assert.deepEqual(
+    Object.keys(activity[422].content['application/json'].examples),
+    ['record_required', 'record_signature_mismatch', 'invalid_fields', 'snap_activity_code', 'medicaid_activity_code'],
+  );
+  assert.deepEqual(
+    Object.keys(exemption[422].content['application/json'].examples),
+    ['record_required', 'record_signature_mismatch', 'invalid_fields', 'snap_basis', 'medicaid_basis', 'basis_unavailable', 'statement_required'],
+  );
+  assert.equal(activity[422].content['application/json'].examples.snap_activity_code.value.allowedCodes.length, ACTIVITY_COMPONENTS.length);
+  assert.equal(exemption[422].content['application/json'].examples.basis_unavailable.value.citation, EXEMPTION_BASES.find(({ claimable }) => !claimable).citation);
 });
 
 test('a record with fields the agency does not take is refused, so no diagnosis or case note can ride along', () => {

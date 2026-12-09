@@ -21,6 +21,7 @@ import { openApiSpec } from './openapi.js';
 import { audit, checkpointIfDue, checkAuditLog, latestCheckpointNote } from './audit-log.js';
 import { staffAccountRoutes } from './staff-accounts.js';
 import { DEFAULT_THEME_ID, THEME_OPTIONS, isValidThemeId } from '@workspace/design-tokens';
+import { PARTNER_ERROR_CODES } from './error-codes.js';
 
 import { publicEligibilityRoutes, staffEligibilityRoutes } from '../eligibility/routes.js';
 
@@ -64,7 +65,7 @@ async function partnerGate(q, req, env, checks) {
   if (!partner.dsa_active) {
     await audit(q, 'partner:' + partner.name, 'DSA_REFUSED', { ip: req.ip, path: req.path.slice(0, 100) });
     checks.push({ check: 'Data sharing agreement', result: 'fail', detail: 'No active agreement on file.' });
-    return { stop: json(403, { success: false, code: 'DSA_REQUIRED', error: 'Your organization needs a signed data sharing agreement before it can send reports.', checks }) };
+    return { stop: json(403, { success: false, code: PARTNER_ERROR_CODES.DSA_REQUIRED, error: 'Your organization needs a signed data sharing agreement before it can send reports.', checks }) };
   }
   checks.push({ check: 'Data sharing agreement', result: 'pass', detail: 'Active partner data sharing agreement on file.' });
   return { partner, key };
@@ -78,7 +79,7 @@ async function consentCheck(q, partner, caseId, checks) {
   }
   await audit(q, 'partner:' + partner.name, 'CONSENT_REFUSED', { caseId });
   checks.push({ check: 'Person consent', result: 'fail', detail: 'No yes from the person on this case is in effect for your organization.' });
-  return json(403, { success: false, code: 'CONSENT_REQUIRED', error: 'The person on this case has not said yes to your organization, or the yes has ended. Ask them to give consent through the agency.', checks });
+  return json(403, { success: false, code: PARTNER_ERROR_CODES.CONSENT_REQUIRED, error: 'The person on this case has not said yes to your organization, or the yes has ended. Ask them to give consent through the agency.', checks });
 }
 
 // The report inside the body, after its own signature is checked against the same key.
@@ -86,11 +87,11 @@ function signedRecord(req, key, checks) {
   const b = req.body;
   if (!b || typeof b !== 'object' || !b.record || typeof b.record !== 'object' || Array.isArray(b.record)) {
     checks.push({ check: 'Record signature', result: 'fail', detail: 'The body must be { "record": {...}, "signature": "..." }.' });
-    return { stop: json(422, { success: false, code: 'RECORD_REQUIRED', error: 'Send the report as "record" with its "signature".', checks }) };
+    return { stop: json(422, { success: false, code: PARTNER_ERROR_CODES.RECORD_REQUIRED, error: 'Send the report as "record" with its "signature".', checks }) };
   }
   if (!verifyRecord(b.record, b.signature, key.publicKeyPem)) {
     checks.push({ check: 'Record signature', result: 'fail', detail: 'signature is not Ed25519 over the RFC 8785 form of record with the key that signed the request.' });
-    return { stop: json(422, { success: false, code: 'RECORD_SIGNATURE_MISMATCH', error: 'The record signature does not match. Sign the RFC 8785 form of record with the same key.', checks }) };
+    return { stop: json(422, { success: false, code: PARTNER_ERROR_CODES.RECORD_SIGNATURE_MISMATCH, error: 'The record signature does not match. Sign the RFC 8785 form of record with the same key.', checks }) };
   }
   checks.push({ check: 'Record signature', result: 'pass', detail: 'Ed25519 over the RFC 8785 form of record, same key as the request.' });
   return { record: b.record, signature: b.signature };
@@ -117,7 +118,7 @@ async function storeReport(q, partner, key, signature, kind, caseId, body, hours
     [partner.id, kind, caseId, JSON.stringify(body), hours, citation, 'partner:' + partner.name, kind === 'activity' ? 'ACTIVITY_REPORTED' : 'EXEMPTION_CLAIMED', key.id, signature]);
   if (!ins.length) {
     checks.push({ check: 'Person consent', result: 'fail', detail: 'The yes for your organization ended while the report was being saved.' });
-    return json(403, { success: false, code: 'CONSENT_REQUIRED', error: 'The person on this case has not said yes to your organization, or the yes has ended. Ask them to give consent through the agency.', checks });
+    return json(403, { success: false, code: PARTNER_ERROR_CODES.CONSENT_REQUIRED, error: 'The person on this case has not said yes to your organization, or the yes has ended. Ask them to give consent through the agency.', checks });
   }
   return json(201, { success: true, id: 'S-' + ins[0].id, status: 'pending_review', citation, receivedAt: ins[0].created_at, checks });
 }
@@ -178,12 +179,12 @@ async function postExemption(q, req, env) {
   }
   if (!basis.claimable) {
     checks.push({ check: 'Exemption basis', result: 'fail', detail: `${basis.label} is no longer an exemption. ${basis.citation}` });
-    return json(422, { success: false, code: 'EXEMPTION_NOT_AVAILABLE', error: `${basis.label} is no longer an exemption from the time limit. The client may qualify under another basis.`, citation: basis.citation, checks });
+    return json(422, { success: false, code: PARTNER_ERROR_CODES.EXEMPTION_NOT_AVAILABLE, error: `${basis.label} is no longer an exemption from the time limit. The client may qualify under another basis.`, citation: basis.citation, checks });
   }
   checks.push({ check: 'Exemption basis', result: 'pass', detail: `${basis.label} can be claimed. ${basis.citation}` });
   if (basis.needsStatement && b.providerStatementAttached !== true) {
     checks.push({ check: 'Provider statement', result: 'fail', detail: 'This basis needs a statement from a medical or social work provider.' });
-    return json(422, { success: false, code: 'STATEMENT_REQUIRED', error: 'Attach a provider statement and send again.', checks });
+    return json(422, { success: false, code: PARTNER_ERROR_CODES.STATEMENT_REQUIRED, error: 'Attach a provider statement and send again.', checks });
   }
   checks.push({ check: 'Provider statement', result: 'pass', detail: basis.needsStatement ? 'Provider statement attached.' : 'No statement needed for this basis.' });
   return storeReport(q, g.partner, g.key, signed.signature, 'exemption', b.clientCaseId, b, 0, basis.citation, checks);
