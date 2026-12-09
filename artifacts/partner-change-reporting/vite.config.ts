@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 function requireServePort(): number {
@@ -28,6 +29,12 @@ export default defineConfig(({ command }) => {
     build: {
       outDir: 'dist/public',
       emptyOutDir: true,
+      rollupOptions: {
+        input: {
+          main: resolve(__dirname, 'index.html'),
+          designOptions: resolve(__dirname, 'design-options.html'),
+        },
+      },
     },
   };
 
