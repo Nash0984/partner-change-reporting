@@ -41,8 +41,6 @@ export const PARTNER_KEY_SCHEMA = [
   `create table if not exists seen_request_ids (
      fingerprint text not null, nonce text not null, expires_at timestamptz not null, primary key (fingerprint, nonce))`,
   `create index if not exists seen_request_ids_expires on seen_request_ids (expires_at)`,
-  // Shared API keys are replaced by signing keys.
-  `alter table partners drop column if exists key_prefix, drop column if exists key_hash`,
   `alter table submissions add column if not exists partner_key_id int references partner_keys(id)`,
   `alter table submissions add column if not exists signature text`,
 ];

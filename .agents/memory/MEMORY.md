@@ -1,2 +1,3 @@
 - [Neon demo dataset and key hygiene](neon-demo-data-and-keys.md) — linked Neon dataset has no PII (confirmed Dec 8, 2026); do not revoke active partner keys without explicit authorization.
-- [Product surface and jurisdiction decisions](product-surface-decisions.md) — jurisdiction codes name government units; role scopes must differ, and current access rules have unknown origin.
+- [Product surface and jurisdiction decisions](product-surface-decisions.md) — standalone web app only (no Canvas sandbox), no public demo credentials or browser partner tester; jurisdiction codes name government units.
+- [Pre-customer status](pre-customer-status.md) — the product has no real client cases yet; existing case entries are demonstrations, not live records.

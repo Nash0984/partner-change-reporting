@@ -16,8 +16,9 @@
 import crypto from 'node:crypto';
 import { NO_ACTION_CONFIRMATION } from '@workspace/design-tokens';
 import { audit } from './audit-log.js';
-import { getPersonMonths } from './monthly-results.js';
-import { isDate } from './rules.js';
+import { getMonths, getPersonMonths } from './monthly-results.js';
+import { buildPlainLanguageNotice, listCaseNotices } from './notices.js';
+import { isDate, PROGRAMS } from './rules.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows.
 async function runAll(q, statements) {
@@ -262,6 +263,62 @@ export async function staffStopConsent(q, req, staff, caseId) {
   return json(200, { success: true, stopped: true });
 }
 
+// Signed-in resident view of their own monthly verification status, in plain language.
+// Never exposes internal staff details or leaks anything to partners.
+async function personVerificationStatus(q, person) {
+  const res = await getMonths(q, { programs: PROGRAMS }, person.caseId);
+  if (res.status !== 200) return res;
+  const months = (res.body.months || []).slice().reverse().map((m) => ({
+    month: m.month,
+    results: m.results.map((r) => {
+      const summary = buildPlainLanguageNotice(person.caseId, r);
+      return {
+        program: r.program,
+        status: r.status,
+        actionNeeded: summary.actionNeeded,
+        headline: summary.subject,
+        explanation: summary.bodyText,
+        sourcesChecked: (r.sourcesChecked || []).map((s) => ({
+          order: s.order,
+          source: s.source,
+          found: s.found,
+        })),
+      };
+    }),
+  }));
+  return json(200, {
+    success: true,
+    caseId: person.caseId,
+    scope: 'monthly_work_requirement_verification',
+    note: 'Shows your monthly work-requirement verification status based on agency records first and approved community partner records second. An eligibility worker makes official benefit decisions.',
+    months,
+  });
+}
+
+// Signed-in resident view of their own plain-language notice history.
+async function personNotices(q, person) {
+  const notices = await listCaseNotices(q, PROGRAMS, person.caseId);
+  return json(200, {
+    success: true,
+    caseId: person.caseId,
+    notices: notices.map((n) => ({
+      id: n.id,
+      month: n.month,
+      program: n.program,
+      outcomeStatus: n.outcomeStatus,
+      actionNeeded: n.actionNeeded,
+      subject: n.subject,
+      bodyText: n.bodyText,
+      createdAt: n.createdAt,
+      deliveries: n.deliveries.map((d) => ({
+        channel: d.channel,
+        status: d.status,
+        attemptedAt: d.attemptedAt,
+      })),
+    })),
+  });
+}
+
 // Routes under /v1/person. Returns null for any other path.
 export async function personRoutes(q, req, rateCheck) {
   const { method, path } = req;
@@ -294,5 +351,7 @@ export async function personRoutes(q, req, rateCheck) {
   if (method === 'GET' && path === '/v1/person/consents') return listConsents(q, person);
   if (method === 'POST' && path === '/v1/person/consents') return giveConsent(q, req, person);
   if (method === 'POST' && path === '/v1/person/consents/revoke') return stopConsent(q, req, person);
+  if (method === 'GET' && path === '/v1/person/verification-status') return personVerificationStatus(q, person);
+  if (method === 'GET' && path === '/v1/person/notices') return personNotices(q, person);
   return json(404, { success: false, error: `No route for ${method} ${path}. See /openapi.json.` });
 }

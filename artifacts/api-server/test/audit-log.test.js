@@ -156,11 +156,18 @@ test('an existing database from before this change upgrades in place', async () 
     case_id text not null, body jsonb not null, hours numeric not null default 0, risk_score int not null, review_band text not null,
     risk_reasons jsonb not null default '[]', citation text not null, status text not null default 'pending', seeded boolean not null default false,
     created_at timestamptz not null default now(), reviewed_at timestamptz, review_notes text)`);
+  await old(`insert into partners (name, key_prefix, key_hash) values ('Legacy partner', 'prefix', 'hash')`);
+  await old(`insert into submissions (partner_id, kind, case_id, body, risk_score, review_band, citation, seeded)
+    values (1, 'activity', 'case-old', '{}', 7, 'review', 'legacy', true)`);
   await old(`create table audit_log (id serial primary key, at timestamptz not null default now(), actor text not null, action text not null, detail jsonb not null default '{}')`);
   await old(`insert into audit_log (actor, action) values ('staff', 'REPORT_APPROVED'), ('system', 'DEMO_RESET')`);
   await ensureSchema(old);
   assert.equal((await old('select count(*)::int as n from audit_log where entry_hash is null'))[0].n, 0);
   const columns = (await old(`select column_name from information_schema.columns where table_name = 'submissions'`)).map((r) => r.column_name);
-  assert.ok(!columns.includes('risk_score') && !columns.includes('seeded'));
+  assert.ok(columns.includes('risk_score') && columns.includes('seeded'));
+  assert.ok(columns.includes('partner_key_id') && columns.includes('signature'));
+  const legacy = (await old(`select risk_score, seeded from submissions where case_id = 'case-old'`))[0];
+  assert.equal(legacy.risk_score, 7);
+  assert.equal(legacy.seeded, true);
   await assert.rejects(old(`delete from audit_log`), /cannot be changed or deleted/);
 });

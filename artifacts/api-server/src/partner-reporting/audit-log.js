@@ -28,12 +28,8 @@ export const AUDIT_SCHEMA = [
   // The insert trigger comes before the backfill, so no new entry can be left without a hash.
   `create or replace trigger audit_log_set_entry_hash before insert on audit_log
      for each row execute function audit_log_set_entry_hash()`,
-  // Entries written before this change get their hash once, before the refuse trigger exists.
-  `do $$ begin
-     if not exists (select 1 from pg_trigger where tgname = 'audit_log_refuse_changes') then
-       update audit_log set entry_hash = audit_log_entry_hash(id, at, actor, action, detail) where entry_hash is null;
-     end if;
-   end $$`,
+  // Existing entries get their hash before the refuse-change trigger is installed.
+  `update audit_log set entry_hash = audit_log_entry_hash(id, at, actor, action, detail) where entry_hash is null`,
   `alter table audit_log alter column entry_hash set not null`,
   `create or replace function audit_log_refuse_changes() returns trigger language plpgsql as $$
      begin

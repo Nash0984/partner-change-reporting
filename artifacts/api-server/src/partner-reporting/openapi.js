@@ -112,6 +112,61 @@ export function openApiSpec(origin) {
               exemptionCode: { type: 'string' }, source: { type: 'string', example: 'State wage records (SWICA)' } } } } } },
           responses: { 201: { description: 'Added' }, 403: err('No access to that program'), 422: err('Fields not acceptable') } },
       },
+      '/v1/staff/reporting': {
+        get: {
+          summary: 'Program-scoped monthly verification rates, reason breakdowns, backlog impact, and upcoming Medicaid deadlines',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'month', in: 'query', required: false, schema: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', example: '2027-03' } }],
+          responses: { 200: { description: 'Operations and verification summary for assigned programs' }, 422: err('Month not written like 2027-03') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/contact-preferences': {
+        get: {
+          summary: 'Staff: read per-case client contact and delivery preferences (SMS, email, physical mail). Never exposed to partners.',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Contact preferences and provider readiness' }, 422: err('Case number not valid') },
+        },
+        post: {
+          summary: 'Staff: update per-case client contact and delivery preferences (SMS via Telnyx, email via Resend, mail via Lob).',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ContactPreferencesInput' } } } },
+          responses: { 200: { description: 'Preferences saved' }, 422: err('Contact fields not valid') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/months/{month}/notice-preview': {
+        get: {
+          summary: 'Staff: preview a plain-language client verification notice and privacy-safe SMS for one case-month',
+          security: [{ staffSession: [] }],
+          parameters: [
+            { name: 'caseId', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'month', in: 'path', required: true, schema: { type: 'string', example: '2027-03' } },
+            { name: 'program', in: 'query', required: false, schema: { type: 'string', enum: PROGRAMS } },
+          ],
+          responses: { 200: { description: 'Notice preview' }, 403: err('No access to that program'), 422: err('Fields not valid') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/months/{month}/notices': {
+        post: {
+          summary: 'Staff: generate and dispatch a plain-language client verification notice across configured channels',
+          security: [{ staffSession: [] }],
+          parameters: [
+            { name: 'caseId', in: 'path', required: true, schema: { type: 'string' } },
+            { name: 'month', in: 'path', required: true, schema: { type: 'string', example: '2027-03' } },
+          ],
+          requestBody: { required: false, content: { 'application/json': { schema: { type: 'object', properties: { program: { type: 'string', enum: PROGRAMS }, channels: { type: 'array', items: { type: 'string', enum: ['sms', 'email', 'mail'] } } } } } } },
+          responses: { 201: { description: 'Notice created and delivery attempts recorded' }, 403: err('No access to that program'), 422: err('Fields not valid') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/notices': {
+        get: {
+          summary: 'Staff: list plain-language notices and delivery attempts for a case within assigned programs',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Notice history' }, 422: err('Case number not valid') },
+        },
+      },
       '/v1/staff/people/{caseId}/access-code': {
         post: { summary: 'Staff: after checking who the person is, issue a one-time code so they can sign in and manage consent. Works once, for 24 hours; an earlier unused code stops working.', security: [{ staffSession: [] }],
           parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
@@ -145,6 +200,14 @@ export function openApiSpec(origin) {
         post: { summary: 'Stop the yes to one organization, at once', security: [{ personSession: [] }],
           requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['partnerId'], properties: { partnerId: { type: 'integer' } } } } } },
           responses: { 200: { description: 'Stopped' }, 404: err('No active yes for that organization') } },
+      },
+      '/v1/person/verification-status': {
+        get: { summary: 'The signed-in person\'s plain-language monthly verification status and sources checked', security: [{ personSession: [] }],
+          responses: { 200: { description: 'Monthly verification status' }, 401: err('Not signed in') } },
+      },
+      '/v1/person/notices': {
+        get: { summary: 'The signed-in person\'s plain-language verification notice history', security: [{ personSession: [] }],
+          responses: { 200: { description: 'Notice history' }, 401: err('Not signed in') } },
       },
       '/v1/staff/owner-setup': {
         post: { summary: 'Create the first administrator, once, with the OWNER_SETUP_CODE setting. Signs that person in.',
@@ -370,6 +433,27 @@ export function openApiSpec(origin) {
             providerStatementAttached: { type: 'boolean', description: 'Required true for the SNAP "unfit" basis and the Medicaid "medically_frail" basis.' },
             appliesFrom: { type: 'string', format: 'date' }, appliesThrough: { type: 'string', format: 'date' },
             certifyingOfficialName: { type: 'string' }, certifyingOfficialTitle: { type: 'string' },
+          },
+        },
+        ContactPreferencesInput: {
+          type: 'object',
+          properties: {
+            smsEnabled: { type: 'boolean' },
+            smsPhone: { type: ['string', 'null'], example: '+12155550100' },
+            emailEnabled: { type: 'boolean' },
+            emailAddress: { type: ['string', 'null'], format: 'email' },
+            mailEnabled: { type: 'boolean' },
+            mailAddress: {
+              type: ['object', 'null'],
+              properties: {
+                name: { type: 'string' },
+                addressLine1: { type: 'string' },
+                addressLine2: { type: ['string', 'null'] },
+                city: { type: 'string' },
+                state: { type: 'string', minLength: 2, maxLength: 2 },
+                zip: { type: 'string', example: '19107' },
+              },
+            },
           },
         },
         Accepted: {

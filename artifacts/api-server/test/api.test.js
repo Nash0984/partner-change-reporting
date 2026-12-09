@@ -225,9 +225,32 @@ test('only Medicaid reports carry a case notice deadline and they sort before ot
   assert.equal(pending[0].id, urgent.body.id);
   assert.equal(pending[0].responseDue, '2027-01-04');
   assert.equal(pending.find((i) => i.id === snapForSameCase.body.id).responseDue, null);
+  assert.equal(pending.find((i) => i.id === older.body.id).responseDue, null);
+  assert.equal(pending.find((i) => i.id === urgent.body.id).monthlyVerification.scope, 'monthly_work_requirement');
+  assert.equal(pending.find((i) => i.id === urgent.body.id).monthlyVerification.statusIfApproved, 'unknown');
   const rest = pending.filter((i) => i.id !== urgent.body.id).map((i) => Date.parse(i.receivedAt));
   assert.deepEqual(rest, [...rest].sort((a, b) => a - b));
   assert.ok(pending.some((i) => i.id === older.body.id));
+});
+
+test('queue explains when a pending monthly report is redundant or would resolve a shortfall', async () => {
+  await q(`insert into tracked_cases (case_id, jurisdiction) values ('C-7001', 'Demo County')`);
+  await grantConsent(q, 'C-7001');
+  await q(`insert into agency_records (case_id, month, program, kind, hours, source, added_by)
+           values ('C-7001', '2027-01', 'snap', 'hours', 80, 'agency record', 'test'),
+                  ('C-7001', '2027-01', 'medicaid', 'hours', 40, 'agency record', 'test')`);
+
+  const redundant = await call('POST', '/v1/activity-certifications',
+    activity({ clientCaseId: 'C-7001', activityStartDate: '2027-01-01', activityEndDate: '2027-01-31', hoursCertified: 10 }), asPartner('Eastside'));
+  const resolves = await call('POST', '/v1/activity-certifications',
+    activity({ clientCaseId: 'C-7001', program: 'medicaid', activityTypeCode: 'work',
+      activityStartDate: '2027-01-01', activityEndDate: '2027-01-31', hoursCertified: 40 }), asPartner('Eastside'));
+  const items = (await call('GET', '/v1/staff/queue', null, asStaff)).body.items;
+
+  assert.equal(items.find((item) => item.id === redundant.body.id).monthlyVerification.approvalEffect, 'redundant_with_agency_records');
+  assert.equal(items.find((item) => item.id === resolves.body.id).monthlyVerification.approvalEffect, 'would_resolve_shortfall');
+  assert.equal(items.find((item) => item.id === resolves.body.id).monthlyVerification.status, 'short');
+  assert.equal(items.find((item) => item.id === resolves.body.id).monthlyVerification.statusIfApproved, 'met');
 });
 
 test('spec and unknown route; the reset route is gone and the reset function keeps the audit log', async () => {

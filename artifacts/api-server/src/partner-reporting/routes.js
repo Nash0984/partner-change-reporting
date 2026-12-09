@@ -7,7 +7,16 @@ import {
 } from './rules.js';
 import { verifyPartnerRequest, verifyRecord, partnerAdminRoutes } from './partner-signatures.js';
 import { hasActiveConsent, issueAccessCode, listCaseConsents, personRoutes, staffStopConsent } from './person-consent.js';
-import { getMonths, getCaseRecord, addAgencyRecord, listAgencyRecords } from './monthly-results.js';
+import { getMonths, getCaseRecord, addAgencyRecord, listAgencyRecords, getQueueMonthlyVerification, monthResult, visibleRecords } from './monthly-results.js';
+import { getOperationsReport } from './operations-reporting.js';
+import {
+  dispatchNoticeForCaseMonth,
+  getContactPreferences,
+  previewNotice,
+  saveContactPreferences,
+  sendNoticeOnDemand,
+  staffListCaseNotices,
+} from './notices.js';
 import { openApiSpec } from './openapi.js';
 import { audit, checkpointIfDue, checkAuditLog, latestCheckpointNote } from './audit-log.js';
 import { staffAccountRoutes } from './staff-accounts.js';
@@ -222,13 +231,16 @@ async function getQueue(q, staff) {
        where s.status <> 'pending' and coalesce(s.body->>'program', 'snap') = any($1) order by s.reviewed_at desc limit 20)) queue
      order by part, response_due nulls last,
        case when part = 0 then extract(epoch from created_at) else -extract(epoch from reviewed_at) end, id`, [staff.programs]);
+  const monthlyVerification = await getQueueMonthlyVerification(q, staff, rows);
   return json(200, {
     success: true,
     items: rows.map((r) => ({
       id: 'S-' + r.id, organization: r.partner_name, kind: r.kind, program: programOf(r.body), clientCaseId: r.case_id, status: r.status,
       citation: r.citation,
-       receivedAt: r.created_at, reviewedAt: r.reviewed_at, reviewNotes: r.review_notes, report: r.body,
+       receivedAt: r.created_at, reviewedAt: r.reviewed_at, reviewNotes: r.review_notes,
        responseDue: r.response_due ? (r.response_due instanceof Date ? r.response_due.toISOString().slice(0, 10) : String(r.response_due).slice(0, 10)) : null,
+      ...(monthlyVerification.has(r.id) ? { monthlyVerification: monthlyVerification.get(r.id) } : {}),
+       report: r.body,
     })),
   });
 }
@@ -253,13 +265,28 @@ async function decide(q, req, env, staff, idText) {
     return json(403, { success: false, error: 'You do not have access to this program. Ask an admin.' });
   }
   const approve = decision === 'approve';
-  const medicaid = programOf(s.body) === 'medicaid';
+  const program = programOf(s.body);
+  const medicaid = program === 'medicaid';
+  const coveredMonth = (s.kind === 'activity' ? s.body.activityStartDate : s.body.appliesFrom || '').slice(0, 7);
   const basis = (medicaid ? MEDICAID_EXEMPTION_BASES : EXEMPTION_BASES).find((e) => e.id === s.body.exemptionBasis);
   const change = s.kind === 'activity'
     ? `Partner certified ${s.body.hoursCertified} hours, ${s.body.activityTypeCode}`
     : `Exemption approved: ${basis ? basis.label : s.body.exemptionBasis}`;
   const month = new Date((s.kind === 'activity' ? s.body.activityStartDate : s.body.appliesFrom) + 'T00:00:00Z')
     .toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+
+  let statusBefore = null;
+  if (approve && /^\d{4}-(0[1-9]|1[0-2])$/.test(coveredMonth)) {
+    const agency = await q('select * from agency_records where case_id = $1 order by month, id', [s.case_id]);
+    const partner = await q(
+      `select sub.id, sub.kind, sub.body, sub.status, sub.hours, sub.created_at, sub.reviewed_at, p.name as partner_name
+       from submissions sub join partners p on p.id = sub.partner_id
+       where sub.case_id = $1 order by sub.id`,
+      [s.case_id],
+    );
+    statusBefore = monthResult(program, coveredMonth, visibleRecords({ agency, partner }, [program])).status;
+  }
+
   // One statement: the status change, ledger row and audit entry commit together or not at all.
   // The status guard makes a second decision on the same report a no-op. The ledger tracks SNAP benefit
   // changes, so an approved Medicaid report writes the audit entry and no ledger row.
@@ -277,8 +304,44 @@ async function decide(q, req, env, staff, idText) {
       s.kind === 'activity' ? Number(s.body.hoursCertified) : 0, approve && !medicaid,
       approve ? 'REPORT_APPROVED' : 'REPORT_RETURNED', JSON.stringify({ id: 'S-' + s.id, caseId: s.case_id, notes }), 'staff:' + staff.username]);
   if (!done.length) return json(409, { success: false, error: 'This report was already decided. Reload the queue.' });
+
+  // When approving a report resolves a shortfall and the case has enabled notice channels,
+  // automatically create and dispatch a plain-language notice (unconfigured/failed providers never fail approval).
+  let autoNotice = null;
+  if (approve && statusBefore === 'short' && /^\d{4}-(0[1-9]|1[0-2])$/.test(coveredMonth)) {
+    const agencyAfter = await q('select * from agency_records where case_id = $1 order by month, id', [s.case_id]);
+    const partnerAfter = await q(
+      `select sub.id, sub.kind, sub.body, sub.status, sub.hours, sub.created_at, sub.reviewed_at, p.name as partner_name
+       from submissions sub join partners p on p.id = sub.partner_id
+       where sub.case_id = $1 order by sub.id`,
+      [s.case_id],
+    );
+    const statusAfter = monthResult(program, coveredMonth, visibleRecords({ agency: agencyAfter, partner: partnerAfter }, [program])).status;
+    if (['met', 'exempt', 'excluded'].includes(statusAfter)) {
+      const prefRows = await q(
+        `select 1 from case_contact_preferences
+         where case_id = $1 and (sms_enabled or email_enabled or mail_enabled)`,
+        [s.case_id],
+      );
+      if (prefRows.length) {
+        autoNotice = await dispatchNoticeForCaseMonth(q, {
+          caseId: s.case_id,
+          month: coveredMonth,
+          program,
+          actor: 'staff:' + staff.username,
+          triggerKind: 'report_approved',
+        }, env);
+      }
+    }
+  }
+
   await checkpointIfDue(q, env);
-  return json(200, { success: true, id: 'S-' + s.id, status: approve ? 'approved' : 'returned' });
+  return json(200, {
+    success: true,
+    id: 'S-' + s.id,
+    status: approve ? 'approved' : 'returned',
+    ...(autoNotice ? { noticeId: autoNotice.id, noticeDeliveries: autoNotice.deliveries } : {}),
+  });
 }
 
 async function getLedger(q, staff, caseId) {
@@ -392,13 +455,20 @@ export async function handle(req, q, env) {
       if (partnerAdmin) return partnerAdmin;
       const eligibilityRoute = await staffEligibilityRoutes(q, req, staff);
       if (eligibilityRoute) return eligibilityRoute;
-      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/(months|agency-records)$/);
+      if (method === 'GET' && path === '/v1/staff/reporting') {
+        const qMonth = req.query && typeof req.query.month === 'string' ? req.query.month : undefined;
+        return await getOperationsReport(q, staff, qMonth);
+      }
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/(months|agency-records|contact-preferences|notices)$/);
       if (m) {
         const id = segment(m[1]);
         if (id === null) return badPath();
         if (m[2] === 'months' && method === 'GET') return await getMonths(q, staff, id);
         if (m[2] === 'agency-records' && method === 'GET') return await listAgencyRecords(q, staff, id);
         if (m[2] === 'agency-records' && method === 'POST') return await addAgencyRecord(q, req, staff, id);
+        if (m[2] === 'contact-preferences' && method === 'GET') return await getContactPreferences(q, staff, id, env);
+        if (m[2] === 'contact-preferences' && method === 'POST') return await saveContactPreferences(q, req, staff, id, env);
+        if (m[2] === 'notices' && method === 'GET') return await staffListCaseNotices(q, staff, id);
       }
       m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/consents(\/revoke)?$/);
       if (m) {
@@ -407,8 +477,17 @@ export async function handle(req, q, env) {
         if (!m[2] && method === 'GET') return await listCaseConsents(q, staff, id);
         if (m[2] && method === 'POST') return await staffStopConsent(q, req, staff, id);
       }
-      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/months\/([^/]+)\/record$/);
-      if (method === 'GET' && m) { const id = segment(m[1]); return id === null ? badPath() : await getCaseRecord(q, req, staff, id, m[2]); }
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/months\/([^/]+)\/(record|notice-preview|notices)$/);
+      if (m) {
+        const id = segment(m[1]);
+        if (id === null) return badPath();
+        if (m[3] === 'record' && method === 'GET') return await getCaseRecord(q, req, staff, id, m[2]);
+        if (m[3] === 'notice-preview' && method === 'GET') {
+          const qProgram = req.query && typeof req.query.program === 'string' ? req.query.program : undefined;
+          return await previewNotice(q, staff, id, m[2], qProgram, env);
+        }
+        if (m[3] === 'notices' && method === 'POST') return await sendNoticeOnDemand(q, req, staff, id, m[2], env);
+      }
       m = path.match(/^\/v1\/staff\/people\/([^/]+)\/access-code$/);
       if (method === 'POST' && m) { const id = segment(m[1]); return id === null ? badPath() : await issueAccessCode(q, req, staff, id); }
       if (method === 'GET' && path === '/v1/staff/queue') return await getQueue(q, staff);

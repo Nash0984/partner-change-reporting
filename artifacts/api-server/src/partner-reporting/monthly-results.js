@@ -85,6 +85,67 @@ export function visibleRecords(records, programs) {
   };
 }
 
+const RESOLVED_MONTH_STATUSES = new Set(['met', 'exempt', 'excluded']);
+
+// Queue triage compares a pending partner report with current monthly work-requirement records. It is
+// deliberately separate from Medicaid/SNAP eligibility and never makes a benefit determination.
+export async function getQueueMonthlyVerification(q, staff, submissions) {
+  const pending = submissions.filter((s) => s.status === 'pending' && staff.programs.includes(programOf(s.body)));
+  const caseIds = [...new Set(pending.map((s) => s.case_id))];
+  if (!caseIds.length) return new Map();
+
+  const agency = await q('select * from agency_records where case_id = any($1) order by case_id, month, id', [caseIds]);
+  const partner = await q(
+    `select s.id, s.kind, s.case_id, s.body, s.status, s.hours, s.created_at, s.reviewed_at,
+            p.name as partner_name
+     from submissions s join partners p on p.id = s.partner_id
+     where s.case_id = any($1) and coalesce(s.body->>'program', 'snap') = any($2)
+     order by s.case_id, s.id`, [caseIds, staff.programs]);
+
+  const byCase = new Map();
+  for (const caseId of caseIds) byCase.set(caseId, {
+    agency: agency.filter((r) => r.case_id === caseId),
+    partner: partner.filter((r) => r.case_id === caseId),
+  });
+
+  const results = new Map();
+  for (const submission of pending) {
+    const program = programOf(submission.body);
+    const month = monthOf(submission.kind === 'activity'
+      ? submission.body.activityStartDate
+      : submission.body.appliesFrom);
+    if (!month) continue;
+
+    const records = visibleRecords(byCase.get(submission.case_id), [program]);
+    const agencyOnly = monthResult(program, month, { agency: records.agency, partner: [] });
+    const current = monthResult(program, month, records);
+    const afterApproval = monthResult(program, month, {
+      agency: records.agency,
+      partner: records.partner.map((record) =>
+        record.id === submission.id ? { ...record, status: 'approved' } : record),
+    });
+
+    let approvalEffect = 'shortfall_remains';
+    if (agencyOnly.status && RESOLVED_MONTH_STATUSES.has(agencyOnly.status))
+      approvalEffect = 'redundant_with_agency_records';
+    else if (current.status && RESOLVED_MONTH_STATUSES.has(current.status))
+      approvalEffect = 'already_resolved_by_approved_partner_records';
+    else if (current.status === 'unknown' || afterApproval.status === 'unknown')
+      approvalEffect = 'not_applicable';
+    else if (RESOLVED_MONTH_STATUSES.has(afterApproval.status))
+      approvalEffect = 'would_resolve_shortfall';
+
+    results.set(submission.id, {
+      month,
+      status: current.status,
+      statusIfApproved: afterApproval.status,
+      approvalEffect,
+      scope: 'monthly_work_requirement',
+    });
+  }
+  return results;
+}
+
 // One month's result for one program, from the records already loaded.
 export function monthResult(program, month, { agency, partner }) {
   const rule = RULES[program];
