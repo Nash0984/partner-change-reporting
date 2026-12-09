@@ -1,13 +1,14 @@
 // End-to-end tests of the API handler against an in-memory Postgres (PGlite).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
+import { EXEMPTION_BASES, MEDICAID_EXEMPTION_BASES } from '../lib/rules.js';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../lib/routes.js';
 import { setBreachRangeLookup } from '../lib/staff-accounts.js';
 
 // No network in tests: the breached-password list answers that nothing matches.
 setBreachRangeLookup(async () => '');
-import { resetDemo, DEMO_PARTNERS, UNREGISTERED_DEMO_SEED } from '../lib/store.js';
+import { resetDemo, DEMO_PARTNERS, UNREGISTERED_TEST_SEED } from '../lib/store.js';
 import { privateKeyFromSeed } from '../lib/partner-signatures.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
 import { ledgerResult, expectedChange } from '../lib/rules.js';
@@ -15,7 +16,7 @@ import { ledgerResult, expectedChange } from '../lib/rules.js';
 const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'http://test' };
 let q;
 const asPartner = (name) => signerFor(DEMO_PARTNERS.find((p) => p.name.startsWith(name)).privateKey);
-const unregistered = signerFor(privateKeyFromSeed(UNREGISTERED_DEMO_SEED));
+const unregistered = signerFor(privateKeyFromSeed(UNREGISTERED_TEST_SEED));
 const asStaff = {};
 function call(method, path, body = null, headers = {}) {
   if (headers.privateKey) return partnerCall(q, env, headers, method, path, body);
@@ -34,6 +35,20 @@ before(async () => {
   const setup = await call('POST', '/v1/staff/owner-setup',
     { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' });
   asStaff.cookie = setup.headers['Set-Cookie'].split(';')[0];
+});
+
+test('public reference data contains policy codes but no signing material', async () => {
+  const r = await call('GET', '/v1/reference-data');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.exemptionBases, EXEMPTION_BASES);
+  assert.deepEqual(r.body.medicaidExemptionBases, MEDICAID_EXEMPTION_BASES);
+  assert.doesNotMatch(JSON.stringify(r.body), /privateKey|seed/i);
+});
+
+test('the sample signing-credentials endpoint is unavailable', async () => {
+  const r = await call('GET', '/v1/demo/credentials');
+  assert.equal(r.status, 404);
+  assert.doesNotMatch(JSON.stringify(r.body), /privateKey|seed/i);
 });
 
 test('ledger flags each kind of unexplained change', () => {

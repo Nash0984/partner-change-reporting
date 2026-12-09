@@ -26,12 +26,19 @@ for (const file of ['index.html', 'consent.html']) {
 test('every tab has a panel and the admin tabs are marked', () => {
   const html = read('index.html');
   const tabs = [...html.matchAll(/role="tab" id="t-([a-z]+)"[^>]*aria-controls="p-([a-z]+)"/g)];
-  assert.ok(tabs.length >= 9);
+  assert.ok(tabs.length >= 8);
   for (const [, tab, panel] of tabs) {
     assert.equal(tab, panel);
     assert.match(html, new RegExp(`id="p-${panel}" role="tabpanel" tabindex="0" aria-labelledby="t-${tab}"`));
   }
   for (const admin of ['audit', 'partners', 'accounts']) assert.match(html, new RegExp(`id="t-${admin}"[^>]*data-admin`));
+});
+
+test('the page has no sample partner tester or signing credentials', () => {
+  const html = read('index.html');
+  assert.doesNotMatch(html, /\/v1\/demo\/credentials|privateKeySeed|UNREGISTERED_DEMO_SEED|id="p-partner"/);
+  assert.match(html, /Partner API/);
+  assert.match(html, /\/openapi\.json/);
 });
 
 test('the consent page sets text only, never HTML', () => {

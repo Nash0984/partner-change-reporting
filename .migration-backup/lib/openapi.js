@@ -184,6 +184,17 @@ export function openApiSpec(origin) {
         get: { summary: 'Latest signed audit log checkpoint, as a C2SP signed note. Public, so anyone can keep copies and compare later.',
           responses: { 200: { description: 'Signed checkpoint', content: { 'text/plain': { schema: { type: 'string' } } } }, 404: err('No checkpoint yet') } },
       },
+      '/v1/reference-data': {
+        get: {
+          summary: 'Public exemption codes and labels for SNAP and Medicaid',
+          responses: {
+            200: {
+              description: 'Exemption reference data; contains no partner credentials or case records',
+              content: { 'application/json': { schema: { $ref: '#/components/schemas/ReferenceData' } } },
+            },
+          },
+        },
+      },
       '/v1/health': { get: { summary: 'Database connection check', responses: { 200: { description: 'Connected' } } } },
     },
     components: {
@@ -194,6 +205,26 @@ export function openApiSpec(origin) {
         personSession: { type: 'apiKey', in: 'cookie', name: 'person_session' },
       },
       schemas: {
+        ExemptionBasis: {
+          type: 'object',
+          required: ['id', 'label', 'claimable', 'citation'],
+          properties: {
+            id: { type: 'string' },
+            label: { type: 'string' },
+            claimable: { type: 'boolean' },
+            needsStatement: { type: 'boolean' },
+            citation: { type: 'string' },
+          },
+        },
+        ReferenceData: {
+          type: 'object',
+          required: ['success', 'exemptionBases', 'medicaidExemptionBases'],
+          properties: {
+            success: { const: true },
+            exemptionBases: { type: 'array', items: { $ref: '#/components/schemas/ExemptionBasis' } },
+            medicaidExemptionBases: { type: 'array', items: { $ref: '#/components/schemas/ExemptionBasis' } },
+          },
+        },
         ActivityCertification: {
           type: 'object', additionalProperties: false,
           required: ['clientCaseId', 'activityTypeCode', 'hoursCertified', 'activityStartDate', 'activityEndDate', 'certifyingOfficialName', 'certifyingOfficialTitle'],

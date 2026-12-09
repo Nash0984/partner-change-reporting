@@ -107,7 +107,7 @@ test('sign-in gives the same answer for every failure and a new token each time'
 
 test('the old shared staff token no longer opens anything', async () => {
   assert.equal((await call('GET', '/v1/staff/queue', null, { 'x-staff-token': 'test-staff-token' })).status, 401);
-  assert.equal((await call('GET', '/v1/demo/credentials')).body.staffToken, undefined);
+  assert.equal((await call('GET', '/v1/demo/credentials')).status, 404);
 });
 
 test('a new account must change its temporary password before reviewing', async () => {

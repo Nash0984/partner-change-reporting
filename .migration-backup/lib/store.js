@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import { AUDIT_SCHEMA } from './audit-log.js';
 import { STAFF_SCHEMA } from './staff-accounts.js';
-import { PARTNER_KEY_SCHEMA, privateKeyFromSeed, keyFingerprint } from './partner-signatures.js';
+import { PARTNER_KEY_SCHEMA, keyFingerprint } from './partner-signatures.js';
 import { CONSENT_SCHEMA, CONSENT_PURPOSE } from './person-consent.js';
 import { AGENCY_RECORDS_SCHEMA } from './monthly-results.js';
 
@@ -43,24 +43,22 @@ export async function ensureSchema(q) {
   await runAll(q, [[`select pg_advisory_xact_lock(hashtext('partner-change-reporting schema'))`, []], ...SCHEMA.map((s) => [s, []])]);
 }
 
-// The starting partners. Each signing key is given by its 32-byte Ed25519 seed (the JWK "d" value). The
-// seeds are published with the sample records so anyone trying the system can sign as these partners;
-// a real partner's private key never leaves the partner.
+// Test partners receive fresh Ed25519 keys at module load. No signing key is stored in the repository.
 export const DEMO_PARTNERS = [
-  { name: 'Eastside Workforce Center', seed: 't3xuP9H5SZ1jCBb63ONPjAsyxGi2rkvMFAEUXoNgp6k', dsa: true },
-  { name: 'Lakeshore Job Club', seed: 'mi7GUhKcTcUjUX4PxOo2mVDNMFozLbMBMGPBWYE8i4M', dsa: true },
-  { name: 'Riverbend Food Pantry', seed: 'y7SKaWDsTQDObzO-RTQQaqvEA2aWSTXecbu04ma7-TA', dsa: false },
-  { name: 'Northgate Library Job Lab', seed: 'Oy2VJuta2QJFU55SgYUgIRc_sCBk9UF1iXHNXX9oVNI', dsa: true },
-  { name: 'Harbor Adult Education', seed: 'R8tQ_db3HHv1tbzavehDVN4J9ydur5-z2SpCCX1v3hc', dsa: true },
-  { name: 'St. Anne Community Kitchen', seed: 'mvn4S9U4QO4ndyIuhdEsIqnImr5zvrELu2gQEjDG5NM', dsa: true },
-  { name: 'Westside Reentry Services', seed: '4oQCbUzIKulawDmWnz4mP0DGEj4D0-pAQYbEU9n9N1g', dsa: true },
+  { name: 'Eastside Workforce Center', dsa: true },
+  { name: 'Lakeshore Job Club', dsa: true },
+  { name: 'Riverbend Food Pantry', dsa: false },
+  { name: 'Northgate Library Job Lab', dsa: true },
+  { name: 'Harbor Adult Education', dsa: true },
+  { name: 'St. Anne Community Kitchen', dsa: true },
+  { name: 'Westside Reentry Services', dsa: true },
 ].map((p) => {
-  const privateKey = privateKeyFromSeed(p.seed);
-  const publicKeyPem = crypto.createPublicKey(privateKey).export({ type: 'spki', format: 'pem' });
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
   return { ...p, privateKey, publicKeyPem, keyid: keyFingerprint(publicKeyPem) };
 });
-// A key no partner holds, for trying a refused request.
-export const UNREGISTERED_DEMO_SEED = 'tV60vxc9sHnnYLeogvNNJtSvhvRtNZh8h_gBCNwdPas';
+// A fresh unregistered test key exercises the refusal path.
+export const UNREGISTERED_TEST_SEED = crypto.randomBytes(32).toString('base64url');
 export const TRACKED_CASES = ['C-1001', 'C-1002', 'C-1003'];
 
 

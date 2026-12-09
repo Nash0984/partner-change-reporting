@@ -5,7 +5,6 @@ import {
   isStorableText, parseHours, jobSearchNote,
   MEDICAID_ACTIVITIES, MEDICAID_EXEMPTION_BASES, MEDICAID_MONTHLY_HOURS_NEEDED, programOf,
 } from './rules.js';
-import { DEMO_PARTNERS, UNREGISTERED_DEMO_SEED } from './store.js';
 import { verifyPartnerRequest, verifyRecord, partnerAdminRoutes } from './partner-signatures.js';
 import { hasActiveConsent, issueAccessCode, listCaseConsents, personRoutes, staffStopConsent } from './person-consent.js';
 import { getMonths, getCaseRecord, addAgencyRecord, listAgencyRecords } from './monthly-results.js';
@@ -325,13 +324,17 @@ export async function handle(req, q, env) {
       const r = await q('select count(*)::int as n from partners');
       return json(200, { success: true, database: 'connected', partners: r[0].n });
     }
-    if (method === 'GET' && path === '/v1/demo/credentials')
+    if (method === 'GET' && path === '/v1/reference-data')
       return json(200, {
-        success: true, note: 'Sample partners for trying the system. Each signs with the Ed25519 key made from privateKeySeed (the JWK "d" value). A real partner keeps its private key to itself.',
-        partners: DEMO_PARTNERS.map((p) => ({ organization: p.name, keyid: p.keyid, privateKeySeed: p.seed, dataSharingAgreement: p.dsa })),
-        unregisteredKeySeed: UNREGISTERED_DEMO_SEED,
-        activityCodes: ACTIVITY_COMPONENTS, exemptionBases: EXEMPTION_BASES,
-        medicaid: { activityCodes: MEDICAID_ACTIVITIES, exemptionBases: MEDICAID_EXEMPTION_BASES },
+        success: true,
+        exemptionBases: EXEMPTION_BASES,
+        medicaidExemptionBases: MEDICAID_EXEMPTION_BASES,
+      });
+    if (method === 'GET' && path === '/v1/reference-data')
+      return json(200, {
+        success: true,
+        exemptionBases: EXEMPTION_BASES,
+        medicaidExemptionBases: MEDICAID_EXEMPTION_BASES,
       });
     const person = await personRoutes(q, req, rateCheck);
     if (person) return person;
