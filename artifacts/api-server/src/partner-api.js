@@ -62,6 +62,10 @@ export async function checkDatabaseReadiness(options = {}) {
         to_regclass('public.partner_consents') as partner_consents,
         to_regclass('public.partner_keys') as partner_keys,
         to_regclass('public.partners') as partners,
+        to_regclass('public.policy_rule_packages') as policy_rule_packages,
+        to_regclass('public.policy_rule_publication_lock') as policy_rule_publication_lock,
+        to_regclass('public.policy_rule_sources') as policy_rule_sources,
+        to_regclass('public.policy_rule_validations') as policy_rule_validations,
         to_regclass('public.person_access') as person_access,
         to_regclass('public.person_codes') as person_codes,
         to_regclass('public.person_sessions') as person_sessions,
@@ -119,6 +123,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     },
     query,
     {
+      NODE_ENV: runtimeEnv.NODE_ENV,
       OWNER_SETUP_CODE: runtimeEnv.OWNER_SETUP_CODE,
       RECORDING_ENVIRONMENT: runtimeEnv.RECORDING_ENVIRONMENT,
       RECORDING_DATABASE_URL: runtimeEnv.RECORDING_DATABASE_URL,

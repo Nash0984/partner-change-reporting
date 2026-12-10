@@ -90,7 +90,7 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
       return json(429, { success: false, error: 'Too many screening requests from this address. Wait one minute.' });
     }
     const instanceScope = await resolveInstanceScope(q, env);
-    const out = await screenPublicEligibility(req.body, undefined, instanceScope);
+    const out = await screenPublicEligibility(req.body, undefined, instanceScope, q);
     if (out.errorStatus) return json(out.errorStatus, { success: false, error: out.error, ...(out.details ? { details: out.details } : {}) });
     return json(200, { success: true, ...out });
   }
@@ -275,7 +275,15 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
       if (m[2] === 'calculate') out = await calculateVitaReturn(q, idRaw, staff);
       else if (m[2] === 'quality-review') out = await qualityReviewVitaReturn(q, idRaw, req.body, staff);
       else out = await queueVitaReturnForEfile(q, idRaw, req.body, staff);
-      if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error });
+      if (out.errorStatus) {
+        return json(out.errorStatus, {
+          success: false,
+          code: out.code,
+          error: out.error,
+          ...(out.details ? { details: out.details } : {}),
+          ...(out.decisionEvidence ? { decisionEvidence: out.decisionEvidence } : {}),
+        });
+      }
       return json(200, { success: true, taxReturn: out.taxReturn });
     }
   }

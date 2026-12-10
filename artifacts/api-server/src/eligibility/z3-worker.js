@@ -61,7 +61,108 @@ async function solveJob(c, solver, solverVersion, job) {
   const { kind, facts, rules } = job;
   let outputs = ['outcome_code'];
 
-  if (kind === 'medicaid_magi') {
+  if (kind === 'rule_package') {
+    const definition = job.definition;
+    if (!definition || !Array.isArray(definition.facts) || !Array.isArray(definition.outputs)
+      || !definition.expressions || !facts || typeof facts !== 'object' || Array.isArray(facts)) {
+      throw new Error('The compiled rule package is malformed.');
+    }
+    const factExpressions = new Map();
+    for (const fact of definition.facts) {
+      if (!Object.hasOwn(facts, fact.name)) throw new Error('The compiled rule package has missing facts.');
+      const value = facts[fact.name];
+      if (fact.type === 'boolean') {
+        if (typeof value !== 'boolean') throw new Error('The compiled rule package has invalid boolean facts.');
+        factExpressions.set(fact.name, c.Bool.val(value));
+      } else if (fact.type === 'enum') {
+        const valueIndex = fact.values.indexOf(value);
+        if (valueIndex < 0) throw new Error('The compiled rule package has invalid enum facts.');
+        factExpressions.set(fact.name, c.Int.val(valueIndex));
+      } else {
+        if (!Number.isSafeInteger(value)) throw new Error('The compiled rule package has invalid integer facts.');
+        factExpressions.set(fact.name, c.Int.val(value));
+      }
+    }
+    const compile = (expression) => {
+      if (!expression || typeof expression !== 'object' || Array.isArray(expression)) {
+        throw new Error('The compiled rule package contains a malformed expression.');
+      }
+      const compilePair = () => [compile(expression.left), compile(expression.right)];
+      switch (expression.op) {
+        case 'fact':
+          if (!factExpressions.has(expression.name)) throw new Error('The compiled rule package references an unknown fact.');
+          return factExpressions.get(expression.name);
+        case 'const':
+          if (expression.type === 'boolean') return c.Bool.val(expression.value);
+          if (expression.type === 'enum') {
+            const valueIndex = expression.values.indexOf(expression.value);
+            if (valueIndex < 0) throw new Error('The compiled rule package has an invalid enum constant.');
+            return c.Int.val(valueIndex);
+          }
+          return c.Int.val(expression.value);
+        case 'not':
+          return c.Not(compile(expression.value));
+        case 'and':
+          return c.And(...expression.values.map(compile));
+        case 'or':
+          return c.Or(...expression.values.map(compile));
+        case 'add': {
+          const [left, right] = compilePair();
+          return left.add(right);
+        }
+        case 'sub': {
+          const [left, right] = compilePair();
+          return left.sub(right);
+        }
+        case 'min': {
+          const [left, right] = compilePair();
+          return c.If(left.le(right), left, right);
+        }
+        case 'max': {
+          const [left, right] = compilePair();
+          return c.If(left.ge(right), left, right);
+        }
+        case 'eq': {
+          const [left, right] = compilePair();
+          return left.eq(right);
+        }
+        case 'ne': {
+          const [left, right] = compilePair();
+          return left.neq(right);
+        }
+        case 'lt': {
+          const [left, right] = compilePair();
+          return left.lt(right);
+        }
+        case 'lte': {
+          const [left, right] = compilePair();
+          return left.le(right);
+        }
+        case 'gt': {
+          const [left, right] = compilePair();
+          return left.gt(right);
+        }
+        case 'gte': {
+          const [left, right] = compilePair();
+          return left.ge(right);
+        }
+        case 'scale':
+          return compile(expression.value).mul(expression.numerator).div(expression.denominator);
+        case 'floor_div':
+          return compile(expression.value).div(expression.divisor);
+        case 'if':
+          return c.If(compile(expression.condition), compile(expression.then), compile(expression.else));
+        default:
+          throw new Error('The compiled rule package uses an unsupported expression.');
+      }
+    };
+    outputs = definition.outputs.map((output) => {
+      const result = compile(definition.expressions[output.name]);
+      const integerResult = output.type === 'boolean' ? c.If(result, 1, 0) : result;
+      derived(output.name, integerResult);
+      return output.name;
+    });
+  } else if (kind === 'medicaid_magi') {
     // 42 CFR 435.603 MAGI Medicaid: apply 5% FPL disregard (435.603(d)(4)) to base limit.
     const monthlyIncome = integer('monthly_magi_income', facts.monthlyIncome);
     const fplDollars = integer('monthly_fpl_dollars', rules.monthlyFplDollars);

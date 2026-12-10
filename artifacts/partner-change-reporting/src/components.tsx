@@ -28,6 +28,7 @@ export function Shell({ children, user, onSignOut }: { children: ReactNode; user
     { href: "/staff/monthly-results", label: "Monthly results", icon: BookOpen, admin: false, publicRoute: false },
     { href: "/staff/eligibility", label: "Eligibility screening", icon: Scale, admin: false, publicRoute: false },
     { href: "/staff/ex-parte", label: "Ex parte renewals", icon: FileCheck2, admin: false, publicRoute: false },
+    { href: "/staff/tax-rules", label: "Tax & policy rules", icon: ShieldCheck, admin: false, roles: ["admin", "vita_site_coordinator"], publicRoute: false },
     { href: "/staff/consents", label: "Consents and codes", icon: Fingerprint, admin: false, publicRoute: false },
     { href: "/staff/vita/returns", label: "VITA tax returns", icon: Calculator, admin: false, publicRoute: false, vita: true },
     { href: "/staff/vita/certifications", label: "IRS certifications", icon: Award, admin: false, publicRoute: false, vita: true },
@@ -35,11 +36,12 @@ export function Shell({ children, user, onSignOut }: { children: ReactNode; user
     { href: "/staff/partners", label: "Partners and keys", icon: KeyRound, admin: true, publicRoute: false },
     { href: "/staff/accounts", label: "Staff accounts", icon: Users, admin: true, publicRoute: false },
     { href: "/developer/api", label: "API directory", icon: ShieldCheck, admin: false, publicRoute: true },
-  ].filter((item) => item.admin
-    ? user?.role === "admin"
-    : item.vita
-      ? Boolean(user && staffHasVitaAccess(user))
-      : item.publicRoute || Boolean(user));
+  ].filter((item) => {
+    if (item.admin) return user?.role === "admin";
+    if ("roles" in item && item.roles) return Boolean(user && item.roles.includes(user.role));
+    if ("vita" in item && item.vita) return Boolean(user && staffHasVitaAccess(user));
+    return item.publicRoute || Boolean(user);
+  });
   return <div className="app-frame">
     <a className="skip-link" href="#main">Skip to main content</a>
     <header className="masthead">

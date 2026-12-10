@@ -1,6 +1,6 @@
-// Live Z3 neurosymbolic eligibility engine, MAGI/Non-MAGI boundaries, SNAP benefit verification,
-// 41-program catalog, agency-first source ordering, program-access isolation, VITA tax workflows
-// (IRS certification gate, separation of duties, FTI redaction), and audit-log integrity.
+// Live Z3 unified rule-package engine, paused unverified defaults, agency-first source ordering,
+// program-access isolation, VITA tax workflows (IRS certification gate, published Z3 rule proof,
+// separation of duties, consent, FTI redaction), and audit-log integrity.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -23,6 +23,24 @@ async function call(method, path, body, cookie) {
   return handle({ method, path, body, headers, ip: '127.0.0.1' }, q, env);
 }
 
+async function publishRulePackage(definition, source) {
+  const draft = await call('POST', '/v1/staff/vita/rule-packages', { definition }, adminCookie);
+  assert.equal(draft.status, 201);
+  const pkgId = draft.body.package.id;
+  const src = await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/sources`, source, adminCookie);
+  assert.equal(src.status, 201);
+  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/sources/${src.body.source.id}/review`, {
+    status: 'verified',
+    reason: 'Verified against official primary statutory and regulatory text.',
+  }, adminCookie)).status, 200);
+  const validated = await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/validate`, {}, adminCookie);
+  assert.equal(validated.status, 200);
+  assert.equal(validated.body.validation.allPassed, true);
+  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/approve`, {}, adminCookie)).status, 200);
+  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/publish`, {}, adminCookie)).status, 200);
+  return pkgId;
+}
+
 before(async () => {
   pg = new PGlite();
   q = async (text, params = []) => (await pg.query(text, params)).rows;
@@ -43,7 +61,6 @@ before(async () => {
   assert.equal(setup.status, 201);
   adminCookie = setup.headers['Set-Cookie'].split(';')[0];
 
-  // Create a SNAP-only caseworker to test program-access isolation.
   const cw = await call('POST', '/v1/staff/users', {
     username: 'snapworker',
     displayName: 'SNAP Worker',
@@ -62,7 +79,6 @@ before(async () => {
   }, snapOnlyCookie);
   assert.equal(cwPwd.status, 200);
 
-  // Create a second VITA-capable staff member for independent quality review.
   const rev = await call('POST', '/v1/staff/users', {
     username: 'vitareviewer',
     displayName: 'VITA Quality Reviewer',
@@ -92,28 +108,17 @@ test('public eligibility catalog exposes all 41 jawn_iee program codes, jurisdic
   assert.equal(res.body.programCount, 41);
   assert.equal(res.body.programs.length, 41);
   assert.equal(PROGRAM_CATALOG.length, 41);
-  // All 41 programs now have formal rule packages (none left in manual_review_required).
-  assert.equal(
-    res.body.programs.filter((p) => p.ruleEngine === 'manual_review_required').length,
-    0,
-  );
-  const byCode = new Map(res.body.programs.map((p) => [p.code, p]));
-  assert.equal(byCode.get('PHL_CITY_ID')?.ruleEngine, 'z3_phl_city_id');
-  assert.equal(byCode.get('PHL_HOMESTEAD')?.ruleEngine, 'z3_phl_homestead');
-  assert.equal(byCode.get('PHL_BIRT_EXEMPT')?.ruleEngine, 'z3_phl_birt_exempt');
   const codes = new Set(res.body.programs.map((p) => p.code));
   for (const required of ['MEDICAID', 'SNAP', 'VITA', 'EITC', 'CTC', 'CA_CALEITC', 'PHL_BSRP', 'PHL_CITY_ID', 'PHL_HOMESTEAD', 'PHL_BIRT_EXEMPT', 'PA_PACE', 'SSI']) {
     assert.ok(codes.has(required), `missing program code ${required}`);
   }
-  // Jurisdictions include municipal and district units, not only states.
   const unitTypes = new Set(res.body.jurisdictions.map((j) => j.unitType));
   assert.ok(unitTypes.has('municipality'));
   assert.ok(unitTypes.has('district'));
 });
 
-test('live Z3 MAGI Medicaid ex parte renewal applies 5% FPL disregard and agency-first source ordering', async () => {
-  // 1-person US-MD adult expansion: 138% + 5% disregard = 143% of $1,304 FPL = $1,865/mo.
-  const put = await call('PUT', '/v1/staff/cases/C-1001/eligibility-profile', {
+test('unverified programs pause for manual review until a verified Z3 rule package is published', async () => {
+  await call('PUT', '/v1/staff/cases/C-1001/eligibility-profile', {
     jurisdictionCode: 'US-MD',
     pathway: 'magi',
     medicaidCategory: 'adult_expansion',
@@ -122,315 +127,129 @@ test('live Z3 MAGI Medicaid ex parte renewal applies 5% FPL disregard and agency
     monthlyEarnedIncome: 1850,
     monthlyUnearnedIncome: 0,
   }, adminCookie);
-  assert.equal(put.status, 200);
 
-  const run = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', {
+  const paused = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
+  assert.equal(paused.status, 200);
+  assert.equal(paused.body.determination.outcome, 'manual_review_required');
+  assert.equal(paused.body.determination.z3Proof, null);
+
+  // Publish a verified US-MD MAGI Medicaid rule package through the governance API.
+  const OUTCOMES = ['ex_parte_renewed', 'excluded', 'ineligible', 'additional_info_needed'];
+  await publishRulePackage({
+    name: 'US-MD MAGI Medicaid Ex Parte Package',
+    packageKey: 'benefit.medicaid.us_md.magi',
+    family: 'benefit_eligibility',
     programCode: 'MEDICAID',
-  }, adminCookie);
+    jurisdictionCode: 'US-MD',
+    version: '2026.1',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    precedence: 10,
+    facts: [
+      { name: 'monthly_total_income', type: 'integer', unit: 'USD_DOLLARS', description: 'Monthly MAGI income' },
+      { name: 'admin_excluded', type: 'boolean', unit: 'BOOLEAN', description: 'Agency-held administrative exclusion present' },
+      { name: 'agency_facts_verified', type: 'boolean', unit: 'BOOLEAN', description: 'All agency facts verified' },
+      { name: 'conflicting_or_stale', type: 'boolean', unit: 'BOOLEAN', description: 'Conflicting or stale agency fact present' },
+    ],
+    outputs: [
+      { name: 'outcome', type: 'enum', unit: 'ENUM', values: OUTCOMES, description: 'Ex parte renewal outcome' },
+    ],
+    expressions: {
+      outcome: {
+        op: 'if',
+        condition: {
+          op: 'or',
+          values: [
+            { op: 'fact', name: 'conflicting_or_stale' },
+            { op: 'not', value: { op: 'fact', name: 'agency_facts_verified' } },
+          ],
+        },
+        then: { op: 'const', type: 'enum', unit: 'ENUM', values: OUTCOMES, value: 'additional_info_needed' },
+        else: {
+          op: 'if',
+          condition: { op: 'lte', left: { op: 'fact', name: 'monthly_total_income' }, right: { op: 'const', type: 'integer', unit: 'USD_DOLLARS', value: 1901 } },
+          then: {
+            op: 'if',
+            condition: { op: 'fact', name: 'admin_excluded' },
+            then: { op: 'const', type: 'enum', unit: 'ENUM', values: OUTCOMES, value: 'excluded' },
+            else: { op: 'const', type: 'enum', unit: 'ENUM', values: OUTCOMES, value: 'ex_parte_renewed' },
+          },
+          else: { op: 'const', type: 'enum', unit: 'ENUM', values: OUTCOMES, value: 'ineligible' },
+        },
+      },
+    },
+    examples: [
+      {
+        name: 'Eligible adult under 143% FPL',
+        facts: { monthly_total_income: 1850, admin_excluded: false, agency_facts_verified: true, conflicting_or_stale: false },
+        expectedOutputs: { outcome: 'ex_parte_renewed' },
+      },
+      {
+        name: 'Admin-excluded adult',
+        facts: { monthly_total_income: 1100, admin_excluded: true, agency_facts_verified: true, conflicting_or_stale: false },
+        expectedOutputs: { outcome: 'excluded' },
+      },
+      {
+        name: 'Over-income adult',
+        facts: { monthly_total_income: 1950, admin_excluded: false, agency_facts_verified: true, conflicting_or_stale: false },
+        expectedOutputs: { outcome: 'ineligible' },
+      },
+      {
+        name: 'Conflicting agency fact stops for focused request',
+        facts: { monthly_total_income: 1100, admin_excluded: true, agency_facts_verified: false, conflicting_or_stale: true },
+        expectedOutputs: { outcome: 'additional_info_needed' },
+      },
+    ],
+  }, {
+    sourceUrl: 'https://www.ecfr.gov/current/title-42/chapter-IV/subchapter-C/part-435/subpart-G/section-435.603',
+    issuer: 'CMS / HHS',
+    title: '42 CFR 435.603 and 2026 HHS Poverty Guidelines',
+    citation: '42 CFR 435.603(d)(4); 42 CFR 435.916',
+    exactExcerpt: 'Apply a 5 percentage point FPL disregard to the applicable MAGI income standard.',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+  });
+
+  // Now live Z3 determination succeeds with agency-first source ordering and proof!
+  const run = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
   assert.equal(run.status, 200);
   const det = run.body.determination;
   assert.equal(det.outcome, 'ex_parte_renewed');
-  assert.equal(det.pathway, 'magi');
+  assert.equal(det.rulePackageVersion, 'benefit.medicaid.us_md.magi@2026.1');
   assert.equal(det.z3Proof.proofVerified, true);
   assert.equal(det.z3Proof.uniqueness, 'unsat');
   assert.match(det.z3Proof.solverVersion, /^5\./);
-  assert.equal(det.z3Proof.model.effective_fpl_pct, 143);
   assert.equal(det.sourcesChecked[0].order, 1);
   assert.match(det.sourcesChecked[0].source, /Agency eligibility profile/);
   assert.equal(det.sourcesChecked[2].order, 3);
   assert.match(det.sourcesChecked[2].source, /Approved community partner/);
 
-  // Above 143% FPL ($1,865) -> ineligible.
+  // Above limit -> ineligible.
   await call('PUT', '/v1/staff/cases/C-1001/eligibility-profile', { monthlyEarnedIncome: 1950 }, adminCookie);
   const over = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
   assert.equal(over.status, 200);
   assert.equal(over.body.determination.outcome, 'ineligible');
   assert.equal(over.body.determination.z3Proof.proofVerified, true);
-});
 
-test('agency-held administrative exclusions and conflicting facts control ex parte renewal before partner records', async () => {
+  // Admin exclusion + conflicting fact stop.
   await call('PUT', '/v1/staff/cases/C-EX-1/eligibility-profile', {
-    jurisdictionCode: 'US-MD',
-    pathway: 'magi',
-    medicaidCategory: 'adult_expansion',
-    householdSize: 1,
-    applicantAge: 40,
-    monthlyEarnedIncome: 1100,
+    jurisdictionCode: 'US-MD', pathway: 'magi', medicaidCategory: 'adult_expansion',
+    householdSize: 1, applicantAge: 40, monthlyEarnedIncome: 1100,
   }, adminCookie);
-
-  const fact = await call('POST', '/v1/staff/cases/C-EX-1/agency-facts', {
-    factKind: 'admin_exclusion',
-    factCode: 'mandatory_eligibility_group',
-    sourceName: 'State MMIS Eligibility Master',
-    verificationStatus: 'verified',
-  }, adminCookie);
-  assert.equal(fact.status, 201);
-
-  const run = await call('POST', '/v1/staff/cases/C-EX-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
-  assert.equal(run.status, 200);
-  assert.equal(run.body.determination.outcome, 'excluded');
-  assert.equal(run.body.determination.z3Proof.proofVerified, true);
-  assert.match(run.body.determination.controllingAuthority, /435\.553\(a\)\(3\)/);
-
-  // Add a conflicting agency income fact -> must stop for focused request (additional_info_needed).
   await call('POST', '/v1/staff/cases/C-EX-1/agency-facts', {
-    factKind: 'income_verification',
-    factCode: 'swica_wage_mismatch',
-    sourceName: 'State Wage Records (SWICA)',
-    verificationStatus: 'conflicting',
+    factKind: 'admin_exclusion', factCode: 'mandatory_eligibility_group',
+    sourceName: 'State MMIS Eligibility Master', verificationStatus: 'verified',
+  }, adminCookie);
+  const excluded = await call('POST', '/v1/staff/cases/C-EX-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
+  assert.equal(excluded.body.determination.outcome, 'excluded');
+
+  await call('POST', '/v1/staff/cases/C-EX-1/agency-facts', {
+    factKind: 'income_verification', factCode: 'swica_wage_mismatch',
+    sourceName: 'State Wage Records (SWICA)', verificationStatus: 'conflicting',
   }, adminCookie);
   const conflict = await call('POST', '/v1/staff/cases/C-EX-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
-  assert.equal(conflict.status, 200);
   assert.equal(conflict.body.determination.outcome, 'additional_info_needed');
   assert.ok(conflict.body.determination.missingInformation.length >= 1);
-});
-
-test('live Z3 Non-MAGI Medicaid enforces resource tests in US-MD, SSI categorical link, and CA asset-test elimination', async () => {
-  // US-MD Non-MAGI individual resource limit is $2,500 -> $4,000 resources fails.
-  await call('PUT', '/v1/staff/cases/C-NM-1/eligibility-profile', {
-    jurisdictionCode: 'US-MD',
-    pathway: 'non_magi',
-    medicaidCategory: 'aged',
-    householdSize: 1,
-    applicantAge: 68,
-    monthlyEarnedIncome: 0,
-    monthlyUnearnedIncome: 1100,
-    countableResources: 4000,
-    medicareEnrolled: true,
-    ssiRecipient: false,
-  }, adminCookie);
-  const mdOverRes = await call('POST', '/v1/staff/cases/C-NM-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
-  assert.equal(mdOverRes.status, 200);
-  assert.equal(mdOverRes.body.determination.pathway, 'non_magi');
-  assert.equal(mdOverRes.body.determination.outcome, 'ineligible');
-  assert.equal(mdOverRes.body.determination.z3Proof.proofVerified, true);
-
-  // Same profile in US-CA (Medi-Cal eliminated asset test) -> ex_parte_renewed.
-  const caRun = await call('POST', '/v1/staff/cases/C-NM-1/ex-parte-renewal', {
-    programCode: 'MEDICAID',
-    jurisdictionCode: 'US-CA',
-  }, adminCookie);
-  assert.equal(caRun.status, 200);
-  assert.equal(caRun.body.determination.outcome, 'ex_parte_renewed');
-  assert.equal(caRun.body.determination.z3Proof.proofVerified, true);
-
-  // SSI recipient -> categorical Non-MAGI ex parte renewal under 42 CFR 435.120.
-  await call('PUT', '/v1/staff/cases/C-NM-1/eligibility-profile', { ssiRecipient: true }, adminCookie);
-  const ssiRun = await call('POST', '/v1/staff/cases/C-NM-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
-  assert.equal(ssiRun.status, 200);
-  assert.equal(ssiRun.body.determination.outcome, 'ex_parte_renewed');
-  assert.match(ssiRun.body.determination.controllingAuthority, /435\.120/);
-});
-
-test('live Z3 SNAP benefit verification and jurisdiction-scoped eligibility enforcement', async () => {
-  await call('PUT', '/v1/staff/cases/C-SNAP-1/eligibility-profile', {
-    jurisdictionCode: 'US-PA-PHL',
-    pathway: 'magi',
-    householdSize: 2,
-    applicantAge: 35,
-    monthlyEarnedIncome: 1400,
-    monthlyUnearnedIncome: 0,
-    shelterCosts: 950,
-  }, adminCookie);
-
-  const snap = await call('POST', '/v1/staff/cases/C-SNAP-1/ex-parte-renewal', { programCode: 'SNAP' }, adminCookie);
-  assert.equal(snap.status, 200);
-  assert.equal(snap.body.determination.outcome, 'eligible');
-  assert.equal(snap.body.determination.z3Proof.proofVerified, true);
-  assert.ok(snap.body.determination.z3Proof.model.benefit > 0);
-
-  // Without residency verification on file, PHL_CITY_ID deterministically proves additional_info_needed in Z3.
-  const cityIdMissing = await call('POST', '/v1/staff/cases/C-SNAP-1/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
-  assert.equal(cityIdMissing.status, 200);
-  assert.equal(cityIdMissing.body.determination.outcome, 'additional_info_needed');
-  assert.equal(cityIdMissing.body.determination.z3Proof.proofVerified, true);
-  assert.equal(cityIdMissing.body.determination.z3Proof.uniqueness, 'unsat');
-
-  // Jurisdiction-scoped program enforces scope (CA_CALEITC not eligible in US-PA-PHL).
-  const caOnly = await call('POST', '/v1/staff/cases/C-SNAP-1/ex-parte-renewal', { programCode: 'CA_CALEITC' }, adminCookie);
-  assert.equal(caOnly.status, 200);
-  assert.equal(caOnly.body.determination.outcome, 'ineligible');
-});
-
-test('live Z3 PHL_CITY_ID proves residency, minimum age 13, guardian consent under 14, and jurisdiction scope', async () => {
-  // High income still eligible — no income test for PHL City ID.
-  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', {
-    jurisdictionCode: 'US-PA-PHL',
-    applicantAge: 28,
-    monthlyEarnedIncome: 12000,
-    isPhiladelphiaResident: true,
-    guardianConsentPresent: false,
-  }, adminCookie);
-
-  const adultOk = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
-  assert.equal(adultOk.status, 200);
-  assert.equal(adultOk.body.determination.outcome, 'eligible');
-  assert.equal(adultOk.body.determination.z3Proof.proofVerified, true);
-  assert.equal(adultOk.body.determination.z3Proof.uniqueness, 'unsat');
-  assert.equal(adultOk.body.determination.z3Proof.model.outcome_code, 0);
-
-  // Boundary: age 14 requires no guardian consent.
-  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 14, guardianConsentPresent: false }, adminCookie);
-  const age14 = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
-  assert.equal(age14.status, 200);
-  assert.equal(age14.body.determination.outcome, 'eligible');
-  assert.equal(age14.body.determination.z3Proof.proofVerified, true);
-
-  // Boundary: age 13 without guardian consent -> additional_info_needed (Z3 outcome_code = 3).
-  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 13, guardianConsentPresent: false }, adminCookie);
-  const age13NoConsent = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
-  assert.equal(age13NoConsent.status, 200);
-  assert.equal(age13NoConsent.body.determination.outcome, 'additional_info_needed');
-  assert.equal(age13NoConsent.body.determination.z3Proof.proofVerified, true);
-  assert.equal(age13NoConsent.body.determination.z3Proof.model.outcome_code, 3);
-  assert.ok(age13NoConsent.body.determination.missingInformation.some((m) => m.item === 'guardian_consent'));
-
-  // Boundary: age 13 WITH guardian consent -> eligible (Z3 outcome_code = 0).
-  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 13, guardianConsentPresent: true }, adminCookie);
-  const age13WithConsent = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
-  assert.equal(age13WithConsent.status, 200);
-  assert.equal(age13WithConsent.body.determination.outcome, 'eligible');
-  assert.equal(age13WithConsent.body.determination.z3Proof.proofVerified, true);
-
-  // Boundary: age 12 (< 13 minimum) -> ineligible even with guardian consent (Z3 outcome_code = 2).
-  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 12, guardianConsentPresent: true }, adminCookie);
-  const age12 = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
-  assert.equal(age12.status, 200);
-  assert.equal(age12.body.determination.outcome, 'ineligible');
-  assert.equal(age12.body.determination.z3Proof.proofVerified, true);
-  assert.equal(age12.body.determination.z3Proof.model.outcome_code, 2);
-
-  // Non-resident -> ineligible (Z3 outcome_code = 1).
-  await call('PUT', '/v1/staff/cases/C-PHL-ID/eligibility-profile', { applicantAge: 28, isPhiladelphiaResident: false }, adminCookie);
-  const nonResident = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', { programCode: 'PHL_CITY_ID' }, adminCookie);
-  assert.equal(nonResident.status, 200);
-  assert.equal(nonResident.body.determination.outcome, 'ineligible');
-  assert.equal(nonResident.body.determination.z3Proof.proofVerified, true);
-  assert.equal(nonResident.body.determination.z3Proof.model.outcome_code, 1);
-
-  // Out-of-jurisdiction case -> Z3 proves ineligible (outcome_code = 5).
-  const outOfJuris = await call('POST', '/v1/staff/cases/C-PHL-ID/ex-parte-renewal', {
-    programCode: 'PHL_CITY_ID',
-    jurisdictionCode: 'US-MD',
-  }, adminCookie);
-  assert.equal(outOfJuris.status, 200);
-  assert.equal(outOfJuris.body.determination.outcome, 'ineligible');
-  assert.equal(outOfJuris.body.determination.z3Proof.proofVerified, true);
-  assert.equal(outOfJuris.body.determination.z3Proof.model.outcome_code, 5);
-});
-
-test('live Z3 PHL_HOMESTEAD proves owner-occupancy, $100,000 exemption amount, and agency-fact verification', async () => {
-  await call('PUT', '/v1/staff/cases/C-PHL-HOME/eligibility-profile', {
-    jurisdictionCode: 'US-PA-PHL',
-    applicantAge: 45,
-    monthlyEarnedIncome: 15000, // No income limit for Homestead Exemption
-  }, adminCookie);
-
-  // Missing owner-occupancy verification -> additional_info_needed (Z3 outcome_code = 2).
-  const missing = await call('POST', '/v1/staff/cases/C-PHL-HOME/ex-parte-renewal', { programCode: 'PHL_HOMESTEAD' }, adminCookie);
-  assert.equal(missing.status, 200);
-  assert.equal(missing.body.determination.outcome, 'additional_info_needed');
-  assert.equal(missing.body.determination.z3Proof.proofVerified, true);
-  assert.equal(missing.body.determination.z3Proof.model.applied_exemption_dollars, 0);
-
-  // Non-owner-occupied -> ineligible (Z3 outcome_code = 1, $0 exemption).
-  await call('PUT', '/v1/staff/cases/C-PHL-HOME/eligibility-profile', { isOwnerOccupied: false }, adminCookie);
-  const renter = await call('POST', '/v1/staff/cases/C-PHL-HOME/ex-parte-renewal', { programCode: 'PHL_HOMESTEAD' }, adminCookie);
-  assert.equal(renter.status, 200);
-  assert.equal(renter.body.determination.outcome, 'ineligible');
-  assert.equal(renter.body.determination.z3Proof.proofVerified, true);
-  assert.equal(renter.body.determination.z3Proof.model.applied_exemption_dollars, 0);
-
-  // Verified OPA owner-occupancy agency fact overrides profile -> eligible with $100,000 exemption.
-  const opaFact = await call('POST', '/v1/staff/cases/C-PHL-HOME/agency-facts', {
-    programCode: 'PHL_HOMESTEAD',
-    factKind: 'residency_verification',
-    factCode: 'opa_owner_occupied_primary_residence',
-    factValue: { isOwnerOccupied: true },
-    sourceName: 'Philadelphia Office of Property Assessment (OPA)',
-    verificationStatus: 'verified',
-  }, adminCookie);
-  assert.equal(opaFact.status, 201);
-
-  const eligible = await call('POST', '/v1/staff/cases/C-PHL-HOME/ex-parte-renewal', { programCode: 'PHL_HOMESTEAD' }, adminCookie);
-  assert.equal(eligible.status, 200);
-  assert.equal(eligible.body.determination.outcome, 'eligible');
-  assert.equal(eligible.body.determination.z3Proof.proofVerified, true);
-  assert.equal(eligible.body.determination.z3Proof.uniqueness, 'unsat');
-  assert.equal(eligible.body.determination.z3Proof.model.applied_exemption_dollars, 100000);
-  assert.equal(eligible.body.determination.z3Proof.model.applied_exemption_cents, 10000000);
-});
-
-test('live Z3 PHL_BIRT_EXEMPT proves $100,000 gross receipts boundaries, business nexus, and exempt/taxable split', async () => {
-  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
-    jurisdictionCode: 'US-PA-PHL',
-    applicantAge: 38,
-  }, adminCookie);
-
-  // Missing gross receipts -> additional_info_needed (Z3 outcome_code = 3).
-  const missing = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
-  assert.equal(missing.status, 200);
-  assert.equal(missing.body.determination.outcome, 'additional_info_needed');
-  assert.equal(missing.body.determination.z3Proof.proofVerified, true);
-  assert.equal(missing.body.determination.z3Proof.model.outcome_code, 3);
-
-  // Boundary: exactly $100,000 gross receipts -> eligible ($100,000 exempt, $0 taxable).
-  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
-    isPhiladelphiaBusiness: true,
-    businessGrossReceiptsAnnual: 100000,
-  }, adminCookie);
-  const atBoundary = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
-  assert.equal(atBoundary.status, 200);
-  assert.equal(atBoundary.body.determination.outcome, 'eligible');
-  assert.equal(atBoundary.body.determination.z3Proof.proofVerified, true);
-  assert.equal(atBoundary.body.determination.z3Proof.uniqueness, 'unsat');
-  assert.equal(atBoundary.body.determination.z3Proof.model.exempt_receipts_dollars, 100000);
-  assert.equal(atBoundary.body.determination.z3Proof.model.taxable_receipts_dollars, 0);
-
-  // Boundary: $100,001 gross receipts ($1 over threshold) -> ineligible ($100,000 exempt, $1 taxable).
-  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
-    businessGrossReceiptsAnnual: 100001,
-  }, adminCookie);
-  const overBoundary = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
-  assert.equal(overBoundary.status, 200);
-  assert.equal(overBoundary.body.determination.outcome, 'ineligible');
-  assert.equal(overBoundary.body.determination.z3Proof.proofVerified, true);
-  assert.equal(overBoundary.body.determination.z3Proof.model.outcome_code, 1);
-  assert.equal(overBoundary.body.determination.z3Proof.model.exempt_receipts_dollars, 100000);
-  assert.equal(overBoundary.body.determination.z3Proof.model.taxable_receipts_dollars, 1);
-
-  // Non-Philadelphia business -> ineligible (Z3 outcome_code = 2).
-  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
-    isPhiladelphiaBusiness: false,
-    businessGrossReceiptsAnnual: 45000,
-  }, adminCookie);
-  const nonPhlBiz = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
-  assert.equal(nonPhlBiz.status, 200);
-  assert.equal(nonPhlBiz.body.determination.outcome, 'ineligible');
-  assert.equal(nonPhlBiz.body.determination.z3Proof.proofVerified, true);
-  assert.equal(nonPhlBiz.body.determination.z3Proof.model.outcome_code, 2);
-
-  // Verified Philadelphia Revenue agency fact supplying gross receipts below threshold -> eligible.
-  await call('PUT', '/v1/staff/cases/C-PHL-BIRT/eligibility-profile', {
-    isPhiladelphiaBusiness: true,
-    businessGrossReceiptsAnnual: null,
-  }, adminCookie);
-  const revFact = await call('POST', '/v1/staff/cases/C-PHL-BIRT/agency-facts', {
-    programCode: 'PHL_BIRT_EXEMPT',
-    factKind: 'income_verification',
-    factCode: 'phl_birt_gross_receipts',
-    factValue: { annualGrossReceipts: 72500, isPhiladelphiaBusiness: true },
-    sourceName: 'Philadelphia Department of Revenue BIRT Filing',
-    verificationStatus: 'verified',
-  }, adminCookie);
-  assert.equal(revFact.status, 201);
-
-  const fromFact = await call('POST', '/v1/staff/cases/C-PHL-BIRT/ex-parte-renewal', { programCode: 'PHL_BIRT_EXEMPT' }, adminCookie);
-  assert.equal(fromFact.status, 200);
-  assert.equal(fromFact.body.determination.outcome, 'eligible');
-  assert.equal(fromFact.body.determination.z3Proof.proofVerified, true);
-  assert.equal(fromFact.body.determination.z3Proof.model.exempt_receipts_dollars, 72500);
-  assert.equal(fromFact.body.determination.z3Proof.model.taxable_receipts_dollars, 0);
 });
 
 test('program-access isolation blocks SNAP-only staff from Medicaid renewals, Medicaid determinations, and VITA', async () => {
@@ -444,7 +263,6 @@ test('program-access isolation blocks SNAP-only staff from Medicaid renewals, Me
   assert.equal(dets.status, 200);
   assert.equal(dets.body.determinations.filter((d) => d.programCode === 'MEDICAID').length, 0);
 
-  // Monthly case record export includes eligibilityProfile, agencyEligibilityFacts, and exParteDeterminations.
   const record = await call('GET', '/v1/staff/cases/C-1001/months/2027-03/record', null, adminCookie);
   assert.equal(record.status, 200);
   assert.ok(record.body.eligibilityProfile);
@@ -452,7 +270,7 @@ test('program-access isolation blocks SNAP-only staff from Medicaid renewals, Me
   assert.ok(record.body.exParteDeterminations.length >= 1);
 });
 
-test('VITA tax workflow enforces IRS Link & Learn cert gate, Z3 EITC proof, separation of duties, consent, and FTI redaction', async () => {
+test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax proof, separation of duties, consent, and FTI redaction', async () => {
   // Without IRS Link & Learn certification -> refused 403.
   const blocked = await call('POST', '/v1/staff/vita/returns', {
     caseId: 'C-1001',
@@ -464,19 +282,13 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, Z3 EITC proof, sepa
   assert.equal(blocked.status, 403);
   assert.equal(blocked.body.code, 'IRS_CERT_REQUIRED');
 
-  // Record Basic cert for director (preparer) and Advanced cert for vitareviewer.
-  const c1 = await call('POST', '/v1/staff/vita/certifications', {
-    username: 'director',
-    certificationTier: 'advanced',
-    expiresOn: '2027-04-15',
-  }, adminCookie);
-  assert.equal(c1.status, 201);
-  const c2 = await call('POST', '/v1/staff/vita/certifications', {
-    username: 'vitareviewer',
-    certificationTier: 'advanced',
-    expiresOn: '2027-04-15',
-  }, adminCookie);
-  assert.equal(c2.status, 201);
+  // Record Advanced certs for director (preparer) and vitareviewer.
+  assert.equal((await call('POST', '/v1/staff/vita/certifications', {
+    username: 'director', certificationTier: 'advanced', expiresOn: '2027-04-15',
+  }, adminCookie)).status, 201);
+  assert.equal((await call('POST', '/v1/staff/vita/certifications', {
+    username: 'vitareviewer', certificationTier: 'advanced', expiresOn: '2027-04-15',
+  }, adminCookie)).status, 201);
 
   // Create return (tagged tax_7yr).
   const created = await call('POST', '/v1/staff/vita/returns', {
@@ -490,12 +302,116 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, Z3 EITC proof, sepa
   assert.equal(created.body.taxReturn.retentionTag, 'tax_7yr');
   const returnId = created.body.taxReturn.id;
 
-  // Calculate federal + Maryland Form 502 + live Z3 EITC verification.
+  // Before a verified VITA rule package is published, calculation pauses with 409.
+  const pausedCalc = await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie);
+  assert.equal(pausedCalc.status, 409);
+  assert.equal(pausedCalc.body.code, 'RULE_PACKAGE_UNAVAILABLE');
+
+  // Publish verified TY2026 US-MD VITA rule package.
+  const vitaPkgId = await publishRulePackage({
+    name: 'US-MD TY2026 VITA Federal and Maryland EITC Package',
+    packageKey: 'vita.us_md.ty2026',
+    family: 'tax_calculation',
+    programCode: 'VITA',
+    jurisdictionCode: 'US-MD',
+    version: '2026.1',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: '2026-12-31',
+    precedence: 10,
+    facts: [
+      { name: 'tax_year', type: 'integer', unit: 'YEAR', description: 'Tax year' },
+      { name: 'wages_cents', type: 'integer', unit: 'USD_CENTS', description: 'W-2 wages in cents' },
+      { name: 'federal_withholding_cents', type: 'integer', unit: 'USD_CENTS', description: 'Federal withholding in cents' },
+      { name: 'qualifying_children', type: 'integer', unit: 'COUNT', description: 'Qualifying children' },
+    ],
+    outputs: [
+      { name: 'eitc_eligible', type: 'boolean', unit: 'BOOLEAN', description: 'Federal EITC eligibility' },
+      { name: 'eitc_cents', type: 'integer', unit: 'USD_CENTS', description: 'Federal EITC in cents' },
+      { name: 'maryland_eitc_cents', type: 'integer', unit: 'USD_CENTS', description: 'Maryland EITC in cents' },
+      { name: 'federal_refund_cents', type: 'integer', unit: 'USD_CENTS', description: 'Federal refund in cents' },
+    ],
+    expressions: {
+      eitc_eligible: {
+        op: 'and',
+        values: [
+          { op: 'gt', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 } },
+          { op: 'lte', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 5043400 } },
+          { op: 'gte', left: { op: 'fact', name: 'qualifying_children' }, right: { op: 'const', type: 'integer', unit: 'COUNT', value: 1 } },
+        ],
+      },
+      eitc_cents: {
+        op: 'if',
+        condition: {
+          op: 'and',
+          values: [
+            { op: 'gt', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 } },
+            { op: 'lte', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 5043400 } },
+            { op: 'gte', left: { op: 'fact', name: 'qualifying_children' }, right: { op: 'const', type: 'integer', unit: 'COUNT', value: 1 } },
+          ],
+        },
+        then: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 422400 },
+        else: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 },
+      },
+      maryland_eitc_cents: {
+        op: 'scale',
+        value: {
+          op: 'if',
+          condition: {
+            op: 'and',
+            values: [
+              { op: 'gt', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 } },
+              { op: 'lte', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 5043400 } },
+              { op: 'gte', left: { op: 'fact', name: 'qualifying_children' }, right: { op: 'const', type: 'integer', unit: 'COUNT', value: 1 } },
+            ],
+          },
+          then: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 422400 },
+          else: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 },
+        },
+        numerator: 45,
+        denominator: 100,
+      },
+      federal_refund_cents: {
+        op: 'add',
+        left: { op: 'fact', name: 'federal_withholding_cents' },
+        right: {
+          op: 'if',
+          condition: {
+            op: 'and',
+            values: [
+              { op: 'gt', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 } },
+              { op: 'lte', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 5043400 } },
+              { op: 'gte', left: { op: 'fact', name: 'qualifying_children' }, right: { op: 'const', type: 'integer', unit: 'COUNT', value: 1 } },
+            ],
+          },
+          then: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 422400 },
+          else: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 },
+        },
+      },
+    },
+    examples: [
+      {
+        name: 'Eligible Maryland HOH return',
+        facts: { tax_year: 2026, wages_cents: 2400000, federal_withholding_cents: 180000, qualifying_children: 1 },
+        expectedOutputs: { eitc_eligible: true, eitc_cents: 422400, maryland_eitc_cents: 190080, federal_refund_cents: 602400 },
+      },
+    ],
+  }, {
+    sourceUrl: 'https://www.irs.gov/pub/irs-drop/rp-25-32.pdf',
+    issuer: 'Internal Revenue Service & Comptroller of Maryland',
+    title: 'Rev. Proc. 2025-32 & Md. Code Tax-Gen. 10-704',
+    citation: '26 U.S.C. 32; Rev. Proc. 2025-32; Md. Code, Tax-Gen. 10-704',
+    exactExcerpt: 'Federal EITC and Maryland refundable EITC at 45 percent of the federal credit.',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: '2026-12-31',
+  });
+
+  // Calculate via published Z3 package.
   const calc = await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie);
   assert.equal(calc.status, 200);
   assert.equal(calc.body.taxReturn.status, 'calculated');
-  assert.ok(calc.body.taxReturn.calculation.credits.eitc > 0);
-  assert.ok(calc.body.taxReturn.calculation.stateTax.marylandEitc > 0);
+  assert.equal(calc.body.taxReturn.rulePackageId, vitaPkgId);
+  assert.equal(calc.body.taxReturn.calculation.outputs.eitc_cents, 422400);
+  assert.equal(calc.body.taxReturn.calculation.outputs.maryland_eitc_cents, 190080);
   assert.equal(calc.body.taxReturn.z3CreditVerification.proofVerified, true);
   assert.equal(calc.body.taxReturn.z3CreditVerification.eligibleByZ3, true);
 
@@ -506,8 +422,7 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, Z3 EITC proof, sepa
 
   // Cannot queue for e-file before independent quality review.
   const earlyQueue = await call('POST', `/v1/staff/vita/returns/${returnId}/queue-efile`, {
-    consentAccepted: true,
-    signerName: 'Jane Taxpayer',
+    consentAccepted: true, signerName: 'Jane Taxpayer',
   }, adminCookie);
   assert.equal(earlyQueue.status, 409);
   assert.equal(earlyQueue.body.code, 'QUALITY_REVIEW_REQUIRED');
@@ -520,8 +435,7 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, Z3 EITC proof, sepa
 
   // Queue for e-file with taxpayer consent + signature hash.
   const queued = await call('POST', `/v1/staff/vita/returns/${returnId}/queue-efile`, {
-    consentAccepted: true,
-    signerName: 'Jane Taxpayer',
+    consentAccepted: true, signerName: 'Jane Taxpayer',
   }, adminCookie);
   assert.equal(queued.status, 200);
   assert.equal(queued.body.taxReturn.status, 'queued_efile');

@@ -206,38 +206,69 @@ export function VitaCertificationsPage({ user }: { user: StaffUser }) {
   );
 }
 
+function formatRuleOutputValue(name: string, value: unknown): string {
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number" && name.endsWith("_cents")) return formatMoney(value / 100);
+  if (typeof value === "number") return value.toLocaleString();
+  if (value === null || value === undefined) return "Not returned";
+  return String(value);
+}
+
 function CalculationDetails({ taxReturn }: { taxReturn: VitaTaxReturn }) {
   const calculation = taxReturn.calculation;
   const verification = taxReturn.z3CreditVerification;
   if (!calculation) return null;
+  const outputEntries = calculation.outputs ? Object.entries(calculation.outputs) : [];
 
   return (
     <details className="report-detail" data-testid={`details-vita-calculation-${taxReturn.id}`}>
       <summary>View server calculation and verification</summary>
+      {calculation.rulePackage && (
+        <p className="table-note" style={{ marginTop: 12 }}>
+          Rule package: <strong className="mono">{calculation.rulePackage.packageKey}@{calculation.rulePackage.version}</strong>
+          {" "}({calculation.rulePackage.jurisdictionCode}, effective {calculation.rulePackage.effectiveFrom}
+          {calculation.rulePackage.effectiveTo ? ` to ${calculation.rulePackage.effectiveTo}` : " onward"})
+        </p>
+      )}
       <div className="vita-stat-grid" style={{ marginTop: 12 }}>
-        <div className="vita-stat"><span>Adjusted gross income</span><strong>{formatMoney(calculation.adjustedGrossIncome)}</strong></div>
-        <div className="vita-stat"><span>Taxable income</span><strong>{formatMoney(calculation.taxableIncome)}</strong></div>
-        <div className="vita-stat"><span>Federal refund</span><strong>{formatMoney(calculation.federalRefund)}</strong></div>
-        <div className="vita-stat"><span>Net federal tax</span><strong>{formatMoney(calculation.netFederalTax)}</strong></div>
-        <div className="vita-stat"><span>Federal credits</span><strong>{formatMoney(calculation.credits.totalCredits)}</strong></div>
-        {calculation.stateTax && (
-          <div className="vita-stat">
-            <span>State tax result</span>
-            <strong>{formatMoney(calculation.stateTax.netStateTax)}</strong>
-          </div>
+        {outputEntries.length > 0 ? (
+          outputEntries.map(([key, value]) => (
+            <div className="vita-stat" key={key}>
+              <span>{key.replace(/_/g, " ")}</span>
+              <strong>{formatRuleOutputValue(key, value)}</strong>
+            </div>
+          ))
+        ) : (
+          <>
+            {calculation.adjustedGrossIncome !== undefined && (
+              <div className="vita-stat"><span>Adjusted gross income</span><strong>{formatMoney(calculation.adjustedGrossIncome)}</strong></div>
+            )}
+            {calculation.taxableIncome !== undefined && (
+              <div className="vita-stat"><span>Taxable income</span><strong>{formatMoney(calculation.taxableIncome)}</strong></div>
+            )}
+            {calculation.federalRefund !== undefined && (
+              <div className="vita-stat"><span>Federal refund</span><strong>{formatMoney(calculation.federalRefund)}</strong></div>
+            )}
+            {calculation.netFederalTax !== undefined && (
+              <div className="vita-stat"><span>Net federal tax</span><strong>{formatMoney(calculation.netFederalTax)}</strong></div>
+            )}
+            {calculation.credits?.totalCredits !== undefined && (
+              <div className="vita-stat"><span>Federal credits</span><strong>{formatMoney(calculation.credits.totalCredits)}</strong></div>
+            )}
+          </>
         )}
       </div>
       <p className="table-note" style={{ marginTop: 12 }}>
-        These amounts are returned by the VITA service. This screen does not calculate tax or independently validate the result.
+        These outputs are returned by the shared Z3 rule engine. This screen does not calculate tax or independently validate the result.
       </p>
       {verification && (
         <Notice tone={verification.proofVerified ? "success" : "warning"} testId={`status-vita-credit-verification-${taxReturn.id}`}>
-          {verification.credit} verification: {verification.proofVerified ? "proof verified" : "proof not verified"}.
+          Z3 proof verification ({verification.packageVersion || verification.credit || "rule package"}): {verification.proofVerified ? "proof verified" : "proof not verified"}.
           {" "}Solver status: {verification.status}; uniqueness: {verification.uniqueness || "not returned"}.
-          {" "}This verification applies to {verification.credit}, not the complete return.
+          {verification.solverVersion ? ` Solver: ${verification.solverVersion}.` : ""}
         </Notice>
       )}
-      {calculation.citations.length > 0 && (
+      {Array.isArray(calculation.citations) && calculation.citations.length > 0 && (
         <div className="report-detail">
           <h4>Returned citations</h4>
           <ul>{calculation.citations.map((citation) => <li key={citation}>{citation}</li>)}</ul>
@@ -312,10 +343,11 @@ export function VitaReturnsPage({ user }: { user: StaffUser }) {
     }
     setCreateBusy(true);
     try {
+      const trimmedCounty = marylandCounty.trim();
       const returnData: VitaReturnData = {
         ...parsedMoney,
         qualifyingChildren: children,
-        marylandCounty: marylandCounty.trim(),
+        ...(trimmedCounty ? { marylandCounty: trimmedCounty } : {}),
         ssnVerified,
       };
       const result = await api.createVitaReturn({

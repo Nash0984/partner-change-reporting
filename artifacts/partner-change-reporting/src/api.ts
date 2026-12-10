@@ -43,34 +43,39 @@ export type VitaCertification = {
 export type VitaTaxCalculation = {
   taxYear: number;
   filingStatus: VitaFilingStatus;
-  totalIncome: number;
-  adjustedGrossIncome: number;
-  standardDeduction: number;
-  taxableIncome: number;
-  selfEmploymentTax: number;
-  incomeTaxBeforeCredits: number;
-  credits: {
-    eitc: number;
-    childTaxCredit: number;
-    refundableActc: number;
-    americanOpportunityCredit: number;
-    aocRefundable: number;
-    totalCredits: number;
+  jurisdictionCode?: string;
+  effectiveOn?: string;
+  rulePackage?: {
+    id: string;
+    packageKey: string;
+    version: string;
+    contentDigest: string;
+    jurisdictionCode: string;
+    effectiveFrom: string;
+    effectiveTo: string | null;
   };
-  federalWithholding: number;
-  netFederalTax: number;
-  federalRefund: number;
-  stateTax: Record<string, unknown> | null;
+  outputs?: Record<string, string | number | boolean | null>;
   citations: string[];
+  // Optional legacy shape for historical pre-unification rows
+  adjustedGrossIncome?: number;
+  taxableIncome?: number;
+  federalRefund?: number;
+  netFederalTax?: number;
+  credits?: { totalCredits?: number };
+  stateTax?: Record<string, unknown> | null;
 };
 export type VitaCreditVerification = {
-  credit: string;
-  citation: string;
+  packageId?: string;
+  packageVersion?: string;
+  contentDigest?: string;
+  proofDigest?: string;
+  credit?: string;
+  citation?: string;
   solverVersion: string | null;
   status: string;
   uniqueness: string | null;
   proofVerified: boolean;
-  eligibleByZ3: boolean;
+  eligibleByZ3: boolean | null;
 };
 export type VitaTaxReturn = {
   id: string;
@@ -81,6 +86,8 @@ export type VitaTaxReturn = {
   returnData: VitaReturnData;
   calculation: VitaTaxCalculation | null;
   z3CreditVerification: VitaCreditVerification | null;
+  rulePackageId?: string | null;
+  rulePackageDigest?: string | null;
   status: "draft" | "calculated" | "quality_reviewed" | "queued_efile" | "transmitted" | "rejected";
   preparedBy: string;
   reviewedBy: string | null;
@@ -303,6 +310,72 @@ export type ActiveAdminExclusion = {
   source: string;
 };
 
+export type PolicyRuleSource = {
+  id: string;
+  issuer: string;
+  title: string;
+  citation: string;
+  sourceUrl: string;
+  exactExcerpt?: string;
+  publishedOn?: string | null;
+  effectiveFrom?: string | null;
+  effectiveTo?: string | null;
+  excerptDigest: string;
+  status: "pending" | "verified" | "rejected";
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+  verificationReason?: string | null;
+};
+
+export type PolicyRuleValidationExample = {
+  name: string;
+  status: string;
+  uniqueness: string | null;
+  proofVerified: boolean;
+  expectedMatches: boolean;
+  passed: boolean;
+  outputs: Record<string, unknown>;
+  expectedOutputs: Record<string, unknown>;
+  failure?: string;
+};
+
+export type PolicyRuleValidation = {
+  contentDigest: string;
+  resultCount?: number;
+  results?: PolicyRuleValidationExample[];
+  allPassed: boolean;
+  solverVersion: string | null;
+  validatedBy: string;
+  validatedAt: string;
+};
+
+export type PolicyRulePackage = {
+  id: string;
+  packageKey: string;
+  version: string;
+  family: string;
+  programCode: string;
+  jurisdictionCode: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  precedence: number;
+  definition?: Record<string, unknown>;
+  contentDigest: string;
+  status: "draft" | "approved" | "published" | "withdrawn";
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  publishedBy: string | null;
+  publishedAt: string | null;
+  withdrawnBy: string | null;
+  withdrawnAt: string | null;
+  withdrawalReason: string | null;
+  sources: PolicyRuleSource[];
+  latestValidation: PolicyRuleValidation | null;
+};
+
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   caseworker: "Caseworker",
   eligibility_supervisor: "Eligibility supervisor",
@@ -487,6 +560,67 @@ export const api = {
   determinations: (caseId: string) =>
     request<{ success: true; caseId: string; determinations: EligibilityDetermination[] }>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/determinations`,
+    ),
+  policyRulePackages: () =>
+    request<{ success: true; packages: PolicyRulePackage[]; decisionsPausedWithoutPublishedRules: boolean }>(
+      "/v1/staff/vita/rule-packages",
+    ),
+  policyRulePackage: (id: string) =>
+    request<{ success: true; package: PolicyRulePackage }>(
+      `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}`,
+    ),
+  createPolicyRulePackage: (definition: Record<string, unknown>) =>
+    request<{ success: true; package: PolicyRulePackage }>("/v1/staff/vita/rule-packages", "POST", { definition }),
+  updatePolicyRulePackage: (id: string, definition: Record<string, unknown>) =>
+    request<{ success: true; package: PolicyRulePackage }>(
+      `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}`,
+      "PUT",
+      { definition },
+    ),
+  addPolicyRuleSource: (
+    id: string,
+    body: {
+      sourceUrl: string;
+      issuer: string;
+      title: string;
+      citation: string;
+      exactExcerpt: string;
+      publishedOn?: string | null;
+      effectiveFrom?: string | null;
+      effectiveTo?: string | null;
+    },
+  ) =>
+    request<{ success: true; source: PolicyRuleSource }>(
+      `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/sources`,
+      "POST",
+      body,
+    ),
+  reviewPolicyRuleSource: (id: string, sourceId: string, body: { status: "verified" | "rejected"; reason: string }) =>
+    request<{ success: true; source: PolicyRuleSource }>(
+      `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}/review`,
+      "POST",
+      body,
+    ),
+  validatePolicyRulePackage: (id: string) =>
+    request<{ success: true; validation: PolicyRuleValidation }>(
+      `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/validate`,
+      "POST",
+    ),
+  approvePolicyRulePackage: (id: string) =>
+    request<{ success: true; package: PolicyRulePackage }>(
+      `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/approve`,
+      "POST",
+    ),
+  publishPolicyRulePackage: (id: string) =>
+    request<{ success: true; package: PolicyRulePackage }>(
+      `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/publish`,
+      "POST",
+    ),
+  withdrawPolicyRulePackage: (id: string, reason: string) =>
+    request<{ success: true; package: PolicyRulePackage }>(
+      `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/withdraw`,
+      "POST",
+      { reason },
     ),
   openapi: () => request<JsonRecord>("/openapi.json"),
   personSession: () => request<JsonRecord>("/v1/person/session"),

@@ -24,6 +24,7 @@ import { DEFAULT_THEME_ID, THEME_OPTIONS, isValidThemeId } from '@workspace/desi
 import { PARTNER_ERROR_CODES } from './error-codes.js';
 
 import { publicEligibilityRoutes, staffEligibilityRoutes } from '../eligibility/routes.js';
+import { staffPolicyRuleRoutes } from '../eligibility/policy-engine.js';
 
 // Request handling for the partner change reporting API. The database is passed in as q(text, params) => rows.
 
@@ -459,6 +460,8 @@ export async function handle(req, q, env) {
       const { staff } = account;
       const partnerAdmin = await partnerAdminRoutes(q, req, staff);
       if (partnerAdmin) return partnerAdmin;
+      const policyRuleRoute = await staffPolicyRuleRoutes(q, req, staff, env);
+      if (policyRuleRoute) return policyRuleRoute;
       const eligibilityRoute = await staffEligibilityRoutes(q, req, staff, env);
       if (eligibilityRoute) return eligibilityRoute;
       if (method === 'GET' && path === '/v1/staff/reporting') {

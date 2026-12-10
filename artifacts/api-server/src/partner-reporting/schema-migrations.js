@@ -1,10 +1,19 @@
 import crypto from 'node:crypto';
 import { INITIAL_SCHEMA } from './database-schema.js';
 import { NOTICES_SCHEMA } from './notices.js';
+import { ELIGIBILITY_SCHEMA } from '../eligibility/ex-parte-engine.js';
+import { PUBLIC_APPLICATIONS_SCHEMA } from '../eligibility/public-applications.js';
+import { VITA_SCHEMA } from '../eligibility/vita-workflow.js';
+import { POLICY_PACKAGE_SCHEMA } from '../eligibility/policy-rules.js';
 
 const MIGRATIONS = [
   { id: '0001_initial_schema', statements: INITIAL_SCHEMA },
   { id: '0002_reporting_and_notices', statements: NOTICES_SCHEMA },
+  {
+    id: '0003_eligibility_and_vita_schemas',
+    statements: [...ELIGIBILITY_SCHEMA, ...PUBLIC_APPLICATIONS_SCHEMA, ...VITA_SCHEMA],
+  },
+  { id: '0004_policy_rule_packages', statements: POLICY_PACKAGE_SCHEMA },
 ];
 
 const migrationChecksum = (statements) =>

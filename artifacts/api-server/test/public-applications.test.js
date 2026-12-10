@@ -65,7 +65,86 @@ after(async () => {
   if (pg) await pg.close();
 });
 
-test('public no-sign-in multi-benefit screening runs live Z3 without authentication', async () => {
+async function publishBenefitPackage(definition) {
+  const draft = await call('POST', '/v1/staff/vita/rule-packages', { definition }, adminCookie);
+  assert.equal(draft.status, 201);
+  const pkgId = draft.body.package.id;
+  const src = await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/sources`, {
+    sourceUrl: 'https://www.ecfr.gov/current/title-7/subtitle-B/chapter-II/subchapter-C/part-273',
+    issuer: 'Federal Register / eCFR',
+    title: `${definition.programCode} verified eligibility rule`,
+    citation: `${definition.programCode} primary authority`,
+    exactExcerpt: `Verified eligibility threshold for ${definition.programCode} in ${definition.jurisdictionCode}.`,
+    effectiveFrom: definition.effectiveFrom,
+    effectiveTo: definition.effectiveTo,
+  }, adminCookie);
+  assert.equal(src.status, 201);
+  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/sources/${src.body.source.id}/review`, {
+    status: 'verified',
+    reason: 'Verified against primary statutory and regulatory text.',
+  }, adminCookie)).status, 200);
+  const validated = await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/validate`, {}, adminCookie);
+  assert.equal(validated.status, 200);
+  assert.equal(validated.body.validation.allPassed, true);
+  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/approve`, {}, adminCookie)).status, 200);
+  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/publish`, {}, adminCookie)).status, 200);
+}
+
+test('public no-sign-in multi-benefit screening pauses unverified programs and runs live Z3 for published packages', async () => {
+  // Without published rule packages, screening explicitly pauses unverified programs.
+  const paused = await call('POST', '/v1/public/eligibility-screen', {
+    profile: {
+      jurisdictionCode: 'US-PA-PHL',
+      householdSize: 2,
+      applicantAge: 34,
+      monthlyEarnedIncome: 1200,
+      monthlyUnearnedIncome: 0,
+      countableResources: 500,
+      hasMinorChild: true,
+      qualifyingChildren: 1,
+      isPhiladelphiaResident: true,
+      isOwnerOccupied: true,
+    },
+    programCodes: ['MEDICAID', 'SNAP', 'PHL_CITY_ID', 'PHL_HOMESTEAD'],
+  });
+  assert.equal(paused.status, 200);
+  assert.equal(paused.body.evaluatedCount, 4);
+  assert.equal(paused.body.eligibleCount, 0);
+  for (const item of paused.body.results) {
+    assert.equal(item.outcome, 'manual_review_required');
+    assert.equal(item.z3Verified, false);
+  }
+
+  // Publish verified SNAP rule package -> SNAP evaluates live via Z3 while unverified programs remain paused.
+  await publishBenefitPackage({
+    name: 'SNAP US Baseline Test Package',
+    packageKey: 'benefit.snap.us',
+    family: 'benefit_eligibility',
+    programCode: 'SNAP',
+    jurisdictionCode: 'US',
+    version: '2026.1',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    precedence: 10,
+    facts: [
+      { name: 'monthly_total_income', type: 'integer', unit: 'USD_DOLLARS', description: 'Monthly gross income' },
+    ],
+    outputs: [
+      { name: 'eligible', type: 'boolean', unit: 'BOOLEAN', description: 'SNAP gross income eligibility' },
+    ],
+    expressions: {
+      eligible: {
+        op: 'lte',
+        left: { op: 'fact', name: 'monthly_total_income' },
+        right: { op: 'const', type: 'integer', unit: 'USD_DOLLARS', value: 2215 },
+      },
+    },
+    examples: [
+      { name: 'Eligible household', facts: { monthly_total_income: 1200 }, expectedOutputs: { eligible: true } },
+      { name: 'Over-income household', facts: { monthly_total_income: 3000 }, expectedOutputs: { eligible: false } },
+    ],
+  });
+
   const res = await call('POST', '/v1/public/eligibility-screen', {
     profile: {
       jurisdictionCode: 'US-PA-PHL',
@@ -84,10 +163,14 @@ test('public no-sign-in multi-benefit screening runs live Z3 without authenticat
   assert.equal(res.status, 200);
   assert.equal(res.body.success, true);
   assert.equal(res.body.evaluatedCount, 4);
-  assert.equal(res.body.eligibleCount, 4);
-  for (const item of res.body.results) {
-    assert.equal(item.outcome, 'eligible');
-    assert.equal(item.z3Verified, true);
+  assert.equal(res.body.eligibleCount, 1);
+  const snap = res.body.results.find((r) => r.programCode === 'SNAP');
+  assert.equal(snap.outcome, 'eligible');
+  assert.equal(snap.z3Verified, true);
+  assert.equal(snap.rulePackageVersion, 'benefit.snap.us@2026.1');
+  for (const item of res.body.results.filter((r) => r.programCode !== 'SNAP')) {
+    assert.equal(item.outcome, 'manual_review_required');
+    assert.equal(item.z3Verified, false);
   }
 });
 

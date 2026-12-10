@@ -574,12 +574,43 @@ export function openApiSpec(origin) {
           responses: { 201: { description: 'Return created' }, 403: err('IRS certification required') },
         },
       },
+      '/v1/staff/vita/rule-packages': {
+        get: { summary: 'Admin or VITA site coordinator: list versioned Z3 policy rule packages, sources, and validation status', security: [{ staffSession: [] }], responses: { 200: { description: 'Rule packages' }, 403: err('Admin or site coordinator required') } },
+        post: {
+          summary: 'Admin or VITA site coordinator: create a draft versioned Z3 policy rule package',
+          security: [{ staffSession: [] }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['definition'], properties: { definition: { type: 'object' } } } } } },
+          responses: { 201: { description: 'Draft rule package created' }, 403: err('Admin or site coordinator required'), 422: err('Invalid package definition') },
+        },
+      },
+      '/v1/staff/vita/rule-packages/{id}': {
+        get: { summary: 'Read a versioned Z3 policy rule package with sources and latest validation', security: [{ staffSession: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'RP-1' } }], responses: { 200: { description: 'Rule package detail' }, 404: err('Not found') } },
+        put: { summary: 'Update a draft Z3 policy rule package definition', security: [{ staffSession: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'RP-1' } }], responses: { 200: { description: 'Draft updated' }, 409: err('Only draft packages can be edited') } },
+      },
+      '/v1/staff/vita/rule-packages/{id}/sources': {
+        post: { summary: 'Attach a primary authority source URL, citation, and exact excerpt to a draft rule package', security: [{ staffSession: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 201: { description: 'Source attached' }, 422: err('Invalid source fields') } },
+      },
+      '/v1/staff/vita/rule-packages/{id}/sources/{sourceId}/review': {
+        post: { summary: 'Mark a draft rule package source as verified or rejected with a review reason', security: [{ staffSession: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, { name: 'sourceId', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Source review recorded' } } },
+      },
+      '/v1/staff/vita/rule-packages/{id}/validate': {
+        post: { summary: 'Run all boundary examples on a draft rule package through the live Z3 solver and store proof results', security: [{ staffSession: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Validation recorded' } } },
+      },
+      '/v1/staff/vita/rule-packages/{id}/approve': {
+        post: { summary: 'Approve a draft rule package after verified sources and passing Z3 boundary proofs', security: [{ staffSession: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Package approved' }, 409: err('Missing verified sources, passing validation, or independent reviewer in production') } },
+      },
+      '/v1/staff/vita/rule-packages/{id}/publish': {
+        post: { summary: 'Publish an approved rule package for live Z3 evaluation (blocks overlapping same-precedence dates)', security: [{ staffSession: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Package published' }, 409: err('Package not approved or precedence conflict') } },
+      },
+      '/v1/staff/vita/rule-packages/{id}/withdraw': {
+        post: { summary: 'Withdraw a published rule package with a recorded reason so live decisions pause immediately', security: [{ staffSession: [] }], parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: { description: 'Package withdrawn' } } },
+      },
       '/v1/staff/vita/returns/{id}/calculate': {
         post: {
-          summary: 'Calculate federal and state tax totals and verify EITC bounds via the live Z3 solver',
+          summary: 'Calculate tax return outputs strictly from a verified, approved, published Z3 rule package (pauses with 409 when unavailable or unproven)',
           security: [{ staffSession: [] }],
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
-          responses: { 200: { description: 'Calculated return with Z3 verification metadata' } },
+          responses: { 200: { description: 'Calculated return with rule package identity and Z3 proof evidence' }, 409: err('Calculation paused: no published verified rule package or non-unique solver result') },
         },
       },
       '/v1/staff/vita/returns/{id}/quality-review': {

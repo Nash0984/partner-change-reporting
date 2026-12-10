@@ -13,6 +13,7 @@ import { MonthlyPage } from "./pages/MonthlyPage";
 import { PersonPage } from "./pages/PersonPage";
 import { QueuePage } from "./pages/QueuePage";
 import { VitaCertificationsPage, VitaReturnsPage } from "./pages/VitaPages";
+import { TaxRulesPage } from "./pages/TaxRulesPage";
 
 function SignIn({ onSuccess }: { onSuccess: (user: StaffUser) => void }) {
   const [username, setUsername] = useState(""); const [password, setPassword] = useState("");
@@ -69,6 +70,7 @@ export default function App() {
       "/staff/monthly-results": "Monthly results | Benefits agency",
       "/staff/eligibility": "Eligibility screening | Benefits agency",
       "/staff/ex-parte": "Ex parte renewals | Benefits agency",
+      "/staff/tax-rules": "Tax and policy rules | Benefits agency",
       "/staff/consents": "Consents and codes | Benefits agency",
       "/staff/vita/returns": "VITA tax returns | Benefits agency",
       "/staff/vita/certifications": "IRS certifications | Benefits agency",
@@ -101,10 +103,11 @@ export default function App() {
   if (personRoute) return <PersonPage />;
   if (loading) return <Shell user={null} onSignOut={() => undefined}><div className="person-shell"><Loading label="Checking staff session" /></div></Shell>;
   if (location === "/") return <Redirect to="/staff/queue" />;
-  const protectedPage = (children: (current: StaffUser) => ReactNode, admin = false) => {
+  const protectedPage = (children: (current: StaffUser) => ReactNode, admin = false, allowedRoles?: StaffUser["role"][]) => {
     if (!user) return <div className="person-shell">{sessionError && <Notice tone="error">{sessionError}</Notice>}<SignIn onSuccess={(signedUser) => { setUser(signedUser); setSessionError(""); setLocation(signedUser.mustChangePassword ? "/staff/queue" : location); }} /></div>;
     if (user.mustChangePassword) return <PasswordChange user={user} onComplete={() => setUser({ ...user, mustChangePassword: false })} />;
     if (admin && user.role !== "admin") return <><PageIntro eyebrow="Access restricted" title="Administrator access required">This page is available only to agency administrators.</PageIntro><Panel title="Return to your work"><p>Your {formatStaffRole(user.role).toLowerCase()} access remains available.</p><Link className="button" href="/staff/queue" data-testid="link-restricted-queue">Review reports</Link></Panel></>;
+    if (allowedRoles && !allowedRoles.includes(user.role)) return <><PageIntro eyebrow="Access restricted" title="Authorized policy access required">This page is available only to agency administrators and VITA site coordinators.</PageIntro><Panel title="Return to your work"><p>Your {formatStaffRole(user.role).toLowerCase()} access remains available.</p><Link className="button" href="/staff/queue" data-testid="link-restricted-queue">Review reports</Link></Panel></>;
     return children(user);
   };
   const vitaProtectedPage = (children: (current: StaffUser) => ReactNode) =>
@@ -120,6 +123,7 @@ export default function App() {
       <Route path="/staff/monthly-results">{protectedPage((current) => <MonthlyPage key={current.username} user={current} />)}</Route>
       <Route path="/staff/eligibility">{protectedPage((current) => <EligibilityPage key={current.username} user={current} />)}</Route>
       <Route path="/staff/ex-parte">{protectedPage((current) => <ExPartePage key={current.username} user={current} />)}</Route>
+      <Route path="/staff/tax-rules">{protectedPage((current) => <TaxRulesPage key={current.username} />, false, ["admin", "vita_site_coordinator"])}</Route>
       <Route path="/staff/consents">{protectedPage((current) => <ConsentsPage key={current.username} />)}</Route>
       <Route path="/staff/vita/returns">{vitaProtectedPage((current) => <VitaReturnsPage key={current.username} user={current} />)}</Route>
       <Route path="/staff/vita/certifications">{vitaProtectedPage((current) => <VitaCertificationsPage key={current.username} user={current} />)}</Route>
