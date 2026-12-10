@@ -2,3 +2,4 @@
 - [Product surface and jurisdiction decisions](product-surface-decisions.md) — standalone web app only (no Canvas sandbox), no public demo credentials or browser partner tester; jurisdiction codes name government units.
 - [Project identity boundary](project-identity-boundary.md) — this project is separate from related products; use its current identifier until the owner confirms a rename.
 - [Pre-customer status](pre-customer-status.md) — the product has no real client cases yet; existing case entries are demonstrations, not live records.
+- [Partner policy rules stay out of live Z3](partner-policy-rules-no-z3.md) — owner decided not to move partner-reporting rules into live Z3; keep fast deterministic code and database checks.
