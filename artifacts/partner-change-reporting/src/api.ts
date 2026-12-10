@@ -1,5 +1,27 @@
 export type Program = "snap" | "medicaid";
 export type ProgramKey = string;
+export type ProgramStatusValue = "unknown" | "active" | "closed" | "not_enrolled";
+export type EditableProgramStatus = Exclude<ProgramStatusValue, "unknown">;
+export type CaseProgramStatus = {
+  program: Program;
+  status: ProgramStatusValue;
+  closedAt: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+};
+export type CaseCorrespondence = {
+  id: number;
+  caseId: string;
+  senderEmail: string;
+  receivedAt: string;
+  subject: string;
+  textBody: string;
+  programs: Program[];
+  reviewStatus: "unreviewed" | "reviewed";
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  retentionReviewAfter: string | null;
+};
 export type StaffRole =
   | "admin"
   | "caseworker"
@@ -440,6 +462,16 @@ export const api = {
   months: (caseId: string) => request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/months`),
   agencyRecords: (caseId: string) => request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`),
   addAgencyRecord: (caseId: string, body: JsonRecord) => request(`/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`, "POST", body),
+  caseProgramStatus: (caseId: string) => request<{ success: true; statuses: CaseProgramStatus[] }>(`/v1/staff/cases/${encodeURIComponent(caseId)}/program-status`),
+  saveCaseProgramStatus: (caseId: string, body: { program: Program; status: EditableProgramStatus; closedAt?: string | null }) =>
+    request(`/v1/staff/cases/${encodeURIComponent(caseId)}/program-status`, "POST", body),
+  caseCorrespondence: (caseId: string) => request<{ success: true; messages: CaseCorrespondence[] }>(`/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence`),
+  assignCorrespondencePrograms: (caseId: string, id: number, programs: Program[]) =>
+    request(`/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}/programs`, "POST", { programs }),
+  reviewCorrespondence: (caseId: string, id: number) =>
+    request(`/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}/review`, "POST", {}),
+  deleteCorrespondence: (caseId: string, id: number, retentionScheduleReviewed: true) =>
+    request(`/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}`, "DELETE", { retentionScheduleReviewed }),
   caseRecord: (caseId: string, month: string) => request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/months/${encodeURIComponent(month)}/record`),
   consents: (caseId: string) => request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/consents`),
   revokeConsent: (caseId: string, partnerId: number) => request(`/v1/staff/cases/${encodeURIComponent(caseId)}/consents/revoke`, "POST", { partnerId }),

@@ -18,6 +18,15 @@ import {
   staffListCaseNotices,
 } from './notices.js';
 import { openApiSpec } from './openapi.js';
+import { handleProviderWebhook } from './notice-webhooks.js';
+import {
+  assignCorrespondencePrograms,
+  deleteCorrespondenceAfterReview,
+  getCaseProgramStatus,
+  listCaseCorrespondence,
+  markCorrespondenceReviewed,
+  saveCaseProgramStatus,
+} from './case-correspondence.js';
 import { audit, checkpointIfDue, checkAuditLog, latestCheckpointNote } from './audit-log.js';
 import { staffAccountRoutes } from './staff-accounts.js';
 import { DEFAULT_THEME_ID, THEME_OPTIONS, isValidThemeId } from '@workspace/design-tokens';
@@ -387,6 +396,9 @@ export async function handle(req, q, env) {
   const { method, path } = req;
   if (method === 'OPTIONS') return { status: 204, body: null };
   try {
+    if (/^\/v1\/webhooks\/(telnyx|lob)$/.test(path)) {
+      return await handleProviderWebhook(q, req, env);
+    }
     if (method === 'GET' && path === '/openapi.json') return json(200, openApiSpec(env.PUBLIC_ORIGIN));
     // The latest signed checkpoint, public, so people outside the agency can keep copies (C2SP tlog-checkpoint).
     if (method === 'GET' && path === '/v1/audit-log/checkpoint') {
@@ -468,7 +480,7 @@ export async function handle(req, q, env) {
         const qMonth = req.query && typeof req.query.month === 'string' ? req.query.month : undefined;
         return await getOperationsReport(q, staff, qMonth);
       }
-      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/(months|agency-records|contact-preferences|notices)$/);
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/(months|agency-records|contact-preferences|notices|program-status|correspondence)$/);
       if (m) {
         const id = segment(m[1]);
         if (id === null) return badPath();
@@ -478,6 +490,22 @@ export async function handle(req, q, env) {
         if (m[2] === 'contact-preferences' && method === 'GET') return await getContactPreferences(q, staff, id, env);
         if (m[2] === 'contact-preferences' && method === 'POST') return await saveContactPreferences(q, req, staff, id, env);
         if (m[2] === 'notices' && method === 'GET') return await staffListCaseNotices(q, staff, id);
+        if (m[2] === 'program-status' && method === 'GET') return await getCaseProgramStatus(q, staff, id);
+        if (m[2] === 'program-status' && method === 'POST') return await saveCaseProgramStatus(q, req, staff, id);
+        if (m[2] === 'correspondence' && method === 'GET') return await listCaseCorrespondence(q, staff, id, env);
+      }
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/correspondence\/([^/]+)\/(programs|review)$/);
+      if (m) {
+        const id = segment(m[1]);
+        if (id === null) return badPath();
+        if (m[3] === 'programs' && method === 'POST') return await assignCorrespondencePrograms(q, req, staff, id, m[2]);
+        if (m[3] === 'review' && method === 'POST') return await markCorrespondenceReviewed(q, staff, id, m[2]);
+      }
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/correspondence\/([^/]+)$/);
+      if (m && method === 'DELETE') {
+        const id = segment(m[1]);
+        if (id === null) return badPath();
+        return await deleteCorrespondenceAfterReview(q, req, staff, id, m[2]);
       }
       m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/consents(\/revoke)?$/);
       if (m) {

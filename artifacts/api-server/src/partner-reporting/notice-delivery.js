@@ -1,11 +1,11 @@
-// Zero-dependency outbound delivery adapters for SMS (Telnyx), email (Resend), and physical mail (Lob).
+// Zero-dependency outbound delivery adapters for SMS/email (Telnyx) and physical mail (Lob).
 // Uses Node's built-in fetch against fixed HTTPS provider endpoints (no user-supplied URLs, no SDK packages).
 // Secrets are read from env; unconfigured channels return a clean "unconfigured" status without network calls.
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
 const TELNYX_MESSAGES_URL = 'https://api.telnyx.com/v2/messages';
-const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
+const TELNYX_EMAIL_MESSAGES_URL = 'https://api.telnyx.com/v2/email_messages';
 const LOB_LETTERS_URL = 'https://api.lob.com/v1/letters';
 
 function escapeHtml(text) {
@@ -27,7 +27,12 @@ function buildMailHtml(subject, bodyText) {
 
 export function providerReadiness(env = {}) {
   const smsConfigured = Boolean(env.TELNYX_API_KEY && env.TELNYX_FROM_NUMBER);
-  const emailConfigured = Boolean(env.RESEND_API_KEY && env.RESEND_FROM_EMAIL);
+  const emailConfigured = Boolean(
+    env.TELNYX_API_KEY
+    && env.TELNYX_EMAIL_FROM_ADDRESS
+    && env.TELNYX_EMAIL_REPLY_TO
+    && env.TELNYX_EMAIL_INBOX_ID,
+  );
   const mailConfigured = Boolean(
     env.LOB_API_KEY
     && env.LOB_FROM_NAME
@@ -38,7 +43,7 @@ export function providerReadiness(env = {}) {
   );
   return {
     sms: { provider: 'telnyx', configured: smsConfigured },
-    email: { provider: 'resend', configured: emailConfigured },
+    email: { provider: 'telnyx', configured: emailConfigured },
     mail: { provider: 'lob', configured: mailConfigured },
   };
 }
@@ -97,7 +102,7 @@ export async function sendSmsTelnyx({ to, text }, env = {}, fetchFn = globalThis
     return {
       channel: 'sms',
       provider: 'telnyx',
-      status: 'failed',
+      status: isOptOut ? 'opted_out' : 'failed',
       providerMessageId: null,
       errorCode: isOptOut ? 'OPTED_OUT' : rawCode,
       errorMessage: isOptOut
@@ -116,54 +121,66 @@ export async function sendSmsTelnyx({ to, text }, env = {}, fetchFn = globalThis
   }
 }
 
-export async function sendEmailResend({ to, subject, text }, env = {}, fetchFn = globalThis.fetch) {
-  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) {
+export async function sendEmailTelnyx({ to, subject, text, idempotencyKey }, env = {}, fetchFn = globalThis.fetch) {
+  if (
+    !env.TELNYX_API_KEY
+    || !env.TELNYX_EMAIL_FROM_ADDRESS
+    || !env.TELNYX_EMAIL_REPLY_TO
+    || !env.TELNYX_EMAIL_INBOX_ID
+  ) {
     return {
       channel: 'email',
-      provider: 'resend',
+      provider: 'telnyx',
       status: 'unconfigured',
       providerMessageId: null,
       errorCode: 'PROVIDER_NOT_CONFIGURED',
-      errorMessage: 'Resend email credentials (RESEND_API_KEY, RESEND_FROM_EMAIL) are not configured.',
+      errorMessage: 'Telnyx email, reply inbox, and API settings are not configured.',
     };
   }
   try {
-    const res = await postJson(fetchFn, RESEND_EMAILS_URL, {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+    const res = await postJson(fetchFn, TELNYX_EMAIL_MESSAGES_URL, {
+      Authorization: `Bearer ${env.TELNYX_API_KEY}`,
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     }, {
-      from: env.RESEND_FROM_EMAIL,
+      from: env.TELNYX_EMAIL_FROM_ADDRESS,
       to: [to],
       subject,
-      text,
+      text_body: text,
+      reply_to: env.TELNYX_EMAIL_REPLY_TO,
     });
     if (res.ok) {
       return {
         channel: 'email',
-        provider: 'resend',
-        status: 'sent',
-        providerMessageId: res.json?.id ?? null,
+        provider: 'telnyx',
+        status: 'queued',
+        providerMessageId: res.json?.data?.id ?? null,
         errorCode: null,
         errorMessage: null,
       };
     }
     return {
       channel: 'email',
-      provider: 'resend',
+      provider: 'telnyx',
       status: 'failed',
       providerMessageId: null,
-      errorCode: res.json?.name ? String(res.json.name) : `HTTP_${res.status}`,
-      errorMessage: res.json?.message ? String(res.json.message).slice(0, 200) : `Resend returned HTTP ${res.status}.`,
+      errorCode: safeErrorCode(res.json?.errors?.[0]?.code) || `HTTP_${res.status}`,
+      errorMessage: `Telnyx email service returned HTTP ${res.status}.`,
     };
-  } catch (err) {
+  } catch (error) {
     return {
       channel: 'email',
-      provider: 'resend',
+      provider: 'telnyx',
       status: 'failed',
       providerMessageId: null,
-      errorCode: err?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK_ERROR',
-      errorMessage: 'Could not reach Resend email API.',
+      errorCode: error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK_ERROR',
+      errorMessage: 'Could not reach Telnyx email service.',
     };
   }
+}
+
+function safeErrorCode(value) {
+  if (typeof value !== 'string') return null;
+  return /^[A-Za-z0-9_.-]{1,64}$/.test(value) ? value : null;
 }
 
 export async function sendMailLob({ to, subject, text, description }, env = {}, fetchFn = globalThis.fetch) {

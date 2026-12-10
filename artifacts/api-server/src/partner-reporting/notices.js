@@ -9,10 +9,11 @@ import { monthResult, visibleRecords } from './monthly-results.js';
 import { isStorableText, PROGRAMS } from './rules.js';
 import {
   providerReadiness,
-  sendEmailResend,
+  sendEmailTelnyx,
   sendMailLob,
   sendSmsTelnyx,
 } from './notice-delivery.js';
+import { suppressSmsAfterProviderOptOut } from './notice-webhooks.js';
 
 export const NOTICES_SCHEMA = [
   `create table if not exists case_contact_preferences (
@@ -405,15 +406,23 @@ export async function dispatchNoticeForCaseMonth(q, { caseId, month, program, ac
         };
       } else {
         outcome = await sendSmsTelnyx({ to: prefs.smsPhone, text: draft.smsText }, env, fetchFn);
+        if (outcome.status === 'opted_out') {
+          await suppressSmsAfterProviderOptOut(q, caseId, outcome.providerMessageId);
+        }
       }
     } else if (channel === 'email') {
       if (!prefs.emailAddress) {
         outcome = {
-          channel: 'email', provider: 'resend', status: 'skipped',
+          channel: 'email', provider: 'telnyx', status: 'skipped',
           providerMessageId: null, errorCode: 'MISSING_CONTACT', errorMessage: 'No email address saved for this case.',
         };
       } else {
-        outcome = await sendEmailResend({ to: prefs.emailAddress, subject: draft.subject, text: draft.bodyText }, env, fetchFn);
+        outcome = await sendEmailTelnyx({
+          to: prefs.emailAddress,
+          subject: draft.subject,
+          text: draft.bodyText,
+          idempotencyKey: `notice-${inserted.id}-email`,
+        }, env, fetchFn);
       }
     } else if (channel === 'mail') {
       if (!prefs.mailAddress) {
@@ -450,6 +459,8 @@ export async function dispatchNoticeForCaseMonth(q, { caseId, month, program, ac
       errorCode: delRow.error_code,
       errorMessage: delRow.error_message,
       attemptedAt: delRow.attempted_at,
+      statusUpdatedAt: delRow.status_updated_at,
+      events: [],
     });
   }
 
@@ -525,6 +536,31 @@ export async function listCaseNotices(q, programs, caseId) {
   const deliveries = noticeIds.length
     ? await q('select * from notice_deliveries where notice_id = any($1) order by id', [noticeIds])
     : [];
+  const deliveryIds = deliveries.map((delivery) => delivery.id);
+  const deliveryEvents = deliveryIds.length
+    ? await q(
+        `select id, delivery_id, provider, provider_event_id, event_type, outcome, occurred_at, received_at, metadata
+         from notice_delivery_events
+         where delivery_id = any($1)
+         order by coalesce(occurred_at, received_at), id`,
+        [deliveryIds],
+      )
+    : [];
+  const eventsByDelivery = new Map();
+  for (const event of deliveryEvents) {
+    const list = eventsByDelivery.get(event.delivery_id) || [];
+    list.push({
+      id: event.id,
+      provider: event.provider,
+      providerEventId: event.provider_event_id,
+      eventType: event.event_type,
+      outcome: event.outcome,
+      occurredAt: event.occurred_at,
+      receivedAt: event.received_at,
+      metadata: event.metadata,
+    });
+    eventsByDelivery.set(event.delivery_id, list);
+  }
   const byNotice = new Map();
   for (const d of deliveries) {
     const list = byNotice.get(d.notice_id) || [];
@@ -537,6 +573,8 @@ export async function listCaseNotices(q, programs, caseId) {
       errorCode: d.error_code,
       errorMessage: d.error_message,
       attemptedAt: d.attempted_at,
+      statusUpdatedAt: d.status_updated_at,
+      events: eventsByDelivery.get(d.id) || [],
     });
     byNotice.set(d.notice_id, list);
   }

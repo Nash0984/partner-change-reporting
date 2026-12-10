@@ -314,6 +314,11 @@ async function personNotices(q, person) {
         channel: d.channel,
         status: d.status,
         attemptedAt: d.attemptedAt,
+        events: d.events.map((event) => ({
+          eventType: event.eventType,
+          outcome: event.outcome,
+          occurredAt: event.occurredAt,
+        })),
       })),
     })),
   });

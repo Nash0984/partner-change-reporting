@@ -1,7 +1,7 @@
 import { cloneElement, isValidElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useLocation } from "wouter";
-import { Activity, Award, BookOpen, Calculator, ClipboardList, FileCheck2, FileClock, FilePlus2, Fingerprint, KeyRound, LogOut, Scale, ShieldCheck, Users } from "lucide-react";
+import { Activity, Award, BookOpen, Calculator, ClipboardList, FileCheck2, FileClock, FilePlus2, Fingerprint, KeyRound, LogOut, Mail, Scale, ShieldCheck, Users } from "lucide-react";
 import { api, formatStaffRole, staffHasVitaAccess, type InstanceScope, type StaffUser } from "./api";
 import { formatDate } from "./useRemote";
 
@@ -26,6 +26,7 @@ export function Shell({ children, user, onSignOut }: { children: ReactNode; user
     { href: "/staff/queue", label: "Review reports", icon: ClipboardList, admin: false, publicRoute: false },
     { href: "/staff/ledger", label: "Case ledger", icon: Activity, admin: false, publicRoute: false },
     { href: "/staff/monthly-results", label: "Monthly results", icon: BookOpen, admin: false, publicRoute: false },
+    { href: "/staff/correspondence", label: "Case correspondence", icon: Mail, admin: false, publicRoute: false, requiresBenefitProgram: true },
     { href: "/staff/eligibility", label: "Eligibility screening", icon: Scale, admin: false, publicRoute: false },
     { href: "/staff/ex-parte", label: "Ex parte renewals", icon: FileCheck2, admin: false, publicRoute: false },
     { href: "/staff/tax-rules", label: "Tax & policy rules", icon: ShieldCheck, admin: false, roles: ["admin", "vita_site_coordinator"], publicRoute: false },
@@ -40,6 +41,9 @@ export function Shell({ children, user, onSignOut }: { children: ReactNode; user
     if (item.admin) return user?.role === "admin";
     if ("roles" in item && item.roles) return Boolean(user && item.roles.includes(user.role));
     if ("vita" in item && item.vita) return Boolean(user && staffHasVitaAccess(user));
+    if ("requiresBenefitProgram" in item && item.requiresBenefitProgram) {
+      return Boolean(user && (user.role === "admin" || user.programs.some((program) => program === "snap" || program === "medicaid")));
+    }
     return item.publicRoute || Boolean(user);
   });
   return <div className="app-frame">

@@ -227,6 +227,30 @@ export function openApiSpec(origin) {
     },
     servers: [{ url: origin || '/' }],
     paths: {
+      '/v1/webhooks/telnyx': {
+        post: {
+          summary: 'Receive signed Telnyx SMS and email delivery events, STOP replies, and inbound email',
+          security: [],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+          responses: {
+            200: { description: 'Verified event recorded or safely ignored' },
+            401: err('Signature is invalid or outside the accepted time window'),
+            503: err('Webhook verification, inbox lookup, or message filing is not available'),
+          },
+        },
+      },
+      '/v1/webhooks/lob': {
+        post: {
+          summary: 'Receive signed Lob letter delivery and tracking events',
+          security: [],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object' } } } },
+          responses: {
+            200: { description: 'Verified event recorded or safely ignored' },
+            401: err('Signature is invalid or outside the accepted time window'),
+            503: err('Webhook verification is not configured or a delivery has not been recorded yet'),
+          },
+        },
+      },
       '/v1/activity-certifications': {
         post: {
           summary: 'Certify hours a client spent in an employment and training activity',
@@ -338,6 +362,56 @@ export function openApiSpec(origin) {
           parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
           responses: { 200: { description: 'Results with the sources checked, in order' } } },
       },
+      '/v1/staff/cases/{caseId}/program-status': {
+        get: {
+          summary: 'Read separate SNAP and Medicaid enrollment and closure dates, limited to the staff member’s program access',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Program status records; unrecorded status is unknown' }, 403: err('No access to that program'), 404: err('Case not found') },
+        },
+        post: {
+          summary: 'Record active, closed, or not-enrolled status for one program',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['program', 'status'],
+            properties: { program: { type: 'string', enum: ['snap', 'medicaid'] }, status: { type: 'string', enum: ['active', 'closed', 'not_enrolled'] }, closedAt: { type: 'string', format: 'date' } } } } } },
+          responses: { 200: { description: 'Program status saved' }, 403: err('No access to that program'), 422: err('Status or closure date is not valid') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/correspondence': {
+        get: {
+          summary: 'Read case correspondence assigned to a program the staff member can access; admins can also see unassigned email',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: { 200: { description: 'Inbound plain-text email and review status' }, 404: err('Case not found') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/correspondence/{messageId}/programs': {
+        post: {
+          summary: 'Admin: assign a message to SNAP, Medicaid, or both',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }, { name: 'messageId', in: 'path', required: true, schema: { type: 'integer' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['programs'], properties: { programs: { type: 'array', minItems: 1, maxItems: 2, items: { type: 'string', enum: ['snap', 'medicaid'] } } } } } } },
+          responses: { 200: { description: 'Program access assigned' }, 403: err('Administrator access required'), 404: err('Message not found') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/correspondence/{messageId}/review': {
+        post: {
+          summary: 'Mark an assigned email as reviewed without changing case or benefit data',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }, { name: 'messageId', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Review status saved' }, 404: err('Assigned message not found') },
+        },
+      },
+      '/v1/staff/cases/{caseId}/correspondence/{messageId}': {
+        delete: {
+          summary: 'Admin: delete reviewed email after the minimum retention period and an agency schedule check',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }, { name: 'messageId', in: 'path', required: true, schema: { type: 'integer' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['retentionScheduleReviewed'], properties: { retentionScheduleReviewed: { type: 'boolean', const: true } } } } } },
+          responses: { 200: { description: 'Message deleted and audited' }, 403: err('Administrator access required'), 409: err('Message is not ready for retention review'), 422: err('Agency schedule review confirmation is required') },
+        },
+      },
       '/v1/staff/cases/{caseId}/months/{month}/record': {
         get: { summary: 'Case record for one month: results, agency records, partner records with their signatures, consents and audit entries (42 CFR 431.17(b)(1)(iii)).', security: [{ staffSession: [] }],
           parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }, { name: 'month', in: 'path', required: true, schema: { type: 'string', example: '2027-03' } }],
@@ -370,7 +444,7 @@ export function openApiSpec(origin) {
           responses: { 200: { description: 'Contact preferences and provider readiness' }, 422: err('Case number not valid') },
         },
         post: {
-          summary: 'Staff: update per-case client contact and delivery preferences (SMS via Telnyx, email via Resend, mail via Lob).',
+          summary: 'Staff: update per-case client contact and delivery preferences (SMS and email via Telnyx, mail via Lob).',
           security: [{ staffSession: [] }],
           parameters: [{ name: 'caseId', in: 'path', required: true, schema: { type: 'string' } }],
           requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/ContactPreferencesInput' } } } },

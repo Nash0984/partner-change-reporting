@@ -10,7 +10,7 @@ const APPLIED_MIGRATIONS = [
   ['0004_policy_rule_packages', 'a38279bff37919daeb9364d2803465d76769345e4e554552e5ba7123edf20f95'],
 ];
 
-test('keeps applied migration checksums stable and adds the resident application schema safely', async () => {
+test('keeps migration checksums stable, upgrades communications schemas, and removes retired Resend records', async () => {
   const pg = new PGlite();
   const q = async (text, params = []) => (await pg.query(text, params)).rows;
 
@@ -36,6 +36,20 @@ test('keeps applied migration checksums stable and adds the resident application
       status text not null default 'submitted' check (status in ('submitted', 'in_review', 'approved', 'returned')),
       created_at timestamptz not null default now()
     )`);
+    await q(`create table tracked_cases (
+      case_id text primary key,
+      jurisdiction text not null
+    )`);
+    await q(`create table notice_deliveries (
+      id serial primary key,
+      notice_id int not null,
+      channel text not null,
+      provider text not null,
+      status text not null,
+      provider_message_id text,
+      error_code text,
+      error_message text
+    )`);
     await q(
       `insert into benefit_applications (
         case_id, application_kind, selected_programs, jurisdiction_code,
@@ -48,11 +62,52 @@ test('keeps applied migration checksums stable and adds the resident application
       await q('insert into schema_migrations (migration_id, checksum) values ($1, $2)', [migrationId, checksum]);
     }
 
-    const result = await migrateSchema(q);
+    let seededLegacyResend = false;
+    const migrateWithLegacyResend = async (text, params = []) => {
+      const rows = await q(text, params);
+      if (!seededLegacyResend && text.toLowerCase().includes('insert into schema_migrations') && params[0] === '0007_case_correspondence') {
+        const [resend] = await q(
+          `insert into notice_deliveries (notice_id, channel, provider, status, provider_message_id)
+           values (1, 'email', 'resend', 'sent', 'old-resend-message') returning id`,
+        );
+        const [telnyx] = await q(
+          `insert into notice_deliveries (notice_id, channel, provider, status, provider_message_id)
+           values (1, 'email', 'telnyx', 'sent', 'telnyx-message') returning id`,
+        );
+        await q(
+          `insert into notice_delivery_events (provider, provider_event_id, delivery_id, event_type)
+           values ('resend', 'old-resend-event', $1, 'email.delivered'),
+                  ('telnyx', 'telnyx-event', $2, 'message.finalized'),
+                  ('resend', 'old-resend-orphan-event', null, 'email.bounced')`,
+          [resend.id, telnyx.id],
+        );
+        seededLegacyResend = true;
+      }
+      return rows;
+    };
+    const result = await migrateSchema(migrateWithLegacyResend);
     assert.deepEqual(result, {
-      applied: ['0005_public_application_workflow'],
-      current: '0005_public_application_workflow',
+      applied: [
+        '0005_public_application_workflow',
+        '0006_notice_delivery_webhooks',
+        '0007_case_correspondence',
+        '0008_remove_resend_delivery_records',
+      ],
+      current: '0008_remove_resend_delivery_records',
     });
+    assert.equal(seededLegacyResend, true);
+    assert.deepEqual(await q('select provider from notice_deliveries'), [{ provider: 'telnyx' }]);
+    assert.deepEqual(await q('select provider from notice_delivery_events'), [{ provider: 'telnyx' }]);
+    await assert.rejects(
+      q(`insert into notice_deliveries (notice_id, channel, provider, status)
+         values (1, 'email', 'resend', 'sent')`),
+      /check constraint/i,
+    );
+    await assert.rejects(
+      q(`insert into notice_delivery_events (provider, provider_event_id, event_type)
+         values ('resend', 'new-resend-event', 'email.delivered')`),
+      /check constraint/i,
+    );
 
     const columns = await q(
       `select column_name, is_nullable
@@ -110,7 +165,7 @@ test('keeps applied migration checksums stable and adds the resident application
     );
     assert.deepEqual(
       migrationRows.map((row) => row.migration_id),
-      [...APPLIED_MIGRATIONS.map(([migrationId]) => migrationId), '0005_public_application_workflow'],
+      [...APPLIED_MIGRATIONS.map(([migrationId]) => migrationId), '0005_public_application_workflow', '0006_notice_delivery_webhooks', '0007_case_correspondence', '0008_remove_resend_delivery_records'],
     );
   } finally {
     await pg.close();

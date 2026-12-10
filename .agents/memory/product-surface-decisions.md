@@ -20,3 +20,15 @@ description: Owner decisions about product surface, jurisdiction identity, and r
 - Partner API response changes stay on the existing API paths; do not introduce a separate `/v2` path just for breaking response changes. Document additions as optional, and record and notify partners about breaking response changes before they take effect.
 - **Why:** The owner described the `/v1` and `/v2` split as artificial and chose one path with change notices.
 - **How to apply:** Keep route paths stable and record response contract changes in the OpenAPI history; send partner notice before breaking behavior takes effect.
+- Use Telnyx for the portal's digital SMS and email communications, including inbound replies; keep Lob for physical mail.
+- **Why:** The owner chose one digital provider and explicitly kept physical mail separate.
+- **How to apply:** Do not add a second digital messaging provider unless the owner changes this decision.
+- Match inbound email only to one case with the unique saved sender address; file plain text as unverified correspondence, require staff review, and never change benefits automatically.
+- **Why:** The owner chose exact unique-email matching and asked that replies be attached to household case records.
+- **How to apply:** Leave unmatched or ambiguous email outside case records; encrypt filed contents and keep them admin-only until assigned to a program.
+- Track closure dates separately for SNAP and Medicaid; staff record program status, admins assign inbound messages, and only admins approve deletion after reviewing retention.
+- **Why:** The owner selected staff-managed program closure, admin-first access, and review before disposal.
+- **How to apply:** Retain correspondence through the applicable minimum period and never delete it automatically.
+- Delete old Resend delivery and event records; do not retain Resend as an active or accepted provider.
+- **Why:** The owner rejected a compatibility layer and chose deletion of existing Resend records.
+- **How to apply:** Remove old provider rows through a new migration and allow only Telnyx or Lob in delivery data.

@@ -17,6 +17,22 @@ export interface PartnerApiEnv {
   OWNER_SETUP_CODE?: string;
   AUDIT_CHECKPOINT_SIGNING_KEY?: string;
   PUBLIC_ORIGIN?: string;
+  TELNYX_API_KEY?: string;
+  TELNYX_FROM_NUMBER?: string;
+  TELNYX_MESSAGING_PROFILE_ID?: string;
+  TELNYX_PUBLIC_KEY?: string;
+  TELNYX_EMAIL_FROM_ADDRESS?: string;
+  TELNYX_EMAIL_REPLY_TO?: string;
+  TELNYX_EMAIL_INBOX_ID?: string;
+  CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1?: string;
+  LOB_WEBHOOK_SECRET?: string;
+  LOB_API_KEY?: string;
+  LOB_FROM_NAME?: string;
+  LOB_FROM_ADDRESS_LINE1?: string;
+  LOB_FROM_ADDRESS_LINE2?: string;
+  LOB_FROM_CITY?: string;
+  LOB_FROM_STATE?: string;
+  LOB_FROM_ZIP?: string;
 }
 
 export interface PartnerApiRuntimeOptions {

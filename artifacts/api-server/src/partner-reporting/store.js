@@ -55,7 +55,7 @@ export async function runAll(q, statements) {
 // the reset itself becomes an entry.
 export async function resetDemo(q) {
   await ensureSchema(q);
-  const st = [['truncate notice_deliveries, client_notices, case_contact_preferences, submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_keys, partners, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, benefit_applications, vita_certifications, vita_returns, policy_rule_validations, policy_rule_sources, policy_rule_packages restart identity cascade', []]];
+  const st = [['truncate notice_deliveries, client_notices, case_contact_preferences, case_correspondence, case_program_status, submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_keys, partners, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, benefit_applications, vita_certifications, vita_returns, policy_rule_validations, policy_rule_sources, policy_rule_packages restart identity cascade', []]];
   for (const p of DEMO_PARTNERS) {
     st.push(['insert into partners (name, dsa_active) values ($1, $2)', [p.name, p.dsa]]);
     st.push([`insert into partner_keys (partner_id, public_key_pem, fingerprint, added_by)

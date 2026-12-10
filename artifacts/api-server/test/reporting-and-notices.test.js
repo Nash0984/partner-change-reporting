@@ -1,5 +1,6 @@
 // Operations reporting, plain-language client notices, contact preferences, zero-dependency
-// Telnyx/Resend/Lob delivery adapters, and resident portal verification status & notice history.
+// Telnyx/Lob delivery adapters, and resident portal verification status & notice history.
+import crypto from 'node:crypto';
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
@@ -15,6 +16,8 @@ const baseEnv = {
   OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
   PUBLIC_ORIGIN: 'https://reports.example.gov',
 };
+const correspondenceKey = Buffer.alloc(32, 9).toString('base64');
+const correspondenceEnv = { CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: correspondenceKey };
 
 let q;
 let ownerCookie;
@@ -70,6 +73,34 @@ async function createStaffSession(username, displayName, programs) {
   );
   assert.equal(changed.status, 200);
   return cookie;
+}
+
+async function addCorrespondence({ providerId, providerEventId, receivedAt, programs = [] }) {
+  const nonce = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', Buffer.from(correspondenceKey, 'base64'), nonce);
+  cipher.setAAD(Buffer.from(JSON.stringify({
+    caseId: 'C-1001',
+    provider: 'telnyx',
+    providerMessageId: providerId,
+    providerEventId,
+    version: 1,
+  })));
+  const contentCiphertext = Buffer.concat([
+    cipher.update(JSON.stringify({
+      senderEmail: 'private.sender@example.org',
+      subject: `Private subject ${providerId}`,
+      textBody: `Private body ${providerId}`,
+    }), 'utf8'),
+    cipher.final(),
+  ]);
+  return q(
+    `insert into case_correspondence (
+       case_id, provider, provider_message_id, provider_event_id, received_at,
+       content_ciphertext, content_nonce, content_auth_tag, encryption_key_version, programs
+     ) values ('C-1001','telnyx',$1,$2,$3::timestamptz,$4,$5,$6,1,$7::text[])
+     returning id`,
+    [providerId, providerEventId, receivedAt, contentCiphertext, nonce, cipher.getAuthTag(), programs],
+  ).then((rows) => rows[0].id);
 }
 
 before(async () => {
@@ -247,6 +278,150 @@ test('contact preferences validate inputs, keep PII out of audit log, and stay p
   assert.doesNotMatch(compText, /2155550142|resident\.test@example\.org|123 Market St/);
 });
 
+test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed, and retention-gated', async () => {
+  const forbiddenStatus = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/program-status',
+    { program: 'medicaid', status: 'closed', closedAt: '2020-01-31' },
+    snapOnlyCookie,
+  );
+  assert.equal(forbiddenStatus.status, 403);
+
+  const snapStatus = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/program-status',
+    { program: 'snap', status: 'closed', closedAt: '2020-02-01' },
+    snapOnlyCookie,
+  );
+  assert.equal(snapStatus.status, 200);
+  const medicaidStatus = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/program-status',
+    { program: 'medicaid', status: 'closed', closedAt: '2020-01-31' },
+    medicaidOnlyCookie,
+  );
+  assert.equal(medicaidStatus.status, 200);
+  const statusView = await call('GET', '/v1/staff/cases/C-1001/program-status', null, snapOnlyCookie);
+  assert.deepEqual(statusView.body.statuses.map((item) => item.program), ['snap']);
+  assert.equal(statusView.body.statuses[0].status, 'closed');
+
+  const snapMessageId = await addCorrespondence({
+    providerId: 'telnyx-correspondence-snap',
+    providerEventId: 'telnyx-correspondence-event-snap',
+    receivedAt: '2018-02-15T12:00:00.000Z',
+    programs: ['snap'],
+  });
+  const medicaidMessageId = await addCorrespondence({
+    providerId: 'telnyx-correspondence-medicaid',
+    providerEventId: 'telnyx-correspondence-event-medicaid',
+    receivedAt: '2018-01-15T12:00:00.000Z',
+    programs: ['medicaid'],
+  });
+  const unassignedMessageId = await addCorrespondence({
+    providerId: 'telnyx-correspondence-unassigned',
+    providerEventId: 'telnyx-correspondence-event-unassigned',
+    receivedAt: '2018-03-15T12:00:00.000Z',
+  });
+  const encryptedRow = (await q(
+    `select case_id, provider, provider_message_id, provider_event_id, encryption_key_version,
+            content_ciphertext, content_nonce, content_auth_tag
+     from case_correspondence where id = $1`,
+    [snapMessageId],
+  ))[0];
+  assert.doesNotMatch(Buffer.from(encryptedRow.content_ciphertext).toString('utf8'), /private\.sender|Private subject|Private body/);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(correspondenceKey, 'base64'), Buffer.from(encryptedRow.content_nonce));
+  decipher.setAAD(Buffer.from(JSON.stringify({
+    caseId: encryptedRow.case_id,
+    provider: encryptedRow.provider,
+    providerMessageId: encryptedRow.provider_message_id,
+    providerEventId: encryptedRow.provider_event_id,
+    version: encryptedRow.encryption_key_version,
+  })));
+  decipher.setAuthTag(Buffer.from(encryptedRow.content_auth_tag));
+  const plaintext = Buffer.concat([
+    decipher.update(Buffer.from(encryptedRow.content_ciphertext)),
+    decipher.final(),
+  ]).toString('utf8');
+  assert.match(plaintext, /private\.sender@example\.org/);
+
+  const wrongKey = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/correspondence',
+    null,
+    snapOnlyCookie,
+    {},
+    { CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: Buffer.alloc(32, 8).toString('base64') },
+  );
+  assert.equal(wrongKey.status, 503);
+
+  const snapView = await call('GET', '/v1/staff/cases/C-1001/correspondence', null, snapOnlyCookie, {}, correspondenceEnv);
+  assert.equal(snapView.status, 200);
+  assert.deepEqual(snapView.body.messages.map((item) => item.id), [snapMessageId]);
+  assert.equal(snapView.body.messages[0].senderEmail, 'private.sender@example.org');
+  assert.equal(snapView.body.messages[0].subject, `Private subject telnyx-correspondence-snap`);
+  assert.equal(snapView.body.messages[0].retentionReviewAfter, '2021-03-01');
+  const hexKeyView = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/correspondence',
+    null,
+    snapOnlyCookie,
+    {},
+    { CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: Buffer.alloc(32, 9).toString('hex') },
+  );
+  assert.equal(hexKeyView.status, 200);
+
+  const adminView = await call('GET', '/v1/staff/cases/C-1001/correspondence', null, ownerCookie, {}, correspondenceEnv);
+  assert.deepEqual(new Set(adminView.body.messages.map((item) => item.id)), new Set([snapMessageId, medicaidMessageId, unassignedMessageId]));
+  const unassigned = adminView.body.messages.find((item) => item.id === unassignedMessageId);
+  assert.deepEqual(unassigned.programs, []);
+  assert.equal(unassigned.reviewStatus, 'unreviewed');
+
+  const assign = await call(
+    'POST',
+    `/v1/staff/cases/C-1001/correspondence/${unassignedMessageId}/programs`,
+    { programs: ['medicaid'] },
+    ownerCookie,
+  );
+  assert.equal(assign.status, 200);
+  const medicaidView = await call('GET', '/v1/staff/cases/C-1001/correspondence', null, medicaidOnlyCookie, {}, correspondenceEnv);
+  assert.deepEqual(new Set(medicaidView.body.messages.map((item) => item.id)), new Set([medicaidMessageId, unassignedMessageId]));
+  assert.equal(medicaidView.body.messages.find((item) => item.id === medicaidMessageId).retentionReviewAfter, '2023-02-01');
+
+  const forbiddenReview = await call(
+    'POST',
+    `/v1/staff/cases/C-1001/correspondence/${medicaidMessageId}/review`,
+    {},
+    snapOnlyCookie,
+  );
+  assert.equal(forbiddenReview.status, 404);
+  const reviewed = await call(
+    'POST',
+    `/v1/staff/cases/C-1001/correspondence/${snapMessageId}/review`,
+    {},
+    snapOnlyCookie,
+  );
+  assert.equal(reviewed.status, 200);
+  assert.equal(reviewed.body.message.reviewStatus, 'reviewed');
+
+  const notConfirmed = await call(
+    'DELETE',
+    `/v1/staff/cases/C-1001/correspondence/${snapMessageId}`,
+    { retentionScheduleReviewed: false },
+    ownerCookie,
+  );
+  assert.equal(notConfirmed.status, 422);
+  const deleted = await call(
+    'DELETE',
+    `/v1/staff/cases/C-1001/correspondence/${snapMessageId}`,
+    { retentionScheduleReviewed: true },
+    ownerCookie,
+  );
+  assert.equal(deleted.status, 200);
+  assert.equal((await q('select count(*)::int as n from case_correspondence where id = $1', [snapMessageId]))[0].n, 0);
+  const deletionAudit = await q(`select detail from audit_log where action = 'CASE_CORRESPONDENCE_DELETED'`);
+  assert.doesNotMatch(JSON.stringify(deletionAudit), /private\.sender|Private subject|Private body/);
+});
+
 test('plain-language notice preview enforces program access and privacy-safe SMS content', async () => {
   // SNAP-only worker cannot preview a Medicaid notice.
   const forbidden = await call(
@@ -274,16 +449,16 @@ test('plain-language notice preview enforces program access and privacy-safe SMS
   assert.doesNotMatch(preview.body.notice.smsText, /SNAP|Medicaid|C-1001|hours|exemption|medical/i);
 });
 
-test('outbound delivery adapters handle mocked Telnyx/Resend/Lob success, Telnyx opt-out, and unconfigured providers', async () => {
+test('outbound delivery adapters use Telnyx and Lob, handle SMS opt-out, and report unconfigured providers', async () => {
   const calls = [];
   const mockFetch = async (url, init) => {
     const parsed = JSON.parse(init.body);
-    calls.push({ url, auth: init.headers.Authorization, body: parsed });
+    calls.push({ url, auth: init.headers.Authorization, idempotencyKey: init.headers['Idempotency-Key'], body: parsed });
     if (url === 'https://api.telnyx.com/v2/messages') {
       return new Response(JSON.stringify({ data: { id: 'telnyx-msg-101' } }), { status: 200 });
     }
-    if (url === 'https://api.resend.com/emails') {
-      return new Response(JSON.stringify({ id: 'resend-msg-202' }), { status: 200 });
+    if (url === 'https://api.telnyx.com/v2/email_messages') {
+      return new Response(JSON.stringify({ data: { id: 'telnyx-email-202' } }), { status: 202 });
     }
     if (url === 'https://api.lob.com/v1/letters') {
       return new Response(JSON.stringify({ id: 'ltr_lob_303' }), { status: 200 });
@@ -294,8 +469,9 @@ test('outbound delivery adapters handle mocked Telnyx/Resend/Lob success, Telnyx
   const configuredEnv = {
     TELNYX_API_KEY: 'test-telnyx-key',
     TELNYX_FROM_NUMBER: '+12155550199',
-    RESEND_API_KEY: 'test-resend-key',
-    RESEND_FROM_EMAIL: 'notices@agency.example.gov',
+    TELNYX_EMAIL_FROM_ADDRESS: 'notices@agency.example.gov',
+    TELNYX_EMAIL_REPLY_TO: 'replies@agency.example.gov',
+    TELNYX_EMAIL_INBOX_ID: 'inbox_test_123',
     LOB_API_KEY: 'test-lob-key',
     LOB_FROM_NAME: 'Benefits Agency',
     LOB_FROM_ADDRESS_LINE1: '100 Agency Plaza',
@@ -319,9 +495,9 @@ test('outbound delivery adapters handle mocked Telnyx/Resend/Lob success, Telnyx
   assert.equal(byCh.sms.provider, 'telnyx');
   assert.equal(byCh.sms.status, 'queued');
   assert.equal(byCh.sms.providerMessageId, 'telnyx-msg-101');
-  assert.equal(byCh.email.provider, 'resend');
-  assert.equal(byCh.email.status, 'sent');
-  assert.equal(byCh.email.providerMessageId, 'resend-msg-202');
+  assert.equal(byCh.email.provider, 'telnyx');
+  assert.equal(byCh.email.status, 'queued');
+  assert.equal(byCh.email.providerMessageId, 'telnyx-email-202');
   assert.equal(byCh.mail.provider, 'lob');
   assert.equal(byCh.mail.status, 'queued');
   assert.equal(byCh.mail.providerMessageId, 'ltr_lob_303');
@@ -329,6 +505,10 @@ test('outbound delivery adapters handle mocked Telnyx/Resend/Lob success, Telnyx
   // Verify Telnyx received only generic privacy-safe SMS text.
   const smsCall = calls.find((c) => c.url.includes('telnyx'));
   assert.equal(smsCall.body.text, PRIVACY_SAFE_SMS_TEXT);
+  const emailCall = calls.find((c) => c.url.endsWith('/email_messages'));
+  assert.equal(emailCall.body.text_body.length > 0, true);
+  assert.equal(emailCall.body.reply_to, 'replies@agency.example.gov');
+  assert.equal(emailCall.idempotencyKey, `notice-${sent.body.notice.id.slice(2)}-email`);
 
   // Telnyx STOP opt-out (40300) is recorded cleanly as OPTED_OUT.
   const optOutFetch = async () =>
@@ -342,8 +522,10 @@ test('outbound delivery adapters handle mocked Telnyx/Resend/Lob success, Telnyx
     { TELNYX_API_KEY: 'k', TELNYX_FROM_NUMBER: '+12155550199', __fetch: optOutFetch },
   );
   assert.equal(optOut.status, 201);
-  assert.equal(optOut.body.notice.deliveries[0].status, 'failed');
+  assert.equal(optOut.body.notice.deliveries[0].status, 'opted_out');
   assert.equal(optOut.body.notice.deliveries[0].errorCode, 'OPTED_OUT');
+  const optedOutPreferences = await call('GET', '/v1/staff/cases/C-1001/contact-preferences');
+  assert.equal(optedOutPreferences.body.preferences.smsEnabled, false);
 
   // Unconfigured providers make zero network calls and record "unconfigured".
   let networkTouched = false;
@@ -449,6 +631,11 @@ test('OpenAPI 3.1 spec documents reporting, contact preferences, notices, and re
     '/v1/staff/cases/{caseId}/months/{month}/notice-preview',
     '/v1/staff/cases/{caseId}/months/{month}/notices',
     '/v1/staff/cases/{caseId}/notices',
+    '/v1/webhooks/telnyx',
+    '/v1/staff/cases/{caseId}/program-status',
+    '/v1/staff/cases/{caseId}/correspondence',
+    '/v1/staff/cases/{caseId}/correspondence/{messageId}/programs',
+    '/v1/webhooks/lob',
     '/v1/person/verification-status',
     '/v1/person/notices',
   ]) {

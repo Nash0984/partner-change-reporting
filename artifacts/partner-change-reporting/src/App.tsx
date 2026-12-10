@@ -8,6 +8,7 @@ import { ApplyPage } from "./pages/ApplyPage";
 import { ConsentsPage } from "./pages/ConsentsPage";
 import { EligibilityPage } from "./pages/EligibilityPage";
 import { ExPartePage } from "./pages/ExPartePage";
+import { CorrespondencePage } from "./pages/CorrespondencePage";
 import { LedgerPage } from "./pages/LedgerPage";
 import { MonthlyPage } from "./pages/MonthlyPage";
 import { PersonPage } from "./pages/PersonPage";
@@ -72,6 +73,7 @@ export default function App() {
       "/staff/ex-parte": "Ex parte renewals | Benefits agency",
       "/staff/tax-rules": "Tax and policy rules | Benefits agency",
       "/staff/consents": "Consents and codes | Benefits agency",
+      "/staff/correspondence": "Case correspondence | Benefits agency",
       "/staff/vita/returns": "VITA tax returns | Benefits agency",
       "/staff/vita/certifications": "IRS certifications | Benefits agency",
       "/staff/audit": "Audit log | Benefits agency",
@@ -130,6 +132,7 @@ export default function App() {
       <Route path="/staff/audit">{protectedPage((current) => <AuditPage key={current.username} />, true)}</Route>
       <Route path="/staff/partners">{protectedPage((current) => <PartnersPage key={current.username} />, true)}</Route>
       <Route path="/staff/accounts">{protectedPage((current) => <AccountsPage key={current.username} currentUsername={current.username} />, true)}</Route>
+      <Route path="/staff/correspondence">{protectedPage((current) => <CorrespondencePage key={current.username} user={current} />)}</Route>
       <Route path="/developer/api"><ApiPage /></Route>
       <Route component={NotFound} />
     </Switch>
