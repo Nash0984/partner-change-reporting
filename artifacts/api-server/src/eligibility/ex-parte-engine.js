@@ -17,6 +17,7 @@ import {
   redactAuditDetail,
   resolveJurisdictionPackage,
 } from './program-catalog.js';
+import { evaluatePolicyDecision } from './policy-engine.js';
 import { runZ3 } from './z3-engine.js';
 
 export const ELIGIBILITY_SCHEMA = [
@@ -491,6 +492,165 @@ function resolveVerifiedNumericFact(profileValue, relevantAgencyFacts, matcher, 
   return { verified: false, value: 0 };
 }
 
+export function buildHouseholdPolicyFacts(profile, {
+  effectiveMonthlyEarned = profile.monthlyEarnedIncome,
+  totalMonthlyIncome = Math.round(effectiveMonthlyEarned + profile.monthlyUnearnedIncome),
+  adminExclusions = [],
+  agencyFactsVerified = true,
+  conflictingOrStale = false,
+  jurisdictionMatches = true,
+  relevantAgencyFacts = [],
+} = {}) {
+  const phlResidency = resolveVerifiedBooleanFact(
+    profile.isPhiladelphiaResident,
+    relevantAgencyFacts,
+    (f) => f.factKind === 'residency_verification' || f.factCode === 'philadelphia_residency',
+    'isPhiladelphiaResident',
+  );
+  const ownerOcc = resolveVerifiedBooleanFact(
+    profile.isOwnerOccupied,
+    relevantAgencyFacts,
+    (f) => f.factCode === 'owner_occupied' || f.factCode === 'homestead_occupancy',
+    'isOwnerOccupied',
+  );
+  const phlBiz = resolveVerifiedBooleanFact(
+    profile.isPhiladelphiaBusiness,
+    relevantAgencyFacts,
+    (f) => f.factCode === 'philadelphia_business' || f.factCode === 'birt_business',
+    'isPhiladelphiaBusiness',
+  );
+  const receipts = resolveVerifiedNumericFact(
+    profile.businessGrossReceiptsAnnual,
+    relevantAgencyFacts,
+    (f) => f.factCode === 'birt_gross_receipts' || f.factCode === 'annual_gross_receipts',
+    'annualGrossReceiptsDollars',
+  );
+
+  const facts = {
+    pathway: profile.pathway,
+    medicaid_category: profile.medicaidCategory,
+    household_size: Math.round(profile.householdSize),
+    applicant_age: Math.round(profile.applicantAge),
+    monthly_earned_income: Math.round(effectiveMonthlyEarned),
+    monthly_unearned_income: Math.round(profile.monthlyUnearnedIncome),
+    monthly_total_income: Math.round(totalMonthlyIncome),
+    countable_resources: Math.round(profile.countableResources),
+    dependent_care_expenses: Math.round(profile.dependentCareExpenses),
+    medical_expenses: Math.round(profile.medicalExpenses),
+    shelter_costs: Math.round(profile.shelterCosts),
+    investment_income_annual: Math.round(profile.investmentIncomeAnnual),
+    qualifying_children: Math.round(profile.qualifyingChildren),
+    has_minor_child: Boolean(profile.hasMinorChild),
+    is_pregnant: Boolean(profile.isPregnant),
+    has_disability: Boolean(profile.hasDisability),
+    medicare_enrolled: Boolean(profile.medicareEnrolled),
+    ssi_recipient: Boolean(profile.ssiRecipient || adminExclusions.some((e) => e.code === 'ssi_recipient')),
+    mandatory_group: Boolean(profile.mandatoryGroup),
+    categorically_eligible: Boolean(profile.categoricallyEligible),
+    ssn_verified: Boolean(profile.ssnVerified),
+    admin_excluded: adminExclusions.length > 0,
+    agency_facts_verified: Boolean(agencyFactsVerified),
+    conflicting_or_stale: Boolean(conflictingOrStale),
+    jurisdiction_matches: Boolean(jurisdictionMatches),
+    guardian_consent_present: Boolean(profile.guardianConsentPresent),
+  };
+  if (phlResidency.verified) facts.is_philadelphia_resident = phlResidency.value;
+  if (ownerOcc.verified) facts.is_owner_occupied = ownerOcc.value;
+  if (phlBiz.verified) facts.is_philadelphia_business = phlBiz.value;
+  if (receipts.verified) facts.business_gross_receipts_annual = receipts.value;
+  return facts;
+}
+
+export async function evaluatePublishedBenefitProgram(q, { prog, jurisdictionCode, effectiveDate, facts, solver = runZ3 }) {
+  if (!q) {
+    return {
+      status: 'unresolved',
+      outcome: 'manual_review_required',
+      pathway: 'rule_package_paused',
+      controllingAuthority: prog.authority,
+      rulePackageVersion: RULE_PACKAGE_VERSION,
+      z3Proof: null,
+      missingInformation: [{ item: 'verified_rule_package', reason: 'paused_unverified', detail: 'No verified, approved, published rule package is available.' }],
+      summary: `${prog.fullName} is paused for manual review because no verified, approved, published rule package is available.`,
+    };
+  }
+  let decision = await evaluatePolicyDecision(q, {
+    family: 'benefit_eligibility',
+    programCode: prog.code,
+    jurisdictionCode,
+    effectiveOn: effectiveDate,
+    facts,
+    projectDeclaredFacts: true,
+  }, solver);
+  if (
+    decision.status !== 'resolved'
+    && decision.reasonCode === 'RULE_PACKAGE_UNAVAILABLE'
+    && (!prog.jurisdictionScope || prog.jurisdictionScope === 'US')
+    && jurisdictionCode !== 'US'
+  ) {
+    decision = await evaluatePolicyDecision(q, {
+      family: 'benefit_eligibility',
+      programCode: prog.code,
+      jurisdictionCode: 'US',
+      effectiveOn: effectiveDate,
+      facts,
+      projectDeclaredFacts: true,
+    }, solver);
+  }
+
+  if (decision.status !== 'resolved') {
+    const isMissingFacts = decision.reasonCode === 'REQUIRED_FACTS_MISSING_OR_INVALID';
+    return {
+      status: 'unresolved',
+      outcome: isMissingFacts ? 'additional_info_needed' : 'manual_review_required',
+      pathway: isMissingFacts ? 'missing_facts' : 'rule_package_paused',
+      controllingAuthority: prog.authority,
+      rulePackageVersion: RULE_PACKAGE_VERSION,
+      z3Proof: null,
+      missingInformation: isMissingFacts
+        ? (decision.missingFacts || []).map((detail) => ({ item: 'required_fact', reason: 'missing', detail }))
+        : [{ item: 'verified_rule_package', reason: decision.reasonCode.toLowerCase(), detail: decision.reason }],
+      summary: isMissingFacts
+        ? `Additional verified facts are needed before determining ${prog.fullName}.`
+        : `${prog.fullName} is paused for manual review: ${decision.reason}`,
+    };
+  }
+
+  const outputs = decision.outputs || {};
+  const outcome = typeof outputs.outcome === 'string'
+    ? outputs.outcome
+    : outputs.eligible === true
+      ? 'eligible'
+      : 'ineligible';
+  const estimatedMonthlyAllotment = Number.isInteger(outputs.estimated_monthly_allotment)
+    ? outputs.estimated_monthly_allotment
+    : Number.isInteger(outputs.benefit_dollars)
+      ? outputs.benefit_dollars
+      : null;
+
+  return {
+    status: 'resolved',
+    outcome,
+    pathway: typeof outputs.pathway === 'string' ? outputs.pathway : (facts.pathway || 'published_z3'),
+    controllingAuthority: decision.package.sources.map((s) => s.citation).join('; ') || prog.authority,
+    rulePackageVersion: `${decision.package.packageKey}@${decision.package.version}`,
+    z3Proof: {
+      solverVersion: decision.solver.version,
+      status: decision.solver.status,
+      uniqueness: decision.solver.uniqueness,
+      proofVerified: true,
+      proofDigest: decision.solver.proofDigest,
+      packageId: decision.package.id,
+      contentDigest: decision.package.contentDigest,
+      model: outputs,
+      smtlibPreview: null,
+    },
+    missingInformation: [],
+    summary: `${prog.fullName} ${outcome} (Z3-proved under ${decision.package.packageKey}@${decision.package.version} for ${decision.package.jurisdictionCode} effective ${decision.package.effectiveFrom}).`,
+    ...(estimatedMonthlyAllotment !== null ? { estimatedMonthlyAllotment } : {}),
+  };
+}
+
 function findVerifiedStructuredFact(relevantAgencyFacts, factCode, requiredFields) {
   const row = [...relevantAgencyFacts].reverse().find(
     (fact) =>
@@ -698,6 +858,41 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     .reduce((maxVal, r) => Math.max(maxVal, Number(r.monthly_income)), 0);
   const effectiveMonthlyEarned = Math.max(profile.monthlyEarnedIncome, agencyMonthlyIncome);
   const totalMonthlyIncome = Math.round(effectiveMonthlyEarned + profile.monthlyUnearnedIncome);
+
+  if (prog.ruleEngine === 'z3_medicaid' || prog.ruleEngine === 'z3_medicaid_non_magi') {
+    const facts = buildHouseholdPolicyFacts(profile, {
+      effectiveMonthlyEarned,
+      totalMonthlyIncome,
+      adminExclusions,
+      agencyFactsVerified: missingInformation.length === 0,
+      conflictingOrStale,
+      jurisdictionMatches,
+      relevantAgencyFacts,
+    });
+    const evaluated = await evaluatePublishedBenefitProgram(q, {
+      prog,
+      jurisdictionCode,
+      effectiveDate,
+      facts,
+      solver,
+    });
+    const determination = await persistDetermination(q, {
+      caseId,
+      programCode: prog.code,
+      jurisdictionCode,
+      pathway: evaluated.pathway,
+      outcome: evaluated.outcome,
+      controllingAuthority: evaluated.controllingAuthority,
+      rulePackageVersion: evaluated.rulePackageVersion,
+      sourcesChecked,
+      z3Proof: evaluated.z3Proof,
+      missingInformation: [...missingInformation, ...(evaluated.missingInformation || [])],
+      summary: evaluated.summary,
+      actor,
+    });
+    return { determination, adminExclusions };
+  }
+
   const fplDollars = monthlyFplDollars(profile.householdSize, jurisdictionCode);
 
   let z3Result = null;
