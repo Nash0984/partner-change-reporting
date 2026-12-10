@@ -99,6 +99,7 @@ export type VitaCreditVerification = {
   proofVerified: boolean;
   eligibleByZ3: boolean | null;
 };
+
 export type VitaTaxReturn = {
   id: string;
   caseId: string;
@@ -110,7 +111,7 @@ export type VitaTaxReturn = {
   z3CreditVerification: VitaCreditVerification | null;
   rulePackageId?: string | null;
   rulePackageDigest?: string | null;
-  status: "draft" | "calculated" | "quality_reviewed" | "queued_efile" | "transmitted" | "rejected";
+  status: VitaReturnStatus;
   preparedBy: string;
   reviewedBy: string | null;
   reviewedAt: string | null;
@@ -398,6 +399,61 @@ export type PolicyRulePackage = {
   latestValidation: PolicyRuleValidation | null;
 };
 
+export type VitaReturnStatus =
+  | "draft"
+  | "calculated"
+  | "quality_reviewed"
+  | "queued_efile"
+  | "transmitted"
+  | "accepted"
+  | "rejected";
+
+export type VitaMefPayload = {
+  id: string;
+  returnId: string;
+  formType: "federal_1040" | "state_md_502";
+  jurisdictionCode: string;
+  taxYear: number;
+  submissionId: string;
+  schemaVersion: string;
+  xmlPayload: string;
+  xmlSha256: string;
+  validationStatus: "valid" | "invalid";
+  validationSummary: {
+    valid: boolean;
+    formType: string;
+    schemaVersion: string | null;
+    checksRun: number;
+    errors: string[];
+  };
+  generatedBy: string;
+  generatedAt: string;
+  retentionTag: string;
+};
+
+export type VitaEfileAuthority = "irs" | "state_md";
+export type VitaAckStatus = "accepted" | "rejected";
+
+export type VitaEfileTransmission = {
+  id: string;
+  returnId: string;
+  payloadId: string | null;
+  authority: VitaEfileAuthority;
+  batchId: string;
+  submissionId: string;
+  transmissionStatus: "transmitted" | "accepted" | "rejected";
+  transmittedBy: string;
+  transmittedAt: string;
+  ackStatus: VitaAckStatus | null;
+  ackCode: string | null;
+  ackMessage: string | null;
+  ackReceivedAt: string | null;
+  ackRecordedBy: string | null;
+  retentionTag: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   caseworker: "Caseworker",
   eligibility_supervisor: "Eligibility supervisor",
@@ -647,6 +703,47 @@ export const api = {
     request<{ success: true; package: PolicyRulePackage }>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/publish`,
       "POST",
+    ),
+  vitaMefPayloads: (returnId: string) =>
+    request<{ success: true; payloads: VitaMefPayload[] }>(
+      `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/mef-xml`,
+    ),
+  generateVitaMefXml: (
+    returnId: string,
+    body: { efin?: string; softwareId?: string; filerName?: string },
+  ) =>
+    request<{ success: true; taxReturn: VitaTaxReturn; payloads: VitaMefPayload[] }>(
+      `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/mef-xml`,
+      "POST",
+      body,
+    ),
+  vitaTransmissions: (returnId: string) =>
+    request<{ success: true; transmissions: VitaEfileTransmission[] }>(
+      `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/transmissions`,
+    ),
+  recordVitaTransmission: (
+    returnId: string,
+    body: { authority: VitaEfileAuthority; batchId: string; submissionId?: string },
+  ) =>
+    request<{ success: true; taxReturn: VitaTaxReturn; transmission: VitaEfileTransmission }>(
+      `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/transmissions`,
+      "POST",
+      body,
+    ),
+  recordVitaAcknowledgement: (
+    returnId: string,
+    body: {
+      transmissionId?: string;
+      authority?: VitaEfileAuthority;
+      ackStatus: VitaAckStatus;
+      ackCode?: string;
+      ackMessage?: string;
+    },
+  ) =>
+    request<{ success: true; taxReturn: VitaTaxReturn; transmission: VitaEfileTransmission }>(
+      `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/acknowledgements`,
+      "POST",
+      body,
     ),
   withdrawPolicyRulePackage: (id: string, reason: string) =>
     request<{ success: true; package: PolicyRulePackage }>(

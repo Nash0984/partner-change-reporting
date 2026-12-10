@@ -1,7 +1,7 @@
 import { cloneElement, isValidElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useLocation } from "wouter";
-import { Activity, Award, BookOpen, Calculator, ClipboardList, FileCheck2, FileClock, FilePlus2, Fingerprint, KeyRound, LogOut, Mail, Scale, ShieldCheck, Users } from "lucide-react";
+import { Activity, Award, BookOpen, Calculator, ClipboardList, FileCheck2, FileClock, FilePlus2, Fingerprint, KeyRound, LogOut, Scale, ShieldCheck, Users, FileCode2, Mail } from "lucide-react";
 import { api, formatStaffRole, staffHasVitaAccess, type InstanceScope, type StaffUser } from "./api";
 import { formatDate } from "./useRemote";
 
@@ -30,6 +30,7 @@ export function Shell({ children, user, onSignOut }: { children: ReactNode; user
     { href: "/staff/eligibility", label: "Eligibility screening", icon: Scale, admin: false, publicRoute: false },
     { href: "/staff/ex-parte", label: "Ex parte renewals", icon: FileCheck2, admin: false, publicRoute: false },
     { href: "/staff/tax-rules", label: "Tax & policy rules", icon: ShieldCheck, admin: false, roles: ["admin", "vita_site_coordinator"], publicRoute: false },
+    { href: "/staff/vita-efile", label: "VITA e-file", icon: FileCode2, admin: false, publicRoute: false, vita: true },
     { href: "/staff/consents", label: "Consents and codes", icon: Fingerprint, admin: false, publicRoute: false },
     { href: "/staff/vita/returns", label: "VITA tax returns", icon: Calculator, admin: false, publicRoute: false, vita: true },
     { href: "/staff/vita/certifications", label: "IRS certifications", icon: Award, admin: false, publicRoute: false, vita: true },

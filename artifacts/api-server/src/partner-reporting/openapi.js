@@ -704,6 +704,45 @@ export function openApiSpec(origin) {
           responses: { 200: { description: 'Queued for e-file' }, 409: err('Quality review required first') },
         },
       },
+      '/v1/staff/vita/returns/{id}/mef-xml': {
+        get: {
+          summary: 'List generated schema-validated IRS Form 1040 and Maryland Form 502 MeF XML payloads for a VITA return',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
+          responses: { 200: { description: 'Generated MeF XML payloads' } },
+        },
+        post: {
+          summary: 'Generate and schema-validate Federal Form 1040 and Maryland Form 502 MeF XML payloads for a queued VITA return',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { efin: { type: 'string', pattern: '^\\d{6}$' }, softwareId: { type: 'string', pattern: '^\\d{8}$' }, filerName: { type: 'string' }, primarySsn: { type: 'string' } } } } } },
+          responses: { 201: { description: 'Schema-validated MeF XML payloads generated' }, 409: err('Return must be queued for e-file'), 422: err('Invalid EFIN, Software ID, or XML schema validation failed') },
+        },
+      },
+      '/v1/staff/vita/returns/{id}/transmissions': {
+        get: {
+          summary: 'List e-file transmission batches and IRS/state acknowledgements for a VITA return',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
+          responses: { 200: { description: 'E-file transmissions' } },
+        },
+        post: {
+          summary: 'Record an IRS or Maryland e-file transmission batch ID for a return with validated MeF XML',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['batchId'], properties: { authority: { type: 'string', enum: ['irs', 'state_md'] }, batchId: { type: 'string' }, submissionId: { type: 'string' } } } } } },
+          responses: { 201: { description: 'Transmission recorded' }, 409: err('Validated MeF XML required first') },
+        },
+      },
+      '/v1/staff/vita/returns/{id}/acknowledgements': {
+        post: {
+          summary: 'Record an IRS or Maryland acceptance or rejection acknowledgement with FTI-redacted audit entry',
+          security: [{ staffSession: [] }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['ackStatus'], properties: { transmissionId: { type: 'string' }, authority: { type: 'string', enum: ['irs', 'state_md'] }, submissionId: { type: 'string' }, ackStatus: { type: 'string', enum: ['accepted', 'rejected'] }, ackCode: { type: 'string' }, ackMessage: { type: 'string' }, ackReceivedAt: { type: 'string', format: 'date-time' } } } } } },
+          responses: { 200: { description: 'Acknowledgement recorded' }, 404: err('Matching transmission not found'), 422: err('Invalid acknowledgement payload') },
+        },
+      },
       '/v1/health': { get: { summary: 'Database connection check', responses: { 200: { description: 'Connected' } } } },
     },
     components: {

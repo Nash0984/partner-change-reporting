@@ -4,3 +4,4 @@
 - [Pre-customer status](pre-customer-status.md) — the product has no real client cases yet; existing case entries are demonstrations, not live records.
 - [Partner policy rules stay out of live Z3](partner-policy-rules-no-z3.md) — owner decided not to move partner-reporting rules into live Z3; keep fast deterministic code and database checks.
 - [VITA/ERO decision was answered earlier](irs-consent-research.md) — owner says the assistant already answered this e-file model question in prior sessions; retrieve that answer instead of asking again.
+- [Tax and VITA source ownership](tax-vita-source-ownership.md) — owner authorizes reuse of their related tax/VITA projects; inspect shared sources and verify behavior.

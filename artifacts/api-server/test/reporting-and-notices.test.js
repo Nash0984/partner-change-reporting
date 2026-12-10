@@ -106,6 +106,11 @@ async function addCorrespondence({ providerId, providerEventId, receivedAt, prog
 before(async () => {
   const db = new PGlite();
   q = (text, params = []) => db.query(text, params).then((r) => r.rows);
+  q.tx = (statements) => db.transaction(async (tx) => {
+    const out = [];
+    for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
+    return out;
+  });
   await resetDemo(q);
 
   const setup = await handle(

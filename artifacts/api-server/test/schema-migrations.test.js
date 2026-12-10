@@ -50,6 +50,11 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
       error_code text,
       error_message text
     )`);
+    await q(`create table vita_returns (
+      id serial primary key,
+      status text not null default 'draft'
+        check (status in ('draft','calculated','quality_reviewed','queued_efile','transmitted','rejected'))
+    )`);
     await q(
       `insert into benefit_applications (
         case_id, application_kind, selected_programs, jurisdiction_code,
@@ -63,28 +68,34 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
     }
 
     let seededLegacyResend = false;
-    const migrateWithLegacyResend = async (text, params = []) => {
-      const rows = await q(text, params);
-      if (!seededLegacyResend && text.toLowerCase().includes('insert into schema_migrations') && params[0] === '0007_case_correspondence') {
-        const [resend] = await q(
-          `insert into notice_deliveries (notice_id, channel, provider, status, provider_message_id)
-           values (1, 'email', 'resend', 'sent', 'old-resend-message') returning id`,
-        );
-        const [telnyx] = await q(
-          `insert into notice_deliveries (notice_id, channel, provider, status, provider_message_id)
-           values (1, 'email', 'telnyx', 'sent', 'telnyx-message') returning id`,
-        );
-        await q(
-          `insert into notice_delivery_events (provider, provider_event_id, delivery_id, event_type)
-           values ('resend', 'old-resend-event', $1, 'email.delivered'),
-                  ('telnyx', 'telnyx-event', $2, 'message.finalized'),
-                  ('resend', 'old-resend-orphan-event', null, 'email.bounced')`,
-          [resend.id, telnyx.id],
-        );
-        seededLegacyResend = true;
+    const migrateWithLegacyResend = async (text, params = []) => q(text, params);
+    migrateWithLegacyResend.tx = (statements) => pg.transaction(async (tx) => {
+      const out = [];
+      for (const [text, params = []] of statements) {
+        out.push((await tx.query(text, params)).rows);
+        if (!seededLegacyResend
+          && text.toLowerCase().includes('insert into schema_migrations')
+          && params[0] === '0007_case_correspondence') {
+          const [resend] = (await tx.query(
+            `insert into notice_deliveries (notice_id, channel, provider, status, provider_message_id)
+             values (1, 'email', 'resend', 'sent', 'old-resend-message') returning id`,
+          )).rows;
+          const [telnyx] = (await tx.query(
+            `insert into notice_deliveries (notice_id, channel, provider, status, provider_message_id)
+             values (1, 'email', 'telnyx', 'sent', 'telnyx-message') returning id`,
+          )).rows;
+          await tx.query(
+            `insert into notice_delivery_events (provider, provider_event_id, delivery_id, event_type)
+             values ('resend', 'old-resend-event', $1, 'email.delivered'),
+                    ('telnyx', 'telnyx-event', $2, 'message.finalized'),
+                    ('resend', 'old-resend-orphan-event', null, 'email.bounced')`,
+            [resend.id, telnyx.id],
+          );
+          seededLegacyResend = true;
+        }
       }
-      return rows;
-    };
+      return out;
+    });
     const result = await migrateSchema(migrateWithLegacyResend);
     assert.deepEqual(result, {
       applied: [
@@ -92,8 +103,9 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
         '0006_notice_delivery_webhooks',
         '0007_case_correspondence',
         '0008_remove_resend_delivery_records',
+        '0009_vita_efile_payloads_and_transmissions',
       ],
-      current: '0008_remove_resend_delivery_records',
+      current: '0009_vita_efile_payloads_and_transmissions',
     });
     assert.equal(seededLegacyResend, true);
     assert.deepEqual(await q('select provider from notice_deliveries'), [{ provider: 'telnyx' }]);
@@ -160,12 +172,35 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
     );
     assert.equal(workflowIndex.length, 1);
 
+    const efileTables = await q(
+      `select table_name from information_schema.tables
+       where table_schema = 'public'
+         and table_name in ('vita_mef_payloads', 'vita_efile_transmissions')
+       order by table_name`,
+    );
+    assert.deepEqual(efileTables.map((row) => row.table_name), ['vita_efile_transmissions', 'vita_mef_payloads']);
+
+    const vitaStatusConstraint = await q(
+      `select pg_get_constraintdef(oid) as definition
+       from pg_constraint
+       where conrelid = 'public.vita_returns'::regclass
+         and conname = 'vita_returns_status_check'`,
+    );
+    assert.match(vitaStatusConstraint[0].definition, /accepted/);
+
     const migrationRows = await q(
       'select migration_id from schema_migrations order by migration_id',
     );
     assert.deepEqual(
       migrationRows.map((row) => row.migration_id),
-      [...APPLIED_MIGRATIONS.map(([migrationId]) => migrationId), '0005_public_application_workflow', '0006_notice_delivery_webhooks', '0007_case_correspondence', '0008_remove_resend_delivery_records'],
+      [
+        ...APPLIED_MIGRATIONS.map(([migrationId]) => migrationId),
+        '0005_public_application_workflow',
+        '0006_notice_delivery_webhooks',
+        '0007_case_correspondence',
+        '0008_remove_resend_delivery_records',
+        '0009_vita_efile_payloads_and_transmissions',
+      ],
     );
   } finally {
     await pg.close();

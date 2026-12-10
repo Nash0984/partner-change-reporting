@@ -23,11 +23,16 @@ import {
   VITA_CERT_TIERS,
   calculateVitaReturn,
   createVitaReturn,
+  generateVitaMefXml,
   listVitaCertifications,
+  listVitaMefPayloads,
   listVitaReturns,
+  listVitaTransmissions,
   qualityReviewVitaReturn,
   queueVitaReturnForEfile,
+  recordVitaAcknowledgement,
   recordVitaCertification,
+  recordVitaTransmission,
 } from './vita-workflow.js';
 import {
   listStaffApplications,
@@ -285,6 +290,47 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
         });
       }
       return json(200, { success: true, taxReturn: out.taxReturn });
+    }
+
+    m = path.match(/^\/v1\/staff\/vita\/returns\/([^/]+)\/mef-xml$/);
+    if (m) {
+      const idRaw = decodeSegment(m[1]);
+      if (!idRaw) return json(400, { success: false, error: 'Invalid return id.' });
+      if (method === 'GET') {
+        const out = await listVitaMefPayloads(q, idRaw);
+        if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error });
+        return json(200, { success: true, payloads: out.payloads });
+      }
+      if (method === 'POST') {
+        const out = await generateVitaMefXml(q, idRaw, req.body, staff, env);
+        if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error, ...(out.details ? { details: out.details } : {}) });
+        return json(201, { success: true, taxReturn: out.taxReturn, payloads: out.payloads });
+      }
+    }
+
+    m = path.match(/^\/v1\/staff\/vita\/returns\/([^/]+)\/transmissions$/);
+    if (m) {
+      const idRaw = decodeSegment(m[1]);
+      if (!idRaw) return json(400, { success: false, error: 'Invalid return id.' });
+      if (method === 'GET') {
+        const out = await listVitaTransmissions(q, idRaw);
+        if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error });
+        return json(200, { success: true, transmissions: out.transmissions });
+      }
+      if (method === 'POST') {
+        const out = await recordVitaTransmission(q, idRaw, req.body, staff);
+        if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error });
+        return json(201, { success: true, taxReturn: out.taxReturn, transmission: out.transmission });
+      }
+    }
+
+    m = path.match(/^\/v1\/staff\/vita\/returns\/([^/]+)\/acknowledgements$/);
+    if (m && method === 'POST') {
+      const idRaw = decodeSegment(m[1]);
+      if (!idRaw) return json(400, { success: false, error: 'Invalid return id.' });
+      const out = await recordVitaAcknowledgement(q, idRaw, req.body, staff);
+      if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error });
+      return json(200, { success: true, taxReturn: out.taxReturn, transmission: out.transmission });
     }
   }
 

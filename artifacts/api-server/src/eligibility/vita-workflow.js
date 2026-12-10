@@ -7,6 +7,7 @@ import { audit } from '../partner-reporting/audit-log.js';
 import { isStorableText } from '../partner-reporting/rules.js';
 import { JURISDICTION_PACKAGES, normalizeJurisdictionCode, redactAuditDetail } from './program-catalog.js';
 import { evaluatePolicyDecision } from './policy-engine.js';
+import { generateAndValidateMefPayloads } from './mef-xml.js';
 import { runZ3 } from './z3-engine.js';
 
 export const VITA_CERT_TIERS = ['basic', 'advanced', 'military', 'international', 'hsa', 'puerto_rico', 'foreign_student'];
@@ -79,6 +80,8 @@ function buildTaxFacts(row) {
   }
   return { facts, errors };
 }
+export const VITA_EFILE_AUTHORITIES = ['irs', 'state_md'];
+export const VITA_ACK_STATUSES = ['accepted', 'rejected'];
 
 export const VITA_SCHEMA = [
   `create table if not exists vita_certifications (
@@ -112,6 +115,50 @@ export const VITA_SCHEMA = [
      created_at timestamptz not null default now(),
      updated_at timestamptz not null default now())`,
   `create index if not exists vita_returns_case on vita_returns (case_id, tax_year desc)`,
+];
+
+export const VITA_EFILE_SCHEMA = [
+  `alter table vita_returns drop constraint vita_returns_status_check`,
+  `alter table vita_returns add constraint vita_returns_status_check check (status in ('draft','calculated','quality_reviewed','queued_efile','transmitted','accepted','rejected'))`,
+  `create table vita_mef_payloads (
+     id serial primary key,
+     return_id int not null references vita_returns(id) on delete cascade,
+     form_type text not null check (form_type in ('federal_1040','state_md_502')),
+     jurisdiction_code text not null,
+     tax_year int not null,
+     submission_id text not null unique,
+     schema_version text not null,
+     xml_payload text not null,
+     xml_sha256 text not null,
+     validation_status text not null check (validation_status in ('valid','invalid')),
+     validation_summary jsonb not null default '{}'::jsonb,
+     generated_by text not null,
+     generated_at timestamptz not null default now(),
+     retention_tag text not null default 'tax_7yr')`,
+  `create index vita_mef_payloads_return on vita_mef_payloads (return_id, generated_at desc, id desc)`,
+  `create table vita_efile_transmissions (
+     id serial primary key,
+     return_id int not null references vita_returns(id) on delete cascade,
+     payload_id int references vita_mef_payloads(id),
+     authority text not null check (authority in ('irs','state_md')),
+     batch_id text not null,
+     submission_id text not null,
+     transmission_status text not null default 'transmitted'
+       check (transmission_status in ('transmitted','accepted','rejected')),
+     transmitted_by text not null,
+     transmitted_at timestamptz not null default now(),
+     ack_status text check (ack_status in ('accepted','rejected')),
+     ack_code text,
+     ack_message text,
+     ack_received_at timestamptz,
+     ack_recorded_by text,
+     retention_tag text not null default 'tax_7yr',
+     created_at timestamptz not null default now(),
+     updated_at timestamptz not null default now())`,
+  `create index vita_efile_transmissions_return on vita_efile_transmissions (return_id, created_at desc, id desc)`,
+  `create index vita_efile_transmissions_batch on vita_efile_transmissions (batch_id)`,
+  `create unique index vita_efile_transmissions_one_pending_authority
+     on vita_efile_transmissions (return_id, authority) where ack_status is null`,
 ];
 
 export function calculateFederalAndStateTax(input) {
@@ -291,7 +338,7 @@ export async function calculateVitaReturn(q, idRaw, staff, solver = runZ3) {
   const found = await q('select * from vita_returns where id = $1', [id]);
   if (!found.length) return { errorStatus: 404, error: 'Tax return not found.' };
   const row = found[0];
-  if (['queued_efile', 'transmitted'].includes(row.status)) {
+  if (['queued_efile', 'transmitted', 'accepted'].includes(row.status)) {
     return { errorStatus: 409, code: 'RETURN_LOCKED_FOR_EFILE', error: 'Return is locked for e-file.' };
   }
 
@@ -470,4 +517,417 @@ export async function queueVitaReturnForEfile(q, idRaw, body, staff) {
     retentionTag: row.retention_tag,
   });
   return { taxReturn: formatReturn(updated) };
+}
+
+function formatMefPayload(r) {
+  return {
+    id: 'MEF-' + r.id,
+    returnId: 'TR-' + r.return_id,
+    formType: r.form_type,
+    jurisdictionCode: r.jurisdiction_code,
+    taxYear: Number(r.tax_year),
+    submissionId: r.submission_id,
+    schemaVersion: r.schema_version,
+    xmlPayload: r.xml_payload,
+    xmlSha256: r.xml_sha256,
+    validationStatus: r.validation_status,
+    validationSummary: r.validation_summary,
+    generatedBy: r.generated_by,
+    generatedAt: r.generated_at,
+    retentionTag: r.retention_tag,
+  };
+}
+
+function formatTransmission(r) {
+  return {
+    id: 'TX-' + r.id,
+    returnId: 'TR-' + r.return_id,
+    payloadId: r.payload_id ? 'MEF-' + r.payload_id : null,
+    authority: r.authority,
+    batchId: r.batch_id,
+    submissionId: r.submission_id,
+    transmissionStatus: r.transmission_status,
+    transmittedBy: r.transmitted_by,
+    transmittedAt: r.transmitted_at,
+    ackStatus: r.ack_status,
+    ackCode: r.ack_code,
+    ackMessage: r.ack_message,
+    ackReceivedAt: r.ack_received_at,
+    ackRecordedBy: r.ack_recorded_by,
+    retentionTag: r.retention_tag,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+function parseTransmissionId(raw) {
+  const m = /^(?:TX-)?(\d{1,9})$/.exec(String(raw || ''));
+  return m ? Number(m[1]) : null;
+}
+
+export async function generateVitaMefXml(q, idRaw, body, staff, env = {}) {
+  const id = parseReturnId(idRaw);
+  if (!id) return { errorStatus: 422, error: 'Invalid return id.' };
+
+  const cert = await checkActiveVitaCert(q, staff.username, 'basic');
+  if (!cert.allowed) {
+    await audit(q, 'staff:' + staff.username, 'VITA_CERT_REFUSED', { action: 'generate_mef_xml', id: 'TR-' + id, reason: cert.reason });
+    return { errorStatus: 403, code: 'IRS_CERT_REQUIRED', error: cert.reason };
+  }
+
+  const found = await q('select * from vita_returns where id = $1', [id]);
+  if (!found.length) return { errorStatus: 404, error: 'Tax return not found.' };
+  const row = found[0];
+  if (row.status !== 'queued_efile' || !row.calculation || !row.taxpayer_signature_hash) {
+    return {
+      errorStatus: 409,
+      code: 'RETURN_NOT_QUEUED_FOR_EFILE',
+      error: 'Only returns queued for e-file with taxpayer consent and signature can generate MeF XML payloads.',
+    };
+  }
+
+  const b = body && typeof body === 'object' ? body : {};
+  const d = row.return_data || {};
+  const efin = String(b.efin ?? d.efin ?? env?.IRS_VITA_EFIN ?? '').trim();
+  const softwareId = String(b.softwareId ?? d.softwareId ?? env?.IRS_MEF_SOFTWARE_ID ?? '').trim();
+
+  const generated = generateAndValidateMefPayloads(formatReturn(row), {
+    efin,
+    softwareId,
+    filerName: typeof b.filerName === 'string' && isStorableText(b.filerName) ? b.filerName : undefined,
+    primarySsn: typeof b.primarySsn === 'string' ? b.primarySsn : undefined,
+  });
+  if (generated.errorStatus) {
+    return generated;
+  }
+
+  const saved = [];
+  for (const p of generated.payloads) {
+    const inserted = (await q(
+      `insert into vita_mef_payloads
+        (return_id, form_type, jurisdiction_code, tax_year, submission_id, schema_version,
+         xml_payload, xml_sha256, validation_status, validation_summary, generated_by, retention_tag)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12) returning *`,
+      [
+        id,
+        p.formType,
+        p.jurisdictionCode,
+        p.taxYear,
+        p.submissionId,
+        p.schemaVersion,
+        p.xmlPayload,
+        p.xmlSha256,
+        p.validation.valid ? 'valid' : 'invalid',
+        JSON.stringify(p.validation),
+        staff.username,
+        row.retention_tag,
+      ],
+    ))[0];
+    saved.push(formatMefPayload(inserted));
+  }
+
+  await audit(q, 'staff:' + staff.username, 'VITA_MEF_XML_GENERATED', redactAuditDetail({
+    id: 'TR-' + id,
+    caseId: row.case_id,
+    taxYear: row.tax_year,
+    formTypes: saved.map((p) => p.formType),
+    submissionIds: saved.map((p) => p.submissionId),
+    xmlSha256Prefixes: saved.map((p) => p.xmlSha256.slice(0, 16)),
+    schemaVersion: saved[0]?.schemaVersion || null,
+    validationPassed: true,
+    retentionTag: row.retention_tag,
+  }));
+
+  return { taxReturn: formatReturn(row), payloads: saved };
+}
+
+export async function listVitaMefPayloads(q, idRaw) {
+  const id = parseReturnId(idRaw);
+  if (!id) return { errorStatus: 422, error: 'Invalid return id.' };
+  const found = await q('select id from vita_returns where id = $1', [id]);
+  if (!found.length) return { errorStatus: 404, error: 'Tax return not found.' };
+  const rows = await q(
+    'select * from vita_mef_payloads where return_id = $1 order by generated_at desc, id desc limit 50',
+    [id],
+  );
+  return { payloads: rows.map(formatMefPayload) };
+}
+
+export async function recordVitaTransmission(q, idRaw, body, staff) {
+  const id = parseReturnId(idRaw);
+  if (!id) return { errorStatus: 422, error: 'Invalid return id.' };
+  const found = await q('select * from vita_returns where id = $1', [id]);
+  if (!found.length) return { errorStatus: 404, error: 'Tax return not found.' };
+  const row = found[0];
+  if (!['queued_efile', 'transmitted'].includes(row.status)) {
+    return {
+      errorStatus: 409,
+      code: 'RETURN_NOT_READY_FOR_TRANSMISSION',
+      error: 'Return must be queued for e-file or transmitted before recording an e-file transmission batch.',
+    };
+  }
+
+  const b = body && typeof body === 'object' ? body : {};
+  const authority = b.authority === undefined ? 'irs' : String(b.authority).trim().toLowerCase();
+  if (!VITA_EFILE_AUTHORITIES.includes(authority)) {
+    return { errorStatus: 422, error: `authority must be one of: ${VITA_EFILE_AUTHORITIES.join(', ')}.` };
+  }
+  const batchId = typeof b.batchId === 'string' && isStorableText(b.batchId) ? b.batchId.trim() : '';
+  if (!batchId || batchId.length > 80) {
+    return { errorStatus: 422, code: 'BATCH_ID_REQUIRED', error: 'batchId is required (1-80 characters).' };
+  }
+
+  const expectedFormType = authority === 'irs' ? 'federal_1040' : 'state_md_502';
+  const requestedSubId = typeof b.submissionId === 'string' && isStorableText(b.submissionId) ? b.submissionId.trim() : null;
+  const payloadRows = requestedSubId
+    ? await q(
+      `select * from vita_mef_payloads
+       where return_id = $1 and form_type = $2 and submission_id = $3 and validation_status = 'valid'
+       order by id desc limit 1`,
+      [id, expectedFormType, requestedSubId],
+    )
+    : await q(
+      `select * from vita_mef_payloads
+       where return_id = $1 and form_type = $2 and validation_status = 'valid'
+       order by generated_at desc, id desc limit 1`,
+      [id, expectedFormType],
+    );
+  if (!payloadRows.length) {
+    return {
+      errorStatus: 409,
+      code: 'MEF_XML_REQUIRED',
+      error: `Generate a schema-validated ${expectedFormType} MeF XML payload before recording a ${authority} transmission.`,
+    };
+  }
+  const payload = payloadRows[0];
+
+  const existingRows = await q(
+    `select id, batch_id, ack_status
+     from vita_efile_transmissions
+     where return_id = $1 and authority = $2
+       and (ack_status is null or ack_status = 'accepted')
+     order by id desc limit 1`,
+    [id, authority],
+  );
+  if (existingRows.length) {
+    await audit(q, 'staff:' + staff.username, 'VITA_EFILE_REPEAT_TRANSMISSION_REFUSED', {
+      id: 'TR-' + id,
+      transmissionId: 'TX-' + existingRows[0].id,
+      authority,
+      batchId: existingRows[0].batch_id,
+      reason: existingRows[0].ack_status === 'accepted'
+        ? 'authority_already_accepted'
+        : 'pending_transmission_requires_manual_review',
+      retentionTag: row.retention_tag,
+    });
+    return {
+      errorStatus: 409,
+      code: existingRows[0].ack_status === 'accepted'
+        ? 'AUTHORITY_ALREADY_ACCEPTED'
+        : 'TRANSMISSION_OUTCOME_UNRESOLVED',
+      error: existingRows[0].ack_status === 'accepted'
+        ? 'This authority already accepted a transmission. Review the recorded acknowledgement before taking another action.'
+        : 'A transmission for this authority has no recorded acknowledgement. Review its status before starting another transmission.',
+    };
+  }
+
+  let txRow;
+  try {
+    [txRow] = await q(
+      `insert into vita_efile_transmissions
+        (return_id, payload_id, authority, batch_id, submission_id, transmission_status, transmitted_by, retention_tag)
+       values ($1,$2,$3,$4,$5,'transmitted',$6,$7) returning *`,
+      [id, payload.id, authority, batchId, payload.submission_id, staff.username, row.retention_tag],
+    );
+  } catch (error) {
+    if (error?.code !== '23505') throw error;
+    await audit(q, 'staff:' + staff.username, 'VITA_EFILE_REPEAT_TRANSMISSION_REFUSED', {
+      id: 'TR-' + id,
+      authority,
+      reason: 'concurrent_transmission_requires_manual_review',
+      retentionTag: row.retention_tag,
+    });
+    return {
+      errorStatus: 409,
+      code: 'TRANSMISSION_OUTCOME_UNRESOLVED',
+      error: 'A transmission was recorded concurrently. Review its status before starting another transmission.',
+    };
+  }
+
+  let updatedReturn = row;
+  if (row.status === 'queued_efile') {
+    updatedReturn = (await q(
+      `update vita_returns set status = 'transmitted', updated_at = now() where id = $1 returning *`,
+      [id],
+    ))[0];
+  }
+
+  await audit(q, 'staff:' + staff.username, 'VITA_EFILE_TRANSMITTED', redactAuditDetail({
+    id: 'TR-' + id,
+    caseId: row.case_id,
+    taxYear: row.tax_year,
+    transmissionId: 'TX-' + txRow.id,
+    authority,
+    batchId,
+    submissionId: payload.submission_id,
+    retentionTag: row.retention_tag,
+  }));
+
+  return { taxReturn: formatReturn(updatedReturn), transmission: formatTransmission(txRow) };
+}
+
+export async function listVitaTransmissions(q, idRaw) {
+  const id = parseReturnId(idRaw);
+  if (!id) return { errorStatus: 422, error: 'Invalid return id.' };
+  const found = await q('select id from vita_returns where id = $1', [id]);
+  if (!found.length) return { errorStatus: 404, error: 'Tax return not found.' };
+  const rows = await q(
+    'select * from vita_efile_transmissions where return_id = $1 order by created_at desc, id desc limit 50',
+    [id],
+  );
+  return { transmissions: rows.map(formatTransmission) };
+}
+
+export async function recordVitaAcknowledgement(q, idRaw, body, staff) {
+  const id = parseReturnId(idRaw);
+  if (!id) return { errorStatus: 422, error: 'Invalid return id.' };
+  const found = await q('select * from vita_returns where id = $1', [id]);
+  if (!found.length) return { errorStatus: 404, error: 'Tax return not found.' };
+  const row = found[0];
+
+  const b = body && typeof body === 'object' ? body : {};
+  const ackStatus = typeof b.ackStatus === 'string' ? b.ackStatus.trim().toLowerCase() : '';
+  if (!VITA_ACK_STATUSES.includes(ackStatus)) {
+    return { errorStatus: 422, error: `ackStatus must be one of: ${VITA_ACK_STATUSES.join(', ')}.` };
+  }
+  const ackCode = typeof b.ackCode === 'string' && isStorableText(b.ackCode) ? b.ackCode.trim().slice(0, 60) : null;
+  const ackMessage = typeof b.ackMessage === 'string' && isStorableText(b.ackMessage) ? b.ackMessage.trim().slice(0, 500) : null;
+  if (ackStatus === 'rejected' && !ackCode && !ackMessage) {
+    return {
+      errorStatus: 422,
+      code: 'ACK_REJECT_DETAIL_REQUIRED',
+      error: 'A rejection acknowledgement requires an IRS/state reject code (ackCode) or explanation (ackMessage).',
+    };
+  }
+
+  let ackReceivedAt = new Date().toISOString();
+  if (b.ackReceivedAt !== undefined && b.ackReceivedAt !== null && b.ackReceivedAt !== '') {
+    const parsed = Date.parse(String(b.ackReceivedAt));
+    if (!Number.isFinite(parsed)) {
+      return { errorStatus: 422, error: 'ackReceivedAt must be a valid ISO-8601 date or timestamp.' };
+    }
+    ackReceivedAt = new Date(parsed).toISOString();
+  }
+
+  let targetRows = [];
+  if (b.transmissionId !== undefined && b.transmissionId !== null && b.transmissionId !== '') {
+    const txId = parseTransmissionId(b.transmissionId);
+    if (!txId) return { errorStatus: 422, error: 'Invalid transmissionId.' };
+    targetRows = await q(
+      'select * from vita_efile_transmissions where id = $1 and return_id = $2',
+      [txId, id],
+    );
+  } else if (typeof b.submissionId === 'string' && b.submissionId.trim()) {
+    targetRows = await q(
+      'select * from vita_efile_transmissions where return_id = $1 and submission_id = $2 order by id desc limit 1',
+      [id, b.submissionId.trim()],
+    );
+  } else if (typeof b.authority === 'string' && VITA_EFILE_AUTHORITIES.includes(b.authority.trim().toLowerCase())) {
+    targetRows = await q(
+      'select * from vita_efile_transmissions where return_id = $1 and authority = $2 order by id desc limit 1',
+      [id, b.authority.trim().toLowerCase()],
+    );
+  } else {
+    targetRows = await q(
+      'select * from vita_efile_transmissions where return_id = $1 order by id desc limit 1',
+      [id],
+    );
+  }
+
+  if (!targetRows.length) {
+    return {
+      errorStatus: 404,
+      code: 'TRANSMISSION_NOT_FOUND',
+      error: 'No matching e-file transmission found for this return. Record a transmission batch first.',
+    };
+  }
+  const target = targetRows[0];
+  if (target.ack_status) {
+    await audit(q, 'staff:' + staff.username, 'VITA_EFILE_REPEAT_ACKNOWLEDGEMENT_REFUSED', {
+      id: 'TR-' + id,
+      transmissionId: 'TX-' + target.id,
+      authority: target.authority,
+      batchId: target.batch_id,
+      existingAckStatus: target.ack_status,
+      reason: 'acknowledgement_already_recorded',
+      retentionTag: row.retention_tag,
+    });
+    return {
+      errorStatus: 409,
+      code: 'ACKNOWLEDGEMENT_ALREADY_RECORDED',
+      error: 'An acknowledgement is already recorded for this transmission. Review it before making any correction.',
+    };
+  }
+
+  const updatedTx = (await q(
+    `update vita_efile_transmissions
+     set transmission_status = $2, ack_status = $2, ack_code = $3, ack_message = $4,
+         ack_received_at = $5::timestamptz, ack_recorded_by = $6, updated_at = now()
+     where id = $1 and ack_status is null returning *`,
+    [target.id, ackStatus, ackCode, ackMessage, ackReceivedAt, staff.username],
+  ))[0];
+  if (!updatedTx) {
+    await audit(q, 'staff:' + staff.username, 'VITA_EFILE_REPEAT_ACKNOWLEDGEMENT_REFUSED', {
+      id: 'TR-' + id,
+      transmissionId: 'TX-' + target.id,
+      authority: target.authority,
+      batchId: target.batch_id,
+      reason: 'acknowledgement_recorded_concurrently',
+      retentionTag: row.retention_tag,
+    });
+    return {
+      errorStatus: 409,
+      code: 'ACKNOWLEDGEMENT_ALREADY_RECORDED',
+      error: 'An acknowledgement was recorded concurrently. Review the transmission before making any correction.',
+    };
+  }
+
+  // Determine overall return status from the latest transmission per authority.
+  const allTx = await q(
+    'select authority, transmission_status from vita_efile_transmissions where return_id = $1 order by id desc',
+    [id],
+  );
+  const latestByAuthority = new Map();
+  for (const t of allTx) {
+    if (!latestByAuthority.has(t.authority)) latestByAuthority.set(t.authority, t.transmission_status);
+  }
+  const statuses = Array.from(latestByAuthority.values());
+  let nextReturnStatus = 'transmitted';
+  if (statuses.includes('rejected')) {
+    nextReturnStatus = 'rejected';
+  } else if (latestByAuthority.get('irs') === 'accepted' && statuses.every((s) => s === 'accepted')) {
+    nextReturnStatus = 'accepted';
+  }
+
+  const updatedReturn = (await q(
+    `update vita_returns set status = $2, updated_at = now() where id = $1 returning *`,
+    [id, nextReturnStatus],
+  ))[0];
+
+  await audit(q, 'staff:' + staff.username, 'VITA_EFILE_ACKNOWLEDGED', redactAuditDetail({
+    id: 'TR-' + id,
+    caseId: row.case_id,
+    taxYear: row.tax_year,
+    transmissionId: 'TX-' + updatedTx.id,
+    authority: updatedTx.authority,
+    batchId: updatedTx.batch_id,
+    submissionId: updatedTx.submission_id,
+    ackStatus,
+    ackCode,
+    ackMessage,
+    returnStatus: nextReturnStatus,
+    retentionTag: row.retention_tag,
+  }));
+
+  return { taxReturn: formatReturn(updatedReturn), transmission: formatTransmission(updatedTx) };
 }

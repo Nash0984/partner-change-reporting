@@ -6,7 +6,7 @@ import {
   PUBLIC_APPLICATIONS_SCHEMA,
   PUBLIC_APPLICATIONS_WORKFLOW_SCHEMA,
 } from '../eligibility/public-applications.js';
-import { VITA_SCHEMA } from '../eligibility/vita-workflow.js';
+import { VITA_EFILE_SCHEMA, VITA_SCHEMA } from '../eligibility/vita-workflow.js';
 import { POLICY_PACKAGE_SCHEMA } from '../eligibility/policy-rules.js';
 import { NOTICE_WEBHOOK_SCHEMA } from './notice-webhooks.js';
 import { CASE_CORRESPONDENCE_SCHEMA } from './case-correspondence.js';
@@ -35,6 +35,7 @@ const MIGRATIONS = [
          check (provider in ('telnyx','lob'))`,
     ],
   },
+  { id: '0009_vita_efile_payloads_and_transmissions', statements: VITA_EFILE_SCHEMA },
 ];
 
 const migrationChecksum = (statements) =>
@@ -43,6 +44,9 @@ const migrationChecksum = (statements) =>
 export async function migrateSchema(q) {
   if (typeof q !== 'function') {
     throw new TypeError('Schema migrations require a database query function.');
+  }
+  if (typeof q.tx !== 'function') {
+    throw new TypeError('Schema migrations require transaction support.');
   }
 
   await q(`create table if not exists schema_migrations (
@@ -76,22 +80,20 @@ export async function migrateSchema(q) {
 
   for (const migration of pending) {
     const checksum = migrationChecksum(migration.statements);
-    // Each statement is idempotent. If a network request stops partway through, a retry safely
-    // re-applies completed DDL and records the migration only after every statement succeeds.
-    for (let index = 0; index < migration.statements.length; index += 1) {
-      try {
-        await q(migration.statements[index]);
-      } catch (error) {
-        const statementStart = migration.statements[index].replace(/\s+/g, ' ').slice(0, 100);
-        const reason = error instanceof Error ? error.message : 'Unknown database error.';
-        throw new Error(`Migration ${migration.id} statement ${index + 1} (${statementStart}) failed: ${reason}`);
-      }
+    const statements = [
+      ...migration.statements.map((statement) => [statement, []]),
+      [
+        `insert into schema_migrations (migration_id, checksum)
+         values ($1, $2)`,
+        [migration.id, checksum],
+      ],
+    ];
+    try {
+      await q.tx(statements);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Unknown database error.';
+      throw new Error(`Migration ${migration.id} failed and was rolled back: ${reason}`);
     }
-    await q(
-      `insert into schema_migrations (migration_id, checksum)
-       values ($1, $2) on conflict (migration_id) do nothing`,
-      [migration.id, checksum],
-    );
   }
 
   return { applied: pending.map((migration) => migration.id), current: MIGRATIONS.at(-1)?.id ?? null };

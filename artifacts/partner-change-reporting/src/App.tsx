@@ -15,6 +15,7 @@ import { PersonPage } from "./pages/PersonPage";
 import { QueuePage } from "./pages/QueuePage";
 import { VitaCertificationsPage, VitaReturnsPage } from "./pages/VitaPages";
 import { TaxRulesPage } from "./pages/TaxRulesPage";
+import { VitaEfilePage } from "./pages/VitaEfilePage";
 
 function SignIn({ onSuccess }: { onSuccess: (user: StaffUser) => void }) {
   const [username, setUsername] = useState(""); const [password, setPassword] = useState("");
@@ -76,6 +77,7 @@ export default function App() {
       "/staff/correspondence": "Case correspondence | Benefits agency",
       "/staff/vita/returns": "VITA tax returns | Benefits agency",
       "/staff/vita/certifications": "IRS certifications | Benefits agency",
+      "/staff/vita-efile": "VITA e-file | Benefits agency",
       "/staff/audit": "Audit log | Benefits agency",
       "/staff/partners": "Partners and keys | Benefits agency",
       "/staff/accounts": "Staff accounts | Benefits agency",
@@ -129,6 +131,7 @@ export default function App() {
       <Route path="/staff/consents">{protectedPage((current) => <ConsentsPage key={current.username} />)}</Route>
       <Route path="/staff/vita/returns">{vitaProtectedPage((current) => <VitaReturnsPage key={current.username} user={current} />)}</Route>
       <Route path="/staff/vita/certifications">{vitaProtectedPage((current) => <VitaCertificationsPage key={current.username} user={current} />)}</Route>
+      <Route path="/staff/vita-efile">{vitaProtectedPage((current) => <VitaEfilePage key={current.username} user={current} />)}</Route>
       <Route path="/staff/audit">{protectedPage((current) => <AuditPage key={current.username} />, true)}</Route>
       <Route path="/staff/partners">{protectedPage((current) => <PartnersPage key={current.username} />, true)}</Route>
       <Route path="/staff/accounts">{protectedPage((current) => <AccountsPage key={current.username} currentUsername={current.username} />, true)}</Route>

@@ -147,6 +147,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       LOB_FROM_CITY: runtimeEnv.LOB_FROM_CITY,
       LOB_FROM_STATE: runtimeEnv.LOB_FROM_STATE,
       LOB_FROM_ZIP: runtimeEnv.LOB_FROM_ZIP,
+      IRS_VITA_EFIN: runtimeEnv.IRS_VITA_EFIN,
+      IRS_MEF_SOFTWARE_ID: runtimeEnv.IRS_MEF_SOFTWARE_ID,
     },
   );
 
