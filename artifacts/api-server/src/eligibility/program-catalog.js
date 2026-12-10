@@ -450,6 +450,127 @@ export function findProgram(raw) {
   return BY_KEY_OR_CODE.get(k) || BY_KEY_OR_CODE.get(k.toLowerCase()) || BY_KEY_OR_CODE.get(k.toUpperCase()) || null;
 }
 
+// Optional official external government portals for residents who choose to apply outside this site.
+const STATE_BENEFIT_PORTALS = {
+  'US-PA': {
+    benefits: { label: 'PA COMPASS', url: 'https://www.compass.state.pa.us/', agency: 'Pennsylvania DHS', note: 'Official Pennsylvania portal for SNAP, Medicaid, LIHEAP, TANF, CHIP, and Child Care.' },
+    health: { label: 'Pennie / PA COMPASS', url: 'https://www.compass.state.pa.us/', agency: 'Pennsylvania DHS', note: 'Official Pennsylvania portal for Medicaid and CHIP applications.' },
+  },
+  'US-PA-PHL': {
+    benefits: { label: 'PA COMPASS', url: 'https://www.compass.state.pa.us/', agency: 'Pennsylvania DHS', note: 'Official Pennsylvania portal for SNAP, Medicaid, LIHEAP, TANF, CHIP, and Child Care.' },
+    health: { label: 'PA COMPASS', url: 'https://www.compass.state.pa.us/', agency: 'Pennsylvania DHS', note: 'Official Pennsylvania portal for Medicaid and CHIP applications.' },
+  },
+  'US-MD': {
+    benefits: { label: 'Maryland MyMDTHINK', url: 'https://mydhrbenefits.dhr.state.md.us/', agency: 'Maryland DHS', note: 'Official Maryland portal for SNAP, TCA/TANF, Energy Assistance, and Child Care.' },
+    health: { label: 'Maryland Health Connection', url: 'https://www.marylandhealthconnection.gov/', agency: 'Maryland Health Benefit Exchange', note: 'Official Maryland portal for Medicaid and MCHP (CHIP).' },
+  },
+  'US-DC': {
+    benefits: { label: 'DC District Direct', url: 'https://districtdirect.dc.gov/', agency: 'DC DHS', note: 'Official District of Columbia portal for SNAP, Medicaid, TANF, and Alliance.' },
+    health: { label: 'DC Health Link / District Direct', url: 'https://districtdirect.dc.gov/', agency: 'DC DHS', note: 'Official District of Columbia portal for Medicaid and CHIP.' },
+  },
+  'US-NY': {
+    benefits: { label: 'NY myBenefits', url: 'https://mybenefits.ny.gov/', agency: 'New York OTDA', note: 'Official New York State portal for SNAP, HEAP, and Temporary Assistance.' },
+    health: { label: 'NY State of Health', url: 'https://nystateofhealth.ny.gov/', agency: 'New York DOH', note: 'Official New York State portal for Medicaid and Child Health Plus.' },
+  },
+  'US-NY-NYC': {
+    benefits: { label: 'NYC ACCESS HRA', url: 'https://a069-access.nyc.gov/accesshra/', agency: 'NYC HRA', note: 'Official New York City portal for SNAP, Cash Assistance, and Fair Fares.' },
+    health: { label: 'NY State of Health', url: 'https://nystateofhealth.ny.gov/', agency: 'New York DOH', note: 'Official New York State portal for Medicaid and Child Health Plus.' },
+  },
+  'US-CA': {
+    benefits: { label: 'BenefitsCal', url: 'https://benefitscal.com/', agency: 'California CDSS', note: 'Official California portal for CalFresh (SNAP), Medi-Cal, and CalWORKs.' },
+    health: { label: 'Covered California / BenefitsCal', url: 'https://benefitscal.com/', agency: 'California DHCS', note: 'Official California portal for Medi-Cal and CHIP.' },
+  },
+  'US-VA': {
+    benefits: { label: 'Virginia CommonHelp', url: 'https://commonhelp.virginia.gov/', agency: 'Virginia DSS', note: 'Official Virginia portal for SNAP, Medicaid, TANF, Energy Assistance, and Child Care.' },
+    health: { label: 'Cover Virginia / CommonHelp', url: 'https://commonhelp.virginia.gov/', agency: 'Virginia DMAS', note: 'Official Virginia portal for Medicaid and FAMIS (CHIP).' },
+  },
+  'US-IN': {
+    benefits: { label: 'Indiana FSSA Benefits Portal', url: 'https://fssabenefits.in.gov/', agency: 'Indiana FSSA', note: 'Official Indiana portal for SNAP, Medicaid, and TANF.' },
+    health: { label: 'Indiana FSSA Benefits Portal', url: 'https://fssabenefits.in.gov/', agency: 'Indiana FSSA', note: 'Official Indiana portal for Indiana Medicaid and CHIP.' },
+  },
+  'US-MI': {
+    benefits: { label: 'Michigan MI Bridges', url: 'https://newmibridges.michigan.gov/', agency: 'Michigan MDHHS', note: 'Official Michigan portal for Food Assistance (SNAP), Medicaid, SER, and Child Care.' },
+    health: { label: 'Michigan MI Bridges', url: 'https://newmibridges.michigan.gov/', agency: 'Michigan MDHHS', note: 'Official Michigan portal for Medicaid and MIChild.' },
+  },
+  'US-NM': {
+    benefits: { label: 'New Mexico YESNM', url: 'https://www.yes.nm.gov/', agency: 'New Mexico HCA', note: 'Official New Mexico portal for SNAP, Medicaid, LIHEAP, and TANF.' },
+    health: { label: 'New Mexico YESNM', url: 'https://www.yes.nm.gov/', agency: 'New Mexico HCA', note: 'Official New Mexico portal for Turquoise Care Medicaid and CHIP.' },
+  },
+};
+
+const PROGRAM_SPECIFIC_PORTALS = {
+  MEDICAID: { label: 'HealthCare.gov (Medicaid)', url: 'https://www.healthcare.gov/medicaid-chip/', agency: 'CMS', note: 'Federal portal connecting to state Medicaid applications.' },
+  CHIP: { label: 'HealthCare.gov (CHIP)', url: 'https://www.healthcare.gov/medicaid-chip/childrens-health-insurance-program/', agency: 'CMS', note: 'Federal portal connecting to state CHIP applications.' },
+  SNAP: { label: 'USDA SNAP State Directory', url: 'https://www.fns.usda.gov/snap/state-directory', agency: 'USDA FNS', note: 'Official USDA directory of state SNAP application portals.' },
+  TANF: { label: 'HHS TANF State Directory', url: 'https://www.acf.hhs.gov/ofa/map/about/help-families', agency: 'HHS ACF', note: 'Official federal directory for state TANF offices and portals.' },
+  LIHEAP: { label: 'HHS LIHEAP Energy Assistance', url: 'https://www.acf.hhs.gov/ocs/programs/liheap', agency: 'HHS OCS', note: 'Official federal LIHEAP program and state office locator.' },
+  WIC: { label: 'USDA WIC Program', url: 'https://www.fns.usda.gov/wic/wic-how-apply', agency: 'USDA FNS', note: 'Official USDA guide to applying at your local WIC clinic.' },
+  CCDF: { label: 'ChildCare.gov', url: 'https://www.childcare.gov/', agency: 'HHS ACF', note: 'Official federal directory for state child care assistance.' },
+  VITA: { label: 'IRS Free Tax Return Preparation (VITA)', url: 'https://www.irs.gov/individuals/free-tax-return-preparation-for-qualifying-taxpayers', agency: 'IRS', note: 'Official IRS VITA site locator and free filing options.' },
+  SEBT: { label: 'USDA SUN Bucks (Summer EBT)', url: 'https://www.fns.usda.gov/summer/sunbucks', agency: 'USDA FNS', note: 'Official USDA Summer EBT program page.' },
+  SSI: { label: 'Social Security Administration (SSI)', url: 'https://www.ssa.gov/ssi', agency: 'SSA', note: 'Official Social Security Administration SSI application portal.' },
+  SECTION8: { label: 'HUD Public Housing Agencies', url: 'https://www.hud.gov/program_offices/public_indian_housing/pha/contacts', agency: 'HUD', note: 'Official HUD directory of local Public Housing Authorities.' },
+  NSLP: { label: 'USDA National School Lunch Program', url: 'https://www.fns.usda.gov/nslp', agency: 'USDA FNS', note: 'Official USDA school meals information; apply via your local school district.' },
+  LIFELINE: { label: 'USAC Lifeline National Verifier', url: 'https://www.lifelinesupport.org/', agency: 'FCC / USAC', note: 'Official FCC Lifeline eligibility and application portal.' },
+  CA_CALEITC: { label: 'California Franchise Tax Board (CalEITC)', url: 'https://www.ftb.ca.gov/file/personal/credits/california-earned-income-tax-credit.html', agency: 'CA FTB', note: 'Official California FTB CalEITC filing guidance.' },
+  DC_EITC: { label: 'DC Office of Tax and Revenue (MyTax.DC.gov)', url: 'https://mytax.dc.gov/', agency: 'DC OTR', note: 'Official DC tax filing portal for DC EITC.' },
+  VA_EITC: { label: 'Virginia Tax', url: 'https://www.tax.virginia.gov/', agency: 'VA Tax', note: 'Official Virginia Department of Taxation portal.' },
+  IN_EITC: { label: 'Indiana INTIME', url: 'https://intime.dor.in.gov/', agency: 'Indiana DOR', note: 'Official Indiana Department of Revenue filing portal.' },
+  MI_EITC: { label: 'Michigan Department of Treasury', url: 'https://www.michigan.gov/taxes/iit/credits/eitc', agency: 'MI Treasury', note: 'Official Michigan EITC filing information.' },
+  NM_EITC: { label: 'New Mexico Taxpayer Access Point', url: 'https://tap.state.nm.us/', agency: 'NM TRD', note: 'Official New Mexico tax filing portal.' },
+  PA_EITC: { label: 'Pennsylvania myPATH', url: 'https://mypath.pa.gov/', agency: 'PA DOR', note: 'Official Pennsylvania Department of Revenue filing portal for Tax Forgiveness (Schedule SP).' },
+  PHL_CITY_ID: { label: 'City of Philadelphia PHL City ID', url: 'https://www.phila.gov/programs/phl-cityid/', agency: 'City of Philadelphia', note: 'Official City of Philadelphia PHL City ID application information.' },
+  PHL_HOMESTEAD: { label: 'City of Philadelphia Homestead Exemption', url: 'https://www.phila.gov/services/payments-assistance-taxes/taxes/property-and-real-estate-taxes/get-real-estate-tax-relief/get-the-homestead-exemption/', agency: 'City of Philadelphia OPA', note: 'Official City of Philadelphia Homestead Exemption portal.' },
+  PHL_BIRT_EXEMPT: { label: 'Philadelphia Tax Center (BIRT)', url: 'https://tax-services.phila.gov/', agency: 'City of Philadelphia Revenue', note: 'Official Philadelphia Tax Center for BIRT exemption filings.' },
+  PHL_BSRP: { label: 'PHDC Basic Systems Repair Program', url: 'https://phdcphila.org/residents-and-landlords/home-repair-and-preservation/basic-systems-repair-program/', agency: 'Philadelphia PHDC', note: 'Official PHDC BSRP home repair application page.' },
+  PHL_LOOP: { label: 'City of Philadelphia LOOP', url: 'https://www.phila.gov/services/payments-assistance-taxes/taxes/property-and-real-estate-taxes/get-real-estate-tax-relief/apply-for-the-longtime-owner-occupants-program-loop/', agency: 'City of Philadelphia Revenue', note: 'Official City of Philadelphia Longtime Owner Occupants Program page.' },
+  PHL_TAP: { label: 'City of Philadelphia Water Bill Assistance (TAP)', url: 'https://www.phila.gov/services/water-gas-utilities/pay-or-get-help-with-a-water-bill/get-help-paying-your-water-bill/', agency: 'Philadelphia Water Department', note: 'Official PWD Tiered Assistance Program portal.' },
+  PHL_WRAP: { label: 'Philadelphia Water Revenue Assistance (WRAP)', url: 'https://www.phila.gov/services/water-gas-utilities/pay-or-get-help-with-a-water-bill/get-help-paying-your-water-bill/', agency: 'Philadelphia Water Department', note: 'Official PWD water assistance portal.' },
+  PHL_SPLASH: { label: 'Philadelphia Water Assistance (SPLASH)', url: 'https://www.phila.gov/services/water-gas-utilities/pay-or-get-help-with-a-water-bill/get-help-paying-your-water-bill/', agency: 'Philadelphia Water Department', note: 'Official PWD water assistance portal.' },
+  PHL_UESF: { label: 'Utility Emergency Services Fund (UESF)', url: 'https://www.phila.gov/services/payments-assistance-taxes/financial-assistance/', agency: 'City of Philadelphia', note: 'Official City of Philadelphia utility assistance directory.' },
+  PHL_TAX_FREEZE: { label: 'Philadelphia Low-Income Tax Freeze', url: 'https://www.phila.gov/services/payments-assistance-taxes/taxes/property-and-real-estate-taxes/get-real-estate-tax-relief/apply-for-the-low-income-senior-citizen-real-estate-tax-freeze/', agency: 'City of Philadelphia Revenue', note: 'Official City of Philadelphia Property Tax Freeze page.' },
+  PHL_SENIOR_FREEZE: { label: 'Philadelphia Senior Citizen Tax Freeze', url: 'https://www.phila.gov/services/payments-assistance-taxes/taxes/property-and-real-estate-taxes/get-real-estate-tax-relief/apply-for-the-low-income-senior-citizen-real-estate-tax-freeze/', agency: 'City of Philadelphia Revenue', note: 'Official City of Philadelphia Senior Property Tax Freeze page.' },
+  PHL_WAGE_TAX_REFUND: { label: 'Philadelphia Wage Tax Refund', url: 'https://www.phila.gov/services/payments-assistance-taxes/taxes/income-taxes/wage-tax-refund/', agency: 'City of Philadelphia Revenue', note: 'Official City of Philadelphia Wage Tax Refund portal.' },
+  PA_PACE: { label: 'PA PACE / PACENET', url: 'https://pacecares.magellanhealth.com/', agency: 'Pennsylvania Dept. of Aging', note: 'Official Pennsylvania PACE/PACENET prescription assistance application.' },
+};
+
+const STATE_BENEFIT_PROGRAM_CODES = new Set(['SNAP', 'TANF', 'LIHEAP', 'CCDF', 'SEBT']);
+const STATE_HEALTH_PROGRAM_CODES = new Set(['MEDICAID', 'CHIP']);
+
+export function resolveOfficialPortal(programCode, jurisdictionCode = 'US') {
+  const prog = findProgram(programCode);
+  if (!prog) return null;
+  const jCode = normalizeJurisdictionCode(jurisdictionCode || prog.jurisdictionScope || 'US');
+  const statePortal = STATE_BENEFIT_PORTALS[jCode];
+  if (statePortal && STATE_HEALTH_PROGRAM_CODES.has(prog.code)) {
+    return { ...statePortal.health, programCode: prog.code, jurisdictionCode: jCode };
+  }
+  if (statePortal && STATE_BENEFIT_PROGRAM_CODES.has(prog.code)) {
+    return { ...statePortal.benefits, programCode: prog.code, jurisdictionCode: jCode };
+  }
+  if (PROGRAM_SPECIFIC_PORTALS[prog.code]) {
+    return { ...PROGRAM_SPECIFIC_PORTALS[prog.code], programCode: prog.code, jurisdictionCode: jCode };
+  }
+  if (prog.category === 'tax_credit') {
+    return {
+      label: 'IRS Free File',
+      url: 'https://www.irs.gov/filing/irs-free-file-do-your-taxes-for-free',
+      agency: 'IRS',
+      note: 'Official IRS portal to claim federal tax credits electronically.',
+      programCode: prog.code,
+      jurisdictionCode: jCode,
+    };
+  }
+  return {
+    label: `${prog.agency} (${prog.label})`,
+    url: 'https://www.benefits.gov/',
+    agency: prog.agency,
+    note: 'Official federal benefits finder for external portal links.',
+    programCode: prog.code,
+    jurisdictionCode: jCode,
+  };
+}
+
 // Redact Federal Tax Information (FTI) and taxpayer identifiers before writing audit metadata (IRS Pub 1075).
 const SENSITIVE_KEYS = /ssn|tin|itin|ein|password|secret|token|wages|income|agi|refund|taxable|account|routing|receipts/i;
 const SSN_PATTERN = /\b\d{3}-?\d{2}-?\d{4}\b/g;

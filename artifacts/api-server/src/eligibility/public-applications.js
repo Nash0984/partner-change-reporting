@@ -10,6 +10,7 @@ import {
   findProgram,
   normalizeJurisdictionCode,
   redactAuditDetail,
+  resolveOfficialPortal,
 } from './program-catalog.js';
 import {
   buildHouseholdPolicyFacts,
@@ -23,6 +24,33 @@ import {
 } from './instance-scope.js';
 import { runZ3 } from './z3-engine.js';
 
+export const LEGAL_DISCLOSURES = [
+  {
+    code: 'right_to_apply',
+    title: 'Right to apply and protected filing date',
+    citation: '7 CFR 273.2(c)(1); 42 CFR 435.907',
+    text: 'You have the right to submit an application for any program listed here even if preliminary screening suggests you may not qualify. Your official filing date is established on the day you submit a signed application.',
+  },
+  {
+    code: 'agency_first_verification',
+    title: 'Agency-first verification and electronic data matching',
+    citation: '42 CFR 435.945(f); 7 CFR 273.2(f)(4)',
+    text: 'The agency checks its own records and authorized electronic data sources first before asking you for documents. Information you provide is used only to determine benefit eligibility and administer programs.',
+  },
+  {
+    code: 'fair_hearing',
+    title: 'Right to a fair hearing and appeal',
+    citation: '42 CFR 431.220; 7 CFR 273.15',
+    text: 'You will receive a written notice of the agency decision. If you disagree with a decision or experience a delay, you have the right to request a fair hearing.',
+  },
+  {
+    code: 'nondiscrimination',
+    title: 'Nondiscrimination and language access',
+    citation: 'Title VI of the Civil Rights Act; Section 504; 7 CFR 272.6',
+    text: 'Programs are administered without discrimination based on race, color, national origin, sex, disability, age, or religion. Free language assistance and disability accommodations are available.',
+  },
+];
+
 export const PUBLIC_APPLICATIONS_SCHEMA = [
   `create table if not exists benefit_applications (
      id serial primary key,
@@ -30,20 +58,112 @@ export const PUBLIC_APPLICATIONS_SCHEMA = [
      application_kind text not null check (application_kind in ('multi_benefit', 'single_program')),
      selected_programs jsonb not null,
      jurisdiction_code text not null,
-     applicant_name text not null,
+     applicant_name text,
      preferred_contact_method text not null check (preferred_contact_method in ('email', 'phone', 'mail', 'none')),
      contact_value text,
      household_snapshot jsonb not null,
      screening_results jsonb not null,
-     attestation_signed_by text not null,
-     attested_at timestamptz not null default now(),
-     status text not null default 'submitted' check (status in ('submitted', 'in_review', 'approved', 'returned')),
+     attestation_signed_by text,
+     attested_at timestamptz,
+     status text not null default 'submitted' check (status in ('draft', 'submitted', 'in_review', 'approved', 'returned')),
+     draft_token_hash text,
+     resident_case_id text,
+     rights_acknowledged boolean not null default false,
+     expedited_snap_eligible boolean not null default false,
+     filing_date date,
+     updated_at timestamptz not null default now(),
+     submitted_at timestamptz,
+     reviewed_at timestamptz,
+     reviewed_by text,
+     review_notes text,
      created_at timestamptz not null default now())`,
+  `alter table benefit_applications alter column applicant_name drop not null`,
+  `alter table benefit_applications alter column attestation_signed_by drop not null`,
+  `alter table benefit_applications alter column attested_at drop not null`,
+  `alter table benefit_applications drop constraint if exists benefit_applications_status_check`,
+  `alter table benefit_applications add constraint benefit_applications_status_check check (status in ('draft', 'submitted', 'in_review', 'approved', 'returned'))`,
+  `alter table benefit_applications add column if not exists draft_token_hash text`,
+  `alter table benefit_applications add column if not exists resident_case_id text`,
+  `alter table benefit_applications add column if not exists rights_acknowledged boolean not null default false`,
+  `alter table benefit_applications add column if not exists expedited_snap_eligible boolean not null default false`,
+  `alter table benefit_applications add column if not exists filing_date date`,
+  `alter table benefit_applications add column if not exists updated_at timestamptz not null default now()`,
+  `alter table benefit_applications add column if not exists submitted_at timestamptz`,
+  `alter table benefit_applications add column if not exists reviewed_at timestamptz`,
+  `alter table benefit_applications add column if not exists reviewed_by text`,
+  `alter table benefit_applications add column if not exists review_notes text`,
   `create index if not exists benefit_applications_created on benefit_applications (created_at desc, id desc)`,
   `create index if not exists benefit_applications_case on benefit_applications (case_id)`,
+  `create index if not exists benefit_applications_resident_case on benefit_applications (resident_case_id)`,
 ];
 
 const CONTACT_METHODS = new Set(['email', 'phone', 'mail', 'none']);
+const REVIEW_DECISIONS = new Set(['in_review', 'approved', 'returned']);
+const DRAFT_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const sha256hex = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+function generateDraftResumeCode() {
+  const out = [];
+  while (out.length < 12) {
+    const byte = crypto.randomBytes(1)[0];
+    if (byte < 248) out.push(DRAFT_ALPHABET[byte % DRAFT_ALPHABET.length]);
+  }
+  return [out.slice(0, 4), out.slice(4, 8), out.slice(8)].map((g) => g.join('')).join('-');
+}
+
+function normalizeDraftCode(raw) {
+  return String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
+}
+
+function parseApplicationId(raw) {
+  const str = String(raw ?? '').trim().toUpperCase();
+  const match = /^(?:BA-)?(\d+)$/.exec(str);
+  if (!match) return null;
+  const num = Number(match[1]);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+export function computeExpeditedSnapEligible(selectedPrograms, profile) {
+  if (!Array.isArray(selectedPrograms) || !selectedPrograms.includes('SNAP')) return false;
+  const monthlyIncome = (Number(profile.monthlyEarnedIncome) || 0) + (Number(profile.monthlyUnearnedIncome) || 0);
+  const resources = Number(profile.countableResources) || 0;
+  const shelter = Number(profile.shelterCosts) || 0;
+  // 7 CFR 273.2(i)(1): expedited 7-day SNAP processing
+  if (monthlyIncome < 150 && resources <= 100) return true;
+  if (shelter > 0 && monthlyIncome + resources < shelter) return true;
+  return false;
+}
+
+function collectOfficialPortals(selectedPrograms, jurisdictionCode) {
+  const portals = [];
+  const seen = new Set();
+  for (const code of selectedPrograms || []) {
+    const portal = resolveOfficialPortal(code, jurisdictionCode);
+    if (!portal) continue;
+    const key = `${portal.url}|${portal.label}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      portals.push({
+        label: portal.label,
+        url: portal.url,
+        agency: portal.agency,
+        note: portal.note,
+        programs: [portal.programCode],
+      });
+    } else {
+      const existing = portals.find((p) => `${p.url}|${p.label}` === key);
+      if (existing && !existing.programs.includes(portal.programCode)) {
+        existing.programs.push(portal.programCode);
+      }
+    }
+  }
+  return portals;
+}
+
+function formatDay(d) {
+  if (!d) return null;
+  return d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10);
+}
 
 function normalizeProfileSnapshot(body = {}) {
   const jurisdictionCode = normalizeJurisdictionCode(body.jurisdictionCode || 'US');
@@ -95,6 +215,7 @@ async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
     solver,
   });
 
+  const officialPortal = resolveOfficialPortal(prog.code, profile.jurisdictionCode);
   return {
     programCode: prog.code,
     programKey: prog.key,
@@ -109,6 +230,7 @@ async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
     summary: evaluated.summary,
     z3Verified: Boolean(evaluated.z3Proof?.proofVerified),
     ...(evaluated.estimatedMonthlyAllotment !== undefined ? { estimatedMonthlyAllotment: evaluated.estimatedMonthlyAllotment } : {}),
+    ...(officialPortal ? { officialPortal } : {}),
   };
 }
 
