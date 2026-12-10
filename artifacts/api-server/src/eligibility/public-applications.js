@@ -18,7 +18,6 @@ import {
 } from './ex-parte-engine.js';
 import {
   filterProgramsForScope,
-  jurisdictionMatchesScope,
   validateJurisdictionAgainstScope,
   validateProgramAgainstScope,
 } from './instance-scope.js';
@@ -87,32 +86,7 @@ function normalizeProfileSnapshot(body = {}) {
 }
 
 async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
-  const jurisdictionMatches =
-    !prog.jurisdictionScope
-    || profile.jurisdictionCode === prog.jurisdictionScope
-    || profile.jurisdictionCode.startsWith(prog.jurisdictionScope + '-');
-
-  if (!jurisdictionMatches) {
-    return {
-      programCode: prog.code,
-      programKey: prog.key,
-      label: prog.label,
-      fullName: prog.fullName,
-      agency: prog.agency,
-      category: prog.category,
-      authority: prog.authority,
-      pathway: 'jurisdiction_scope',
-      outcome: 'ineligible',
-      summary: `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}.`,
-      z3Verified: false,
-    };
-  }
-
-  const facts = buildHouseholdPolicyFacts(profile, {
-    jurisdictionMatches,
-    agencyFactsVerified: true,
-    conflictingOrStale: false,
-  });
+  const facts = buildHouseholdPolicyFacts(profile, { agencyFactsVerified: true, conflictingOrStale: false });
   const evaluated = await evaluatePublishedBenefitProgram(q, {
     prog,
     jurisdictionCode: profile.jurisdictionCode,

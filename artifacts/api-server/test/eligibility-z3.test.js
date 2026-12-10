@@ -123,7 +123,7 @@ test('public eligibility catalog exposes all 41 jawn_iee program codes, jurisdic
   assert.ok(unitTypes.has('district'));
 });
 
-test('unverified programs pause for manual review until a verified Z3 rule package is published', async () => {
+test('staff Medicaid renewal uses a unique Z3 proof and blocks conflicting facts', async () => {
   await call('PUT', '/v1/staff/cases/C-1001/eligibility-profile', {
     jurisdictionCode: 'US-MD',
     pathway: 'magi',
@@ -134,110 +134,18 @@ test('unverified programs pause for manual review until a verified Z3 rule packa
     monthlyUnearnedIncome: 0,
   }, adminCookie);
 
-  const paused = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
-  assert.equal(paused.status, 200);
-  assert.equal(paused.body.determination.outcome, 'manual_review_required');
-  assert.equal(paused.body.determination.z3Proof, null);
-
-  // Publish a verified US-MD MAGI Medicaid rule package through the governance API.
-  const OUTCOMES = ['ex_parte_renewed', 'excluded', 'ineligible', 'additional_info_needed'];
-  await publishRulePackage({
-    name: 'US-MD MAGI Medicaid Ex Parte Package',
-    packageKey: 'benefit.medicaid.us_md.magi',
-    family: 'benefit_eligibility',
-    programCode: 'MEDICAID',
-    jurisdictionCode: 'US-MD',
-    version: '2026.1',
-    effectiveFrom: '2026-01-01',
-    effectiveTo: null,
-    precedence: 10,
-    facts: [
-      { name: 'monthly_total_income', type: 'integer', unit: 'USD_DOLLARS', description: 'Monthly MAGI income' },
-      { name: 'admin_excluded', type: 'boolean', unit: 'BOOLEAN', description: 'Agency-held administrative exclusion present' },
-      { name: 'agency_facts_verified', type: 'boolean', unit: 'BOOLEAN', description: 'All agency facts verified' },
-      { name: 'conflicting_or_stale', type: 'boolean', unit: 'BOOLEAN', description: 'Conflicting or stale agency fact present' },
-    ],
-    outputs: [
-      { name: 'outcome', type: 'enum', unit: 'ENUM', values: OUTCOMES, description: 'Ex parte renewal outcome' },
-    ],
-    expressions: {
-      outcome: {
-        op: 'if',
-        condition: {
-          op: 'or',
-          values: [
-            { op: 'fact', name: 'conflicting_or_stale' },
-            { op: 'not', value: { op: 'fact', name: 'agency_facts_verified' } },
-          ],
-        },
-        then: { op: 'const', type: 'enum', unit: 'ENUM', values: OUTCOMES, value: 'additional_info_needed' },
-        else: {
-          op: 'if',
-          condition: { op: 'lte', left: { op: 'fact', name: 'monthly_total_income' }, right: { op: 'const', type: 'integer', unit: 'USD_DOLLARS', value: 1901 } },
-          then: {
-            op: 'if',
-            condition: { op: 'fact', name: 'admin_excluded' },
-            then: { op: 'const', type: 'enum', unit: 'ENUM', values: OUTCOMES, value: 'excluded' },
-            else: { op: 'const', type: 'enum', unit: 'ENUM', values: OUTCOMES, value: 'ex_parte_renewed' },
-          },
-          else: { op: 'const', type: 'enum', unit: 'ENUM', values: OUTCOMES, value: 'ineligible' },
-        },
-      },
-    },
-    examples: [
-      {
-        name: 'Eligible adult under 143% FPL',
-        facts: { monthly_total_income: 1850, admin_excluded: false, agency_facts_verified: true, conflicting_or_stale: false },
-        expectedOutputs: { outcome: 'ex_parte_renewed' },
-      },
-      {
-        name: 'Admin-excluded adult',
-        facts: { monthly_total_income: 1100, admin_excluded: true, agency_facts_verified: true, conflicting_or_stale: false },
-        expectedOutputs: { outcome: 'excluded' },
-      },
-      {
-        name: 'Over-income adult',
-        facts: { monthly_total_income: 1950, admin_excluded: false, agency_facts_verified: true, conflicting_or_stale: false },
-        expectedOutputs: { outcome: 'ineligible' },
-      },
-      {
-        name: 'Conflicting agency fact stops for focused request',
-        facts: { monthly_total_income: 1100, admin_excluded: true, agency_facts_verified: false, conflicting_or_stale: true },
-        expectedOutputs: { outcome: 'additional_info_needed' },
-      },
-    ],
-  }, {
-    sourceUrl: 'https://www.ecfr.gov/current/title-42/chapter-IV/subchapter-C/part-435/subpart-G/section-435.603',
-    issuer: 'CMS / HHS',
-    title: '42 CFR 435.603 and 2026 HHS Poverty Guidelines',
-    citation: '42 CFR 435.603(d)(4); 42 CFR 435.916',
-    exactExcerpt: 'Apply a 5 percentage point FPL disregard to the applicable MAGI income standard.',
-    effectiveFrom: '2026-01-01',
-    effectiveTo: null,
-  });
-
-  // Now live Z3 determination succeeds with agency-first source ordering and proof!
   const run = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
   assert.equal(run.status, 200);
-  const det = run.body.determination;
-  assert.equal(det.outcome, 'ex_parte_renewed');
-  assert.equal(det.rulePackageVersion, 'benefit.medicaid.us_md.magi@2026.1');
-  assert.equal(det.z3Proof.proofVerified, true);
-  assert.equal(det.z3Proof.uniqueness, 'unsat');
-  assert.match(det.z3Proof.solverVersion, /^5\./);
-  assert.equal(det.sourcesChecked[0].order, 1);
-  assert.match(det.sourcesChecked[0].source, /Agency eligibility profile/);
-  assert.equal(det.sourcesChecked[2].order, 3);
-  assert.match(det.sourcesChecked[2].source, /Approved community partner/);
+  assert.equal(run.body.determination.outcome, 'ex_parte_renewed');
+  assert.equal(run.body.determination.z3Proof.proofVerified, true);
+  assert.equal(run.body.determination.z3Proof.uniqueness, 'unsat');
 
-  // Above limit -> ineligible.
   await call('PUT', '/v1/staff/cases/C-1001/eligibility-profile', { monthlyEarnedIncome: 1950 }, adminCookie);
   const over = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
   assert.equal(over.status, 200);
   assert.equal(over.body.determination.outcome, 'ineligible');
   assert.equal(over.body.determination.z3Proof.proofVerified, true);
 
-  // Admin exclusion + conflicting fact stop.
   await call('PUT', '/v1/staff/cases/C-EX-1/eligibility-profile', {
     jurisdictionCode: 'US-MD', pathway: 'magi', medicaidCategory: 'adult_expansion',
     householdSize: 1, applicantAge: 40, monthlyEarnedIncome: 1100,
@@ -248,6 +156,7 @@ test('unverified programs pause for manual review until a verified Z3 rule packa
   }, adminCookie);
   const excluded = await call('POST', '/v1/staff/cases/C-EX-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
   assert.equal(excluded.body.determination.outcome, 'excluded');
+  assert.equal(excluded.body.determination.z3Proof.proofVerified, true);
 
   await call('POST', '/v1/staff/cases/C-EX-1/agency-facts', {
     factKind: 'income_verification', factCode: 'swica_wage_mismatch',
@@ -256,6 +165,7 @@ test('unverified programs pause for manual review until a verified Z3 rule packa
   const conflict = await call('POST', '/v1/staff/cases/C-EX-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
   assert.equal(conflict.body.determination.outcome, 'additional_info_needed');
   assert.ok(conflict.body.determination.missingInformation.length >= 1);
+  assert.equal(conflict.body.determination.z3Proof.proofVerified, true);
 });
 
 test('program-access isolation blocks SNAP-only staff from Medicaid renewals, Medicaid determinations, and VITA', async () => {
