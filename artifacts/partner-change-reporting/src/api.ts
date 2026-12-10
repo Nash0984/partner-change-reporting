@@ -7,6 +7,92 @@ export type StaffRole =
   | "vita_preparer"
   | "vita_quality_reviewer"
   | "vita_site_coordinator";
+export type VitaCertificationTier =
+  | "basic"
+  | "advanced"
+  | "military"
+  | "international"
+  | "hsa"
+  | "puerto_rico"
+  | "foreign_student";
+export type VitaFilingStatus =
+  | "single"
+  | "married_joint"
+  | "married_separate"
+  | "head_of_household";
+export type VitaReturnData = {
+  wages?: number;
+  selfEmploymentIncome?: number;
+  businessExpenses?: number;
+  investmentIncome?: number;
+  federalWithholding?: number;
+  qualifyingChildren?: number;
+  qualifiedEducationExpenses?: number;
+  marylandCounty?: string;
+  ssnVerified?: boolean;
+};
+export type VitaCertification = {
+  id: string;
+  username: string;
+  certificationTier: VitaCertificationTier;
+  jurisdictionCode: string;
+  expiresOn: string;
+  verifiedBy: string;
+  createdAt: string;
+};
+export type VitaTaxCalculation = {
+  taxYear: number;
+  filingStatus: VitaFilingStatus;
+  totalIncome: number;
+  adjustedGrossIncome: number;
+  standardDeduction: number;
+  taxableIncome: number;
+  selfEmploymentTax: number;
+  incomeTaxBeforeCredits: number;
+  credits: {
+    eitc: number;
+    childTaxCredit: number;
+    refundableActc: number;
+    americanOpportunityCredit: number;
+    aocRefundable: number;
+    totalCredits: number;
+  };
+  federalWithholding: number;
+  netFederalTax: number;
+  federalRefund: number;
+  stateTax: Record<string, unknown> | null;
+  citations: string[];
+};
+export type VitaCreditVerification = {
+  credit: string;
+  citation: string;
+  solverVersion: string | null;
+  status: string;
+  uniqueness: string | null;
+  proofVerified: boolean;
+  eligibleByZ3: boolean;
+};
+export type VitaTaxReturn = {
+  id: string;
+  caseId: string;
+  jurisdictionCode: string;
+  taxYear: number;
+  filingStatus: VitaFilingStatus;
+  returnData: VitaReturnData;
+  calculation: VitaTaxCalculation | null;
+  z3CreditVerification: VitaCreditVerification | null;
+  status: "draft" | "calculated" | "quality_reviewed" | "queued_efile" | "transmitted" | "rejected";
+  preparedBy: string;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewNotes: string | null;
+  consentRecordedAt: string | null;
+  taxpayerSignatureHash: string | null;
+  retentionTag: string;
+  legalHold: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
 export type StaffUser = {
   username: string; displayName: string; role: StaffRole;
   programs: ProgramKey[]; mustChangePassword: boolean; isOwner?: boolean;
@@ -234,6 +320,11 @@ export function staffHasProgramAccess(user: StaffUser, programKey: string): bool
   if (user.role === "admin") return true;
   return user.programs.includes(programKey.toLowerCase());
 }
+export function staffHasVitaAccess(user: StaffUser): boolean {
+  return user.role === "admin"
+    || ["vita_preparer", "vita_quality_reviewer", "vita_site_coordinator"].includes(user.role)
+    || staffHasProgramAccess(user, "vita");
+}
 export type ApiError = Error & { status?: number; code?: string };
 type JsonRecord = Record<string, unknown>;
 
@@ -291,6 +382,51 @@ export const api = {
   userPrograms: (username: string, programs: ProgramKey[]) => request(`/v1/staff/users/${encodeURIComponent(username)}/program-access`, "POST", { programs }),
   reference: () => request<JsonRecord>("/v1/reference-data"),
   eligibilityPrograms: () => request<EligibilityCatalogResponse>("/v1/eligibility/programs"),
+  vitaCertifications: () =>
+    request<{ success: true; certifications: VitaCertification[] }>("/v1/staff/vita/certifications"),
+  addVitaCertification: (body: {
+    username: string;
+    certificationTier: VitaCertificationTier;
+    jurisdictionCode: string;
+    expiresOn: string;
+  }) =>
+    request<{ success: true; certification: VitaCertification }>(
+      "/v1/staff/vita/certifications",
+      "POST",
+      body,
+    ),
+  vitaReturns: () =>
+    request<{ success: true; returns: VitaTaxReturn[] }>("/v1/staff/vita/returns"),
+  createVitaReturn: (body: {
+    caseId: string;
+    jurisdictionCode: string;
+    taxYear: number;
+    filingStatus: VitaFilingStatus;
+    returnData: VitaReturnData;
+  }) =>
+    request<{ success: true; taxReturn: VitaTaxReturn }>(
+      "/v1/staff/vita/returns",
+      "POST",
+      body,
+    ),
+  calculateVitaReturn: (id: string) =>
+    request<{ success: true; taxReturn: VitaTaxReturn }>(
+      `/v1/staff/vita/returns/${encodeURIComponent(id)}/calculate`,
+      "POST",
+      {},
+    ),
+  qualityReviewVitaReturn: (id: string, notes: string) =>
+    request<{ success: true; taxReturn: VitaTaxReturn }>(
+      `/v1/staff/vita/returns/${encodeURIComponent(id)}/quality-review`,
+      "POST",
+      { notes },
+    ),
+  queueVitaReturnForEfile: (id: string, signerName: string) =>
+    request<{ success: true; taxReturn: VitaTaxReturn }>(
+      `/v1/staff/vita/returns/${encodeURIComponent(id)}/queue-efile`,
+      "POST",
+      { consentAccepted: true, signerName },
+    ),
   instanceScope: () =>
     request<{ success: true; instanceScope: InstanceScope; allJurisdictions: JurisdictionOption[] }>(
       "/v1/staff/instance-scope",

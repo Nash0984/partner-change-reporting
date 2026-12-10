@@ -129,6 +129,12 @@ pre { max-width: 100%; padding: 12px; border: 1px solid var(--line); background:
 .integrity-card span { color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
 .integrity-card strong { font: 600 22px/1.2 var(--font-display); }
 .integrity-card p { margin: 0; color: var(--muted); }
+.vita-stat-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,160px),1fr)); gap: 10px; }
+.vita-stat { display: grid; align-content: start; gap: 6px; padding: 13px; border: 1px solid var(--line); background: var(--wash); }
+.vita-stat span { color: var(--muted); font-size: 12px; font-weight: 700; }
+.vita-stat strong { font: 600 19px/1.2 var(--font-display); overflow-wrap: anywhere; }
+.vita-action-form { display: grid; gap: 10px; flex: 1 1 100%; max-width: 680px; padding: 13px; border: 1px solid var(--line); background: #f6f9f6; }
+.vita-action-form .field textarea { min-height: 76px; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(20,43,48,.48); }
 .dialog { width: min(500px,100%); padding: 23px; border: 1px solid var(--line); border-top: 5px solid var(--gold); border-radius: 4px; background: var(--paper); box-shadow: 0 14px 50px #122d3426; }
 .dialog p { color: var(--muted); }
@@ -172,6 +178,7 @@ pre { max-width: 100%; padding: 12px; border: 1px solid var(--line); background:
   .report-top { display: block; }
   .report-top > .badge { margin-top: 8px; }
   .api-path { grid-template-columns: 58px minmax(0,1fr); gap: 8px; }
+  .vita-action-form { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   *,*::before,*::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }

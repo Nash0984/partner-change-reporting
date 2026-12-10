@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Redirect, Route, Switch, useLocation } from "wouter";
-import { api, formatStaffRole, type StaffUser } from "./api";
+import { api, formatStaffRole, staffHasVitaAccess, type StaffUser } from "./api";
 import { Field, Loading, Notice, PageIntro, Panel, Shell } from "./components";
 import { AccountsPage, AuditPage, PartnersPage } from "./pages/AdminPages";
 import { ApiPage } from "./pages/ApiPage";
@@ -12,6 +12,7 @@ import { LedgerPage } from "./pages/LedgerPage";
 import { MonthlyPage } from "./pages/MonthlyPage";
 import { PersonPage } from "./pages/PersonPage";
 import { QueuePage } from "./pages/QueuePage";
+import { VitaCertificationsPage, VitaReturnsPage } from "./pages/VitaPages";
 
 function SignIn({ onSuccess }: { onSuccess: (user: StaffUser) => void }) {
   const [username, setUsername] = useState(""); const [password, setPassword] = useState("");
@@ -69,6 +70,8 @@ export default function App() {
       "/staff/eligibility": "Eligibility screening | Benefits agency",
       "/staff/ex-parte": "Ex parte renewals | Benefits agency",
       "/staff/consents": "Consents and codes | Benefits agency",
+      "/staff/vita/returns": "VITA tax returns | Benefits agency",
+      "/staff/vita/certifications": "IRS certifications | Benefits agency",
       "/staff/audit": "Audit log | Benefits agency",
       "/staff/partners": "Partners and keys | Benefits agency",
       "/staff/accounts": "Staff accounts | Benefits agency",
@@ -104,6 +107,10 @@ export default function App() {
     if (admin && user.role !== "admin") return <><PageIntro eyebrow="Access restricted" title="Administrator access required">This page is available only to agency administrators.</PageIntro><Panel title="Return to your work"><p>Your {formatStaffRole(user.role).toLowerCase()} access remains available.</p><Link className="button" href="/staff/queue" data-testid="link-restricted-queue">Review reports</Link></Panel></>;
     return children(user);
   };
+  const vitaProtectedPage = (children: (current: StaffUser) => ReactNode) =>
+    protectedPage((current) => staffHasVitaAccess(current)
+      ? children(current)
+      : <><PageIntro eyebrow="Access restricted" title="VITA access required">Your account does not have access to VITA tax workflows.</PageIntro><Panel title="Request access"><p>Ask an administrator to assign VITA access to your account.</p><Link className="button" href="/staff/queue">Return to staff work</Link></Panel></>);
   return <Shell user={user} onSignOut={() => void signOut()}>
     <Switch>
       <Route path="/apply">{() => <ApplyPage />}</Route>
@@ -114,6 +121,8 @@ export default function App() {
       <Route path="/staff/eligibility">{protectedPage((current) => <EligibilityPage key={current.username} user={current} />)}</Route>
       <Route path="/staff/ex-parte">{protectedPage((current) => <ExPartePage key={current.username} user={current} />)}</Route>
       <Route path="/staff/consents">{protectedPage((current) => <ConsentsPage key={current.username} />)}</Route>
+      <Route path="/staff/vita/returns">{vitaProtectedPage((current) => <VitaReturnsPage key={current.username} user={current} />)}</Route>
+      <Route path="/staff/vita/certifications">{vitaProtectedPage((current) => <VitaCertificationsPage key={current.username} user={current} />)}</Route>
       <Route path="/staff/audit">{protectedPage((current) => <AuditPage key={current.username} />, true)}</Route>
       <Route path="/staff/partners">{protectedPage((current) => <PartnersPage key={current.username} />, true)}</Route>
       <Route path="/staff/accounts">{protectedPage((current) => <AccountsPage key={current.username} currentUsername={current.username} />, true)}</Route>

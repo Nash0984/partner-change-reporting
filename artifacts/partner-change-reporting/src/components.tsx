@@ -1,8 +1,8 @@
 import { cloneElement, isValidElement, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useLocation } from "wouter";
-import { Activity, BookOpen, ClipboardList, FileCheck2, FileClock, FilePlus2, Fingerprint, KeyRound, LogOut, Scale, ShieldCheck, Users } from "lucide-react";
-import { api, formatStaffRole, type InstanceScope, type StaffUser } from "./api";
+import { Activity, Award, BookOpen, Calculator, ClipboardList, FileCheck2, FileClock, FilePlus2, Fingerprint, KeyRound, LogOut, Scale, ShieldCheck, Users } from "lucide-react";
+import { api, formatStaffRole, staffHasVitaAccess, type InstanceScope, type StaffUser } from "./api";
 import { formatDate } from "./useRemote";
 
 export function Shell({ children, user, onSignOut }: { children: ReactNode; user: StaffUser | null; onSignOut: () => void }) {
@@ -29,11 +29,17 @@ export function Shell({ children, user, onSignOut }: { children: ReactNode; user
     { href: "/staff/eligibility", label: "Eligibility screening", icon: Scale, admin: false, publicRoute: false },
     { href: "/staff/ex-parte", label: "Ex parte renewals", icon: FileCheck2, admin: false, publicRoute: false },
     { href: "/staff/consents", label: "Consents and codes", icon: Fingerprint, admin: false, publicRoute: false },
+    { href: "/staff/vita/returns", label: "VITA tax returns", icon: Calculator, admin: false, publicRoute: false, vita: true },
+    { href: "/staff/vita/certifications", label: "IRS certifications", icon: Award, admin: false, publicRoute: false, vita: true },
     { href: "/staff/audit", label: "Audit log", icon: FileClock, admin: true, publicRoute: false },
     { href: "/staff/partners", label: "Partners and keys", icon: KeyRound, admin: true, publicRoute: false },
     { href: "/staff/accounts", label: "Staff accounts", icon: Users, admin: true, publicRoute: false },
     { href: "/developer/api", label: "API directory", icon: ShieldCheck, admin: false, publicRoute: true },
-  ].filter((item) => item.admin ? user?.role === "admin" : item.publicRoute || Boolean(user));
+  ].filter((item) => item.admin
+    ? user?.role === "admin"
+    : item.vita
+      ? Boolean(user && staffHasVitaAccess(user))
+      : item.publicRoute || Boolean(user));
   return <div className="app-frame">
     <a className="skip-link" href="#main">Skip to main content</a>
     <header className="masthead">
