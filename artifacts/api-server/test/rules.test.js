@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ACTIVITY_COMPONENTS, MEDICAID_ACTIVITIES, MEDICAID_EXEMPTION_BASES, EXEMPTION_BASES, programOf, validateActivity, validateExemption } from '../src/partner-reporting/rules.js';
-import { openApiSpec } from '../src/partner-reporting/openapi.js';
+import { CONTRACT_CHANGE_HISTORY, openApiSpec } from '../src/partner-reporting/openapi.js';
 import {
   PARTNER_ERROR_CODES, PARTNER_FORBIDDEN_ERROR_CODES, PARTNER_RECORD_ERROR_CODES, PARTNER_SIGNATURE_ERROR_CODES,
 } from '../src/partner-reporting/error-codes.js';
@@ -33,6 +33,20 @@ test('the spec lists both programs and every Medicaid code', () => {
   assert.deepEqual(schemas.ActivityCertification.properties.program.enum, ['snap', 'medicaid']);
   for (const { code } of MEDICAID_ACTIVITIES) assert.ok(schemas.ActivityCertification.properties.activityTypeCode.enum.includes(code), code);
   for (const { id } of MEDICAID_EXEMPTION_BASES) assert.ok(schemas.ExemptionClaim.properties.exemptionBasis.enum.includes(id), id);
+});
+
+test('the OpenAPI contract version matches its partner change history and states response policy', () => {
+  const spec = openApiSpec('http://test');
+  const latestChange = CONTRACT_CHANGE_HISTORY.at(-1);
+  assert.ok(latestChange, 'contract change history must not be empty');
+  assert.equal(spec.info.version, latestChange.version);
+  assert.ok(spec.info.description.includes(`**${latestChange.version}**`));
+  assert.ok(spec.info.description.includes(latestChange.summary));
+  assert.match(spec.info.description, /Additive response changes may add optional fields/);
+  assert.match(spec.info.description, /Partners must ignore response fields they do not recognize/);
+  assert.match(spec.info.description, /Breaking response changes/);
+  assert.match(spec.info.description, /communicated to partners before they take effect/);
+  assert.match(spec.info.description, /stay on the existing API paths/);
 });
 
 test('partner error responses document route fields, error codes, allowed values and examples', () => {
