@@ -8,7 +8,13 @@ import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { resetDemo } from '../src/partner-reporting/store.js';
 import { checkAuditLog } from '../src/partner-reporting/audit-log.js';
-import { PROGRAM_CATALOG } from '../src/eligibility/program-catalog.js';
+import {
+  PHL_PROGRAM_RULES,
+  PROGRAM_CATALOG,
+  STATE_EITC_RULES_2025,
+  monthlyFplDollars,
+} from '../src/eligibility/program-catalog.js';
+import { runZ3 } from '../src/eligibility/z3-engine.js';
 
 let pg;
 let q;
@@ -450,4 +456,356 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
   for (const entry of rawAudit) {
     assert.doesNotMatch(JSON.stringify(entry.detail), /24000/);
   }
+});
+
+test('all Philadelphia and Pennsylvania local rules prove boundary results and unique outputs in Z3', async () => {
+  async function prove(programCode, facts, rules, expectedCode = 0) {
+    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
+    const jurisdictionScope = program.jurisdictionScope;
+    const result = await runZ3({
+      kind: 'phl_program',
+      facts: {
+        jurisdictionCode: jurisdictionScope === 'US-PA' ? 'US-PA-PHL' : jurisdictionScope,
+        agencyFactsVerified: true,
+        conflictingOrStale: false,
+        ...facts,
+      },
+      rules: { ...rules, programCode, jurisdictionScope },
+    });
+    assert.equal(result.status, 'sat', `${programCode} base model must be satisfiable`);
+    assert.equal(result.uniqueness, 'unsat', `${programCode} must have one output`);
+    assert.equal(result.model.outcome_code, expectedCode, `${programCode} boundary result`);
+    return result.model;
+  }
+  const phl = { householdSize: 1, monthlyFplDollars: monthlyFplDollars(1, 'US-PA-PHL') };
+
+  const bsrp = await prove('PHL_BSRP', {
+    annualHouseholdIncomeDollars: 85900,
+    isHomeowner: true, primaryResidence: true, noOtherResidentialProperty: true,
+    propertyTaxesCurrent: true, waterBillCurrent: true, eligibleRepairEmergency: true,
+    approvedRepairEstimateDollars: 4200,
+  }, PHL_PROGRAM_RULES.bsrp);
+  assert.equal(bsrp.annual_income_limit_dollars, 85900);
+  assert.equal(bsrp.benefit_amount_dollars, 4200);
+  await prove('PHL_BSRP', {
+    ...{ annualHouseholdIncomeDollars: 85901 },
+    isHomeowner: true, primaryResidence: true, noOtherResidentialProperty: true,
+    propertyTaxesCurrent: true, waterBillCurrent: true, eligibleRepairEmergency: true,
+    approvedRepairEstimateDollars: 4200,
+  }, PHL_PROGRAM_RULES.bsrp, 2);
+
+  const loop = await prove('PHL_LOOP', {
+    annualHouseholdIncomeDollars: 103050,
+    ownerOccupiedYears: 10, qualifyingPurchaseAssistance: false,
+    primaryResidence: true, propertyTaxesCurrentOrAgreement: true, enrolledBefore2023: false,
+    oneYearAssessmentIncreaseBps: 5000, fiveYearAssessmentIncreaseBps: 0,
+    priorYearAssessmentDollars: 100000, fiveYearLowAssessmentDollars: 90000,
+    currentAssessmentDollars: 180000,
+  }, PHL_PROGRAM_RULES.loop);
+  assert.equal(loop.assessment_cap_dollars, 150000);
+  assert.equal(loop.benefit_amount_dollars, 30000);
+  const loopLegacy = await prove('PHL_LOOP', {
+    annualHouseholdIncomeDollars: 128850,
+    ownerOccupiedYears: 5, qualifyingPurchaseAssistance: true,
+    primaryResidence: true, propertyTaxesCurrentOrAgreement: true, enrolledBefore2023: true,
+    oneYearAssessmentIncreaseBps: 0, fiveYearAssessmentIncreaseBps: 7500,
+    priorYearAssessmentDollars: 100000, fiveYearLowAssessmentDollars: 80000,
+    currentAssessmentDollars: 180000,
+  }, PHL_PROGRAM_RULES.loop);
+  assert.equal(loopLegacy.assessment_cap_dollars, 140000);
+  assert.equal(loopLegacy.benefit_amount_dollars, 40000);
+
+  for (const alias of ['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP']) {
+    const tap = await prove(alias, {
+      ...phl,
+      annualHouseholdIncomeCents: 2347200,
+      pwdAccountHolder: true,
+      monthlyWaterBillCents: 10000,
+    }, { ...PHL_PROGRAM_RULES.tap, monthlyFplDollars: phl.monthlyFplDollars });
+    assert.equal(tap.annual_income_limit_dollars, 23472);
+    assert.equal(tap.tap_tier, 5);
+    assert.equal(tap.tap_monthly_benefit_min_cents, 4132);
+    assert.equal(tap.tap_monthly_benefit_max_cents, 6088);
+  }
+
+  const peco = await prove('PHL_UESF', {
+    ...phl,
+    monthlyHouseholdIncomeDollars: 1956,
+    utilityCode: 1,
+    hasTerminationNotice: true, serviceTerminated: false,
+    utilityArrearsDollars: 300, grantInLast12Months: false,
+    grantInLast24Months: false, approvedGrantLimitDollars: 250,
+  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+  assert.equal(peco.income_limit_fpl_percent, 150);
+  assert.equal(peco.benefit_amount_dollars, 250);
+  const pwd = await prove('PHL_UESF', {
+    ...phl,
+    monthlyHouseholdIncomeDollars: 3912,
+    utilityCode: 2,
+    hasTerminationNotice: false, serviceTerminated: false,
+    utilityArrearsDollars: 75, grantInLast12Months: false,
+    grantInLast24Months: false, approvedGrantLimitDollars: 500,
+  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+  assert.equal(pwd.income_limit_fpl_percent, 300);
+  assert.equal(pwd.benefit_amount_dollars, 75);
+  await prove('PHL_UESF', {
+    ...phl,
+    monthlyHouseholdIncomeDollars: 3912,
+    utilityCode: 2,
+    hasTerminationNotice: false, serviceTerminated: false,
+    utilityArrearsDollars: 74, grantInLast12Months: false,
+    grantInLast24Months: false, approvedGrantLimitDollars: 500,
+  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars }, 1);
+
+  const taxFreeze = await prove('PHL_TAX_FREEZE', {
+    annualHouseholdIncomeDollars: 33500,
+    age: 30, married: false, primaryResidence: true, ownerOccupied: true,
+    delinquentPropertyTaxes: false, currentAnnualPropertyTaxDollars: 1600,
+    frozenAnnualPropertyTaxDollars: 1200,
+  }, PHL_PROGRAM_RULES.taxFreeze);
+  assert.equal(taxFreeze.benefit_amount_dollars, 400);
+  const seniorFreeze = await prove('PHL_SENIOR_FREEZE', {
+    annualHouseholdIncomeDollars: 41500,
+    age: 65, married: true, primaryResidence: true, ownerOccupied: true,
+    delinquentPropertyTaxes: false, ownerOccupiedYears: 10,
+    qualifyingSurvivingSpouse: false, previouslyEnrolled: false,
+    currentAnnualPropertyTaxDollars: 1600, frozenAnnualPropertyTaxDollars: 1200,
+  }, PHL_PROGRAM_RULES.seniorFreeze);
+  assert.equal(seniorFreeze.benefit_amount_dollars, 400);
+  await prove('PHL_SENIOR_FREEZE', {
+    annualHouseholdIncomeDollars: 41500,
+    age: 50, married: true, primaryResidence: true, ownerOccupied: true,
+    delinquentPropertyTaxes: false, ownerOccupiedYears: 10,
+    qualifyingSurvivingSpouse: true, previouslyEnrolled: true,
+    currentAnnualPropertyTaxDollars: 1600, frozenAnnualPropertyTaxDollars: 1200,
+  }, PHL_PROGRAM_RULES.seniorFreeze);
+
+  const wageRefund = await prove('PHL_WAGE_TAX_REFUND', {
+    annualHouseholdIncomeDollars: 39120,
+    isPhiladelphiaResident: true, wageTaxPaidCents: 50000,
+    approvedRefundableTaxCents: 25000,
+  }, { ...PHL_PROGRAM_RULES.wageTaxRefund, monthlyFplDollars: phl.monthlyFplDollars });
+  assert.equal(wageRefund.benefit_amount_cents, 25000);
+
+  const pace = await prove('PA_PACE', {
+    annualHouseholdIncomeDollars: 14500, age: 65,
+    isPennsylvaniaResident: true, medicarePartDEnrolled: true,
+    hasDisabilityOrSsd: false, married: false,
+    prescriptionRetailCostCents: 1500, isBrandDrug: false,
+  }, PHL_PROGRAM_RULES.pace);
+  assert.equal(pace.pace_tier, 1);
+  assert.equal(pace.prescription_copay_dollars, 6);
+  assert.equal(pace.benefit_amount_cents, 900);
+  const pacenet = await prove('PA_PACE', {
+    annualHouseholdIncomeDollars: 31500, age: 65,
+    isPennsylvaniaResident: true, medicarePartDEnrolled: true,
+    hasDisabilityOrSsd: false, married: true,
+    prescriptionRetailCostCents: 5000, isBrandDrug: true,
+  }, PHL_PROGRAM_RULES.pace, 1);
+  assert.equal(pacenet.pace_tier, 2);
+  assert.equal(pacenet.prescription_copay_dollars, 15);
+  assert.equal(pacenet.benefit_amount_cents, 3500);
+
+  for (const programCode of [
+    'PHL_BSRP', 'PHL_LOOP', 'PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP',
+    'PHL_UESF', 'PHL_TAX_FREEZE', 'PHL_SENIOR_FREEZE',
+    'PHL_WAGE_TAX_REFUND', 'PA_PACE',
+  ]) {
+    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
+    assert.equal(program?.ruleEngine, 'z3_phl_program', `${programCode} must route to the dedicated Z3 model`);
+  }
+
+  const outOfScopeCodes = {
+    PHL_BSRP: 4, PHL_LOOP: 6, PHL_TAP: 4, PHL_SPLASH: 4, PHL_WRAP: 4,
+    PHL_UESF: 5, PHL_TAX_FREEZE: 5, PHL_SENIOR_FREEZE: 5,
+    PHL_WAGE_TAX_REFUND: 5, PA_PACE: 6,
+  };
+  for (const programCode of Object.keys(outOfScopeCodes)) {
+    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
+    const rules = programCode === 'PHL_TAP' || programCode === 'PHL_SPLASH' || programCode === 'PHL_WRAP'
+      ? { ...PHL_PROGRAM_RULES.tap, monthlyFplDollars: phl.monthlyFplDollars }
+      : programCode === 'PHL_UESF'
+        ? { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars }
+        : programCode === 'PHL_WAGE_TAX_REFUND'
+          ? { ...PHL_PROGRAM_RULES.wageTaxRefund, monthlyFplDollars: phl.monthlyFplDollars }
+          : PHL_PROGRAM_RULES[{
+            PHL_BSRP: 'bsrp', PHL_LOOP: 'loop', PHL_TAX_FREEZE: 'taxFreeze',
+            PHL_SENIOR_FREEZE: 'seniorFreeze', PA_PACE: 'pace',
+          }[programCode]];
+    const result = await runZ3({
+      kind: 'phl_program',
+      facts: {
+        jurisdictionCode: 'US-MD',
+        agencyFactsVerified: true,
+        conflictingOrStale: false,
+        householdSize: 1,
+        monthlyFplDollars: phl.monthlyFplDollars,
+        ...phl,
+      },
+      rules: { ...rules, programCode, jurisdictionScope: program.jurisdictionScope },
+    });
+    assert.equal(result.status, 'sat', `${programCode} out-of-scope model must be satisfiable`);
+    assert.equal(result.uniqueness, 'unsat', `${programCode} out-of-scope result must be unique`);
+    assert.equal(result.model.jurisdiction_matches, 0);
+    assert.equal(result.model.outcome_code, outOfScopeCodes[programCode]);
+  }
+});
+
+test('all state EITC schedules calculate boundary credits with unique Z3 results', async () => {
+  async function prove(programCode, facts, expectedCreditCents) {
+    const rules = STATE_EITC_RULES_2025[programCode];
+    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
+    const result = await runZ3({
+      kind: 'state_eitc',
+      facts: {
+        jurisdictionCode: program.jurisdictionScope,
+        agencyFactsVerified: true,
+        conflictingOrStale: false,
+        marriedFilingJointly: false,
+        ...facts,
+      },
+      rules: { ...rules, programCode, jurisdictionScope: program.jurisdictionScope },
+    });
+    assert.equal(result.status, 'sat', `${programCode} base model must be satisfiable`);
+    assert.equal(result.uniqueness, 'unsat', `${programCode} must have one output`);
+    assert.equal(result.model.outcome_code, 0, `${programCode} eligibility boundary`);
+    assert.equal(result.model.state_credit_cents, expectedCreditCents, `${programCode} calculated credit`);
+    return result.model;
+  }
+
+  const calEitc = await prove('CA_CALEITC', {
+    annualEarnedIncomeCents: 83600, annualAgiCents: 849000,
+    qualifyingChildren: 0, stateTaxLiabilityCents: 0,
+  }, 25498);
+  assert.equal(calEitc.annual_income_cap_cents, 3195000);
+  await prove('DC_EITC', {
+    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
+    federalEitcCents: 10000, federalEitcEligible: true,
+    qualifyingChildren: 1, stateTaxLiabilityCents: 0,
+  }, 7000);
+  await prove('DC_EITC', {
+    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
+    federalEitcCents: 10000, federalEitcEligible: true,
+    qualifyingChildren: 0, stateTaxLiabilityCents: 0,
+  }, 10000);
+  await prove('VA_EITC', {
+    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
+    federalEitcCents: 10000, federalEitcEligible: true,
+    qualifyingChildren: 1, stateTaxLiabilityCents: 0,
+  }, 1500);
+  await prove('IN_EITC', {
+    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
+    federalEitcCents: 10000, federalEitcEligible: true,
+    qualifyingChildren: 1, stateTaxLiabilityCents: 2000,
+  }, 900);
+  await prove('MI_EITC', {
+    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
+    federalEitcCents: 10000, federalEitcEligible: true,
+    qualifyingChildren: 1, stateTaxLiabilityCents: 0,
+  }, 3000);
+  await prove('NM_EITC', {
+    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
+    federalEitcCents: 10000, federalEitcEligible: true,
+    qualifyingChildren: 1, stateTaxLiabilityCents: 0,
+  }, 2500);
+  await prove('PA_EITC', {
+    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
+    federalEitcCents: 10000, federalEitcEligible: true,
+    qualifyingChildren: 1, stateTaxLiabilityCents: 1000,
+  }, 1000);
+
+  for (const programCode of ['CA_CALEITC', 'DC_EITC', 'VA_EITC', 'IN_EITC', 'MI_EITC', 'NM_EITC', 'PA_EITC']) {
+    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
+    assert.equal(program?.ruleEngine, 'z3_state_eitc', `${programCode} must route to the dedicated Z3 model`);
+    const result = await runZ3({
+      kind: 'state_eitc',
+      facts: {
+        jurisdictionCode: 'US-MD',
+        agencyFactsVerified: true,
+        conflictingOrStale: false,
+        annualEarnedIncomeCents: 100000,
+        annualAgiCents: 100000,
+        federalEitcCents: 10000,
+        federalEitcEligible: true,
+        marriedFilingJointly: false,
+        qualifyingChildren: 1,
+        stateTaxLiabilityCents: 5000,
+      },
+      rules: { ...STATE_EITC_RULES_2025[programCode], programCode, jurisdictionScope: program.jurisdictionScope },
+    });
+    assert.equal(result.status, 'sat', `${programCode} out-of-scope model must be satisfiable`);
+    assert.equal(result.uniqueness, 'unsat', `${programCode} out-of-scope result must be unique`);
+    assert.equal(result.model.jurisdiction_matches, 0);
+    assert.equal(result.model.outcome_code, 4);
+  }
+});
+
+test('staff determinations load verified program facts and send Philadelphia and PA EITC checks to Z3', async () => {
+  await call('PUT', '/v1/staff/cases/C-PHL-BSRP/eligibility-profile', {
+    jurisdictionCode: 'US-PA-PHL',
+    householdSize: 1,
+    monthlyEarnedIncome: 5000,
+    applicantAge: 35,
+  }, adminCookie);
+  const bsrpFact = await call('POST', '/v1/staff/cases/C-PHL-BSRP/agency-facts', {
+    programCode: 'PHL_BSRP',
+    factKind: 'income_verification',
+    factCode: 'phl_bsrp_rule_facts',
+    factValue: {
+      annualGrossHouseholdIncomeDollars: 85900,
+      isHomeowner: true,
+      primaryResidence: true,
+      noOtherResidentialProperty: true,
+      propertyTaxesCurrent: true,
+      waterBillCurrent: true,
+      eligibleRepairEmergency: true,
+      approvedRepairEstimateDollars: 4200,
+    },
+    sourceName: 'PHDC Basic Systems Repair Program eligibility record',
+    verificationStatus: 'verified',
+  }, adminCookie);
+  assert.equal(bsrpFact.status, 201);
+  const bsrp = await call('POST', '/v1/staff/cases/C-PHL-BSRP/ex-parte-renewal', {
+    programCode: 'PHL_BSRP',
+  }, adminCookie);
+  assert.equal(bsrp.status, 200);
+  assert.equal(bsrp.body.determination.outcome, 'eligible');
+  assert.equal(bsrp.body.determination.z3Proof.proofVerified, true);
+  assert.equal(bsrp.body.determination.z3Proof.uniqueness, 'unsat');
+  assert.equal(bsrp.body.determination.z3Proof.model.jurisdiction_matches, 1);
+  assert.equal(bsrp.body.determination.z3Proof.model.benefit_amount_dollars, 4200);
+
+  await call('PUT', '/v1/staff/cases/C-PA-EITC/eligibility-profile', {
+    jurisdictionCode: 'US-PA',
+    householdSize: 1,
+    monthlyEarnedIncome: 800,
+    applicantAge: 34,
+  }, adminCookie);
+  const taxFact = await call('POST', '/v1/staff/cases/C-PA-EITC/agency-facts', {
+    programCode: 'PA_EITC',
+    factKind: 'income_verification',
+    factCode: 'state_eitc_tax_return',
+    factValue: {
+      taxYear: 2025,
+      annualEarnedIncomeCents: 120000,
+      annualAgiCents: 120000,
+      qualifyingChildren: 1,
+      federalEitcEligible: true,
+      marriedFilingJointly: false,
+      federalEitcCents: 10000,
+      stateTaxLiabilityCents: 3000,
+    },
+    sourceName: 'Pennsylvania Department of Revenue tax return',
+    verificationStatus: 'verified',
+  }, adminCookie);
+  assert.equal(taxFact.status, 201);
+  const paEitc = await call('POST', '/v1/staff/cases/C-PA-EITC/ex-parte-renewal', {
+    programCode: 'PA_EITC',
+  }, adminCookie);
+  assert.equal(paEitc.status, 200);
+  assert.equal(paEitc.body.determination.outcome, 'eligible');
+  assert.equal(paEitc.body.determination.z3Proof.proofVerified, true);
+  assert.equal(paEitc.body.determination.z3Proof.uniqueness, 'unsat');
+  assert.equal(paEitc.body.determination.z3Proof.model.jurisdiction_matches, 1);
+  assert.equal(paEitc.body.determination.z3Proof.model.state_credit_cents, 1500);
 });

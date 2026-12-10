@@ -57,6 +57,13 @@ async function solveJob(c, solver, solverVersion, job) {
   };
   const max = (a, b) => c.If(c.Int.val(a).ge(b), a, b);
   const nonnegative = (a) => c.If(a.ge(0), a, 0);
+  const jurisdictionMatch = (facts, rules) => {
+    const caseCode = c.String.val(String(facts.jurisdictionCode || ''));
+    const scope = String(rules.jurisdictionScope || '');
+    const exact = caseCode.eq(c.String.val(scope));
+    const descendant = c.String.val(`${scope}-`).prefixOf(caseCode);
+    return derived('jurisdiction_matches', c.If(c.Or(exact, descendant), 1, 0));
+  };
 
   const { kind, facts, rules } = job;
   let outputs = ['outcome_code'];
@@ -378,6 +385,300 @@ async function solveJob(c, solver, solverVersion, job) {
       ),
     );
     outputs = ['outcome_code', 'income_phaseout_limit_dollars'];
+  } else if (kind === 'state_eitc') {
+    const programCode = rules.programCode;
+    const jurisdictionMatches = jurisdictionMatch(facts, rules);
+    const verified = integer('agency_facts_verified', facts.agencyFactsVerified ? 1 : 0);
+    const conflicting = integer('conflicting_or_stale', facts.conflictingOrStale ? 1 : 0);
+    const earnedCents = integer('annual_earned_income_cents', facts.annualEarnedIncomeCents);
+    const agiCents = integer('annual_agi_cents', facts.annualAgiCents);
+    const federalCreditCents = integer('federal_eitc_cents', facts.federalEitcCents);
+    const federalEligible = integer('federal_eitc_eligible', facts.federalEitcEligible ? 1 : 0);
+    const qualifyingChildren = integer('qualifying_children', facts.qualifyingChildren);
+    const jointFiler = integer('married_filing_jointly', facts.marriedFilingJointly ? 1 : 0);
+    const taxLiabilityCents = integer('state_tax_liability_cents', facts.stateTaxLiabilityCents);
+    let credit;
+    let incomeLimitCents = 0;
+    let refundable = rules.refundable ? 1 : 0;
+    let eligibility;
+
+    if (programCode === 'CA_CALEITC') {
+      const childIndex = Math.min(3, Math.max(0, Math.trunc(Number(facts.qualifyingChildren) || 0)));
+      const schedule = rules.calEitcByChildren[childIndex];
+      const cap = integer('annual_income_cap_cents', Math.round(rules.annualIncomeCapDollars * 100));
+      const phaseInEnd = integer('phase_in_end_cents', schedule.phaseInEndCents);
+      const phaseInRate = integer('phase_in_rate_bps', schedule.phaseInRateBps);
+      const maxCredit = integer('maximum_credit_cents', schedule.maxCreditCents);
+      const phaseOutStart = integer('phase_out_start_cents', schedule.phaseOutStartCents);
+      const phaseOutEnd = integer('phase_out_end_cents', schedule.phaseOutEndCents);
+      const phaseInIncome = c.If(earnedCents.le(phaseInEnd), earnedCents, phaseInEnd);
+      const phaseInCredit = c.If(
+        phaseInIncome.mul(phaseInRate).div(10000).le(maxCredit),
+        phaseInIncome.mul(phaseInRate).div(10000),
+        maxCredit,
+      );
+      const phaseOutCredit = c.If(
+        agiCents.le(phaseOutStart),
+        phaseInCredit,
+        c.If(
+          agiCents.ge(phaseOutEnd),
+          0,
+          phaseInCredit.mul(phaseOutEnd.sub(agiCents)).div(phaseOutEnd.sub(phaseOutStart)),
+        ),
+      );
+      incomeLimitCents = cap;
+      credit = c.If(
+        c.And(earnedCents.gt(0), agiCents.le(cap)),
+        phaseOutCredit,
+        0,
+      );
+      eligibility = c.And(earnedCents.gt(0), agiCents.le(cap));
+    } else {
+      const childIndex = c.If(qualifyingChildren.le(0), 0,
+        c.If(qualifyingChildren.eq(1), 1, c.If(qualifyingChildren.eq(2), 2, 3)));
+      const singleLimits = rules.federalIncomeLimitDollars.single.map((value) => c.Int.val(value * 100));
+      const jointLimits = rules.federalIncomeLimitDollars.joint.map((value) => c.Int.val(value * 100));
+      const limitForChildren = (limits) => c.If(
+        childIndex.eq(0), limits[0],
+        c.If(childIndex.eq(1), limits[1], c.If(childIndex.eq(2), limits[2], limits[3])),
+      );
+      incomeLimitCents = derived(
+        'federal_income_limit_cents',
+        c.If(jointFiler.eq(1), limitForChildren(jointLimits), limitForChildren(singleLimits)),
+      );
+      const ratePercent = programCode === 'DC_EITC'
+        ? c.If(qualifyingChildren.gt(0), rules.childRatePercent, rules.childlessRatePercent)
+        : c.Int.val(rules.ratePercent);
+      const calculatedCredit = federalCreditCents.mul(ratePercent).div(100);
+      credit = refundable
+        ? calculatedCredit
+        : c.If(calculatedCredit.le(taxLiabilityCents), calculatedCredit, taxLiabilityCents);
+      eligibility = c.And(
+        federalEligible.eq(1),
+        earnedCents.gt(0),
+        federalCreditCents.gt(0),
+        agiCents.le(incomeLimitCents),
+      );
+    }
+
+    const status = derived(
+      'outcome_code',
+      c.If(
+        jurisdictionMatches.eq(0),
+        4,
+        c.If(
+          c.Or(verified.eq(0), conflicting.eq(1)),
+          3,
+          c.If(eligibility, 0, 1),
+        ),
+      ),
+    );
+    derived('state_credit_cents', c.If(status.eq(0), credit, 0));
+    derived('state_credit_refundable', refundable);
+    outputs = ['outcome_code', 'jurisdiction_matches', 'state_credit_cents', 'state_credit_refundable'];
+    if (programCode === 'CA_CALEITC') outputs.push('annual_income_cap_cents');
+    else outputs.push('federal_income_limit_cents');
+  } else if (kind === 'phl_program') {
+    const programCode = rules.programCode;
+    const jurisdictionMatches = jurisdictionMatch(facts, rules);
+    const verified = integer('agency_facts_verified', facts.agencyFactsVerified ? 1 : 0);
+    const conflicting = integer('conflicting_or_stale', facts.conflictingOrStale ? 1 : 0);
+    const annualIncome = integer('annual_household_income_dollars', facts.annualHouseholdIncomeDollars);
+    const monthlyIncome = integer('monthly_household_income_dollars', facts.monthlyHouseholdIncomeDollars);
+    const householdSize = Math.max(1, Math.trunc(Number(facts.householdSize) || 1));
+    const married = integer('married_household', facts.married ? 1 : 0);
+    const age = integer('applicant_age', facts.age);
+    const zero = c.Int.val(0);
+    const minExpr = (left, right) => c.If(left.le(right), left, right);
+
+    if (programCode === 'PHL_BSRP') {
+      const incomeLimit = integer(
+        'annual_income_limit_dollars',
+        lookupTable(rules.annualIncomeLimitByHouseholdSize, householdSize),
+      );
+      const homeowner = integer('is_homeowner', facts.isHomeowner ? 1 : 0);
+      const primaryResidence = integer('primary_residence', facts.primaryResidence ? 1 : 0);
+      const noOtherProperty = integer('no_other_residential_property', facts.noOtherResidentialProperty ? 1 : 0);
+      const taxesCurrent = integer('property_taxes_current', facts.propertyTaxesCurrent ? 1 : 0);
+      const waterCurrent = integer('water_bill_current', facts.waterBillCurrent ? 1 : 0);
+      const eligibleEmergency = integer('eligible_repair_emergency', facts.eligibleRepairEmergency ? 1 : 0);
+      const repairEstimate = integer('approved_repair_estimate_dollars', facts.approvedRepairEstimateDollars);
+      const categoricalPass = c.And(
+        homeowner.eq(1), primaryResidence.eq(1), noOtherProperty.eq(1),
+        taxesCurrent.eq(1), waterCurrent.eq(1), eligibleEmergency.eq(1),
+      );
+      const status = derived(
+        'outcome_code',
+        c.If(jurisdictionMatches.eq(0), 4, c.If(c.Or(verified.eq(0), conflicting.eq(1)), 3,
+          c.If(annualIncome.gt(incomeLimit), 2, c.If(categoricalPass, 0, 1)))),
+      );
+      derived('benefit_amount_dollars', c.If(status.eq(0), repairEstimate, zero));
+      outputs = ['outcome_code', 'jurisdiction_matches', 'annual_income_limit_dollars', 'benefit_amount_dollars'];
+    } else if (programCode === 'PHL_LOOP') {
+      const legacyEnrollment = integer('loop_legacy_enrollment', facts.enrolledBefore2023 ? 1 : 0);
+      const incomeLimit120 = lookupTable(rules.annualIncomeLimit120Ami, householdSize);
+      const incomeLimit150 = lookupTable(rules.annualIncomeLimit150Ami, householdSize);
+      const incomeLimit = derived(
+        'annual_income_limit_dollars',
+        c.If(legacyEnrollment.eq(1), incomeLimit150, incomeLimit120),
+      );
+      const yearsOwned = integer('owner_occupied_years', facts.ownerOccupiedYears);
+      const purchaseAssistance = integer('qualifying_purchase_assistance', facts.qualifyingPurchaseAssistance ? 1 : 0);
+      const minYears = derived(
+        'minimum_owner_occupied_years',
+        c.If(purchaseAssistance.eq(1), rules.minOwnerOccupiedYearsWithPurchaseAssistance, rules.minOwnerOccupiedYears),
+      );
+      const primaryResidence = integer('primary_residence', facts.primaryResidence ? 1 : 0);
+      const taxesCurrent = integer('property_taxes_current_or_agreement', facts.propertyTaxesCurrentOrAgreement ? 1 : 0);
+      const oneYearIncrease = integer('one_year_assessment_increase_bps', facts.oneYearAssessmentIncreaseBps);
+      const fiveYearIncrease = integer('five_year_assessment_increase_bps', facts.fiveYearAssessmentIncreaseBps);
+      const oneYearAssessment = integer('prior_year_assessment_dollars', facts.priorYearAssessmentDollars);
+      const fiveYearLow = integer('five_year_low_assessment_dollars', facts.fiveYearLowAssessmentDollars);
+      const currentAssessment = integer('current_assessment_dollars', facts.currentAssessmentDollars);
+      const oneYearTrigger = oneYearIncrease.ge(rules.oneYearAssessmentIncreaseBps);
+      const fiveYearTrigger = fiveYearIncrease.ge(rules.fiveYearAssessmentIncreaseBps);
+      const trigger = c.Or(oneYearTrigger, fiveYearTrigger);
+      const oneYearCap = oneYearAssessment.mul(rules.oneYearAssessmentCapBps).div(10000);
+      const fiveYearCap = fiveYearLow.mul(rules.fiveYearAssessmentCapBps).div(10000);
+      const assessmentCap = derived(
+        'assessment_cap_dollars',
+        c.If(c.And(oneYearTrigger, fiveYearTrigger), minExpr(oneYearCap, fiveYearCap),
+          c.If(oneYearTrigger, oneYearCap, c.If(fiveYearTrigger, fiveYearCap, 0))),
+      );
+      const tenureOk = yearsOwned.ge(minYears);
+      const incomeOk = annualIncome.le(incomeLimit);
+      const categoricalPass = c.And(primaryResidence.eq(1), taxesCurrent.eq(1));
+      const status = derived(
+        'outcome_code',
+        c.If(jurisdictionMatches.eq(0), 6, c.If(c.Or(verified.eq(0), conflicting.eq(1)), 5,
+          c.If(c.Not(incomeOk), 2, c.If(c.Not(tenureOk), 3,
+            c.If(c.Not(trigger), 4, c.If(categoricalPass, 0, 1)))))),
+      );
+      derived('assessment_cap_dollars', assessmentCap);
+      derived('benefit_amount_dollars', c.If(status.eq(0), c.If(currentAssessment.gt(assessmentCap), currentAssessment.sub(assessmentCap), 0), 0));
+      outputs = ['outcome_code', 'jurisdiction_matches', 'annual_income_limit_dollars', 'assessment_cap_dollars', 'benefit_amount_dollars'];
+    } else if (['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP'].includes(programCode)) {
+      const monthlyFpl = integer('monthly_fpl_dollars', rules.monthlyFplDollars);
+      const accountHolder = integer('pwd_account_holder', facts.pwdAccountHolder ? 1 : 0);
+      const annualIncomeLimit = derived('annual_income_limit_dollars', monthlyFpl.mul(12).mul(rules.incomeLimitFplPercent).div(100));
+      const annualIncomeCents = integer('annual_income_cents', facts.annualHouseholdIncomeCents);
+      const monthlyBillCents = integer('monthly_water_bill_cents', facts.monthlyWaterBillCents);
+      const incomePercent = derived('income_as_fpl_percent', annualIncomeCents.div(monthlyFpl.mul(12)));
+      const tier = derived(
+        'tap_tier',
+        c.If(incomePercent.le(rules.tierCutoffsFplPercent[0]), 1,
+          c.If(incomePercent.le(rules.tierCutoffsFplPercent[1]), 2,
+            c.If(incomePercent.le(rules.tierCutoffsFplPercent[2]), 3,
+              c.If(incomePercent.le(rules.tierCutoffsFplPercent[3]), 4,
+                c.If(incomePercent.le(rules.tierCutoffsFplPercent[4]), 5, 0))))),
+      );
+      const status = derived(
+        'outcome_code',
+        c.If(jurisdictionMatches.eq(0), 4, c.If(c.Or(verified.eq(0), conflicting.eq(1)), 3,
+          c.If(accountHolder.eq(0), 1, c.If(annualIncomeCents.gt(annualIncomeLimit.mul(100)), 2, 0)))),
+      );
+      const minBillShare = annualIncomeCents.mul(rules.billShareMinPercent).div(1200);
+      const maxBillShare = annualIncomeCents.mul(rules.billShareMaxPercent).div(1200);
+      derived('tap_bill_share_min_cents', c.If(status.eq(0), minExpr(monthlyBillCents, minBillShare), zero));
+      derived('tap_bill_share_max_cents', c.If(status.eq(0), minExpr(monthlyBillCents, maxBillShare), zero));
+      derived('tap_monthly_benefit_min_cents', c.If(status.eq(0), c.If(monthlyBillCents.gt(maxBillShare), monthlyBillCents.sub(maxBillShare), zero), zero));
+      derived('tap_monthly_benefit_max_cents', c.If(status.eq(0), c.If(monthlyBillCents.gt(minBillShare), monthlyBillCents.sub(minBillShare), zero), zero));
+      outputs = [
+        'outcome_code', 'jurisdiction_matches', 'annual_income_limit_dollars', 'tap_tier',
+        'tap_bill_share_min_cents', 'tap_bill_share_max_cents',
+        'tap_monthly_benefit_min_cents', 'tap_monthly_benefit_max_cents',
+      ];
+    } else if (programCode === 'PHL_UESF') {
+      const utility = integer('utility_code', facts.utilityCode);
+      const isPeco = utility.eq(1);
+      const isPwd = utility.eq(2);
+      const incomeLimitFplPercent = derived('income_limit_fpl_percent', c.If(isPeco, rules.pecoIncomeLimitFplPercent, rules.pwdIncomeLimitFplPercent));
+      const monthlyFpl = integer('monthly_fpl_dollars', rules.monthlyFplDollars);
+      const incomeLimit = derived('monthly_income_limit_dollars', monthlyFpl.mul(incomeLimitFplPercent).div(100));
+      const shutoffNotice = integer('has_termination_notice', facts.hasTerminationNotice ? 1 : 0);
+      const serviceTerminated = integer('service_terminated', facts.serviceTerminated ? 1 : 0);
+      const arrears = integer('utility_arrears_dollars', facts.utilityArrearsDollars);
+      const grantInLast12 = integer('peco_grant_in_last_12_months', facts.grantInLast12Months ? 1 : 0);
+      const grantInLast24 = integer('pwd_grant_in_last_24_months', facts.grantInLast24Months ? 1 : 0);
+      const approvedGrantLimit = integer('approved_grant_limit_dollars', facts.approvedGrantLimitDollars);
+      const utilityKnown = c.Or(isPeco, isPwd);
+      const emergency = c.Or(
+        c.And(isPeco, c.Or(shutoffNotice.eq(1), serviceTerminated.eq(1))),
+        c.And(isPwd, c.Or(shutoffNotice.eq(1), arrears.ge(rules.pwdArrearsMinimumDollars))),
+      );
+      const repeatOk = c.Or(c.And(isPeco, grantInLast12.eq(0)), c.And(isPwd, grantInLast24.eq(0)));
+      const status = derived(
+        'outcome_code',
+        c.If(jurisdictionMatches.eq(0), 5, c.If(c.Or(verified.eq(0), conflicting.eq(1), c.Not(utilityKnown)), 4,
+          c.If(monthlyIncome.gt(incomeLimit), 2, c.If(c.Not(repeatOk), 3,
+            c.If(c.Not(emergency), 1, 0))))),
+      );
+      derived('benefit_amount_dollars', c.If(status.eq(0), minExpr(arrears, approvedGrantLimit), zero));
+      outputs = ['outcome_code', 'jurisdiction_matches', 'income_limit_fpl_percent', 'monthly_income_limit_dollars', 'benefit_amount_dollars'];
+    } else if (programCode === 'PHL_TAX_FREEZE' || programCode === 'PHL_SENIOR_FREEZE') {
+      const seniorProgram = programCode === 'PHL_SENIOR_FREEZE';
+      const incomeLimit = integer('annual_income_limit_dollars', married.eq(1) ? rules.marriedIncomeLimitDollars : rules.singleIncomeLimitDollars);
+      const primaryResidence = integer('primary_residence', facts.primaryResidence ? 1 : 0);
+      const ownerOccupied = integer('owner_occupied', facts.ownerOccupied ? 1 : 0);
+      const delinquentTaxes = integer('delinquent_property_taxes', facts.delinquentPropertyTaxes ? 1 : 0);
+      const yearsOwned = integer('owner_occupied_years', facts.ownerOccupiedYears);
+      const survivingSpouse = integer('qualifying_surviving_spouse', facts.qualifyingSurvivingSpouse ? 1 : 0);
+      const priorEnrollment = integer('previously_enrolled', facts.previouslyEnrolled ? 1 : 0);
+      const currentTaxBill = integer('current_annual_property_tax_dollars', facts.currentAnnualPropertyTaxDollars);
+      const frozenTaxBill = integer('frozen_annual_property_tax_dollars', facts.frozenAnnualPropertyTaxDollars);
+      const ageOk = seniorProgram
+        ? c.Or(age.ge(rules.minimumAge), c.And(survivingSpouse.eq(1), age.ge(rules.survivingSpouseMinimumAge), priorEnrollment.eq(1)))
+        : c.Bool.val(true);
+      const tenureOk = seniorProgram ? yearsOwned.ge(rules.minOwnerOccupiedYears) : c.Bool.val(true);
+      const categoricalPass = c.And(primaryResidence.eq(1), ownerOccupied.eq(1), delinquentTaxes.eq(0));
+      const status = derived(
+        'outcome_code',
+        c.If(jurisdictionMatches.eq(0), 5, c.If(c.Or(verified.eq(0), conflicting.eq(1)), 4,
+          c.If(annualIncome.gt(incomeLimit), 2,
+            seniorProgram
+              ? c.If(c.Not(ageOk), 1, c.If(c.Not(tenureOk), 3, c.If(categoricalPass, 0, 1)))
+              : c.If(categoricalPass, 0, 1)))),
+      );
+      derived('benefit_amount_dollars', c.If(status.eq(0), c.If(currentTaxBill.gt(frozenTaxBill), currentTaxBill.sub(frozenTaxBill), 0), zero));
+      outputs = ['outcome_code', 'jurisdiction_matches', 'annual_income_limit_dollars', 'benefit_amount_dollars'];
+    } else if (programCode === 'PHL_WAGE_TAX_REFUND') {
+      const monthlyFpl = integer('monthly_fpl_dollars', rules.monthlyFplDollars);
+      const incomeLimit = derived('annual_income_limit_dollars', monthlyFpl.mul(12).mul(rules.incomeLimitFplPercent).div(100));
+      const resident = integer('philadelphia_resident', facts.isPhiladelphiaResident ? 1 : 0);
+      const wageTaxPaid = integer('wage_tax_paid_cents', facts.wageTaxPaidCents);
+      const refundableTax = integer('approved_refundable_tax_cents', facts.approvedRefundableTaxCents);
+      const status = derived(
+        'outcome_code',
+        c.If(jurisdictionMatches.eq(0), 5, c.If(c.Or(verified.eq(0), conflicting.eq(1)), 4,
+          c.If(resident.eq(0), 1, c.If(wageTaxPaid.le(0), 2,
+            c.If(annualIncome.gt(incomeLimit), 3, 0))))),
+      );
+      derived('benefit_amount_cents', c.If(status.eq(0), minExpr(wageTaxPaid, minExpr(refundableTax, wageTaxPaid)), zero));
+      outputs = ['outcome_code', 'jurisdiction_matches', 'annual_income_limit_dollars', 'benefit_amount_cents'];
+    } else if (programCode === 'PA_PACE') {
+      const pennsylvaniaResident = integer('pennsylvania_resident', facts.isPennsylvaniaResident ? 1 : 0);
+      const partD = integer('medicare_part_d_enrolled', facts.medicarePartDEnrolled ? 1 : 0);
+      const disabled = integer('disabled_or_ssd', facts.hasDisabilityOrSsd ? 1 : 0);
+      const marriedLimit = integer('married_household', facts.married ? 1 : 0);
+      const paceLimit = derived('pace_income_limit_dollars', c.If(marriedLimit.eq(1), rules.paceMarriedIncomeLimitDollars, rules.paceSingleIncomeLimitDollars));
+      const pacenetLimit = derived('pacenet_income_limit_dollars', c.If(marriedLimit.eq(1), rules.pacenetMarriedIncomeLimitDollars, rules.pacenetSingleIncomeLimitDollars));
+      const ageCategory = c.Or(age.ge(rules.minimumAge), c.And(age.ge(rules.disabledMinimumAge), disabled.eq(1)));
+      const programTier = derived('pace_tier', c.If(annualIncome.le(paceLimit), 1, c.If(annualIncome.le(pacenetLimit), 2, 0)));
+      const drugCost = integer('prescription_retail_cost_cents', facts.prescriptionRetailCostCents);
+      const isBrand = integer('brand_drug', facts.isBrandDrug ? 1 : 0);
+      const paceCopay = c.If(isBrand.eq(1), rules.paceBrandCopayDollars, rules.paceGenericCopayDollars);
+      const pacenetCopay = c.If(isBrand.eq(1), rules.pacenetBrandCopayDollars, rules.pacenetGenericCopayDollars);
+      const copay = derived('prescription_copay_dollars', c.If(programTier.eq(1), paceCopay, c.If(programTier.eq(2), pacenetCopay, 0)));
+      const status = derived(
+        'outcome_code',
+        c.If(jurisdictionMatches.eq(0), 6, c.If(c.Or(verified.eq(0), conflicting.eq(1)), 5,
+          c.If(c.Not(ageCategory), 3, c.If(c.Or(pennsylvaniaResident.eq(0), partD.eq(0)), 4, c.If(programTier.eq(0), 2, programTier.sub(1)))))),
+      );
+      derived('benefit_amount_cents', c.If(status.le(1), c.If(drugCost.gt(copay.mul(100)), drugCost.sub(copay.mul(100)), 0), 0));
+      outputs = ['outcome_code', 'jurisdiction_matches', 'pace_income_limit_dollars', 'pacenet_income_limit_dollars', 'pace_tier', 'prescription_copay_dollars', 'benefit_amount_cents'];
+    } else {
+      throw new Error(`Unsupported Philadelphia/Pennsylvania program: ${programCode}`);
+    }
   } else if (kind === 'phl_city_id') {
     // Philadelphia Municipal ID (PHL City ID): jurisdiction scope, residency, minimum age 13
     // (Regs. Sec. E), and guardian consent under age 14 (Phila. Code Sec. 9-3201(3)-(4); Ch. 21-2700).
