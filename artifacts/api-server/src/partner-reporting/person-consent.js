@@ -155,8 +155,9 @@ async function signIn(q, req) {
   // Every try is counted first, in one upsert that holds the row lock, so tries made at once cannot
   // pass the limit together. Tries 1 to 5 go on to check the code; the 6th locks the case for 15
   // minutes. A lock that has run out starts the count again. A good code clears the count.
-  const access = (await q(
-    `insert into person_access (case_id, failed_tries) values ($1, 1)
+  const access = (
+    await q(
+      `insert into person_access (case_id, failed_tries) values ($1, 1)
      on conflict (agency_key, case_id) do update set
        failed_tries = case when person_access.locked_until <= now() then 1 else person_access.failed_tries + 1 end,
        locked_until = case

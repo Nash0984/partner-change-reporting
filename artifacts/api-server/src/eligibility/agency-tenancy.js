@@ -1,16 +1,19 @@
 import crypto from 'node:crypto';
-import { resolveTxt } from 'node:dns/promises';
-import { isValidThemeId } from '@workspace/design-tokens';
+import {resolveTxt} from 'node:dns/promises';
+import {isValidThemeId} from '@workspace/design-tokens';
 import {
   JURISDICTION_PACKAGES,
   PROGRAM_CATALOG,
   findProgram,
   normalizeJurisdictionCode,
 } from './program-catalog.js';
-import { getAgencyScopeOptions } from './shared-rule-store.js';
-import { audit } from '../partner-reporting/audit-log.js';
-import { hashPassword, temporaryPassword } from '../partner-reporting/staff-accounts.js';
-import { isStorableText } from '../partner-reporting/rules.js';
+import {getAgencyScopeOptions} from './shared-rule-store.js';
+import {audit} from '../partner-reporting/audit-log.js';
+import {
+  hashPassword,
+  temporaryPassword,
+} from '../partner-reporting/staff-accounts.js';
+import {isStorableText} from '../partner-reporting/rules.js';
 
 export const AGENCY_REGISTRY_SCHEMA = [
   `create table if not exists agency_tenants (
@@ -36,7 +39,7 @@ export const AGENCY_REGISTRY_SCHEMA = [
      created_at timestamptz not null default now(),
      unique (agency_key, hostname)
    )`,
-  `alter table staff_users add column if not exists agency_key text`,
+  'alter table staff_users add column if not exists agency_key text',
   `do $$
      begin
        if not exists (
@@ -49,12 +52,12 @@ export const AGENCY_REGISTRY_SCHEMA = [
        end if;
      end
    $$`,
-  `drop index if exists staff_users_one_owner`,
+  'drop index if exists staff_users_one_owner',
   `create unique index if not exists staff_users_one_platform_owner
      on staff_users (is_owner) where is_owner and agency_key is null`,
   `create unique index if not exists staff_users_one_agency_owner
      on staff_users (agency_key) where is_owner and agency_key is not null`,
-  `alter table staff_users drop constraint if exists staff_users_username_key`,
+  'alter table staff_users drop constraint if exists staff_users_username_key',
   `create unique index if not exists staff_users_platform_username_unique
      on staff_users (username) where agency_key is null`,
   `create unique index if not exists staff_users_agency_username_unique
@@ -99,10 +102,14 @@ const TENANT_DATA_TABLES = [
   'policy_rule_validations',
 ];
 
-const AGENCY_KEY_TABLES = TENANT_DATA_TABLES.filter((name) => name !== 'agency_tenants');
-const AGENCY_WRITE_TABLES = AGENCY_KEY_TABLES.filter((name) => name !== 'audit_log');
+const AGENCY_KEY_TABLES = TENANT_DATA_TABLES.filter(
+  name => name !== 'agency_tenants',
+);
+const AGENCY_WRITE_TABLES = AGENCY_KEY_TABLES.filter(
+  name => name !== 'audit_log',
+);
 
-const tenantPolicyStatements = TENANT_DATA_TABLES.flatMap((table) => [
+const tenantPolicyStatements = TENANT_DATA_TABLES.flatMap(table => [
   `alter table ${table} enable row level security`,
   `alter table ${table} force row level security`,
   `drop policy if exists ${table}_agency_isolation on ${table}`,
@@ -111,7 +118,7 @@ const tenantPolicyStatements = TENANT_DATA_TABLES.flatMap((table) => [
      with check (agency_key = nullif(current_setting('app.agency_key', true), ''))`,
 ]);
 
-const tenantColumnStatements = AGENCY_KEY_TABLES.flatMap((table) => [
+const tenantColumnStatements = AGENCY_KEY_TABLES.flatMap(table => [
   `alter table ${table} add column if not exists agency_key text`,
   `alter table ${table}
      alter column agency_key set default nullif(current_setting('app.agency_key', true), '')`,
@@ -141,11 +148,12 @@ const JURISDICTION_CODE_TABLES = [
   ['vita_mef_payloads', 'jurisdiction_code'],
 ];
 
-const jurisdictionFormatConstraintStatements = JURISDICTION_CODE_TABLES.flatMap(([table, column]) => [
-  `update ${table}
+const jurisdictionFormatConstraintStatements = JURISDICTION_CODE_TABLES.flatMap(
+  ([table, column]) => [
+    `update ${table}
      set ${column} = upper(replace(${column}, '_', '-'))
      where ${column} <> upper(replace(${column}, '_', '-'))`,
-  `do $$
+    `do $$
      begin
        if not exists (
          select 1 from pg_constraint
@@ -157,7 +165,8 @@ const jurisdictionFormatConstraintStatements = JURISDICTION_CODE_TABLES.flatMap(
        end if;
      end
    $$`,
-]);
+  ],
+);
 
 export const AGENCY_TENANCY_SCHEMA = [
   `create table if not exists agency_settings (
@@ -166,7 +175,7 @@ export const AGENCY_TENANCY_SCHEMA = [
      updated_at timestamptz not null default now()
    )`,
   ...AGENCY_REGISTRY_SCHEMA,
-  `drop table if exists agency_rule_overrides`,
+  'drop table if exists agency_rule_overrides',
   `update shared_rule_records
      set program = upper(replace(program, '-', '_'))
      where program <> upper(replace(program, '-', '_'))`,
@@ -184,25 +193,25 @@ export const AGENCY_TENANCY_SCHEMA = [
    $$`,
   ...jurisdictionFormatConstraintStatements,
   ...tenantColumnStatements,
-  `alter table agency_settings drop constraint if exists agency_settings_pkey`,
+  'alter table agency_settings drop constraint if exists agency_settings_pkey',
   `create unique index if not exists agency_settings_tenant_key_unique
      on agency_settings (agency_key, key)`,
-  `drop index if exists partner_consents_one_active`,
+  'drop index if exists partner_consents_one_active',
   `create unique index partner_consents_one_active
      on partner_consents (agency_key, case_id, partner_id) where status = 'active'`,
-  `alter table rate_hits drop constraint if exists rate_hits_pkey`,
+  'alter table rate_hits drop constraint if exists rate_hits_pkey',
   `create unique index if not exists rate_hits_agency_bucket_time_unique
      on rate_hits (agency_key, bucket, window_start)`,
-  `alter table seen_request_ids drop constraint if exists seen_request_ids_pkey`,
+  'alter table seen_request_ids drop constraint if exists seen_request_ids_pkey',
   `create unique index if not exists seen_request_ids_agency_nonce_unique
      on seen_request_ids (agency_key, fingerprint, nonce)`,
-  `alter table partner_keys drop constraint if exists partner_keys_fingerprint_key`,
+  'alter table partner_keys drop constraint if exists partner_keys_fingerprint_key',
   `create unique index if not exists partner_keys_agency_fingerprint_unique
      on partner_keys (agency_key, fingerprint)`,
-  `alter table case_program_status drop constraint if exists case_program_status_case_id_fkey`,
-  `alter table case_program_status drop constraint if exists case_program_status_pkey`,
-  `alter table case_correspondence drop constraint if exists case_correspondence_case_id_fkey`,
-  `alter table tracked_cases drop constraint if exists tracked_cases_pkey`,
+  'alter table case_program_status drop constraint if exists case_program_status_case_id_fkey',
+  'alter table case_program_status drop constraint if exists case_program_status_pkey',
+  'alter table case_correspondence drop constraint if exists case_correspondence_case_id_fkey',
+  'alter table tracked_cases drop constraint if exists tracked_cases_pkey',
   `create unique index if not exists tracked_cases_agency_case_unique
      on tracked_cases (agency_key, case_id)`,
   `alter table case_program_status add constraint case_program_status_agency_case_fkey
@@ -211,13 +220,13 @@ export const AGENCY_TENANCY_SCHEMA = [
      on case_program_status (agency_key, case_id, program)`,
   `alter table case_correspondence add constraint case_correspondence_agency_case_fkey
      foreign key (agency_key, case_id) references tracked_cases(agency_key, case_id) on delete cascade`,
-  `alter table case_contact_preferences drop constraint if exists case_contact_preferences_pkey`,
+  'alter table case_contact_preferences drop constraint if exists case_contact_preferences_pkey',
   `create unique index if not exists case_contact_preferences_agency_case_unique
      on case_contact_preferences (agency_key, case_id)`,
-  `alter table case_eligibility_profiles drop constraint if exists case_eligibility_profiles_pkey`,
+  'alter table case_eligibility_profiles drop constraint if exists case_eligibility_profiles_pkey',
   `create unique index if not exists case_eligibility_profiles_agency_case_unique
      on case_eligibility_profiles (agency_key, case_id)`,
-  `alter table person_access drop constraint if exists person_access_pkey`,
+  'alter table person_access drop constraint if exists person_access_pkey',
   `create unique index if not exists person_access_agency_case_unique
      on person_access (agency_key, case_id)`,
   `do $$
@@ -228,12 +237,12 @@ export const AGENCY_TENANCY_SCHEMA = [
        execute format('grant agency_tenant_runtime to %I with inherit false, set true', current_user);
      end
    $$`,
-  `grant select on agency_tenants to agency_tenant_runtime`,
+  'grant select on agency_tenants to agency_tenant_runtime',
   `grant select, insert, update, delete on ${AGENCY_WRITE_TABLES.join(', ')} to agency_tenant_runtime`,
-  `grant select, insert on audit_log to agency_tenant_runtime`,
-  `grant select on audit_checkpoints to agency_tenant_runtime`,
-  `grant select, update on policy_rule_publication_lock to agency_tenant_runtime`,
-  `grant select on shared_rule_releases, shared_rule_records to agency_tenant_runtime`,
+  'grant select, insert on audit_log to agency_tenant_runtime',
+  'grant select on audit_checkpoints to agency_tenant_runtime',
+  'grant select, update on policy_rule_publication_lock to agency_tenant_runtime',
+  'grant select on shared_rule_releases, shared_rule_records to agency_tenant_runtime',
   `do $$
      declare sequence_row record;
      begin
@@ -245,7 +254,7 @@ export const AGENCY_TENANCY_SCHEMA = [
          join pg_class owned_table on owned_table.oid = dependency.refobjid
          where dependency.deptype in ('a', 'i')
            and owned_table.relnamespace = 'public'::regnamespace
-           and owned_table.relname = any (array[${AGENCY_KEY_TABLES.map((name) => `'${name}'`).join(', ')}]::text[])
+           and owned_table.relname = any (array[${AGENCY_KEY_TABLES.map(name => `'${name}'`).join(', ')}]::text[])
        loop
          execute format('grant usage, select on sequence %I.%I to agency_tenant_runtime',
            sequence_row.schema_name, sequence_row.sequence_name);
@@ -258,14 +267,14 @@ export const AGENCY_TENANCY_SCHEMA = [
 const SAFE_AGENCY_KEY = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
 const SAFE_USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const SAFE_DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
-const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map((program) => program.code));
+const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map(program => program.code));
 const DNS_CHALLENGE_PREFIX = '_agency-verify';
 const RUNTIME_ROLE = 'agency_tenant_runtime';
 
-export async function isAgencyTenancySchemaReady(q, {
-  requireRuntimeMembership = true,
-  requireBypassRls = false,
-} = {}) {
+export async function isAgencyTenancySchemaReady(
+  q,
+  {requireRuntimeMembership = true, requireBypassRls = false} = {},
+) {
   if (typeof q !== 'function') return false;
   try {
     const rows = await q(
@@ -303,11 +312,11 @@ export async function isAgencyTenancySchemaReady(q, {
     );
     const row = rows[0];
     return Boolean(
-      row?.tables_ready
-      && row?.role_ready
-      && (!requireRuntimeMembership || row?.role_membership_ready)
-      && (!requireBypassRls || row?.current_user_bypasses_rls)
-      && row?.policies_ready,
+      row?.tables_ready &&
+      row?.role_ready &&
+      (!requireRuntimeMembership || row?.role_membership_ready) &&
+      (!requireBypassRls || row?.current_user_bypasses_rls) &&
+      row?.policies_ready,
     );
   } catch {
     return false;
@@ -333,25 +342,38 @@ function safeAgency(row) {
 }
 
 export function normalizeAgencyHostname(value) {
-  if (typeof value !== 'string' || value.length > 253 || /[\u0000-\u0020/\\@?#:]/u.test(value)) return null;
+  if (
+    typeof value !== 'string' ||
+    value.length > 253 ||
+    /[\u0000-\u0020/\\@?#:]/u.test(value)
+  )
+    return null;
   let hostname;
   try {
     const parsed = new URL(`https://${value.replace(/\.$/, '')}`);
-    if (parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) return null;
+    if (
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== '/' ||
+      parsed.search ||
+      parsed.hash
+    )
+      return null;
     hostname = parsed.hostname.toLowerCase().replace(/\.$/, '');
   } catch {
     return null;
   }
   if (
-    hostname.length > 253
-    || hostname.includes(':')
-    || !hostname.includes('.')
-    || hostname === 'localhost'
-    || hostname.endsWith('.localhost')
-    || hostname.endsWith('.local')
-    || hostname.endsWith('.internal')
-    || hostname.split('.').some((label) => !SAFE_DOMAIN_LABEL.test(label))
-  ) return null;
+    hostname.length > 253 ||
+    hostname.includes(':') ||
+    !hostname.includes('.') ||
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    hostname.split('.').some(label => !SAFE_DOMAIN_LABEL.test(label))
+  )
+    return null;
   return hostname;
 }
 
@@ -360,7 +382,14 @@ export function hostnameFromHeaders(headers = {}) {
   if (!raw || raw.includes(',')) return null;
   try {
     const parsed = new URL(`http://${raw}`);
-    if (parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash) return null;
+    if (
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== '/' ||
+      parsed.search ||
+      parsed.hash
+    )
+      return null;
     return normalizeAgencyHostname(parsed.hostname);
   } catch {
     return null;
@@ -384,21 +413,25 @@ export async function resolveAgencyForHost(q, headers) {
 
 export function createAgencyScopedQuery(q, agencyKey) {
   if (typeof q !== 'function' || typeof q.tx !== 'function') {
-    throw new TypeError('Agency-scoped database access requires transaction support.');
+    throw new TypeError(
+      'Agency-scoped database access requires transaction support.',
+    );
   }
   if (typeof agencyKey !== 'string' || !SAFE_AGENCY_KEY.test(agencyKey)) {
-    throw new TypeError('A validated agency key is required for tenant-scoped database access.');
+    throw new TypeError(
+      'A validated agency key is required for tenant-scoped database access.',
+    );
   }
   const preamble = [
     [`set local role ${RUNTIME_ROLE}`, []],
-    [`select set_config('app.agency_key', $1, true)`, [agencyKey]],
+    ["select set_config('app.agency_key', $1, true)", [agencyKey]],
   ];
   // Re-enter tenant context inside each transaction; pooled connections never retain it.
   const scoped = async (text, params = []) => {
     const results = await q.tx([...preamble, [text, params]]);
     return results[2] || [];
   };
-  scoped.tx = async (statements) => {
+  scoped.tx = async statements => {
     const results = await q.tx([...preamble, ...statements]);
     return results.slice(preamble.length);
   };
@@ -406,7 +439,11 @@ export function createAgencyScopedQuery(q, agencyKey) {
 }
 
 function normalizeAgencyPrograms(rawPrograms) {
-  if (!Array.isArray(rawPrograms) || rawPrograms.length === 0 || rawPrograms.length > PROGRAM_CODES.size) {
+  if (
+    !Array.isArray(rawPrograms) ||
+    rawPrograms.length === 0 ||
+    rawPrograms.length > PROGRAM_CODES.size
+  ) {
     return null;
   }
   const normalized = [];
@@ -414,14 +451,15 @@ function normalizeAgencyPrograms(rawPrograms) {
   for (const item of rawPrograms) {
     if (typeof item !== 'string') return null;
     const prog = findProgram(item);
-    if (!prog || !PROGRAM_CODES.has(prog.code) || seen.has(prog.code)) return null;
+    if (!prog || !PROGRAM_CODES.has(prog.code) || seen.has(prog.code))
+      return null;
     seen.add(prog.code);
     normalized.push(prog.code);
   }
   return normalized.sort();
 }
 
-function validateAgencyInput(body, { requireInitialAdmin = false } = {}) {
+function validateAgencyInput(body, {requireInitialAdmin = false} = {}) {
   const problems = [];
   if (!isPlainObject(body)) return ['Send a JSON object to create the agency.'];
   const allowed = new Set([
@@ -432,24 +470,34 @@ function validateAgencyInput(body, { requireInitialAdmin = false } = {}) {
     'themeId',
     ...(requireInitialAdmin ? ['initialAdmin'] : []),
   ]);
-  if (Object.keys(body).some((key) => !allowed.has(key))) problems.push('Remove fields that are not supported.');
-  if (typeof body.agencyKey !== 'string' || !SAFE_AGENCY_KEY.test(body.agencyKey)) {
-    problems.push('agencyKey must be 3–64 lowercase letters, digits, or hyphens, with no leading or trailing hyphen.');
+  if (Object.keys(body).some(key => !allowed.has(key)))
+    problems.push('Remove fields that are not supported.');
+  if (
+    typeof body.agencyKey !== 'string' ||
+    !SAFE_AGENCY_KEY.test(body.agencyKey)
+  ) {
+    problems.push(
+      'agencyKey must be 3–64 lowercase letters, digits, or hyphens, with no leading or trailing hyphen.',
+    );
   }
   if (
-    typeof body.displayName !== 'string'
-    || !isStorableText(body.displayName)
-    || body.displayName.trim().length < 1
-    || body.displayName.trim().length > 120
+    typeof body.displayName !== 'string' ||
+    !isStorableText(body.displayName) ||
+    body.displayName.trim().length < 1 ||
+    body.displayName.trim().length > 120
   ) {
     problems.push('displayName must be plain text from 1 to 120 characters.');
   }
-  const jurisdictionCode = typeof body.jurisdictionCode === 'string'
-    ? normalizeJurisdictionCode(body.jurisdictionCode)
-    : '';
-  if (!JURISDICTION_PACKAGES[jurisdictionCode]) problems.push('Choose a recognized jurisdiction code.');
+  const jurisdictionCode =
+    typeof body.jurisdictionCode === 'string'
+      ? normalizeJurisdictionCode(body.jurisdictionCode)
+      : '';
+  if (!JURISDICTION_PACKAGES[jurisdictionCode])
+    problems.push('Choose a recognized jurisdiction code.');
   if (!normalizeAgencyPrograms(body.enabledPrograms)) {
-    problems.push('Choose one or more supported program codes without duplicates.');
+    problems.push(
+      'Choose one or more supported program codes without duplicates.',
+    );
   }
   if (typeof body.themeId !== 'string' || !isValidThemeId(body.themeId)) {
     problems.push('Choose one of the supported agency themes.');
@@ -459,18 +507,22 @@ function validateAgencyInput(body, { requireInitialAdmin = false } = {}) {
       problems.push('Provide the first agency administrator.');
     } else {
       if (
-        typeof body.initialAdmin.username !== 'string'
-        || !SAFE_USERNAME.test(body.initialAdmin.username.trim().toLowerCase())
+        typeof body.initialAdmin.username !== 'string' ||
+        !SAFE_USERNAME.test(body.initialAdmin.username.trim().toLowerCase())
       ) {
-        problems.push('The initial administrator username must use 3–32 lowercase letters, digits, dots, dashes, or underscores.');
+        problems.push(
+          'The initial administrator username must use 3–32 lowercase letters, digits, dots, dashes, or underscores.',
+        );
       }
       if (
-        typeof body.initialAdmin.displayName !== 'string'
-        || !isStorableText(body.initialAdmin.displayName)
-        || body.initialAdmin.displayName.trim().length < 1
-        || body.initialAdmin.displayName.trim().length > 100
+        typeof body.initialAdmin.displayName !== 'string' ||
+        !isStorableText(body.initialAdmin.displayName) ||
+        body.initialAdmin.displayName.trim().length < 1 ||
+        body.initialAdmin.displayName.trim().length > 100
       ) {
-        problems.push('The initial administrator name must be plain text from 1 to 100 characters.');
+        problems.push(
+          'The initial administrator name must be plain text from 1 to 100 characters.',
+        );
       }
     }
   }
@@ -496,22 +548,26 @@ export async function listAgencies(q) {
 }
 
 export async function createAgency(q, body, staff) {
-  const problems = validateAgencyInput(body, { requireInitialAdmin: true });
-  if (problems.length) return { errorStatus: 422, error: problems[0], details: problems };
+  const problems = validateAgencyInput(body, {requireInitialAdmin: true});
+  if (problems.length)
+    return {errorStatus: 422, error: problems[0], details: problems};
   const username = body.initialAdmin.username.trim().toLowerCase();
   const displayName = body.displayName.trim();
   const jurisdictionCode = normalizeJurisdictionCode(body.jurisdictionCode);
   const programs = normalizeAgencyPrograms(body.enabledPrograms);
   const scopeOptions = await getAgencyScopeOptions(q);
   if (scopeOptions.errorStatus) return scopeOptions;
-  const allowedPrograms = new Set(scopeOptions.programsByJurisdiction[jurisdictionCode] || []);
+  const allowedPrograms = new Set(
+    scopeOptions.programsByJurisdiction[jurisdictionCode] || [],
+  );
   if (
-    !scopeOptions.jurisdictions.some((item) => item.code === jurisdictionCode)
-    || programs.some((program) => !allowedPrograms.has(program))
+    !scopeOptions.jurisdictions.some(item => item.code === jurisdictionCode) ||
+    programs.some(program => !allowedPrograms.has(program))
   ) {
     return {
       errorStatus: 422,
-      error: 'Choose an agency jurisdiction and programs supported by the active shared rules release.',
+      error:
+        'Choose an agency jurisdiction and programs supported by the active shared rules release.',
     };
   }
   const password = temporaryPassword();
@@ -523,14 +579,26 @@ export async function createAgency(q, body, staff) {
           (agency_key, display_name, jurisdiction_code, enabled_programs, theme_id, created_by)
          values ($1,$2,$3,$4,$5,$6)
          returning agency_key, display_name, jurisdiction_code, enabled_programs, theme_id, status, created_at, updated_at`,
-        [body.agencyKey, displayName, jurisdictionCode, programs, body.themeId, `platform-user:${staff.id}`],
+        [
+          body.agencyKey,
+          displayName,
+          jurisdictionCode,
+          programs,
+          body.themeId,
+          `platform-user:${staff.id}`,
+        ],
       ],
       [
         `insert into staff_users
           (username, display_name, role, password_hash, agency_key, is_owner, must_change_password)
          values ($1,$2,'admin',$3,$4,false,true)
          returning id, username, display_name, role, agency_key`,
-        [username, body.initialAdmin.displayName.trim(), passwordHash, body.agencyKey],
+        [
+          username,
+          body.initialAdmin.displayName.trim(),
+          passwordHash,
+          body.agencyKey,
+        ],
       ],
       [
         `insert into audit_log (actor, action, detail)
@@ -556,35 +624,51 @@ export async function createAgency(q, body, staff) {
     };
   } catch (error) {
     if (error?.code === '23505') {
-      return { errorStatus: 409, error: 'That agency key or staff username is already in use.' };
+      return {
+        errorStatus: 409,
+        error: 'That agency key or staff username is already in use.',
+      };
     }
     throw error;
   }
 }
 
 export async function updateAgency(q, body, staff, agencyKey) {
-  const allowedFields = new Set(['displayName', 'jurisdictionCode', 'enabledPrograms', 'themeId']);
+  const allowedFields = new Set([
+    'displayName',
+    'jurisdictionCode',
+    'enabledPrograms',
+    'themeId',
+  ]);
   if (
-    !isPlainObject(body)
-    || Object.keys(body).length !== allowedFields.size
-    || Object.keys(body).some((key) => !allowedFields.has(key))
+    !isPlainObject(body) ||
+    Object.keys(body).length !== allowedFields.size ||
+    Object.keys(body).some(key => !allowedFields.has(key))
   ) {
-    return { errorStatus: 422, error: 'Send only displayName, jurisdictionCode, enabledPrograms and themeId.' };
+    return {
+      errorStatus: 422,
+      error:
+        'Send only displayName, jurisdictionCode, enabledPrograms and themeId.',
+    };
   }
-  const problems = validateAgencyInput({ ...body, agencyKey });
-  if (problems.length) return { errorStatus: 422, error: problems[0], details: problems };
+  const problems = validateAgencyInput({...body, agencyKey});
+  if (problems.length)
+    return {errorStatus: 422, error: problems[0], details: problems};
   const jurisdictionCode = normalizeJurisdictionCode(body.jurisdictionCode);
   const programs = normalizeAgencyPrograms(body.enabledPrograms);
   const scopeOptions = await getAgencyScopeOptions(q);
   if (scopeOptions.errorStatus) return scopeOptions;
-  const allowedPrograms = new Set(scopeOptions.programsByJurisdiction[jurisdictionCode] || []);
+  const allowedPrograms = new Set(
+    scopeOptions.programsByJurisdiction[jurisdictionCode] || [],
+  );
   if (
-    !scopeOptions.jurisdictions.some((item) => item.code === jurisdictionCode)
-    || programs.some((program) => !allowedPrograms.has(program))
+    !scopeOptions.jurisdictions.some(item => item.code === jurisdictionCode) ||
+    programs.some(program => !allowedPrograms.has(program))
   ) {
     return {
       errorStatus: 422,
-      error: 'Choose an agency jurisdiction and programs supported by the active shared rules release.',
+      error:
+        'Choose an agency jurisdiction and programs supported by the active shared rules release.',
     };
   }
   const rows = await q(
@@ -600,19 +684,22 @@ export async function updateAgency(q, body, staff, agencyKey) {
       body.themeId,
     ],
   );
-  if (!rows[0]) return { errorStatus: 404, error: 'Agency not found.' };
+  if (!rows[0]) return {errorStatus: 404, error: 'Agency not found.'};
   await audit(q, `platform-user:${staff.id}`, 'AGENCY_CONFIGURATION_UPDATED', {
     agencyKey,
     jurisdictionCode: rows[0].jurisdiction_code,
     programCount: rows[0].enabled_programs.length,
     themeId: rows[0].theme_id,
   });
-  return { agency: safeAgency(rows[0]) };
+  return {agency: safeAgency(rows[0])};
 }
 
 export async function setAgencyStatus(q, agencyKey, active, staff) {
   if (!SAFE_AGENCY_KEY.test(agencyKey) || typeof active !== 'boolean') {
-    return { errorStatus: 422, error: 'Send a valid agency key and an active true/false value.' };
+    return {
+      errorStatus: 422,
+      error: 'Send a valid agency key and an active true/false value.',
+    };
   }
   const rows = await q(
     `update agency_tenants
@@ -621,15 +708,26 @@ export async function setAgencyStatus(q, agencyKey, active, staff) {
      returning agency_key, display_name, jurisdiction_code, enabled_programs, theme_id, status, created_at, updated_at`,
     [agencyKey, active ? 'active' : 'paused'],
   );
-  if (!rows[0]) return { errorStatus: 404, error: 'Agency not found.' };
-  await audit(q, `platform-user:${staff.id}`, active ? 'AGENCY_ACTIVATED' : 'AGENCY_PAUSED', { agencyKey });
-  return { agency: safeAgency(rows[0]) };
+  if (!rows[0]) return {errorStatus: 404, error: 'Agency not found.'};
+  await audit(
+    q,
+    `platform-user:${staff.id}`,
+    active ? 'AGENCY_ACTIVATED' : 'AGENCY_PAUSED',
+    {agencyKey},
+  );
+  return {agency: safeAgency(rows[0])};
 }
 
 export async function addAgencyDomain(q, agencyKey, hostnameInput, staff) {
-  if (!SAFE_AGENCY_KEY.test(agencyKey)) return { errorStatus: 400, error: 'Invalid agency key.' };
+  if (!SAFE_AGENCY_KEY.test(agencyKey))
+    return {errorStatus: 400, error: 'Invalid agency key.'};
   const hostname = normalizeAgencyHostname(hostnameInput);
-  if (!hostname) return { errorStatus: 422, error: 'Enter a public DNS hostname without a scheme, path, port, or credentials.' };
+  if (!hostname)
+    return {
+      errorStatus: 422,
+      error:
+        'Enter a public DNS hostname without a scheme, path, port, or credentials.',
+    };
   const verificationToken = crypto.randomBytes(32).toString('base64url');
   try {
     const rows = await q(
@@ -640,8 +738,11 @@ export async function addAgencyDomain(q, agencyKey, hostnameInput, staff) {
        returning hostname, agency_key, verification_token, verified_at`,
       [hostname, agencyKey, verificationToken, `platform-user:${staff.id}`],
     );
-    if (!rows[0]) return { errorStatus: 404, error: 'Agency not found.' };
-    await audit(q, `platform-user:${staff.id}`, 'AGENCY_DOMAIN_ADDED', { agencyKey, hostname });
+    if (!rows[0]) return {errorStatus: 404, error: 'Agency not found.'};
+    await audit(q, `platform-user:${staff.id}`, 'AGENCY_DOMAIN_ADDED', {
+      agencyKey,
+      hostname,
+    });
     return {
       domain: {
         hostname,
@@ -651,36 +752,49 @@ export async function addAgencyDomain(q, agencyKey, hostnameInput, staff) {
       },
     };
   } catch (error) {
-    if (error?.code === '23505') return { errorStatus: 409, error: 'That hostname is already registered.' };
+    if (error?.code === '23505')
+      return {errorStatus: 409, error: 'That hostname is already registered.'};
     throw error;
   }
 }
 
-export async function verifyAgencyDomain(q, agencyKey, hostnameInput, staff, lookup = resolveTxt) {
-  if (!SAFE_AGENCY_KEY.test(agencyKey)) return { errorStatus: 400, error: 'Invalid agency key.' };
+export async function verifyAgencyDomain(
+  q,
+  agencyKey,
+  hostnameInput,
+  staff,
+  lookup = resolveTxt,
+) {
+  if (!SAFE_AGENCY_KEY.test(agencyKey))
+    return {errorStatus: 400, error: 'Invalid agency key.'};
   const hostname = normalizeAgencyHostname(hostnameInput);
-  if (!hostname) return { errorStatus: 400, error: 'Invalid hostname.' };
+  if (!hostname) return {errorStatus: 400, error: 'Invalid hostname.'};
   const rows = await q(
     `select verification_token, verified_at from agency_domains
      where agency_key = $1 and hostname = $2`,
     [agencyKey, hostname],
   );
-  if (!rows[0]) return { errorStatus: 404, error: 'Pending domain registration not found.' };
-  if (rows[0].verified_at) return { verifiedAt: rows[0].verified_at, hostname };
+  if (!rows[0])
+    return {errorStatus: 404, error: 'Pending domain registration not found.'};
+  if (rows[0].verified_at) return {verifiedAt: rows[0].verified_at, hostname};
   let records;
   try {
     records = await lookup(`${DNS_CHALLENGE_PREFIX}.${hostname}`);
   } catch {
     return {
       errorStatus: 409,
-      error: 'The DNS TXT record was not found yet. Add the exact record shown and try again after DNS updates.',
+      error:
+        'The DNS TXT record was not found yet. Add the exact record shown and try again after DNS updates.',
     };
   }
-  const tokens = Array.isArray(records) ? records.map((chunks) => Array.isArray(chunks) ? chunks.join('') : '') : [];
+  const tokens = Array.isArray(records)
+    ? records.map(chunks => (Array.isArray(chunks) ? chunks.join('') : ''))
+    : [];
   if (!tokens.includes(rows[0].verification_token)) {
     return {
       errorStatus: 409,
-      error: 'The DNS TXT response does not match this agency domain challenge.',
+      error:
+        'The DNS TXT response does not match this agency domain challenge.',
     };
   }
   const updated = await q(
@@ -691,8 +805,11 @@ export async function verifyAgencyDomain(q, agencyKey, hostnameInput, staff, loo
     [agencyKey, hostname],
   );
   const verifiedAt = updated[0]?.verified_at || rows[0].verified_at;
-  await audit(q, `platform-user:${staff.id}`, 'AGENCY_DOMAIN_VERIFIED', { agencyKey, hostname });
-  return { verifiedAt, hostname };
+  await audit(q, `platform-user:${staff.id}`, 'AGENCY_DOMAIN_VERIFIED', {
+    agencyKey,
+    hostname,
+  });
+  return {verifiedAt, hostname};
 }
 
 export async function getAgencyBranding(q, agencyKey) {
@@ -711,4 +828,3 @@ export async function getAgencyBranding(q, agencyKey) {
     themeId: rows[0].theme_id,
   };
 }
-

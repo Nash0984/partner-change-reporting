@@ -1,12 +1,23 @@
 import crypto from 'node:crypto';
-import pinnedRelease from './shared-rules-release.json' with { type: 'json' };
-import { createRuleRecordResolver, evaluateRuleRecord } from './rule-record-engine.js';
-import { SHARED_RULE_RELEASES_SCHEMA } from './shared-rule-schema.js';
-import { runZ3 } from './z3-engine.js';
-import { JURISDICTION_PACKAGES, PROGRAM_CATALOG, findProgram, normalizeJurisdictionCode } from './program-catalog.js';
-import { filterProgramsForScope, isJurisdictionWithinInstance } from './instance-scope.js';
+import pinnedRelease from './shared-rules-release.json' with {type: 'json'};
+import {
+  createRuleRecordResolver,
+  evaluateRuleRecord,
+} from './rule-record-engine.js';
+import {SHARED_RULE_RELEASES_SCHEMA} from './shared-rule-schema.js';
+import {runZ3} from './z3-engine.js';
+import {
+  JURISDICTION_PACKAGES,
+  PROGRAM_CATALOG,
+  findProgram,
+  normalizeJurisdictionCode,
+} from './program-catalog.js';
+import {
+  filterProgramsForScope,
+  isJurisdictionWithinInstance,
+} from './instance-scope.js';
 
-export { SHARED_RULE_RELEASES_SCHEMA };
+export {SHARED_RULE_RELEASES_SCHEMA};
 
 export const PINNED_SHARED_RULES_RELEASE = Object.freeze(pinnedRelease);
 
@@ -17,7 +28,8 @@ function collectReferencedIds(node, refs) {
   }
   if (!node || typeof node !== 'object') return;
   if (typeof node.ref === 'string') refs.add(node.ref);
-  if (node.op === 'lookup' && typeof node.table === 'string') refs.add(node.table);
+  if (node.op === 'lookup' && typeof node.table === 'string')
+    refs.add(node.table);
   if (node.op === 'lookupAddl') {
     if (typeof node.table === 'string') refs.add(node.table);
     if (typeof node.addl === 'string') refs.add(node.addl);
@@ -49,8 +61,9 @@ export async function getActiveSharedRuleRelease(q) {
       factCount: Number(row.fact_count),
       loadedAt: row.loaded_at,
       pinnedTag: PINNED_SHARED_RULES_RELEASE.releaseTag,
-      matchesPinned: row.release_tag === PINNED_SHARED_RULES_RELEASE.releaseTag
-        && row.commit_sha === PINNED_SHARED_RULES_RELEASE.commitSha,
+      matchesPinned:
+        row.release_tag === PINNED_SHARED_RULES_RELEASE.releaseTag &&
+        row.commit_sha === PINNED_SHARED_RULES_RELEASE.commitSha,
     };
   } catch {
     return null;
@@ -59,10 +72,17 @@ export async function getActiveSharedRuleRelease(q) {
 
 export async function listSharedRuleRecords(q, jurisdiction) {
   const release = await getActiveSharedRuleRelease(q);
-  if (!release) return { errorStatus: 503, error: 'No active shared rules release is loaded.' };
-  const jurisdictionOrder = typeof jurisdiction === 'string' ? jurisdictionSearchOrder(jurisdiction) : [];
+  if (!release)
+    return {
+      errorStatus: 503,
+      error: 'No active shared rules release is loaded.',
+    };
+  const jurisdictionOrder =
+    typeof jurisdiction === 'string'
+      ? jurisdictionSearchOrder(jurisdiction)
+      : [];
   if (!jurisdictionOrder.length) {
-    return { errorStatus: 400, error: 'Choose a recognized jurisdiction code.' };
+    return {errorStatus: 400, error: 'Choose a recognized jurisdiction code.'};
   }
   const rows = await q(
     `select rule_id, jurisdiction, program, kind, unit, record, content_sha256
@@ -80,7 +100,11 @@ export async function listSharedRuleRecords(q, jurisdiction) {
 
 export async function getAgencyScopeOptions(q) {
   const release = await getActiveSharedRuleRelease(q);
-  if (!release) return { errorStatus: 503, error: 'No active shared rules release is loaded.' };
+  if (!release)
+    return {
+      errorStatus: 503,
+      error: 'No active shared rules release is loaded.',
+    };
   const rows = await q(
     `select distinct jurisdiction, program
      from shared_rule_records
@@ -88,17 +112,30 @@ export async function getAgencyScopeOptions(q) {
      order by jurisdiction, program`,
     [release.releaseTag],
   );
-  if (!rows.length) return { errorStatus: 503, error: 'The active shared rules release contains no jurisdiction and program records.' };
+  if (!rows.length)
+    return {
+      errorStatus: 503,
+      error:
+        'The active shared rules release contains no jurisdiction and program records.',
+    };
 
   const programsByJurisdiction = {};
   const jurisdictionCodes = new Set(Object.keys(JURISDICTION_PACKAGES));
-  const programCodes = new Set(PROGRAM_CATALOG.map((program) => program.code));
+  const programCodes = new Set(PROGRAM_CATALOG.map(program => program.code));
   const rulesByJurisdiction = new Map();
   for (const row of rows) {
     const jurisdiction = normalizeJurisdictionCode(row.jurisdiction);
     const program = findProgram(row.program);
-    if (!jurisdictionCodes.has(jurisdiction) || !program || !programCodes.has(program.code)) {
-      return { errorStatus: 503, error: 'The active shared rules release contains a jurisdiction or program that this service cannot validate.' };
+    if (
+      !jurisdictionCodes.has(jurisdiction) ||
+      !program ||
+      !programCodes.has(program.code)
+    ) {
+      return {
+        errorStatus: 503,
+        error:
+          'The active shared rules release contains a jurisdiction or program that this service cannot validate.',
+      };
     }
     const programs = rulesByJurisdiction.get(jurisdiction) || new Set();
     programs.add(program.code);
@@ -110,18 +147,23 @@ export async function getAgencyScopeOptions(q) {
     const inheritedRulePrograms = new Set();
     let cursor = code;
     while (cursor) {
-      for (const program of rulesByJurisdiction.get(cursor) || []) inheritedRulePrograms.add(program);
+      for (const program of rulesByJurisdiction.get(cursor) || [])
+        inheritedRulePrograms.add(program);
       cursor = JURISDICTION_PACKAGES[cursor]?.parentCode || null;
     }
     const available = filterProgramsForScope({
       jurisdictionCode: code,
       enabledPrograms: [...inheritedRulePrograms],
-    }).filter((program) => isJurisdictionWithinInstance(
-      normalizeJurisdictionCode(program.jurisdictionScope || 'US'),
-      code,
-    ));
+    }).filter(program =>
+      isJurisdictionWithinInstance(
+        normalizeJurisdictionCode(program.jurisdictionScope || 'US'),
+        code,
+      ),
+    );
     if (!available.length) continue;
-    programsByJurisdiction[code] = available.map((program) => program.code).sort();
+    programsByJurisdiction[code] = available
+      .map(program => program.code)
+      .sort();
     jurisdictions.push({
       code,
       name: item.name,
@@ -129,8 +171,17 @@ export async function getAgencyScopeOptions(q) {
       parentCode: item.parentCode,
     });
   }
-  if (!jurisdictions.length) return { errorStatus: 503, error: 'The active shared rules release does not cover a supported agency scope.' };
-  return { releaseTag: release.releaseTag, jurisdictions, programsByJurisdiction };
+  if (!jurisdictions.length)
+    return {
+      errorStatus: 503,
+      error:
+        'The active shared rules release does not cover a supported agency scope.',
+    };
+  return {
+    releaseTag: release.releaseTag,
+    jurisdictions,
+    programsByJurisdiction,
+  };
 }
 
 function jurisdictionSearchOrder(jurisdiction) {
@@ -147,46 +198,64 @@ function jurisdictionSearchOrder(jurisdiction) {
 }
 
 async function fetchRuleRow(q, releaseTag, ruleId, jurisdiction) {
-  const jurisdictionOrder = jurisdiction ? jurisdictionSearchOrder(jurisdiction) : null;
+  const jurisdictionOrder = jurisdiction
+    ? jurisdictionSearchOrder(jurisdiction)
+    : null;
   if (jurisdiction && !jurisdictionOrder?.length) return null;
 
   const rows = jurisdiction
     ? await q(
-      `select rule_id, jurisdiction, record, content_sha256
+        `select rule_id, jurisdiction, record, content_sha256
        from shared_rule_records
        where release_tag = $1 and (rule_id = $2 or former_ids ? $2)
          and jurisdiction = any($3::text[])
        order by case when rule_id = $2 then 0 else 1 end,
                 array_position($3::text[], jurisdiction)
        limit 1`,
-      [releaseTag, ruleId, jurisdictionOrder],
-    )
+        [releaseTag, ruleId, jurisdictionOrder],
+      )
     : await q(
-      `select rule_id, jurisdiction, record, content_sha256
+        `select rule_id, jurisdiction, record, content_sha256
        from shared_rule_records
        where release_tag = $1 and (rule_id = $2 or former_ids ? $2)
        order by case when rule_id = $2 then 0 else 1 end,
                 case when jurisdiction = 'US' then 0 else 1 end
        limit 1`,
-      [releaseTag, ruleId],
-    );
+        [releaseTag, ruleId],
+      );
   if (!Array.isArray(rows) || !rows[0]) return null;
-  return { ...rows[0], source: 'shared_release' };
+  return {...rows[0], source: 'shared_release'};
 }
 
 export async function evaluateSharedRuleFromDb(
   q,
-  { ruleId, jurisdiction = null, effectiveOn, facts = {}, agencyKey, operation } = {},
+  {
+    ruleId,
+    jurisdiction = null,
+    effectiveOn,
+    facts = {},
+    agencyKey,
+    operation,
+  } = {},
   solver = runZ3,
 ) {
   if (typeof ruleId !== 'string' || !ruleId.trim()) {
-    return { errorStatus: 400, error: 'ruleId is required.' };
+    return {errorStatus: 400, error: 'ruleId is required.'};
   }
-  if (typeof agencyKey !== 'string' || !/^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/.test(agencyKey)) {
-    return { errorStatus: 403, error: 'Rule evaluation requires an assigned agency.' };
+  if (
+    typeof agencyKey !== 'string' ||
+    !/^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/.test(agencyKey)
+  ) {
+    return {
+      errorStatus: 403,
+      error: 'Rule evaluation requires an assigned agency.',
+    };
   }
-  if (jurisdiction && !JURISDICTION_PACKAGES[normalizeJurisdictionCode(jurisdiction)]) {
-    return { errorStatus: 400, error: 'Choose a recognized jurisdiction code.' };
+  if (
+    jurisdiction &&
+    !JURISDICTION_PACKAGES[normalizeJurisdictionCode(jurisdiction)]
+  ) {
+    return {errorStatus: 400, error: 'Choose a recognized jurisdiction code.'};
   }
   const release = await getActiveSharedRuleRelease(q);
   if (!release) {
@@ -204,7 +273,12 @@ export async function evaluateSharedRuleFromDb(
   while (queue.length > 0 && loaded.size < MAX_DEPTH_RULES) {
     const currentId = queue.shift();
     if (loaded.has(currentId)) continue;
-    const row = await fetchRuleRow(q, release.releaseTag, currentId, jurisdiction);
+    const row = await fetchRuleRow(
+      q,
+      release.releaseTag,
+      currentId,
+      jurisdiction,
+    );
     if (!row) continue;
     loaded.set(currentId, row.record);
     sources[currentId] = row.source;
@@ -228,7 +302,7 @@ export async function evaluateSharedRuleFromDb(
   const resolveRule = createRuleRecordResolver([...loaded.values()]);
   const evaluation = await evaluateRuleRecord(
     rootRecord,
-    { effectiveOn, facts, resolveRule, operation },
+    {effectiveOn, facts, resolveRule, operation},
     solver,
   );
 
