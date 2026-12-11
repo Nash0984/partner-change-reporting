@@ -12,7 +12,9 @@
     "recording:setup": "node ./scripts/walkthrough-staging.mjs setup",
     "recording:cleanup": "node ./scripts/walkthrough-staging.mjs cleanup",
     "test": "tsx --test test/*.test.js",
+    "lint": "pnpm -w run lint",
     "lint:ts": "pnpm -w run lint:ts",
+    "lint:js": "pnpm -w run lint:js",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

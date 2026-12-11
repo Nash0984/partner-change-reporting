@@ -26,15 +26,15 @@ for (const [file, title] of [
 test('the person portal keeps its existing URL and uses the live consent flow', () => {
   const app = readApp('src/App.tsx');
   const person = readApp('src/pages/PersonPage.tsx');
-  assert.match(app, /pathname === "\/consent\.html"/);
-  assert.match(app, /pathname === "\/consent"/);
+  assert.match(app, /pathname === ['"]\/consent\.html['"]/);
+  assert.match(app, /pathname === ['"]\/consent['"]/);
   assert.match(app, /const personRoute = isConsentPath\(location\)/);
-  assert.match(person, /api\.personSession\(\)/);
-  assert.match(person, /api\.personSignIn/);
-  assert.match(person, /api\.personConsents/);
-  assert.match(person, /api\.giveConsent/);
-  assert.match(person, /api\.personRevoke/);
-  assert.match(person, /api\.personSignOut/);
+  assert.match(person, /api\s*\.personSession\(\)/);
+  assert.match(person, /api\s*\.personSignIn/);
+  assert.match(person, /api\s*\.personConsents/);
+  assert.match(person, /api\s*\.giveConsent/);
+  assert.match(person, /api\s*\.personRevoke/);
+  assert.match(person, /api\s*\.personSignOut/);
   assert.doesNotMatch(person, /monthly verification status|Medicaid status: met|no action needed/i,
     'the API does not return monthly person status, so the portal must not invent it');
 });

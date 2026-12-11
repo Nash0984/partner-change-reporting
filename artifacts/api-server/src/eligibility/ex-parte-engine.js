@@ -1,8 +1,8 @@
 // Agency-first neurosymbolic eligibility and ex parte renewal engine.
 // Checks agency-held profiles, administrative exclusions, and agency verification records
 // strictly before approved partner records (42 CFR 435.916, 435.557(b), 435.948; 7 CFR 273.24(l)).
-import { audit } from '../partner-reporting/audit-log.js';
-import { isStorableText, programOf } from '../partner-reporting/rules.js';
+import {audit} from '../partner-reporting/audit-log.js';
+import {isStorableText, programOf} from '../partner-reporting/rules.js';
 import {
   AGENCY_ADMIN_EXCLUSIONS,
   AGENCY_ADMIN_EXCLUSION_CODES,
@@ -17,8 +17,8 @@ import {
   redactAuditDetail,
   resolveJurisdictionPackage,
 } from './program-catalog.js';
-import { evaluatePolicyDecision } from './policy-engine.js';
-import { runZ3 } from './z3-engine.js';
+import {evaluatePolicyDecision} from './policy-engine.js';
+import {runZ3} from './z3-engine.js';
 
 export const ELIGIBILITY_SCHEMA = [
   `create table if not exists case_eligibility_profiles (
@@ -52,11 +52,11 @@ export const ELIGIBILITY_SCHEMA = [
      business_gross_receipts_annual numeric check (business_gross_receipts_annual >= 0),
      updated_at timestamptz not null default now(),
      updated_by text not null default 'system')`,
-  `alter table case_eligibility_profiles add column if not exists is_philadelphia_resident boolean`,
-  `alter table case_eligibility_profiles add column if not exists guardian_consent_present boolean not null default false`,
-  `alter table case_eligibility_profiles add column if not exists is_owner_occupied boolean`,
-  `alter table case_eligibility_profiles add column if not exists is_philadelphia_business boolean`,
-  `alter table case_eligibility_profiles add column if not exists business_gross_receipts_annual numeric check (business_gross_receipts_annual >= 0)`,
+  'alter table case_eligibility_profiles add column if not exists is_philadelphia_resident boolean',
+  'alter table case_eligibility_profiles add column if not exists guardian_consent_present boolean not null default false',
+  'alter table case_eligibility_profiles add column if not exists is_owner_occupied boolean',
+  'alter table case_eligibility_profiles add column if not exists is_philadelphia_business boolean',
+  'alter table case_eligibility_profiles add column if not exists business_gross_receipts_annual numeric check (business_gross_receipts_annual >= 0)',
   `create table if not exists agency_eligibility_facts (
      id serial primary key,
      case_id text not null,
@@ -71,7 +71,7 @@ export const ELIGIBILITY_SCHEMA = [
      citation text not null,
      recorded_by text not null,
      recorded_at timestamptz not null default now())`,
-  `create index if not exists agency_eligibility_facts_case on agency_eligibility_facts (case_id, recorded_at desc)`,
+  'create index if not exists agency_eligibility_facts_case on agency_eligibility_facts (case_id, recorded_at desc)',
   `create table if not exists eligibility_determinations (
      id serial primary key,
      case_id text not null,
@@ -87,7 +87,7 @@ export const ELIGIBILITY_SCHEMA = [
      summary text not null,
      determined_by text not null,
      determined_at timestamptz not null default now())`,
-  `create index if not exists eligibility_determinations_case on eligibility_determinations (case_id, determined_at desc)`,
+  'create index if not exists eligibility_determinations_case on eligibility_determinations (case_id, determined_at desc)',
 ];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -110,29 +110,58 @@ const FACT_KINDS = new Set([
   'residency_verification',
   'household_verification',
 ]);
-const VERIFICATION_STATUSES = new Set(['verified', 'unverified', 'conflicting', 'stale', 'missing']);
+const VERIFICATION_STATUSES = new Set([
+  'verified',
+  'unverified',
+  'conflicting',
+  'stale',
+  'missing',
+]);
 
 export function validateProfileInput(body) {
   const problems = [];
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return ['Send a JSON object.'];
-  if (body.jurisdictionCode !== undefined && (typeof body.jurisdictionCode !== 'string' || !body.jurisdictionCode.trim() || body.jurisdictionCode.length > 32)) {
-    problems.push('jurisdictionCode must be a short jurisdiction code such as US, US-MD, US-DC, or US-PA-PHL.');
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    return ['Send a JSON object.'];
+  if (
+    body.jurisdictionCode !== undefined &&
+    (typeof body.jurisdictionCode !== 'string' ||
+      !body.jurisdictionCode.trim() ||
+      body.jurisdictionCode.length > 32)
+  ) {
+    problems.push(
+      'jurisdictionCode must be a short jurisdiction code such as US, US-MD, US-DC, or US-PA-PHL.',
+    );
   }
   if (body.pathway !== undefined && !PATHWAYS.has(body.pathway)) {
     problems.push('pathway must be "magi" or "non_magi".');
   }
-  if (body.medicaidCategory !== undefined && !MEDICAID_CATEGORIES.has(body.medicaidCategory)) {
-    problems.push(`medicaidCategory must be one of: ${[...MEDICAID_CATEGORIES].join(', ')}.`);
+  if (
+    body.medicaidCategory !== undefined &&
+    !MEDICAID_CATEGORIES.has(body.medicaidCategory)
+  ) {
+    problems.push(
+      `medicaidCategory must be one of: ${[...MEDICAID_CATEGORIES].join(', ')}.`,
+    );
   }
   const intRange = (key, min, max) => {
     if (body[key] === undefined) return;
-    if (typeof body[key] !== 'number' || !Number.isInteger(body[key]) || body[key] < min || body[key] > max) {
+    if (
+      typeof body[key] !== 'number' ||
+      !Number.isInteger(body[key]) ||
+      body[key] < min ||
+      body[key] > max
+    ) {
       problems.push(`${key} must be a whole number from ${min} to ${max}.`);
     }
   };
-  const moneyField = (key) => {
+  const moneyField = key => {
     if (body[key] === undefined) return;
-    if (typeof body[key] !== 'number' || !Number.isFinite(body[key]) || body[key] < 0 || body[key] > 1e8) {
+    if (
+      typeof body[key] !== 'number' ||
+      !Number.isFinite(body[key]) ||
+      body[key] < 0 ||
+      body[key] > 1e8
+    ) {
       problems.push(`${key} must be a non-negative dollar amount.`);
     }
   };
@@ -146,14 +175,19 @@ export function validateProfileInput(body) {
   moneyField('medicalExpenses');
   moneyField('shelterCosts');
   moneyField('investmentIncomeAnnual');
-  if (body.businessGrossReceiptsAnnual !== undefined && body.businessGrossReceiptsAnnual !== null) {
+  if (
+    body.businessGrossReceiptsAnnual !== undefined &&
+    body.businessGrossReceiptsAnnual !== null
+  ) {
     if (
-      typeof body.businessGrossReceiptsAnnual !== 'number'
-      || !Number.isFinite(body.businessGrossReceiptsAnnual)
-      || body.businessGrossReceiptsAnnual < 0
-      || body.businessGrossReceiptsAnnual > 1e10
+      typeof body.businessGrossReceiptsAnnual !== 'number' ||
+      !Number.isFinite(body.businessGrossReceiptsAnnual) ||
+      body.businessGrossReceiptsAnnual < 0 ||
+      body.businessGrossReceiptsAnnual > 1e10
     ) {
-      problems.push('businessGrossReceiptsAnnual must be a non-negative dollar amount or null.');
+      problems.push(
+        'businessGrossReceiptsAnnual must be a non-negative dollar amount or null.',
+      );
     }
   }
   for (const flag of [
@@ -171,8 +205,16 @@ export function validateProfileInput(body) {
       problems.push(`${flag} must be true or false.`);
     }
   }
-  for (const nullableFlag of ['isPhiladelphiaResident', 'isOwnerOccupied', 'isPhiladelphiaBusiness']) {
-    if (body[nullableFlag] !== undefined && body[nullableFlag] !== null && typeof body[nullableFlag] !== 'boolean') {
+  for (const nullableFlag of [
+    'isPhiladelphiaResident',
+    'isOwnerOccupied',
+    'isPhiladelphiaBusiness',
+  ]) {
+    if (
+      body[nullableFlag] !== undefined &&
+      body[nullableFlag] !== null &&
+      typeof body[nullableFlag] !== 'boolean'
+    ) {
       problems.push(`${nullableFlag} must be true, false, or null.`);
     }
   }
@@ -204,12 +246,24 @@ export function formatProfileRow(row) {
     ssnVerified: Boolean(row.ssn_verified),
     investmentIncomeAnnual: Number(row.investment_income_annual),
     qualifyingChildren: Number(row.qualifying_children),
-    isPhiladelphiaResident: row.is_philadelphia_resident === null || row.is_philadelphia_resident === undefined ? null : Boolean(row.is_philadelphia_resident),
+    isPhiladelphiaResident:
+      row.is_philadelphia_resident === null ||
+      row.is_philadelphia_resident === undefined
+        ? null
+        : Boolean(row.is_philadelphia_resident),
     guardianConsentPresent: Boolean(row.guardian_consent_present),
-    isOwnerOccupied: row.is_owner_occupied === null || row.is_owner_occupied === undefined ? null : Boolean(row.is_owner_occupied),
-    isPhiladelphiaBusiness: row.is_philadelphia_business === null || row.is_philadelphia_business === undefined ? null : Boolean(row.is_philadelphia_business),
+    isOwnerOccupied:
+      row.is_owner_occupied === null || row.is_owner_occupied === undefined
+        ? null
+        : Boolean(row.is_owner_occupied),
+    isPhiladelphiaBusiness:
+      row.is_philadelphia_business === null ||
+      row.is_philadelphia_business === undefined
+        ? null
+        : Boolean(row.is_philadelphia_business),
     businessGrossReceiptsAnnual:
-      row.business_gross_receipts_annual === null || row.business_gross_receipts_annual === undefined
+      row.business_gross_receipts_annual === null ||
+      row.business_gross_receipts_annual === undefined
         ? null
         : Number(row.business_gross_receipts_annual),
     updatedAt: row.updated_at,
@@ -218,38 +272,62 @@ export function formatProfileRow(row) {
 }
 
 export async function getEligibilityProfile(q, caseId) {
-  const rows = await q('select * from case_eligibility_profiles where case_id = $1', [caseId]);
+  const rows = await q(
+    'select * from case_eligibility_profiles where case_id = $1',
+    [caseId],
+  );
   return formatProfileRow(rows[0]);
 }
 
 export async function upsertEligibilityProfile(q, caseId, body, actor) {
   const existing = (await getEligibilityProfile(q, caseId)) || {};
   const merged = {
-    jurisdictionCode: normalizeJurisdictionCode(body.jurisdictionCode ?? existing.jurisdictionCode ?? 'US'),
+    jurisdictionCode: normalizeJurisdictionCode(
+      body.jurisdictionCode ?? existing.jurisdictionCode ?? 'US',
+    ),
     pathway: body.pathway ?? existing.pathway ?? 'magi',
-    medicaidCategory: body.medicaidCategory ?? existing.medicaidCategory ?? 'adult_expansion',
+    medicaidCategory:
+      body.medicaidCategory ?? existing.medicaidCategory ?? 'adult_expansion',
     householdSize: body.householdSize ?? existing.householdSize ?? 1,
     applicantAge: body.applicantAge ?? existing.applicantAge ?? 30,
-    monthlyEarnedIncome: body.monthlyEarnedIncome ?? existing.monthlyEarnedIncome ?? 0,
-    monthlyUnearnedIncome: body.monthlyUnearnedIncome ?? existing.monthlyUnearnedIncome ?? 0,
-    countableResources: body.countableResources ?? existing.countableResources ?? 0,
-    dependentCareExpenses: body.dependentCareExpenses ?? existing.dependentCareExpenses ?? 0,
+    monthlyEarnedIncome:
+      body.monthlyEarnedIncome ?? existing.monthlyEarnedIncome ?? 0,
+    monthlyUnearnedIncome:
+      body.monthlyUnearnedIncome ?? existing.monthlyUnearnedIncome ?? 0,
+    countableResources:
+      body.countableResources ?? existing.countableResources ?? 0,
+    dependentCareExpenses:
+      body.dependentCareExpenses ?? existing.dependentCareExpenses ?? 0,
     medicalExpenses: body.medicalExpenses ?? existing.medicalExpenses ?? 0,
     shelterCosts: body.shelterCosts ?? existing.shelterCosts ?? 0,
     hasMinorChild: body.hasMinorChild ?? existing.hasMinorChild ?? false,
     isPregnant: body.isPregnant ?? existing.isPregnant ?? false,
     hasDisability: body.hasDisability ?? existing.hasDisability ?? false,
-    medicareEnrolled: body.medicareEnrolled ?? existing.medicareEnrolled ?? false,
+    medicareEnrolled:
+      body.medicareEnrolled ?? existing.medicareEnrolled ?? false,
     ssiRecipient: body.ssiRecipient ?? existing.ssiRecipient ?? false,
     mandatoryGroup: body.mandatoryGroup ?? existing.mandatoryGroup ?? false,
-    categoricallyEligible: body.categoricallyEligible ?? existing.categoricallyEligible ?? false,
+    categoricallyEligible:
+      body.categoricallyEligible ?? existing.categoricallyEligible ?? false,
     ssnVerified: body.ssnVerified ?? existing.ssnVerified ?? true,
-    investmentIncomeAnnual: body.investmentIncomeAnnual ?? existing.investmentIncomeAnnual ?? 0,
-    qualifyingChildren: body.qualifyingChildren ?? existing.qualifyingChildren ?? 0,
-    isPhiladelphiaResident: body.isPhiladelphiaResident !== undefined ? body.isPhiladelphiaResident : (existing.isPhiladelphiaResident ?? null),
-    guardianConsentPresent: body.guardianConsentPresent ?? existing.guardianConsentPresent ?? false,
-    isOwnerOccupied: body.isOwnerOccupied !== undefined ? body.isOwnerOccupied : (existing.isOwnerOccupied ?? null),
-    isPhiladelphiaBusiness: body.isPhiladelphiaBusiness !== undefined ? body.isPhiladelphiaBusiness : (existing.isPhiladelphiaBusiness ?? null),
+    investmentIncomeAnnual:
+      body.investmentIncomeAnnual ?? existing.investmentIncomeAnnual ?? 0,
+    qualifyingChildren:
+      body.qualifyingChildren ?? existing.qualifyingChildren ?? 0,
+    isPhiladelphiaResident:
+      body.isPhiladelphiaResident !== undefined
+        ? body.isPhiladelphiaResident
+        : (existing.isPhiladelphiaResident ?? null),
+    guardianConsentPresent:
+      body.guardianConsentPresent ?? existing.guardianConsentPresent ?? false,
+    isOwnerOccupied:
+      body.isOwnerOccupied !== undefined
+        ? body.isOwnerOccupied
+        : (existing.isOwnerOccupied ?? null),
+    isPhiladelphiaBusiness:
+      body.isPhiladelphiaBusiness !== undefined
+        ? body.isPhiladelphiaBusiness
+        : (existing.isPhiladelphiaBusiness ?? null),
     businessGrossReceiptsAnnual:
       body.businessGrossReceiptsAnnual !== undefined
         ? body.businessGrossReceiptsAnnual
@@ -326,41 +404,78 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
       actor,
     ],
   );
-  await audit(q, actor, 'ELIGIBILITY_PROFILE_UPDATED', redactAuditDetail({
-    caseId,
-    jurisdictionCode: merged.jurisdictionCode,
-    pathway: merged.pathway,
-    medicaidCategory: merged.medicaidCategory,
-    fieldsUpdated: Object.keys(body),
-  }));
+  await audit(
+    q,
+    actor,
+    'ELIGIBILITY_PROFILE_UPDATED',
+    redactAuditDetail({
+      caseId,
+      jurisdictionCode: merged.jurisdictionCode,
+      pathway: merged.pathway,
+      medicaidCategory: merged.medicaidCategory,
+      fieldsUpdated: Object.keys(body),
+    }),
+  );
   return formatProfileRow(rows[0]);
 }
 
 export function validateAgencyFactInput(body) {
   const problems = [];
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return ['Send a JSON object.'];
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    return ['Send a JSON object.'];
   if (!FACT_KINDS.has(body.factKind)) {
     problems.push(`factKind must be one of: ${[...FACT_KINDS].join(', ')}.`);
   }
-  if (typeof body.factCode !== 'string' || !isStorableText(body.factCode) || !body.factCode.trim() || body.factCode.length > 100) {
+  if (
+    typeof body.factCode !== 'string' ||
+    !isStorableText(body.factCode) ||
+    !body.factCode.trim() ||
+    body.factCode.length > 100
+  ) {
     problems.push('factCode is required (1 to 100 characters).');
   }
-  if (body.factKind === 'admin_exclusion' && !AGENCY_ADMIN_EXCLUSION_CODES.has(body.factCode)) {
-    problems.push(`admin_exclusion factCode must be one of: ${[...AGENCY_ADMIN_EXCLUSION_CODES].join(', ')}.`);
+  if (
+    body.factKind === 'admin_exclusion' &&
+    !AGENCY_ADMIN_EXCLUSION_CODES.has(body.factCode)
+  ) {
+    problems.push(
+      `admin_exclusion factCode must be one of: ${[...AGENCY_ADMIN_EXCLUSION_CODES].join(', ')}.`,
+    );
   }
-  if (body.programCode !== undefined && body.programCode !== null && !findProgram(body.programCode)) {
-    problems.push('programCode must match a recognized program code or be omitted for agency-wide facts.');
+  if (
+    body.programCode !== undefined &&
+    body.programCode !== null &&
+    !findProgram(body.programCode)
+  ) {
+    problems.push(
+      'programCode must match a recognized program code or be omitted for agency-wide facts.',
+    );
   }
-  if (typeof body.sourceName !== 'string' || !isStorableText(body.sourceName) || !body.sourceName.trim() || body.sourceName.length > 200) {
-    problems.push('sourceName must describe the authoritative agency data source (1 to 200 characters).');
+  if (
+    typeof body.sourceName !== 'string' ||
+    !isStorableText(body.sourceName) ||
+    !body.sourceName.trim() ||
+    body.sourceName.length > 200
+  ) {
+    problems.push(
+      'sourceName must describe the authoritative agency data source (1 to 200 characters).',
+    );
   }
-  if (body.verificationStatus !== undefined && !VERIFICATION_STATUSES.has(body.verificationStatus)) {
-    problems.push(`verificationStatus must be one of: ${[...VERIFICATION_STATUSES].join(', ')}.`);
+  if (
+    body.verificationStatus !== undefined &&
+    !VERIFICATION_STATUSES.has(body.verificationStatus)
+  ) {
+    problems.push(
+      `verificationStatus must be one of: ${[...VERIFICATION_STATUSES].join(', ')}.`,
+    );
   }
   if (body.reliable !== undefined && typeof body.reliable !== 'boolean') {
     problems.push('reliable must be true or false.');
   }
-  if (body.observedOn !== undefined && (typeof body.observedOn !== 'string' || !DATE_RE.test(body.observedOn))) {
+  if (
+    body.observedOn !== undefined &&
+    (typeof body.observedOn !== 'string' || !DATE_RE.test(body.observedOn))
+  ) {
     problems.push('observedOn must be a date like 2026-12-09.');
   }
   return problems;
@@ -368,10 +483,13 @@ export function validateAgencyFactInput(body) {
 
 export async function addAgencyEligibilityFact(q, caseId, body, actor) {
   const prog = body.programCode ? findProgram(body.programCode) : null;
-  const exclusionMeta = AGENCY_ADMIN_EXCLUSIONS.find((e) => e.code === body.factCode);
-  const citation = (typeof body.citation === 'string' && body.citation.trim())
-    || exclusionMeta?.citation
-    || '42 CFR 435.948; 435.916';
+  const exclusionMeta = AGENCY_ADMIN_EXCLUSIONS.find(
+    e => e.code === body.factCode,
+  );
+  const citation =
+    (typeof body.citation === 'string' && body.citation.trim()) ||
+    exclusionMeta?.citation ||
+    '42 CFR 435.948; 435.916';
   const rows = await q(
     `insert into agency_eligibility_facts (
        case_id, program_code, fact_kind, fact_code, fact_value, source_name,
@@ -393,14 +511,19 @@ export async function addAgencyEligibilityFact(q, caseId, body, actor) {
     ],
   );
   const row = rows[0];
-  await audit(q, actor, 'AGENCY_ELIGIBILITY_FACT_RECORDED', redactAuditDetail({
-    id: 'F-' + row.id,
-    caseId,
-    programCode: prog ? prog.code : null,
-    factKind: row.fact_kind,
-    factCode: row.fact_code,
-    verificationStatus: row.verification_status,
-  }));
+  await audit(
+    q,
+    actor,
+    'AGENCY_ELIGIBILITY_FACT_RECORDED',
+    redactAuditDetail({
+      id: 'F-' + row.id,
+      caseId,
+      programCode: prog ? prog.code : null,
+      factKind: row.fact_kind,
+      factCode: row.fact_code,
+      verificationStatus: row.verification_status,
+    }),
+  );
   return formatFactRow(row);
 }
 
@@ -415,17 +538,32 @@ export function formatFactRow(r) {
     sourceName: r.source_name,
     verificationStatus: r.verification_status,
     reliable: Boolean(r.reliable),
-    observedOn: r.observed_on instanceof Date ? r.observed_on.toISOString().slice(0, 10) : r.observed_on,
+    observedOn:
+      r.observed_on instanceof Date
+        ? r.observed_on.toISOString().slice(0, 10)
+        : r.observed_on,
     citation: r.citation,
     recordedBy: r.recorded_by,
     recordedAt: r.recorded_at,
   };
 }
 
-export async function listAgencyEligibilityFacts(q, caseId, allowedProgramKeys) {
-  const rows = await q('select * from agency_eligibility_facts where case_id = $1 order by recorded_at desc, id desc', [caseId]);
+export async function listAgencyEligibilityFacts(
+  q,
+  caseId,
+  allowedProgramKeys,
+) {
+  const rows = await q(
+    'select * from agency_eligibility_facts where case_id = $1 order by recorded_at desc, id desc',
+    [caseId],
+  );
   return rows
-    .filter((r) => r.program_code === null || !allowedProgramKeys || allowedProgramKeys.includes(r.program_code))
+    .filter(
+      r =>
+        r.program_code === null ||
+        !allowedProgramKeys ||
+        allowedProgramKeys.includes(r.program_code),
+    )
     .map(formatFactRow);
 }
 
@@ -433,23 +571,40 @@ export async function listAgencyEligibilityFacts(q, caseId, allowedProgramKeys) 
 function collectAdminExclusions(profile, agencyFacts) {
   const found = [];
   const add = (code, source) => {
-    const meta = AGENCY_ADMIN_EXCLUSIONS.find((e) => e.code === code);
-    if (meta && !found.some((x) => x.code === code)) {
-      found.push({ code: meta.code, label: meta.label, citation: meta.citation, source });
+    const meta = AGENCY_ADMIN_EXCLUSIONS.find(e => e.code === code);
+    if (meta && !found.some(x => x.code === code)) {
+      found.push({
+        code: meta.code,
+        label: meta.label,
+        citation: meta.citation,
+        source,
+      });
     }
   };
   if (profile) {
-    if (profile.applicantAge < 19) add('age_under_19', 'Agency eligibility profile');
-    if (profile.applicantAge >= 65) add('age_65_or_older', 'Agency eligibility profile');
-    if (profile.medicareEnrolled) add('medicare_enrolled', 'Agency eligibility profile');
-    if (profile.ssiRecipient) add('ssi_recipient', 'Agency eligibility profile');
-    if (profile.mandatoryGroup) add('mandatory_eligibility_group', 'Agency eligibility profile');
-    if (profile.pathway === 'non_magi' || ['aged', 'blind', 'disabled'].includes(profile.medicaidCategory)) {
+    if (profile.applicantAge < 19)
+      add('age_under_19', 'Agency eligibility profile');
+    if (profile.applicantAge >= 65)
+      add('age_65_or_older', 'Agency eligibility profile');
+    if (profile.medicareEnrolled)
+      add('medicare_enrolled', 'Agency eligibility profile');
+    if (profile.ssiRecipient)
+      add('ssi_recipient', 'Agency eligibility profile');
+    if (profile.mandatoryGroup)
+      add('mandatory_eligibility_group', 'Agency eligibility profile');
+    if (
+      profile.pathway === 'non_magi' ||
+      ['aged', 'blind', 'disabled'].includes(profile.medicaidCategory)
+    ) {
       add('non_magi_abd', 'Agency eligibility profile');
     }
   }
   for (const f of agencyFacts) {
-    if (f.factKind === 'admin_exclusion' && f.verificationStatus === 'verified' && f.reliable) {
+    if (
+      f.factKind === 'admin_exclusion' &&
+      f.verificationStatus === 'verified' &&
+      f.reliable
+    ) {
       add(f.factCode, `${f.sourceName} (${f.id})`);
     }
   }
@@ -457,72 +612,101 @@ function collectAdminExclusions(profile, agencyFacts) {
 }
 
 function resolveMedicaidMagiFplPct(profile, pkg) {
-  if (profile.isPregnant || profile.medicaidCategory === 'pregnant') return pkg.medicaidPregnantFplPct;
-  if (profile.applicantAge < 19 || profile.medicaidCategory === 'child') return pkg.medicaidChildFplPct;
+  if (profile.isPregnant || profile.medicaidCategory === 'pregnant')
+    return pkg.medicaidPregnantFplPct;
+  if (profile.applicantAge < 19 || profile.medicaidCategory === 'child')
+    return pkg.medicaidChildFplPct;
   return pkg.medicaidAdultFplPct;
 }
 
-function resolveVerifiedBooleanFact(profileValue, relevantAgencyFacts, matcher, valueKey) {
+function resolveVerifiedBooleanFact(
+  profileValue,
+  relevantAgencyFacts,
+  matcher,
+  valueKey,
+) {
   for (const f of relevantAgencyFacts) {
     if (f.verificationStatus === 'verified' && f.reliable && matcher(f)) {
       if (f.factValue && typeof f.factValue[valueKey] === 'boolean') {
-        return { verified: true, value: f.factValue[valueKey] };
+        return {verified: true, value: f.factValue[valueKey]};
       }
-      return { verified: true, value: true };
+      return {verified: true, value: true};
     }
   }
   if (typeof profileValue === 'boolean') {
-    return { verified: true, value: profileValue };
+    return {verified: true, value: profileValue};
   }
-  return { verified: false, value: false };
+  return {verified: false, value: false};
 }
 
-function resolveVerifiedNumericFact(profileValue, relevantAgencyFacts, matcher, valueKey) {
+function resolveVerifiedNumericFact(
+  profileValue,
+  relevantAgencyFacts,
+  matcher,
+  valueKey,
+) {
   for (const f of relevantAgencyFacts) {
     if (f.verificationStatus === 'verified' && f.reliable && matcher(f)) {
       const raw = f.factValue?.[valueKey];
       if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) {
-        return { verified: true, value: Math.round(raw) };
+        return {verified: true, value: Math.round(raw)};
       }
     }
   }
-  if (typeof profileValue === 'number' && Number.isFinite(profileValue) && profileValue >= 0) {
-    return { verified: true, value: Math.round(profileValue) };
+  if (
+    typeof profileValue === 'number' &&
+    Number.isFinite(profileValue) &&
+    profileValue >= 0
+  ) {
+    return {verified: true, value: Math.round(profileValue)};
   }
-  return { verified: false, value: 0 };
+  return {verified: false, value: 0};
 }
 
-export function buildHouseholdPolicyFacts(profile, {
-  effectiveMonthlyEarned = profile.monthlyEarnedIncome,
-  totalMonthlyIncome = Math.round(effectiveMonthlyEarned + profile.monthlyUnearnedIncome),
-  adminExclusions = [],
-  agencyFactsVerified = true,
-  conflictingOrStale = false,
-  jurisdictionMatches = true,
-  relevantAgencyFacts = [],
-} = {}) {
+export function buildHouseholdPolicyFacts(
+  profile,
+  {
+    effectiveMonthlyEarned = profile.monthlyEarnedIncome,
+    totalMonthlyIncome = Math.round(
+      effectiveMonthlyEarned + profile.monthlyUnearnedIncome,
+    ),
+    adminExclusions = [],
+    agencyFactsVerified = true,
+    conflictingOrStale = false,
+    jurisdictionMatches = true,
+    relevantAgencyFacts = [],
+  } = {},
+) {
   const phlResidency = resolveVerifiedBooleanFact(
     profile.isPhiladelphiaResident,
     relevantAgencyFacts,
-    (fact) => fact.factKind === 'residency_verification' || fact.factCode === 'philadelphia_residency',
+    fact =>
+      fact.factKind === 'residency_verification' ||
+      fact.factCode === 'philadelphia_residency',
     'isPhiladelphiaResident',
   );
   const ownerOccupancy = resolveVerifiedBooleanFact(
     profile.isOwnerOccupied,
     relevantAgencyFacts,
-    (fact) => fact.factCode === 'owner_occupied' || fact.factCode === 'homestead_occupancy',
+    fact =>
+      fact.factCode === 'owner_occupied' ||
+      fact.factCode === 'homestead_occupancy',
     'isOwnerOccupied',
   );
   const phlBusiness = resolveVerifiedBooleanFact(
     profile.isPhiladelphiaBusiness,
     relevantAgencyFacts,
-    (fact) => fact.factCode === 'philadelphia_business' || fact.factCode === 'birt_business',
+    fact =>
+      fact.factCode === 'philadelphia_business' ||
+      fact.factCode === 'birt_business',
     'isPhiladelphiaBusiness',
   );
   const grossReceipts = resolveVerifiedNumericFact(
     profile.businessGrossReceiptsAnnual,
     relevantAgencyFacts,
-    (fact) => fact.factCode === 'birt_gross_receipts' || fact.factCode === 'annual_gross_receipts',
+    fact =>
+      fact.factCode === 'birt_gross_receipts' ||
+      fact.factCode === 'annual_gross_receipts',
     'annualGrossReceiptsDollars',
   );
 
@@ -544,7 +728,10 @@ export function buildHouseholdPolicyFacts(profile, {
     is_pregnant: Boolean(profile.isPregnant),
     has_disability: Boolean(profile.hasDisability),
     medicare_enrolled: Boolean(profile.medicareEnrolled),
-    ssi_recipient: Boolean(profile.ssiRecipient || adminExclusions.some((item) => item.code === 'ssi_recipient')),
+    ssi_recipient: Boolean(
+      profile.ssiRecipient ||
+      adminExclusions.some(item => item.code === 'ssi_recipient'),
+    ),
     mandatory_group: Boolean(profile.mandatoryGroup),
     categorically_eligible: Boolean(profile.categoricallyEligible),
     ssn_verified: Boolean(profile.ssnVerified),
@@ -554,20 +741,19 @@ export function buildHouseholdPolicyFacts(profile, {
     jurisdiction_matches: Boolean(jurisdictionMatches),
     guardian_consent_present: Boolean(profile.guardianConsentPresent),
   };
-  if (phlResidency.verified) facts.is_philadelphia_resident = phlResidency.value;
+  if (phlResidency.verified)
+    facts.is_philadelphia_resident = phlResidency.value;
   if (ownerOccupancy.verified) facts.is_owner_occupied = ownerOccupancy.value;
   if (phlBusiness.verified) facts.is_philadelphia_business = phlBusiness.value;
-  if (grossReceipts.verified) facts.business_gross_receipts_annual = grossReceipts.value;
+  if (grossReceipts.verified)
+    facts.business_gross_receipts_annual = grossReceipts.value;
   return facts;
 }
 
-export async function evaluatePublishedBenefitProgram(q, {
-  prog,
-  jurisdictionCode,
-  effectiveDate,
-  facts,
-  solver = runZ3,
-}) {
+export async function evaluatePublishedBenefitProgram(
+  q,
+  {prog, jurisdictionCode, effectiveDate, facts, solver = runZ3},
+) {
   if (!q) {
     return {
       status: 'unresolved',
@@ -576,55 +762,74 @@ export async function evaluatePublishedBenefitProgram(q, {
       controllingAuthority: prog.authority,
       rulePackageVersion: RULE_PACKAGE_VERSION,
       z3Proof: null,
-      missingInformation: [{
-        item: 'verified_rule_package',
-        reason: 'paused_unverified',
-        detail: 'No verified, approved, published rule package is available.',
-      }],
+      missingInformation: [
+        {
+          item: 'verified_rule_package',
+          reason: 'paused_unverified',
+          detail: 'No verified, approved, published rule package is available.',
+        },
+      ],
       summary: `${prog.fullName} is paused for manual review because no verified, approved, published rule package is available.`,
     };
   }
 
-  let decision = await evaluatePolicyDecision(q, {
-    family: 'benefit_eligibility',
-    programCode: prog.code,
-    jurisdictionCode,
-    effectiveOn: effectiveDate,
-    facts,
-    projectDeclaredFacts: true,
-  }, solver);
-  if (
-    decision.status !== 'resolved'
-    && decision.reasonCode === 'RULE_PACKAGE_UNAVAILABLE'
-    && (!prog.jurisdictionScope || prog.jurisdictionScope === 'US')
-    && jurisdictionCode !== 'US'
-  ) {
-    decision = await evaluatePolicyDecision(q, {
+  let decision = await evaluatePolicyDecision(
+    q,
+    {
       family: 'benefit_eligibility',
       programCode: prog.code,
-      jurisdictionCode: 'US',
+      jurisdictionCode,
       effectiveOn: effectiveDate,
       facts,
       projectDeclaredFacts: true,
-    }, solver);
+    },
+    solver,
+  );
+  if (
+    decision.status !== 'resolved' &&
+    decision.reasonCode === 'RULE_PACKAGE_UNAVAILABLE' &&
+    (!prog.jurisdictionScope || prog.jurisdictionScope === 'US') &&
+    jurisdictionCode !== 'US'
+  ) {
+    decision = await evaluatePolicyDecision(
+      q,
+      {
+        family: 'benefit_eligibility',
+        programCode: prog.code,
+        jurisdictionCode: 'US',
+        effectiveOn: effectiveDate,
+        facts,
+        projectDeclaredFacts: true,
+      },
+      solver,
+    );
   }
 
   if (decision.status !== 'resolved') {
-    const missingFacts = decision.reasonCode === 'REQUIRED_FACTS_MISSING_OR_INVALID';
+    const missingFacts =
+      decision.reasonCode === 'REQUIRED_FACTS_MISSING_OR_INVALID';
     return {
       status: 'unresolved',
-      outcome: missingFacts ? 'additional_info_needed' : 'manual_review_required',
+      outcome: missingFacts
+        ? 'additional_info_needed'
+        : 'manual_review_required',
       pathway: missingFacts ? 'missing_facts' : 'rule_package_paused',
       controllingAuthority: prog.authority,
       rulePackageVersion: RULE_PACKAGE_VERSION,
       z3Proof: null,
       missingInformation: missingFacts
-        ? (decision.missingFacts || []).map((detail) => ({ item: 'required_fact', reason: 'missing', detail }))
-        : [{
-          item: 'verified_rule_package',
-          reason: decision.reasonCode.toLowerCase(),
-          detail: decision.reason,
-        }],
+        ? (decision.missingFacts || []).map(detail => ({
+            item: 'required_fact',
+            reason: 'missing',
+            detail,
+          }))
+        : [
+            {
+              item: 'verified_rule_package',
+              reason: decision.reasonCode.toLowerCase(),
+              detail: decision.reason,
+            },
+          ],
       summary: missingFacts
         ? `Additional verified facts are needed before determining ${prog.fullName}.`
         : `${prog.fullName} is paused for manual review: ${decision.reason}`,
@@ -632,12 +837,15 @@ export async function evaluatePublishedBenefitProgram(q, {
   }
 
   const outputs = decision.outputs || {};
-  const outcome = typeof outputs.outcome === 'string'
-    ? outputs.outcome
-    : outputs.eligible === true
-      ? 'eligible'
-      : 'ineligible';
-  const estimatedMonthlyAllotment = Number.isInteger(outputs.estimated_monthly_allotment)
+  const outcome =
+    typeof outputs.outcome === 'string'
+      ? outputs.outcome
+      : outputs.eligible === true
+        ? 'eligible'
+        : 'ineligible';
+  const estimatedMonthlyAllotment = Number.isInteger(
+    outputs.estimated_monthly_allotment,
+  )
     ? outputs.estimated_monthly_allotment
     : Number.isInteger(outputs.benefit_dollars)
       ? outputs.benefit_dollars
@@ -646,8 +854,13 @@ export async function evaluatePublishedBenefitProgram(q, {
   return {
     status: 'resolved',
     outcome,
-    pathway: typeof outputs.pathway === 'string' ? outputs.pathway : (facts.pathway || 'published_z3'),
-    controllingAuthority: decision.package.sources.map((source) => source.citation).join('; ') || prog.authority,
+    pathway:
+      typeof outputs.pathway === 'string'
+        ? outputs.pathway
+        : facts.pathway || 'published_z3',
+    controllingAuthority:
+      decision.package.sources.map(source => source.citation).join('; ') ||
+      prog.authority,
     rulePackageVersion: `${decision.package.packageKey}@${decision.package.version}`,
     z3Proof: {
       solverVersion: decision.solver.version,
@@ -662,38 +875,49 @@ export async function evaluatePublishedBenefitProgram(q, {
     },
     missingInformation: [],
     summary: `${prog.fullName} ${outcome} (Z3-proved under ${decision.package.packageKey}@${decision.package.version} for ${decision.package.jurisdictionCode} effective ${decision.package.effectiveFrom}).`,
-    ...(estimatedMonthlyAllotment !== null ? { estimatedMonthlyAllotment } : {}),
+    ...(estimatedMonthlyAllotment !== null ? {estimatedMonthlyAllotment} : {}),
   };
 }
 
-function findVerifiedStructuredFact(relevantAgencyFacts, factCode, requiredFields) {
-  const row = [...relevantAgencyFacts].reverse().find(
-    (fact) =>
-      fact.factCode === factCode
-      && fact.verificationStatus === 'verified'
-      && fact.reliable
-      && fact.factValue
-      && typeof fact.factValue === 'object'
-      && !Array.isArray(fact.factValue),
-  );
+function findVerifiedStructuredFact(
+  relevantAgencyFacts,
+  factCode,
+  requiredFields,
+) {
+  const row = [...relevantAgencyFacts]
+    .reverse()
+    .find(
+      fact =>
+        fact.factCode === factCode &&
+        fact.verificationStatus === 'verified' &&
+        fact.reliable &&
+        fact.factValue &&
+        typeof fact.factValue === 'object' &&
+        !Array.isArray(fact.factValue),
+    );
   const value = row?.factValue ?? {};
-  const complete = requiredFields.every((field) => {
+  const complete = requiredFields.every(field => {
     const v = value[field.name];
-    if (field.type === 'number') return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    if (field.type === 'number')
+      return typeof v === 'number' && Number.isFinite(v) && v >= 0;
     if (field.type === 'boolean') return typeof v === 'boolean';
     if (field.type === 'string') return typeof v === 'string' && v.length > 0;
     return false;
   });
-  return { found: Boolean(row), complete, value };
+  return {found: Boolean(row), complete, value};
 }
 
 function taxCreditParams(programDef, qualifyingChildren) {
   // 2026 statutory thresholds (whole dollars).
   const kids = Math.min(3, Math.max(0, Number(qualifyingChildren) || 0));
-  if (programDef.creditType === 'eitc' || programDef.creditType === 'state_eitc') {
+  if (
+    programDef.creditType === 'eitc' ||
+    programDef.creditType === 'state_eitc'
+  ) {
     const eitcLimits = [19104, 50434, 57310, 61555];
     return {
-      incomePhaseOutLimitDollars: programDef.annualIncomeCapDollars || eitcLimits[kids],
+      incomePhaseOutLimitDollars:
+        programDef.annualIncomeCapDollars || eitcLimits[kids],
       investmentIncomeLimitDollars: 11950,
       requiresQualifyingChild: false,
       requiresEarnedIncome: true,
@@ -731,16 +955,29 @@ function taxCreditParams(programDef, qualifyingChildren) {
   };
 }
 
-export async function runExParteDetermination(q, { caseId, programCode, pathwayOverride, jurisdictionOverride, effectiveOn, actor, solver = runZ3 }) {
+export async function runExParteDetermination(
+  q,
+  {
+    caseId,
+    programCode,
+    pathwayOverride,
+    jurisdictionOverride,
+    effectiveOn,
+    actor,
+    solver = runZ3,
+  },
+) {
   const prog = findProgram(programCode);
   if (!prog) {
-    return { errorStatus: 422, error: `Unknown programCode "${programCode}".` };
+    return {errorStatus: 422, error: `Unknown programCode "${programCode}".`};
   }
 
   // 1. Load agency-held data FIRST (42 CFR 435.916, 435.557(b), 435.948; 7 CFR 273.24(l)).
   const profile = await getEligibilityProfile(q, caseId);
   const agencyFacts = await listAgencyEligibilityFacts(q, caseId, null);
-  const relevantAgencyFacts = agencyFacts.filter((f) => f.programCode === null || f.programCode === prog.key);
+  const relevantAgencyFacts = agencyFacts.filter(
+    f => f.programCode === null || f.programCode === prog.key,
+  );
   const agencyMonthlyRows = await q(
     'select * from agency_records where case_id = $1 and (program is null or program = $2) order by month desc, id desc',
     [caseId, prog.key],
@@ -753,32 +990,39 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
      where s.case_id = $1 and s.status = 'approved' order by s.id desc`,
     [caseId],
   );
-  const approvedPartnerForProgram = partnerRows.filter((r) => programOf(r.body) === prog.key);
+  const approvedPartnerForProgram = partnerRows.filter(
+    r => programOf(r.body) === prog.key,
+  );
 
-  const jurisdictionCode = normalizeJurisdictionCode(jurisdictionOverride || profile?.jurisdictionCode || 'US');
+  const jurisdictionCode = normalizeJurisdictionCode(
+    jurisdictionOverride || profile?.jurisdictionCode || 'US',
+  );
   const jurisdictionPkg = resolveJurisdictionPackage(jurisdictionCode);
-  const effectiveDate = effectiveOn && DATE_RE.test(effectiveOn) ? effectiveOn : new Date().toISOString().slice(0, 10);
+  const effectiveDate =
+    effectiveOn && DATE_RE.test(effectiveOn)
+      ? effectiveOn
+      : new Date().toISOString().slice(0, 10);
 
   const sourcesChecked = [
     {
       order: 1,
       source: 'Agency eligibility profile and administrative exclusions',
       found: (profile ? 1 : 0) + relevantAgencyFacts.length,
-      ids: relevantAgencyFacts.map((f) => f.id),
+      ids: relevantAgencyFacts.map(f => f.id),
       citation: '42 CFR 435.916(b); 435.553; 435.948',
     },
     {
       order: 2,
       source: 'Agency monthly wage, hours, and exemption records',
       found: agencyMonthlyRows.length,
-      ids: agencyMonthlyRows.map((r) => 'A-' + r.id),
+      ids: agencyMonthlyRows.map(r => 'A-' + r.id),
       citation: '42 CFR 435.557(b); 7 CFR 273.24(l)',
     },
     {
       order: 3,
       source: 'Approved community partner records',
       found: approvedPartnerForProgram.length,
-      ids: approvedPartnerForProgram.map((r) => 'S-' + r.id),
+      ids: approvedPartnerForProgram.map(r => 'S-' + r.id),
       citation: '42 CFR 435.557(a)(1); 7 CFR 273.2(f)(1)(xiv)',
     },
   ];
@@ -789,12 +1033,31 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
   for (const f of relevantAgencyFacts) {
     if (f.verificationStatus === 'conflicting') {
       conflictingOrStale = true;
-      missingInformation.push({ item: f.factCode, reason: 'conflicting', detail: `${f.sourceName} has conflicting data requiring staff resolution.` });
-    } else if (f.verificationStatus === 'stale' || (f.observedOn && f.observedOn > effectiveDate)) {
+      missingInformation.push({
+        item: f.factCode,
+        reason: 'conflicting',
+        detail: `${f.sourceName} has conflicting data requiring staff resolution.`,
+      });
+    } else if (
+      f.verificationStatus === 'stale' ||
+      (f.observedOn && f.observedOn > effectiveDate)
+    ) {
       conflictingOrStale = true;
-      missingInformation.push({ item: f.factCode, reason: 'stale', detail: `${f.sourceName} is stale or post-dated for ${effectiveDate}.` });
-    } else if (f.verificationStatus === 'missing' || f.verificationStatus === 'unverified' || !f.reliable) {
-      missingInformation.push({ item: f.factCode, reason: 'unverified', detail: `${f.sourceName} is not yet reliably verified.` });
+      missingInformation.push({
+        item: f.factCode,
+        reason: 'stale',
+        detail: `${f.sourceName} is stale or post-dated for ${effectiveDate}.`,
+      });
+    } else if (
+      f.verificationStatus === 'missing' ||
+      f.verificationStatus === 'unverified' ||
+      !f.reliable
+    ) {
+      missingInformation.push({
+        item: f.factCode,
+        reason: 'unverified',
+        detail: `${f.sourceName} is not yet reliably verified.`,
+      });
     }
   }
 
@@ -802,15 +1065,15 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
   // Programs with Z3-modeled jurisdiction scope (PHL_CITY_ID, PHL_HOMESTEAD, PHL_BIRT_EXEMPT)
   // evaluate jurisdiction scope directly inside Z3 so even out-of-jurisdiction denials carry a Z3 proof.
   const z3HandlesJurisdiction =
-    prog.ruleEngine === 'z3_phl_city_id'
-    || prog.ruleEngine === 'z3_phl_homestead'
-    || prog.ruleEngine === 'z3_phl_birt_exempt'
-    || prog.ruleEngine === 'z3_phl_program'
-    || prog.ruleEngine === 'z3_state_eitc';
+    prog.ruleEngine === 'z3_phl_city_id' ||
+    prog.ruleEngine === 'z3_phl_homestead' ||
+    prog.ruleEngine === 'z3_phl_birt_exempt' ||
+    prog.ruleEngine === 'z3_phl_program' ||
+    prog.ruleEngine === 'z3_state_eitc';
   const jurisdictionMatches =
-    !prog.jurisdictionScope
-    || jurisdictionCode === prog.jurisdictionScope
-    || jurisdictionCode.startsWith(prog.jurisdictionScope + '-');
+    !prog.jurisdictionScope ||
+    jurisdictionCode === prog.jurisdictionScope ||
+    jurisdictionCode.startsWith(prog.jurisdictionScope + '-');
 
   if (!jurisdictionMatches && !z3HandlesJurisdiction) {
     const det = await persistDetermination(q, {
@@ -827,7 +1090,7 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       summary: `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode}.`,
       actor,
     });
-    return { determination: det };
+    return {determination: det};
   }
 
   // Programs without formal Z3 rules explicitly route to manual review rather than guessing.
@@ -842,11 +1105,17 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       rulePackageVersion: RULE_PACKAGE_VERSION,
       sourcesChecked,
       z3Proof: null,
-      missingInformation: [{ item: 'formal_rule_package', reason: 'unconfigured', detail: `No formal Z3 rule package is published for ${prog.code}; routed to staff review.` }],
+      missingInformation: [
+        {
+          item: 'formal_rule_package',
+          reason: 'unconfigured',
+          detail: `No formal Z3 rule package is published for ${prog.code}; routed to staff review.`,
+        },
+      ],
       summary: `${prog.fullName} requires staff verification under ${prog.authority}; no automated Z3 rule package is applied.`,
       actor,
     });
-    return { determination: det };
+    return {determination: det};
   }
 
   if (!profile) {
@@ -860,19 +1129,31 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       rulePackageVersion: RULE_PACKAGE_VERSION,
       sourcesChecked,
       z3Proof: null,
-      missingInformation: [{ item: 'case_eligibility_profile', reason: 'missing', detail: 'Record the agency eligibility profile before running an ex parte determination.' }],
+      missingInformation: [
+        {
+          item: 'case_eligibility_profile',
+          reason: 'missing',
+          detail:
+            'Record the agency eligibility profile before running an ex parte determination.',
+        },
+      ],
       summary: `Agency eligibility profile is missing for case ${caseId}; cannot complete ex parte determination without agency-held facts.`,
       actor,
     });
-    return { determination: det };
+    return {determination: det};
   }
 
   const adminExclusions = collectAdminExclusions(profile, relevantAgencyFacts);
   const agencyMonthlyIncome = agencyMonthlyRows
-    .filter((r) => r.kind === 'income' && r.monthly_income !== null)
+    .filter(r => r.kind === 'income' && r.monthly_income !== null)
     .reduce((maxVal, r) => Math.max(maxVal, Number(r.monthly_income)), 0);
-  const effectiveMonthlyEarned = Math.max(profile.monthlyEarnedIncome, agencyMonthlyIncome);
-  const totalMonthlyIncome = Math.round(effectiveMonthlyEarned + profile.monthlyUnearnedIncome);
+  const effectiveMonthlyEarned = Math.max(
+    profile.monthlyEarnedIncome,
+    agencyMonthlyIncome,
+  );
+  const totalMonthlyIncome = Math.round(
+    effectiveMonthlyEarned + profile.monthlyUnearnedIncome,
+  );
   const fplDollars = monthlyFplDollars(profile.householdSize, jurisdictionCode);
 
   let z3Result = null;
@@ -881,14 +1162,19 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
   let controllingAuthority = prog.authority;
   let summary = '';
 
-  if (prog.ruleEngine === 'z3_medicaid' || prog.ruleEngine === 'z3_medicaid_non_magi') {
+  if (
+    prog.ruleEngine === 'z3_medicaid' ||
+    prog.ruleEngine === 'z3_medicaid_non_magi'
+  ) {
     const useNonMagi =
-      prog.ruleEngine === 'z3_medicaid_non_magi'
-      || pathway === 'non_magi'
-      || profile.ssiRecipient
-      || profile.applicantAge >= 65
-      || profile.medicareEnrolled
-      || ['aged', 'blind', 'disabled', 'ssi_linked'].includes(profile.medicaidCategory);
+      prog.ruleEngine === 'z3_medicaid_non_magi' ||
+      pathway === 'non_magi' ||
+      profile.ssiRecipient ||
+      profile.applicantAge >= 65 ||
+      profile.medicareEnrolled ||
+      ['aged', 'blind', 'disabled', 'ssi_linked'].includes(
+        profile.medicaidCategory,
+      );
 
     if (useNonMagi) {
       pathway = 'non_magi';
@@ -896,26 +1182,39 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       const resourceLimitDollars = isCouple
         ? jurisdictionPkg.medicaidNonMagiResourceCouple
         : jurisdictionPkg.medicaidNonMagiResourceIndividual;
-      const incomeLimitDollars = Math.round((fplDollars * jurisdictionPkg.medicaidNonMagiFplPct) / 100);
+      const incomeLimitDollars = Math.round(
+        (fplDollars * jurisdictionPkg.medicaidNonMagiFplPct) / 100,
+      );
       const qualifyingCategory =
-        profile.applicantAge >= 65
-        || profile.hasDisability
-        || profile.ssiRecipient
-        || profile.medicareEnrolled
-        || ['aged', 'blind', 'disabled', 'ssi_linked'].includes(profile.medicaidCategory)
-        || adminExclusions.some((e) => ['age_65_or_older', 'medicare_enrolled', 'ssi_recipient', 'non_magi_abd'].includes(e.code));
+        profile.applicantAge >= 65 ||
+        profile.hasDisability ||
+        profile.ssiRecipient ||
+        profile.medicareEnrolled ||
+        ['aged', 'blind', 'disabled', 'ssi_linked'].includes(
+          profile.medicaidCategory,
+        ) ||
+        adminExclusions.some(e =>
+          [
+            'age_65_or_older',
+            'medicare_enrolled',
+            'ssi_recipient',
+            'non_magi_abd',
+          ].includes(e.code),
+        );
 
       z3Result = await solver({
         kind: 'medicaid_non_magi',
         facts: {
           monthlyIncome: totalMonthlyIncome,
           countableResources: Math.round(profile.countableResources),
-          ssiRecipient: profile.ssiRecipient || adminExclusions.some((e) => e.code === 'ssi_recipient'),
+          ssiRecipient:
+            profile.ssiRecipient ||
+            adminExclusions.some(e => e.code === 'ssi_recipient'),
           qualifyingCategory,
           agencyFactsVerified: missingInformation.length === 0,
           conflictingOrStale,
         },
-        rules: { incomeLimitDollars, resourceLimitDollars },
+        rules: {incomeLimitDollars, resourceLimitDollars},
       });
 
       const code = z3Result?.model?.outcome_code;
@@ -925,10 +1224,12 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
           : '42 CFR 435.121; 435.230; 435.916';
       if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
         outcome = 'manual_review_required';
-        summary = 'Z3 solver could not produce a unique proof for Non-MAGI eligibility; routed to staff review.';
+        summary =
+          'Z3 solver could not produce a unique proof for Non-MAGI eligibility; routed to staff review.';
       } else if (code === 1) {
         outcome = 'ex_parte_renewed';
-        summary = `Ex parte renewed via Non-MAGI SSI categorical eligibility (agency-held exclusion verified; work requirement excluded).`;
+        summary =
+          'Ex parte renewed via Non-MAGI SSI categorical eligibility (agency-held exclusion verified; work requirement excluded).';
       } else if (code === 0) {
         outcome = 'ex_parte_renewed';
         summary = `Ex parte renewed via Non-MAGI pathway: countable monthly income $${totalMonthlyIncome} <= $${incomeLimitDollars} and resources $${Math.round(profile.countableResources)} within limit (${resourceLimitDollars > 0 ? '$' + resourceLimitDollars : 'no asset limit'}).`;
@@ -940,10 +1241,12 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
         summary = `Non-MAGI countable resources ($${Math.round(profile.countableResources)}) exceed the ${jurisdictionCode} limit ($${resourceLimitDollars}).`;
       } else if (code === 4) {
         outcome = 'ineligible';
-        summary = 'No Non-MAGI Aged, Blind, Disabled, or SSI category verified on file.';
+        summary =
+          'No Non-MAGI Aged, Blind, Disabled, or SSI category verified on file.';
       } else {
         outcome = 'additional_info_needed';
-        summary = 'Agency-held facts are incomplete, stale, or conflicting; focused request required before any adverse action (42 CFR 435.916).';
+        summary =
+          'Agency-held facts are incomplete, stale, or conflicting; focused request required before any adverse action (42 CFR 435.916).';
       }
     } else {
       pathway = 'magi';
@@ -956,21 +1259,22 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
           agencyFactsVerified: missingInformation.length === 0,
           conflictingOrStale,
         },
-        rules: { monthlyFplDollars: fplDollars, baseFplPct },
+        rules: {monthlyFplDollars: fplDollars, baseFplPct},
       });
 
       const code = z3Result?.model?.outcome_code;
       const effLimit = z3Result?.model?.income_limit_dollars;
       controllingAuthority =
         code === 1
-          ? `42 CFR 435.603; 435.916; ${adminExclusions.map((e) => e.citation).join('; ')}`
+          ? `42 CFR 435.603; 435.916; ${adminExclusions.map(e => e.citation).join('; ')}`
           : '42 CFR 435.603(d)(4); 435.916';
       if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
         outcome = 'manual_review_required';
-        summary = 'Z3 solver could not produce a unique proof for MAGI Medicaid; routed to staff review.';
+        summary =
+          'Z3 solver could not produce a unique proof for MAGI Medicaid; routed to staff review.';
       } else if (code === 1) {
         outcome = 'excluded';
-        summary = `MAGI Medicaid ex parte renewed ($${totalMonthlyIncome} <= $${effLimit} at ${baseFplPct + 5}% FPL including 5% disregard) and excluded from community engagement via agency-held exclusions: ${adminExclusions.map((e) => e.label).join(', ')}.`;
+        summary = `MAGI Medicaid ex parte renewed ($${totalMonthlyIncome} <= $${effLimit} at ${baseFplPct + 5}% FPL including 5% disregard) and excluded from community engagement via agency-held exclusions: ${adminExclusions.map(e => e.label).join(', ')}.`;
       } else if (code === 0) {
         outcome = 'ex_parte_renewed';
         summary = `MAGI Medicaid ex parte renewed: monthly MAGI income $${totalMonthlyIncome} <= $${effLimit} (${baseFplPct}% + 5% disregard in ${jurisdictionCode}).`;
@@ -979,12 +1283,16 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
         summary = `Monthly MAGI income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} limit of $${effLimit} (${baseFplPct + 5}% FPL including 5% disregard).`;
       } else {
         outcome = 'additional_info_needed';
-        summary = 'Agency-held facts are incomplete, stale, or conflicting; focused request required under 42 CFR 435.916.';
+        summary =
+          'Agency-held facts are incomplete, stale, or conflicting; focused request required under 42 CFR 435.916.';
       }
     }
   } else if (prog.ruleEngine === 'z3_snap') {
     pathway = 'snap';
-    const hasElderlyOrDisabledMember = profile.applicantAge >= 60 || profile.hasDisability || profile.ssiRecipient;
+    const hasElderlyOrDisabledMember =
+      profile.applicantAge >= 60 ||
+      profile.hasDisability ||
+      profile.ssiRecipient;
     const bbceGrossOverride =
       jurisdictionPkg.snapBbceGrossFplPct > 130
         ? Math.round((fplDollars * jurisdictionPkg.snapBbceGrossFplPct) / 100)
@@ -999,17 +1307,19 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
         medicalExpenses: Math.round(profile.medicalExpenses),
         shelterCosts: Math.round(profile.shelterCosts),
         hasElderlyOrDisabledMember,
-        categoricallyEligible: profile.categoricallyEligible || profile.ssiRecipient,
+        categoricallyEligible:
+          profile.categoricallyEligible || profile.ssiRecipient,
         initialMonth: false,
       },
-      rules: { ...SNAP_RULES_2026, grossLimitOverride: bbceGrossOverride },
+      rules: {...SNAP_RULES_2026, grossLimitOverride: bbceGrossOverride},
     });
 
     const code = z3Result?.model?.outcome_code;
     controllingAuthority = SNAP_RULES_2026.citation;
     if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
       outcome = 'manual_review_required';
-      summary = 'Z3 solver could not produce a unique proof for SNAP benefit calculation; routed to staff review.';
+      summary =
+        'Z3 solver could not produce a unique proof for SNAP benefit calculation; routed to staff review.';
     } else if (code === 0) {
       outcome = 'eligible';
       summary = `SNAP eligible (Z3-proved): estimated monthly allotment $${z3Result.model.benefit} (net income $${z3Result.model.net_income}, household share $${z3Result.model.household_share}).`;
@@ -1031,22 +1341,26 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       summary = `No tax-year 2025 rule package is registered for ${prog.code}.`;
     } else {
       const required = [
-        { name: 'taxYear', type: 'number' },
-        { name: 'annualEarnedIncomeCents', type: 'number' },
-        { name: 'annualAgiCents', type: 'number' },
-        { name: 'qualifyingChildren', type: 'number' },
+        {name: 'taxYear', type: 'number'},
+        {name: 'annualEarnedIncomeCents', type: 'number'},
+        {name: 'annualAgiCents', type: 'number'},
+        {name: 'qualifyingChildren', type: 'number'},
       ];
       if (prog.code !== 'CA_CALEITC') {
         required.push(
-          { name: 'federalEitcEligible', type: 'boolean' },
-          { name: 'federalEitcCents', type: 'number' },
-          { name: 'marriedFilingJointly', type: 'boolean' },
+          {name: 'federalEitcEligible', type: 'boolean'},
+          {name: 'federalEitcCents', type: 'number'},
+          {name: 'marriedFilingJointly', type: 'boolean'},
         );
       }
       if (prog.code === 'PA_EITC' || !rules.refundable) {
-        required.push({ name: 'stateTaxLiabilityCents', type: 'number' });
+        required.push({name: 'stateTaxLiabilityCents', type: 'number'});
       }
-      const source = findVerifiedStructuredFact(relevantAgencyFacts, 'state_eitc_tax_return', required);
+      const source = findVerifiedStructuredFact(
+        relevantAgencyFacts,
+        'state_eitc_tax_return',
+        required,
+      );
       const taxYearMatches = source.value.taxYear === 2025;
       if (!source.found || !source.complete || !taxYearMatches) {
         missingInformation.push({
@@ -1059,7 +1373,10 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
         kind: 'state_eitc',
         facts: {
           jurisdictionCode,
-          agencyFactsVerified: source.complete && taxYearMatches && missingInformation.length === 0,
+          agencyFactsVerified:
+            source.complete &&
+            taxYearMatches &&
+            missingInformation.length === 0,
           conflictingOrStale,
           annualEarnedIncomeCents: source.value.annualEarnedIncomeCents,
           annualAgiCents: source.value.annualAgiCents,
@@ -1069,7 +1386,11 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
           marriedFilingJointly: source.value.marriedFilingJointly,
           stateTaxLiabilityCents: source.value.stateTaxLiabilityCents,
         },
-        rules: { ...rules, programCode: prog.code, jurisdictionScope: prog.jurisdictionScope },
+        rules: {
+          ...rules,
+          programCode: prog.code,
+          jurisdictionScope: prog.jurisdictionScope,
+        },
       });
       const code = z3Result?.model?.outcome_code;
       controllingAuthority = rules.citation;
@@ -1106,50 +1427,77 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     };
     const fieldsByProgram = {
       PHL_BSRP: [
-        ['annualGrossHouseholdIncomeDollars', 'number'], ['isHomeowner', 'boolean'],
-        ['primaryResidence', 'boolean'], ['noOtherResidentialProperty', 'boolean'],
-        ['propertyTaxesCurrent', 'boolean'], ['waterBillCurrent', 'boolean'],
-        ['eligibleRepairEmergency', 'boolean'], ['approvedRepairEstimateDollars', 'number'],
+        ['annualGrossHouseholdIncomeDollars', 'number'],
+        ['isHomeowner', 'boolean'],
+        ['primaryResidence', 'boolean'],
+        ['noOtherResidentialProperty', 'boolean'],
+        ['propertyTaxesCurrent', 'boolean'],
+        ['waterBillCurrent', 'boolean'],
+        ['eligibleRepairEmergency', 'boolean'],
+        ['approvedRepairEstimateDollars', 'number'],
       ],
       PHL_LOOP: [
-        ['annualGrossHouseholdIncomeDollars', 'number'], ['ownerOccupiedYears', 'number'],
-        ['qualifyingPurchaseAssistance', 'boolean'], ['primaryResidence', 'boolean'],
-        ['propertyTaxesCurrentOrAgreement', 'boolean'], ['enrolledBefore2023', 'boolean'],
-        ['oneYearAssessmentIncreaseBps', 'number'], ['fiveYearAssessmentIncreaseBps', 'number'],
-        ['priorYearAssessmentDollars', 'number'], ['fiveYearLowAssessmentDollars', 'number'],
+        ['annualGrossHouseholdIncomeDollars', 'number'],
+        ['ownerOccupiedYears', 'number'],
+        ['qualifyingPurchaseAssistance', 'boolean'],
+        ['primaryResidence', 'boolean'],
+        ['propertyTaxesCurrentOrAgreement', 'boolean'],
+        ['enrolledBefore2023', 'boolean'],
+        ['oneYearAssessmentIncreaseBps', 'number'],
+        ['fiveYearAssessmentIncreaseBps', 'number'],
+        ['priorYearAssessmentDollars', 'number'],
+        ['fiveYearLowAssessmentDollars', 'number'],
         ['currentAssessmentDollars', 'number'],
       ],
       PHL_TAP: [
-        ['annualGrossHouseholdIncomeCents', 'number'], ['pwdAccountHolder', 'boolean'],
+        ['annualGrossHouseholdIncomeCents', 'number'],
+        ['pwdAccountHolder', 'boolean'],
         ['monthlyWaterBillCents', 'number'],
       ],
       PHL_UESF: [
-        ['monthlyGrossHouseholdIncomeDollars', 'number'], ['utilityCode', 'string'],
-        ['hasTerminationNotice', 'boolean'], ['serviceTerminated', 'boolean'],
-        ['utilityArrearsDollars', 'number'], ['grantInLast12Months', 'boolean'],
-        ['grantInLast24Months', 'boolean'], ['approvedGrantLimitDollars', 'number'],
+        ['monthlyGrossHouseholdIncomeDollars', 'number'],
+        ['utilityCode', 'string'],
+        ['hasTerminationNotice', 'boolean'],
+        ['serviceTerminated', 'boolean'],
+        ['utilityArrearsDollars', 'number'],
+        ['grantInLast12Months', 'boolean'],
+        ['grantInLast24Months', 'boolean'],
+        ['approvedGrantLimitDollars', 'number'],
       ],
       PHL_TAX_FREEZE: [
-        ['annualGrossHouseholdIncomeDollars', 'number'], ['married', 'boolean'],
-        ['primaryResidence', 'boolean'], ['ownerOccupied', 'boolean'],
-        ['delinquentPropertyTaxes', 'boolean'], ['currentAnnualPropertyTaxDollars', 'number'],
+        ['annualGrossHouseholdIncomeDollars', 'number'],
+        ['married', 'boolean'],
+        ['primaryResidence', 'boolean'],
+        ['ownerOccupied', 'boolean'],
+        ['delinquentPropertyTaxes', 'boolean'],
+        ['currentAnnualPropertyTaxDollars', 'number'],
         ['frozenAnnualPropertyTaxDollars', 'number'],
       ],
       PHL_SENIOR_FREEZE: [
-        ['annualGrossHouseholdIncomeDollars', 'number'], ['married', 'boolean'],
-        ['primaryResidence', 'boolean'], ['ownerOccupied', 'boolean'],
-        ['delinquentPropertyTaxes', 'boolean'], ['ownerOccupiedYears', 'number'],
-        ['qualifyingSurvivingSpouse', 'boolean'], ['previouslyEnrolled', 'boolean'],
-        ['currentAnnualPropertyTaxDollars', 'number'], ['frozenAnnualPropertyTaxDollars', 'number'],
+        ['annualGrossHouseholdIncomeDollars', 'number'],
+        ['married', 'boolean'],
+        ['primaryResidence', 'boolean'],
+        ['ownerOccupied', 'boolean'],
+        ['delinquentPropertyTaxes', 'boolean'],
+        ['ownerOccupiedYears', 'number'],
+        ['qualifyingSurvivingSpouse', 'boolean'],
+        ['previouslyEnrolled', 'boolean'],
+        ['currentAnnualPropertyTaxDollars', 'number'],
+        ['frozenAnnualPropertyTaxDollars', 'number'],
       ],
       PHL_WAGE_TAX_REFUND: [
-        ['annualGrossHouseholdIncomeDollars', 'number'], ['isPhiladelphiaResident', 'boolean'],
-        ['wageTaxPaidCents', 'number'], ['approvedRefundableTaxCents', 'number'],
+        ['annualGrossHouseholdIncomeDollars', 'number'],
+        ['isPhiladelphiaResident', 'boolean'],
+        ['wageTaxPaidCents', 'number'],
+        ['approvedRefundableTaxCents', 'number'],
       ],
       PA_PACE: [
-        ['annualGrossHouseholdIncomeDollars', 'number'], ['married', 'boolean'],
-        ['isPennsylvaniaResident', 'boolean'], ['medicarePartDEnrolled', 'boolean'],
-        ['hasDisabilityOrSsd', 'boolean'], ['prescriptionRetailCostCents', 'number'],
+        ['annualGrossHouseholdIncomeDollars', 'number'],
+        ['married', 'boolean'],
+        ['isPennsylvaniaResident', 'boolean'],
+        ['medicarePartDEnrolled', 'boolean'],
+        ['hasDisabilityOrSsd', 'boolean'],
+        ['prescriptionRetailCostCents', 'number'],
         ['isBrandDrug', 'boolean'],
       ],
     };
@@ -1157,9 +1505,11 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     const source = findVerifiedStructuredFact(
       relevantAgencyFacts,
       factCodeByProgram[prog.code],
-      requiredFields.map(([name, type]) => ({ name, type })),
+      requiredFields.map(([name, type]) => ({name, type})),
     );
-    const validUtility = prog.code !== 'PHL_UESF' || ['PECO', 'PWD'].includes(source.value.utilityCode);
+    const validUtility =
+      prog.code !== 'PHL_UESF' ||
+      ['PECO', 'PWD'].includes(source.value.utilityCode);
     if (!source.found || !source.complete || !validUtility) {
       missingInformation.push({
         item: factCodeByProgram[prog.code],
@@ -1167,8 +1517,13 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
         detail: `Verified program-specific agency facts are required before determining ${prog.code}.`,
       });
     }
-    const annualIncome = Math.round(Number(source.value.annualGrossHouseholdIncomeDollars) || 0);
-    const monthlyIncome = Math.round(Number(source.value.monthlyGrossHouseholdIncomeDollars) || totalMonthlyIncome);
+    const annualIncome = Math.round(
+      Number(source.value.annualGrossHouseholdIncomeDollars) || 0,
+    );
+    const monthlyIncome = Math.round(
+      Number(source.value.monthlyGrossHouseholdIncomeDollars) ||
+        totalMonthlyIncome,
+    );
     const programRules = {
       PHL_BSRP: PHL_PROGRAM_RULES.bsrp,
       PHL_LOOP: PHL_PROGRAM_RULES.loop,
@@ -1183,16 +1538,24 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     }[prog.code];
     const facts = {
       jurisdictionCode,
-      agencyFactsVerified: source.complete && validUtility && missingInformation.length === 0,
+      agencyFactsVerified:
+        source.complete && validUtility && missingInformation.length === 0,
       conflictingOrStale,
       annualHouseholdIncomeDollars: annualIncome,
       monthlyHouseholdIncomeDollars: monthlyIncome,
-      annualHouseholdIncomeCents: Number(source.value.annualGrossHouseholdIncomeCents) || annualIncome * 100,
+      annualHouseholdIncomeCents:
+        Number(source.value.annualGrossHouseholdIncomeCents) ||
+        annualIncome * 100,
       householdSize: profile.householdSize,
       age: profile.applicantAge,
       married: Boolean(source.value.married),
       ...source.value,
-      utilityCode: source.value.utilityCode === 'PECO' ? 1 : source.value.utilityCode === 'PWD' ? 2 : 0,
+      utilityCode:
+        source.value.utilityCode === 'PECO'
+          ? 1
+          : source.value.utilityCode === 'PWD'
+            ? 2
+            : 0,
     };
     const rules = {
       ...programRules,
@@ -1200,7 +1563,7 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       jurisdictionScope: prog.jurisdictionScope,
       monthlyFplDollars: fplDollars,
     };
-    z3Result = await solver({ kind: 'phl_program', facts, rules });
+    z3Result = await solver({kind: 'phl_program', facts, rules});
     const code = z3Result?.model?.outcome_code;
     controllingAuthority = programRules.citation;
     if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
@@ -1212,41 +1575,59 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
         summary = `${prog.fullName} eligible (Z3-proved): ${code === 0 ? 'PACE' : 'PACENET'} copay $${z3Result.model.prescription_copay_dollars} per prescription.`;
       } else if (prog.code === 'PHL_LOOP') {
         summary = `LOOP eligible (Z3-proved): assessed value cap $${z3Result.model.assessment_cap_dollars}; estimated annual assessment relief $${z3Result.model.benefit_amount_dollars}.`;
-      } else if (prog.code === 'PHL_TAP' || prog.code === 'PHL_SPLASH' || prog.code === 'PHL_WRAP') {
+      } else if (
+        prog.code === 'PHL_TAP' ||
+        prog.code === 'PHL_SPLASH' ||
+        prog.code === 'PHL_WRAP'
+      ) {
         summary = `Philadelphia TAP rules eligible (Z3-proved): income tier ${z3Result.model.tap_tier}; estimated monthly bill relief $${(z3Result.model.tap_monthly_benefit_min_cents / 100).toFixed(2)}–$${(z3Result.model.tap_monthly_benefit_max_cents / 100).toFixed(2)}.`;
       } else {
-        const benefitCents = z3Result.model.benefit_amount_cents
-          ?? (z3Result.model.benefit_amount_dollars == null ? 0 : z3Result.model.benefit_amount_dollars * 100);
+        const benefitCents =
+          z3Result.model.benefit_amount_cents ??
+          (z3Result.model.benefit_amount_dollars === null ||
+          z3Result.model.benefit_amount_dollars === undefined
+            ? 0
+            : z3Result.model.benefit_amount_dollars * 100);
         summary = `${prog.fullName} eligible (Z3-proved): estimated benefit $${(benefitCents / 100).toFixed(2)}.`;
       }
-    } else if (code === ({
-      PHL_BSRP: 4,
-      PHL_LOOP: 6,
-      PHL_TAP: 4,
-      PHL_SPLASH: 4,
-      PHL_WRAP: 4,
-      PHL_UESF: 5,
-      PHL_TAX_FREEZE: 5,
-      PHL_SENIOR_FREEZE: 5,
-      PHL_WAGE_TAX_REFUND: 5,
-      PA_PACE: 6,
-    })[prog.code]) {
+    } else if (
+      code ===
+      {
+        PHL_BSRP: 4,
+        PHL_LOOP: 6,
+        PHL_TAP: 4,
+        PHL_SPLASH: 4,
+        PHL_WRAP: 4,
+        PHL_UESF: 5,
+        PHL_TAX_FREEZE: 5,
+        PHL_SENIOR_FREEZE: 5,
+        PHL_WAGE_TAX_REFUND: 5,
+        PA_PACE: 6,
+      }[prog.code]
+    ) {
       outcome = 'ineligible';
       summary = `${prog.fullName} applies only to ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
-    } else if (code === ({
-      PHL_BSRP: 3,
-      PHL_LOOP: 5,
-      PHL_TAP: 3,
-      PHL_SPLASH: 3,
-      PHL_WRAP: 3,
-      PHL_UESF: 4,
-      PHL_TAX_FREEZE: 4,
-      PHL_SENIOR_FREEZE: 4,
-      PHL_WAGE_TAX_REFUND: 4,
-      PA_PACE: 5,
-    })[prog.code]) {
+    } else if (
+      code ===
+      {
+        PHL_BSRP: 3,
+        PHL_LOOP: 5,
+        PHL_TAP: 3,
+        PHL_SPLASH: 3,
+        PHL_WRAP: 3,
+        PHL_UESF: 4,
+        PHL_TAX_FREEZE: 4,
+        PHL_SENIOR_FREEZE: 4,
+        PHL_WAGE_TAX_REFUND: 4,
+        PA_PACE: 5,
+      }[prog.code]
+    ) {
       outcome = 'additional_info_needed';
-      if (!missingInformation.some((item) => item.item === factCodeByProgram[prog.code])) {
+      if (
+        !missingInformation.some(
+          item => item.item === factCodeByProgram[prog.code],
+        )
+      ) {
         missingInformation.push({
           item: factCodeByProgram[prog.code],
           reason: 'missing',
@@ -1256,11 +1637,12 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       summary = `Verified eligibility facts are incomplete or conflicting for ${prog.code}.`;
     } else {
       outcome = 'ineligible';
-      summary = prog.code === 'PHL_SENIOR_FREEZE' && code === 3
-        ? 'The senior freeze requires at least 10 years of owner-occupied residence.'
-        : prog.code === 'PHL_SENIOR_FREEZE' && code === 1
-        ? `Applicant does not meet the ${PHL_PROGRAM_RULES.seniorFreeze.minimumAge}+ age or qualifying surviving-spouse condition, or the primary-residence requirement.`
-          : `${prog.fullName} requirements were not met (Z3-proved).`;
+      summary =
+        prog.code === 'PHL_SENIOR_FREEZE' && code === 3
+          ? 'The senior freeze requires at least 10 years of owner-occupied residence.'
+          : prog.code === 'PHL_SENIOR_FREEZE' && code === 1
+            ? `Applicant does not meet the ${PHL_PROGRAM_RULES.seniorFreeze.minimumAge}+ age or qualifying surviving-spouse condition, or the primary-residence requirement.`
+            : `${prog.fullName} requirements were not met (Z3-proved).`;
     }
   } else if (prog.ruleEngine === 'z3_tax_credit') {
     pathway = 'tax_credit';
@@ -1330,23 +1712,26 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     const residency = resolveVerifiedBooleanFact(
       profile.isPhiladelphiaResident,
       relevantAgencyFacts,
-      (f) =>
-        f.factKind === 'residency_verification'
-        && (typeof f.factValue?.isPhiladelphiaResident === 'boolean'
-          || (/phl|philadelphia/i.test(f.factCode) && !/owner|homestead/i.test(f.factCode))),
+      f =>
+        f.factKind === 'residency_verification' &&
+        (typeof f.factValue?.isPhiladelphiaResident === 'boolean' ||
+          (/phl|philadelphia/i.test(f.factCode) &&
+            !/owner|homestead/i.test(f.factCode))),
       'isPhiladelphiaResident',
     );
     const guardian = resolveVerifiedBooleanFact(
       profile.guardianConsentPresent ? true : null,
       relevantAgencyFacts,
-      (f) => f.factKind === 'household_verification' && /guardian/i.test(f.factCode),
+      f =>
+        f.factKind === 'household_verification' && /guardian/i.test(f.factCode),
       'guardianConsentPresent',
     );
     if (!residency.verified) {
       missingInformation.push({
         item: 'philadelphia_residency',
         reason: 'missing',
-        detail: 'Verify current Philadelphia residency before determining PHL_CITY_ID eligibility (no income or citizenship documentation required).',
+        detail:
+          'Verify current Philadelphia residency before determining PHL_CITY_ID eligibility (no income or citizenship documentation required).',
       });
     }
     const rules = PHL_LOCAL_RULES_2026.cityId;
@@ -1357,7 +1742,9 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
         isPhiladelphiaResident: residency.value,
         residencyVerified: residency.verified,
         age: profile.applicantAge,
-        guardianConsentPresent: guardian.verified ? guardian.value : profile.guardianConsentPresent,
+        guardianConsentPresent: guardian.verified
+          ? guardian.value
+          : profile.guardianConsentPresent,
         agencyFactsVerified: missingInformation.length === 0,
         conflictingOrStale,
       },
@@ -1371,7 +1758,8 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     controllingAuthority = rules.citation;
     if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
       outcome = 'manual_review_required';
-      summary = 'Z3 solver could not produce a unique proof for PHL_CITY_ID; routed to staff review.';
+      summary =
+        'Z3 solver could not produce a unique proof for PHL_CITY_ID; routed to staff review.';
     } else if (code === 5) {
       outcome = 'ineligible';
       summary = `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
@@ -1380,7 +1768,8 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       summary = `PHL City ID eligible (Z3-proved): verified Philadelphia resident, age ${profile.applicantAge} meets minimum age ${rules.minAge} (no income or citizenship test).`;
     } else if (code === 1) {
       outcome = 'ineligible';
-      summary = 'PHL City ID requires current Philadelphia residency under Phila. Code Ch. 21-2700 / Sec. 9-3201(3).';
+      summary =
+        'PHL City ID requires current Philadelphia residency under Phila. Code Ch. 21-2700 / Sec. 9-3201(3).';
     } else if (code === 2) {
       outcome = 'ineligible';
       summary = `Applicant age (${profile.applicantAge}) is below the PHL City ID minimum age of ${rules.minAge} (Phila. Municipal ID Regs. Sec. E).`;
@@ -1394,21 +1783,25 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       summary = `PHL City ID requires documented parent or legal guardian consent for applicants under age ${rules.guardianConsentUnderAge}.`;
     } else {
       outcome = 'additional_info_needed';
-      summary = 'Verified Philadelphia residency facts are required before determining PHL_CITY_ID eligibility.';
+      summary =
+        'Verified Philadelphia residency facts are required before determining PHL_CITY_ID eligibility.';
     }
   } else if (prog.ruleEngine === 'z3_phl_homestead') {
     pathway = 'phl_homestead';
     const ownerOcc = resolveVerifiedBooleanFact(
       profile.isOwnerOccupied,
       relevantAgencyFacts,
-      (f) => f.factKind === 'residency_verification' && /owner|homestead|domicile/i.test(f.factCode),
+      f =>
+        f.factKind === 'residency_verification' &&
+        /owner|homestead|domicile/i.test(f.factCode),
       'isOwnerOccupied',
     );
     if (!ownerOcc.verified) {
       missingInformation.push({
         item: 'owner_occupied_primary_residence',
         reason: 'missing',
-        detail: 'Verify owner-occupied primary residence status with OPA records before determining PHL_HOMESTEAD eligibility.',
+        detail:
+          'Verify owner-occupied primary residence status with OPA records before determining PHL_HOMESTEAD eligibility.',
       });
     }
     const rules = PHL_LOCAL_RULES_2026.homestead;
@@ -1432,7 +1825,8 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     controllingAuthority = rules.citation;
     if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
       outcome = 'manual_review_required';
-      summary = 'Z3 solver could not produce a unique proof for PHL_HOMESTEAD; routed to staff review.';
+      summary =
+        'Z3 solver could not produce a unique proof for PHL_HOMESTEAD; routed to staff review.';
     } else if (code === 3) {
       outcome = 'ineligible';
       summary = `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
@@ -1441,41 +1835,51 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       summary = `Philadelphia Homestead Exemption eligible (Z3-proved): owner-occupied primary residence qualifies for $${appliedDollars.toLocaleString('en-US')} assessed value reduction (no income limit).`;
     } else if (code === 1) {
       outcome = 'ineligible';
-      summary = 'Philadelphia Homestead Exemption requires the property to be an owner-occupied primary residence (Phila. Code 19-1301.1(2)(a)).';
+      summary =
+        'Philadelphia Homestead Exemption requires the property to be an owner-occupied primary residence (Phila. Code 19-1301.1(2)(a)).';
     } else {
       outcome = 'additional_info_needed';
-      summary = 'Verified owner-occupancy facts are required before determining PHL_HOMESTEAD eligibility.';
+      summary =
+        'Verified owner-occupancy facts are required before determining PHL_HOMESTEAD eligibility.';
     }
   } else if (prog.ruleEngine === 'z3_phl_birt_exempt') {
     pathway = 'phl_birt_exempt';
     const receipts = resolveVerifiedNumericFact(
       profile.businessGrossReceiptsAnnual,
       relevantAgencyFacts,
-      (f) => f.factKind === 'income_verification' && /birt|gross_receipts|receipts/i.test(f.factCode),
+      f =>
+        f.factKind === 'income_verification' &&
+        /birt|gross_receipts|receipts/i.test(f.factCode),
       'annualGrossReceipts',
     );
     const phlBusiness = resolveVerifiedBooleanFact(
       profile.isPhiladelphiaBusiness !== null
         ? profile.isPhiladelphiaBusiness
-        : (receipts.verified ? true : null),
+        : receipts.verified
+          ? true
+          : null,
       relevantAgencyFacts,
-      (f) =>
-        (f.factKind === 'residency_verification' && /birt|business/i.test(f.factCode))
-        || (f.factKind === 'income_verification' && typeof f.factValue?.isPhiladelphiaBusiness === 'boolean'),
+      f =>
+        (f.factKind === 'residency_verification' &&
+          /birt|business/i.test(f.factCode)) ||
+        (f.factKind === 'income_verification' &&
+          typeof f.factValue?.isPhiladelphiaBusiness === 'boolean'),
       'isPhiladelphiaBusiness',
     );
     if (!receipts.verified) {
       missingInformation.push({
         item: 'business_gross_receipts_annual',
         reason: 'missing',
-        detail: 'Record verified annual Philadelphia gross receipts before determining PHL_BIRT_EXEMPT eligibility.',
+        detail:
+          'Record verified annual Philadelphia gross receipts before determining PHL_BIRT_EXEMPT eligibility.',
       });
     }
     if (!phlBusiness.verified) {
       missingInformation.push({
         item: 'philadelphia_business_nexus',
         reason: 'missing',
-        detail: 'Verify Philadelphia business activity before determining PHL_BIRT_EXEMPT eligibility.',
+        detail:
+          'Verify Philadelphia business activity before determining PHL_BIRT_EXEMPT eligibility.',
       });
     }
     const rules = PHL_LOCAL_RULES_2026.birtExempt;
@@ -1501,7 +1905,8 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     controllingAuthority = rules.citation;
     if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
       outcome = 'manual_review_required';
-      summary = 'Z3 solver could not produce a unique proof for PHL_BIRT_EXEMPT; routed to staff review.';
+      summary =
+        'Z3 solver could not produce a unique proof for PHL_BIRT_EXEMPT; routed to staff review.';
     } else if (code === 4) {
       outcome = 'ineligible';
       summary = `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
@@ -1513,15 +1918,18 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
       summary = `Annual Philadelphia gross receipts ($${receipts.value.toLocaleString('en-US')}) exceed the $${rules.grossReceiptsThresholdDollars.toLocaleString('en-US')} BIRT full-exemption threshold ($${exemptDollars.toLocaleString('en-US')} exempt, $${taxableDollars.toLocaleString('en-US')} taxable above threshold).`;
     } else if (code === 2) {
       outcome = 'ineligible';
-      summary = 'PHL_BIRT_EXEMPT applies only to businesses operating in the City of Philadelphia (Phila. Code 19-2601).';
+      summary =
+        'PHL_BIRT_EXEMPT applies only to businesses operating in the City of Philadelphia (Phila. Code 19-2601).';
     } else {
       outcome = 'additional_info_needed';
-      summary = 'Verified annual Philadelphia gross receipts are required before determining PHL_BIRT_EXEMPT eligibility.';
+      summary =
+        'Verified annual Philadelphia gross receipts are required before determining PHL_BIRT_EXEMPT eligibility.';
     }
   } else {
     // z3_fpl_benefit
     pathway = 'fpl_benefit';
-    const fplPct = prog.code === 'CHIP' ? jurisdictionPkg.chipFplPct : (prog.fplPct || 150);
+    const fplPct =
+      prog.code === 'CHIP' ? jurisdictionPkg.chipFplPct : prog.fplPct || 150;
     z3Result = await solver({
       kind: 'fpl_benefit',
       facts: {
@@ -1566,9 +1974,13 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
         solverVersion: z3Result.solver || null,
         status: z3Result.status,
         uniqueness: z3Result.uniqueness || null,
-        proofVerified: z3Result.status === 'sat' && z3Result.uniqueness === 'unsat',
+        proofVerified:
+          z3Result.status === 'sat' && z3Result.uniqueness === 'unsat',
         model: z3Result.model || null,
-        smtlibPreview: typeof z3Result.smtlib === 'string' ? z3Result.smtlib.slice(0, 1200) : null,
+        smtlibPreview:
+          typeof z3Result.smtlib === 'string'
+            ? z3Result.smtlib.slice(0, 1200)
+            : null,
       }
     : null;
 
@@ -1587,7 +1999,7 @@ export async function runExParteDetermination(q, { caseId, programCode, pathwayO
     actor,
   });
 
-  return { determination, adminExclusions };
+  return {determination, adminExclusions};
 }
 
 async function persistDetermination(q, rec) {
@@ -1614,16 +2026,21 @@ async function persistDetermination(q, rec) {
     ],
   );
   const row = rows[0];
-  await audit(q, rec.actor, 'EX_PARTE_DETERMINATION_RUN', redactAuditDetail({
-    id: 'D-' + row.id,
-    caseId: rec.caseId,
-    programCode: rec.programCode,
-    jurisdictionCode: rec.jurisdictionCode,
-    pathway: rec.pathway,
-    outcome: rec.outcome,
-    rulePackageVersion: rec.rulePackageVersion,
-    z3Verified: Boolean(rec.z3Proof?.proofVerified),
-  }));
+  await audit(
+    q,
+    rec.actor,
+    'EX_PARTE_DETERMINATION_RUN',
+    redactAuditDetail({
+      id: 'D-' + row.id,
+      caseId: rec.caseId,
+      programCode: rec.programCode,
+      jurisdictionCode: rec.jurisdictionCode,
+      pathway: rec.pathway,
+      outcome: rec.outcome,
+      rulePackageVersion: rec.rulePackageVersion,
+      z3Verified: Boolean(rec.z3Proof?.proofVerified),
+    }),
+  );
   return formatDeterminationRow(row);
 }
 
@@ -1652,6 +2069,10 @@ export async function listCaseDeterminations(q, caseId, allowedProgramKeys) {
     [caseId],
   );
   return rows
-    .filter((r) => !allowedProgramKeys || allowedProgramKeys.includes(r.program_code.toLowerCase()))
+    .filter(
+      r =>
+        !allowedProgramKeys ||
+        allowedProgramKeys.includes(r.program_code.toLowerCase()),
+    )
     .map(formatDeterminationRow);
 }

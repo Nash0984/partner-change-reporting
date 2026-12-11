@@ -1,6 +1,6 @@
-import crypto from "node:crypto";
-import { AUDIT_SCHEMA } from "../partner-reporting/audit-log.js";
-import { STAFF_SCHEMA } from "../partner-reporting/staff-accounts.js";
+import crypto from 'node:crypto';
+import {AUDIT_SCHEMA} from '../partner-reporting/audit-log.js';
+import {STAFF_SCHEMA} from '../partner-reporting/staff-accounts.js';
 
 const DEFAULT_SETTINGS = {
   errorRatePercent: 5,
@@ -21,7 +21,7 @@ const READINESS_SQL = `select
   to_regclass('public.audit_log') as audit_log`;
 
 export async function isPlatformHealthSchemaReady(q) {
-  if (typeof q !== "function") return false;
+  if (typeof q !== 'function') return false;
   try {
     const rows = await q(READINESS_SQL);
     return Boolean(rows[0]) && Object.values(rows[0]).every(Boolean);
@@ -32,7 +32,7 @@ export async function isPlatformHealthSchemaReady(q) {
 
 const MIGRATIONS = [
   {
-    id: "0001_platform_health",
+    id: '0001_platform_health',
     statements: [
       ...STAFF_SCHEMA,
       ...AUDIT_SCHEMA,
@@ -127,7 +127,7 @@ const MIGRATIONS = [
     ],
   },
   {
-    id: "0002_deployment_retention_schedules",
+    id: '0002_deployment_retention_schedules',
     statements: [
       `create unique index if not exists platform_deployments_ingest_hash_unique
          on platform_deployments (ingest_secret_hash)`,
@@ -149,7 +149,7 @@ const MIGRATIONS = [
     ],
   },
   {
-    id: "0003_retention_schedule_authority_type",
+    id: '0003_retention_schedule_authority_type',
     statements: [
       `alter table platform_program_retention_schedules
          add column if not exists authority_type text not null default 'unverified'
@@ -161,12 +161,14 @@ const MIGRATIONS = [
   },
 ];
 
-const checksum = (statements) =>
-  crypto.createHash("sha256").update(JSON.stringify(statements)).digest("hex");
+const checksum = statements =>
+  crypto.createHash('sha256').update(JSON.stringify(statements)).digest('hex');
 
 export async function migratePlatformHealthSchema(q) {
-  if (typeof q !== "function" || typeof q.tx !== "function") {
-    throw new TypeError("Platform health migrations require a transactional database query function.");
+  if (typeof q !== 'function' || typeof q.tx !== 'function') {
+    throw new TypeError(
+      'Platform health migrations require a transactional database query function.',
+    );
   }
 
   await q(`create table if not exists platform_health_schema_migrations (
@@ -176,23 +178,27 @@ export async function migratePlatformHealthSchema(q) {
   )`);
 
   const appliedRows = await q(
-    `select migration_id, checksum from platform_health_schema_migrations order by migration_id`,
+    'select migration_id, checksum from platform_health_schema_migrations order by migration_id',
   );
-  const known = new Map(MIGRATIONS.map((migration) => [migration.id, migration]));
+  const known = new Map(MIGRATIONS.map(migration => [migration.id, migration]));
   for (const row of appliedRows) {
     const migration = known.get(row.migration_id);
     if (!migration) {
-      throw new Error(`Platform health database contains an unknown migration: ${row.migration_id}`);
+      throw new Error(
+        `Platform health database contains an unknown migration: ${row.migration_id}`,
+      );
     }
     if (row.checksum !== checksum(migration.statements)) {
-      throw new Error(`Platform health migration ${row.migration_id} changed after application.`);
+      throw new Error(
+        `Platform health migration ${row.migration_id} changed after application.`,
+      );
     }
   }
 
-  const applied = new Set(appliedRows.map((row) => row.migration_id));
-  for (const migration of MIGRATIONS.filter((item) => !applied.has(item.id))) {
+  const applied = new Set(appliedRows.map(row => row.migration_id));
+  for (const migration of MIGRATIONS.filter(item => !applied.has(item.id))) {
     const statements = [
-      ...migration.statements.map((statement) => [statement, []]),
+      ...migration.statements.map(statement => [statement, []]),
       [
         `insert into platform_health_schema_migrations (migration_id, checksum)
          values ($1, $2)`,
@@ -202,15 +208,20 @@ export async function migratePlatformHealthSchema(q) {
     try {
       await q.tx(statements);
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "Unknown database error.";
-      throw new Error(`Platform health migration ${migration.id} failed and rolled back: ${reason}`);
+      const reason =
+        error instanceof Error ? error.message : 'Unknown database error.';
+      throw new Error(
+        `Platform health migration ${migration.id} failed and rolled back: ${reason}`,
+      );
     }
   }
 
   return {
-    applied: MIGRATIONS.filter((migration) => !applied.has(migration.id)).map((migration) => migration.id),
+    applied: MIGRATIONS.filter(migration => !applied.has(migration.id)).map(
+      migration => migration.id,
+    ),
     current: MIGRATIONS.at(-1)?.id ?? null,
   };
 }
 
-export { DEFAULT_SETTINGS as PLATFORM_HEALTH_DEFAULT_SETTINGS };
+export {DEFAULT_SETTINGS as PLATFORM_HEALTH_DEFAULT_SETTINGS};

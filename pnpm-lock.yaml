@@ -65,6 +65,9 @@ importers:
       eslint:
         specifier: 10.16.0
         version: 10.16.0
+      globals:
+        specifier: ^15.15.0
+        version: 15.15.0
       gts:
         specifier: 7.0.0
         version: 7.0.0(typescript@5.9.3)

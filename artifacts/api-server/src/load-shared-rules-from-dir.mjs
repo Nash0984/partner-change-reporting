@@ -9,12 +9,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createPgQuery } from './pg-client.js';
-import { PINNED_SHARED_RULES_RELEASE } from './eligibility/shared-rule-store.js';
+import {createPgQuery} from './pg-client.js';
+import {PINNED_SHARED_RULES_RELEASE} from './eligibility/shared-rule-store.js';
 
 const rulesRoot = process.argv[2];
 if (!rulesRoot) {
-  console.error('Usage: npx tsx src/load-shared-rules-from-dir.mjs <benefit-and-tax-rules-dir>');
+  console.error(
+    'Usage: npx tsx src/load-shared-rules-from-dir.mjs <benefit-and-tax-rules-dir>',
+  );
   process.exit(1);
 }
 if (!process.env.DATABASE_URL?.trim()) {
@@ -24,7 +26,7 @@ if (!process.env.DATABASE_URL?.trim()) {
 const q = createPgQuery(process.env.DATABASE_URL);
 
 function walkRuleJson(dir, out = []) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+  for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walkRuleJson(full, out);
     else if (entry.isFile() && entry.name.endsWith('.json')) out.push(full);
@@ -32,12 +34,18 @@ function walkRuleJson(dir, out = []) {
   return out;
 }
 
-const programsCatalog = JSON.parse(fs.readFileSync(path.join(rulesRoot, 'programs.json'), 'utf8'));
-const jurisdictionsCatalog = JSON.parse(fs.readFileSync(path.join(rulesRoot, 'jurisdictions.json'), 'utf8'));
-const factsCatalog = JSON.parse(fs.readFileSync(path.join(rulesRoot, 'facts.json'), 'utf8'));
+const programsCatalog = JSON.parse(
+  fs.readFileSync(path.join(rulesRoot, 'programs.json'), 'utf8'),
+);
+const jurisdictionsCatalog = JSON.parse(
+  fs.readFileSync(path.join(rulesRoot, 'jurisdictions.json'), 'utf8'),
+);
+const factsCatalog = JSON.parse(
+  fs.readFileSync(path.join(rulesRoot, 'facts.json'), 'utf8'),
+);
 const ruleFiles = walkRuleJson(path.join(rulesRoot, 'rules')).sort();
 
-const records = ruleFiles.map((file) => {
+const records = ruleFiles.map(file => {
   const raw = fs.readFileSync(file, 'utf8');
   const rec = JSON.parse(raw);
   const sha = crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
@@ -53,7 +61,7 @@ const records = ruleFiles.map((file) => {
   };
 });
 
-const { releaseTag, repository, commitSha, tagSha } = PINNED_SHARED_RULES_RELEASE;
+const {releaseTag, repository, commitSha, tagSha} = PINNED_SHARED_RULES_RELEASE;
 
 await q(
   `insert into shared_rule_releases
@@ -124,15 +132,19 @@ for (let i = 0; i < records.length; i += BATCH_SIZE) {
   );
 }
 
-await q(`update shared_rule_releases set is_active = (release_tag = $1)`, [releaseTag]);
+await q('update shared_rule_releases set is_active = (release_tag = $1)', [
+  releaseTag,
+]);
 await q.close();
 
-console.log(JSON.stringify({
-  status: 'ok',
-  releaseTag,
-  commitSha,
-  loadedRules: records.length,
-  programs: programsCatalog.count,
-  jurisdictions: jurisdictionsCatalog.count,
-  facts: factsCatalog.count,
-}));
+console.log(
+  JSON.stringify({
+    status: 'ok',
+    releaseTag,
+    commitSha,
+    loadedRules: records.length,
+    programs: programsCatalog.count,
+    jurisdictions: jurisdictionsCatalog.count,
+    facts: factsCatalog.count,
+  }),
+);

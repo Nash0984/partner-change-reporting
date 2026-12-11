@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { runZ3 } from './z3-engine.js';
-import { compileRuleRecordToSmtLib } from './rule-record-smtlib.js';
-import { digestValue } from './policy-rules.js';
+import {runZ3} from './z3-engine.js';
+import {compileRuleRecordToSmtLib} from './rule-record-smtlib.js';
+import {digestValue} from './policy-rules.js';
 
 export const DETERMINISTIC_OPERATIONS_EXCLUDED_FROM_LIVE_Z3 = Object.freeze([
   'monthly_work_requirement_status',
@@ -30,7 +30,8 @@ export function createRuleRecordResolver(records) {
   const exact = new Map();
 
   for (const record of records || []) {
-    if (record?.format !== 'rule-record/1' || typeof record.id !== 'string') continue;
+    if (record?.format !== 'rule-record/1' || typeof record.id !== 'string')
+      continue;
     exact.set(record.id, record);
     for (const formerId of record.former_ids || []) {
       if (typeof formerId === 'string' && !exact.has(formerId)) {
@@ -44,12 +45,19 @@ export function createRuleRecordResolver(records) {
   };
 }
 
-export function verifyProofAttestedExplanation({ explanation, evaluation, quotedExcerpts = [] } = {}) {
-  if (!evaluation || evaluation.status !== 'resolved'
-    || evaluation.solver?.proofVerified !== true
-    || evaluation.solver?.uniqueness !== 'unsat'
-    || typeof evaluation.solver?.proofDigest !== 'string'
-    || !evaluation.solver.proofDigest) {
+export function verifyProofAttestedExplanation({
+  explanation,
+  evaluation,
+  quotedExcerpts = [],
+} = {}) {
+  if (
+    !evaluation ||
+    evaluation.status !== 'resolved' ||
+    evaluation.solver?.proofVerified !== true ||
+    evaluation.solver?.uniqueness !== 'unsat' ||
+    typeof evaluation.solver?.proofDigest !== 'string' ||
+    !evaluation.solver.proofDigest
+  ) {
     return {
       allowed: false,
       reasonCode: 'MISSING_VERIFIED_SYMBOLIC_PROOF',
@@ -63,13 +71,16 @@ export function verifyProofAttestedExplanation({ explanation, evaluation, quoted
   }
 
   const attestedHashes = new Set(
-    (evaluation.rule?.quoteHashes || []).map((entry) => entry.quoteSha256),
+    (evaluation.rule?.quoteHashes || []).map(entry => entry.quoteSha256),
   );
   for (const excerpt of quotedExcerpts) {
     if (typeof excerpt !== 'string' || !excerpt) {
-      return { allowed: false, reasonCode: 'QUOTE_EXCERPT_INVALID' };
+      return {allowed: false, reasonCode: 'QUOTE_EXCERPT_INVALID'};
     }
-    const digest = crypto.createHash('sha256').update(excerpt, 'utf8').digest('hex');
+    const digest = crypto
+      .createHash('sha256')
+      .update(excerpt, 'utf8')
+      .digest('hex');
     if (!attestedHashes.has(digest)) {
       return {
         allowed: false,
@@ -88,14 +99,18 @@ export function verifyProofAttestedExplanation({ explanation, evaluation, quoted
 
 export async function evaluateRuleRecord(
   record,
-  { effectiveOn, facts = {}, resolveRule, operation } = {},
+  {effectiveOn, facts = {}, resolveRule, operation} = {},
   solver = runZ3,
 ) {
   assertLiveZ3Allowed(operation);
 
   let compiled;
   try {
-    compiled = compileRuleRecordToSmtLib(record, { effectiveOn, facts, resolveRule });
+    compiled = compileRuleRecordToSmtLib(record, {
+      effectiveOn,
+      facts,
+      resolveRule,
+    });
   } catch (error) {
     return {
       status: 'unresolved',
@@ -117,18 +132,27 @@ export async function evaluateRuleRecord(
       reasonCode: error?.code || 'SOLVER_UNAVAILABLE',
     };
   }
-  if (result?.status !== 'sat' || result?.uniqueness !== 'unsat' || typeof result?.proof !== 'string') {
+  if (
+    result?.status !== 'sat' ||
+    result?.uniqueness !== 'unsat' ||
+    typeof result?.proof !== 'string'
+  ) {
     return {
       status: 'unresolved',
-      reasonCode: result?.status === 'sat' ? 'RULE_RESULT_UNPROVEN' : 'RULE_SOLVER_NO_RESULT',
+      reasonCode:
+        result?.status === 'sat'
+          ? 'RULE_RESULT_UNPROVEN'
+          : 'RULE_SOLVER_NO_RESULT',
     };
   }
 
-  const sourceNames = new Map(compiled.factSpecs.map((fact) => [fact.label, `fact:${fact.name}`]));
+  const sourceNames = new Map(
+    compiled.factSpecs.map(fact => [fact.label, `fact:${fact.name}`]),
+  );
   sourceNames.set(compiled.assertionLabels.at(-1), `rule:${record.id}`);
-  const denialExplanations = (result.denialExplanations || []).map((item) => ({
+  const denialExplanations = (result.denialExplanations || []).map(item => ({
     ...item,
-    core: item.core.map((label) => sourceNames.get(label) || label),
+    core: item.core.map(label => sourceNames.get(label) || label),
   }));
   const proofDigest = digestValue({
     proof: result.proof,

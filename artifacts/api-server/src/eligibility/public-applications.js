@@ -3,8 +3,8 @@
 // persists submitted applications directly into the agency database so staff
 // can review them in Eligibility screening and Ex parte renewals with zero re-entry.
 import crypto from 'node:crypto';
-import { audit } from '../partner-reporting/audit-log.js';
-import { isStorableText } from '../partner-reporting/rules.js';
+import {audit} from '../partner-reporting/audit-log.js';
+import {isStorableText} from '../partner-reporting/rules.js';
 import {
   RULE_PACKAGE_VERSION,
   findProgram,
@@ -22,7 +22,7 @@ import {
   validateJurisdictionAgainstScope,
   validateProgramAgainstScope,
 } from './instance-scope.js';
-import { runZ3 } from './z3-engine.js';
+import {runZ3} from './z3-engine.js';
 
 export const LEGAL_DISCLOSURES = [
   {
@@ -67,58 +67,37 @@ export const PUBLIC_APPLICATIONS_SCHEMA = [
      attested_at timestamptz not null default now(),
      status text not null default 'submitted' check (status in ('submitted', 'in_review', 'approved', 'returned')),
      created_at timestamptz not null default now())`,
-  `create index if not exists benefit_applications_created on benefit_applications (created_at desc, id desc)`,
-  `create index if not exists benefit_applications_case on benefit_applications (case_id)`,
+  'create index if not exists benefit_applications_created on benefit_applications (created_at desc, id desc)',
+  'create index if not exists benefit_applications_case on benefit_applications (case_id)',
 ];
 
 export const PUBLIC_APPLICATIONS_WORKFLOW_SCHEMA = [
-  `alter table benefit_applications alter column applicant_name drop not null`,
-  `alter table benefit_applications alter column attestation_signed_by drop not null`,
-  `alter table benefit_applications alter column attested_at drop not null`,
-  `alter table benefit_applications drop constraint if exists benefit_applications_status_check`,
-  `alter table benefit_applications add constraint benefit_applications_status_check check (status in ('draft', 'submitted', 'in_review', 'approved', 'returned'))`,
-  `alter table benefit_applications add column if not exists draft_token_hash text`,
-  `alter table benefit_applications add column if not exists resident_case_id text`,
-  `alter table benefit_applications add column if not exists rights_acknowledged boolean not null default false`,
-  `alter table benefit_applications add column if not exists expedited_snap_eligible boolean not null default false`,
-  `alter table benefit_applications add column if not exists filing_date date`,
-  `alter table benefit_applications add column if not exists updated_at timestamptz not null default now()`,
-  `alter table benefit_applications add column if not exists submitted_at timestamptz`,
-  `alter table benefit_applications add column if not exists reviewed_at timestamptz`,
-  `alter table benefit_applications add column if not exists reviewed_by text`,
-  `alter table benefit_applications add column if not exists review_notes text`,
-  `create index if not exists benefit_applications_resident_case on benefit_applications (resident_case_id)`,
+  'alter table benefit_applications alter column applicant_name drop not null',
+  'alter table benefit_applications alter column attestation_signed_by drop not null',
+  'alter table benefit_applications alter column attested_at drop not null',
+  'alter table benefit_applications drop constraint if exists benefit_applications_status_check',
+  "alter table benefit_applications add constraint benefit_applications_status_check check (status in ('draft', 'submitted', 'in_review', 'approved', 'returned'))",
+  'alter table benefit_applications add column if not exists draft_token_hash text',
+  'alter table benefit_applications add column if not exists resident_case_id text',
+  'alter table benefit_applications add column if not exists rights_acknowledged boolean not null default false',
+  'alter table benefit_applications add column if not exists expedited_snap_eligible boolean not null default false',
+  'alter table benefit_applications add column if not exists filing_date date',
+  'alter table benefit_applications add column if not exists updated_at timestamptz not null default now()',
+  'alter table benefit_applications add column if not exists submitted_at timestamptz',
+  'alter table benefit_applications add column if not exists reviewed_at timestamptz',
+  'alter table benefit_applications add column if not exists reviewed_by text',
+  'alter table benefit_applications add column if not exists review_notes text',
+  'create index if not exists benefit_applications_resident_case on benefit_applications (resident_case_id)',
 ];
 
 const CONTACT_METHODS = new Set(['email', 'phone', 'mail', 'none']);
-const REVIEW_DECISIONS = new Set(['in_review', 'approved', 'returned']);
-const DRAFT_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const sha256hex = (text) => crypto.createHash('sha256').update(text).digest('hex');
-
-function generateDraftResumeCode() {
-  const out = [];
-  while (out.length < 12) {
-    const byte = crypto.randomBytes(1)[0];
-    if (byte < 248) out.push(DRAFT_ALPHABET[byte % DRAFT_ALPHABET.length]);
-  }
-  return [out.slice(0, 4), out.slice(4, 8), out.slice(8)].map((g) => g.join('')).join('-');
-}
-
-function normalizeDraftCode(raw) {
-  return String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
-}
-
-function parseApplicationId(raw) {
-  const str = String(raw ?? '').trim().toUpperCase();
-  const match = /^(?:BA-)?(\d+)$/.exec(str);
-  if (!match) return null;
-  const num = Number(match[1]);
-  return Number.isSafeInteger(num) && num > 0 ? num : null;
-}
 
 export function computeExpeditedSnapEligible(selectedPrograms, profile) {
-  if (!Array.isArray(selectedPrograms) || !selectedPrograms.includes('SNAP')) return false;
-  const monthlyIncome = (Number(profile.monthlyEarnedIncome) || 0) + (Number(profile.monthlyUnearnedIncome) || 0);
+  if (!Array.isArray(selectedPrograms) || !selectedPrograms.includes('SNAP'))
+    return false;
+  const monthlyIncome =
+    (Number(profile.monthlyEarnedIncome) || 0) +
+    (Number(profile.monthlyUnearnedIncome) || 0);
   const resources = Number(profile.countableResources) || 0;
   const shelter = Number(profile.shelterCosts) || 0;
   // 7 CFR 273.2(i)(1): expedited 7-day SNAP processing
@@ -127,44 +106,17 @@ export function computeExpeditedSnapEligible(selectedPrograms, profile) {
   return false;
 }
 
-function collectOfficialPortals(selectedPrograms, jurisdictionCode) {
-  const portals = [];
-  const seen = new Set();
-  for (const code of selectedPrograms || []) {
-    const portal = resolveOfficialPortal(code, jurisdictionCode);
-    if (!portal) continue;
-    const key = `${portal.url}|${portal.label}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      portals.push({
-        label: portal.label,
-        url: portal.url,
-        agency: portal.agency,
-        note: portal.note,
-        programs: [portal.programCode],
-      });
-    } else {
-      const existing = portals.find((p) => `${p.url}|${p.label}` === key);
-      if (existing && !existing.programs.includes(portal.programCode)) {
-        existing.programs.push(portal.programCode);
-      }
-    }
-  }
-  return portals;
-}
-
-function formatDay(d) {
-  if (!d) return null;
-  return d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10);
-}
-
 function normalizeProfileSnapshot(body = {}) {
-  const jurisdictionCode = normalizeJurisdictionCode(body.jurisdictionCode || 'US');
+  const jurisdictionCode = normalizeJurisdictionCode(
+    body.jurisdictionCode || 'US',
+  );
   return {
     jurisdictionCode,
     pathway: body.pathway === 'non_magi' ? 'non_magi' : 'magi',
     medicaidCategory: body.medicaidCategory || 'adult_expansion',
-    householdSize: Number.isInteger(body.householdSize) ? body.householdSize : 1,
+    householdSize: Number.isInteger(body.householdSize)
+      ? body.householdSize
+      : 1,
     applicantAge: Number.isInteger(body.applicantAge) ? body.applicantAge : 30,
     monthlyEarnedIncome: Number(body.monthlyEarnedIncome) || 0,
     monthlyUnearnedIncome: Number(body.monthlyUnearnedIncome) || 0,
@@ -179,9 +131,12 @@ function normalizeProfileSnapshot(body = {}) {
     ssiRecipient: Boolean(body.ssiRecipient),
     mandatoryGroup: Boolean(body.mandatoryGroup),
     categoricallyEligible: Boolean(body.categoricallyEligible),
-    ssnVerified: body.ssnVerified !== undefined ? Boolean(body.ssnVerified) : true,
+    ssnVerified:
+      body.ssnVerified !== undefined ? Boolean(body.ssnVerified) : true,
     investmentIncomeAnnual: Number(body.investmentIncomeAnnual) || 0,
-    qualifyingChildren: Number.isInteger(body.qualifyingChildren) ? body.qualifyingChildren : 0,
+    qualifyingChildren: Number.isInteger(body.qualifyingChildren)
+      ? body.qualifyingChildren
+      : 0,
     isPhiladelphiaResident:
       body.isPhiladelphiaResident !== undefined
         ? body.isPhiladelphiaResident
@@ -189,17 +144,25 @@ function normalizeProfileSnapshot(body = {}) {
           ? true
           : null,
     guardianConsentPresent: Boolean(body.guardianConsentPresent),
-    isOwnerOccupied: body.isOwnerOccupied !== undefined ? body.isOwnerOccupied : null,
-    isPhiladelphiaBusiness: body.isPhiladelphiaBusiness !== undefined ? body.isPhiladelphiaBusiness : null,
+    isOwnerOccupied:
+      body.isOwnerOccupied !== undefined ? body.isOwnerOccupied : null,
+    isPhiladelphiaBusiness:
+      body.isPhiladelphiaBusiness !== undefined
+        ? body.isPhiladelphiaBusiness
+        : null,
     businessGrossReceiptsAnnual:
-      body.businessGrossReceiptsAnnual !== undefined && body.businessGrossReceiptsAnnual !== null
+      body.businessGrossReceiptsAnnual !== undefined &&
+      body.businessGrossReceiptsAnnual !== null
         ? Number(body.businessGrossReceiptsAnnual)
         : null,
   };
 }
 
 async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
-  const facts = buildHouseholdPolicyFacts(profile, { agencyFactsVerified: true, conflictingOrStale: false });
+  const facts = buildHouseholdPolicyFacts(profile, {
+    agencyFactsVerified: true,
+    conflictingOrStale: false,
+  });
   const evaluated = await evaluatePublishedBenefitProgram(q, {
     prog,
     jurisdictionCode: profile.jurisdictionCode,
@@ -208,7 +171,10 @@ async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
     solver,
   });
 
-  const officialPortal = resolveOfficialPortal(prog.code, profile.jurisdictionCode);
+  const officialPortal = resolveOfficialPortal(
+    prog.code,
+    profile.jurisdictionCode,
+  );
   return {
     programCode: prog.code,
     programKey: prog.key,
@@ -222,30 +188,45 @@ async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
     outcome: evaluated.outcome,
     summary: evaluated.summary,
     z3Verified: Boolean(evaluated.z3Proof?.proofVerified),
-    ...(evaluated.estimatedMonthlyAllotment !== undefined ? { estimatedMonthlyAllotment: evaluated.estimatedMonthlyAllotment } : {}),
-    ...(officialPortal ? { officialPortal } : {}),
+    ...(evaluated.estimatedMonthlyAllotment !== undefined
+      ? {estimatedMonthlyAllotment: evaluated.estimatedMonthlyAllotment}
+      : {}),
+    ...(officialPortal ? {officialPortal} : {}),
   };
 }
 
-export async function screenPublicEligibility(body, solver = runZ3, instanceScope = null, q = null) {
+export async function screenPublicEligibility(
+  body,
+  solver = runZ3,
+  instanceScope = null,
+  q = null,
+) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return { errorStatus: 422, error: 'Send a JSON object with profile facts.' };
+    return {errorStatus: 422, error: 'Send a JSON object with profile facts.'};
   }
-  const profileInput = body.profile && typeof body.profile === 'object' ? body.profile : body;
+  const profileInput =
+    body.profile && typeof body.profile === 'object' ? body.profile : body;
   const effectiveInput =
     instanceScope?.locked && !profileInput.jurisdictionCode
-      ? { ...profileInput, jurisdictionCode: instanceScope.jurisdictionCode }
+      ? {...profileInput, jurisdictionCode: instanceScope.jurisdictionCode}
       : profileInput;
   const problems = validateProfileInput(effectiveInput);
   if (problems.length) {
-    return { errorStatus: 422, error: problems[0], details: problems };
+    return {errorStatus: 422, error: problems[0], details: problems};
   }
   const profile = normalizeProfileSnapshot(effectiveInput);
-  const jurisdictionProblem = validateJurisdictionAgainstScope(instanceScope, profile.jurisdictionCode);
+  const jurisdictionProblem = validateJurisdictionAgainstScope(
+    instanceScope,
+    profile.jurisdictionCode,
+  );
   if (jurisdictionProblem) {
-    return { errorStatus: 422, error: jurisdictionProblem };
+    return {errorStatus: 422, error: jurisdictionProblem};
   }
-  const effectiveDate = typeof body.effectiveOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.effectiveOn) ? body.effectiveOn : new Date().toISOString().slice(0, 10);
+  const effectiveDate =
+    typeof body.effectiveOn === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(body.effectiveOn)
+      ? body.effectiveOn
+      : new Date().toISOString().slice(0, 10);
 
   let targetPrograms;
   if (Array.isArray(body.programCodes) && body.programCodes.length > 0) {
@@ -253,27 +234,40 @@ export async function screenPublicEligibility(body, solver = runZ3, instanceScop
     for (const raw of body.programCodes) {
       const found = findProgram(raw);
       if (!found) {
-        return { errorStatus: 422, error: `Unknown programCode "${raw}".` };
+        return {errorStatus: 422, error: `Unknown programCode "${raw}".`};
       }
-      const progProblem = validateProgramAgainstScope(instanceScope, found.code, profile.jurisdictionCode);
+      const progProblem = validateProgramAgainstScope(
+        instanceScope,
+        found.code,
+        profile.jurisdictionCode,
+      );
       if (progProblem) {
-        return { errorStatus: 422, error: progProblem };
+        return {errorStatus: 422, error: progProblem};
       }
-      if (!targetPrograms.some((p) => p.code === found.code)) {
+      if (!targetPrograms.some(p => p.code === found.code)) {
         targetPrograms.push(found);
       }
     }
   } else {
-    targetPrograms = filterProgramsForScope(instanceScope, profile.jurisdictionCode);
+    targetPrograms = filterProgramsForScope(
+      instanceScope,
+      profile.jurisdictionCode,
+    );
   }
 
   const results = [];
   for (const prog of targetPrograms) {
-    results.push(await evaluateProgramPublic(prog, profile, solver, q, effectiveDate));
+    results.push(
+      await evaluateProgramPublic(prog, profile, solver, q, effectiveDate),
+    );
   }
 
-  const eligiblePrograms = results.filter((r) => r.outcome === 'eligible');
-  const actionNeededPrograms = results.filter((r) => r.outcome === 'additional_info_needed' || r.outcome === 'manual_review_required');
+  const eligiblePrograms = results.filter(r => r.outcome === 'eligible');
+  const actionNeededPrograms = results.filter(
+    r =>
+      r.outcome === 'additional_info_needed' ||
+      r.outcome === 'manual_review_required',
+  );
 
   return {
     rulePackageVersion: RULE_PACKAGE_VERSION,
@@ -291,9 +285,15 @@ export function validatePublicApplicationInput(body) {
     return ['Send a JSON object for the benefit application.'];
   }
   if (!['multi_benefit', 'single_program'].includes(body.applicationKind)) {
-    problems.push('applicationKind must be "multi_benefit" or "single_program".');
+    problems.push(
+      'applicationKind must be "multi_benefit" or "single_program".',
+    );
   }
-  if (!Array.isArray(body.selectedPrograms) || body.selectedPrograms.length === 0 || body.selectedPrograms.length > 41) {
+  if (
+    !Array.isArray(body.selectedPrograms) ||
+    body.selectedPrograms.length === 0 ||
+    body.selectedPrograms.length > 41
+  ) {
     problems.push('Choose at least one program to apply for.');
   } else {
     for (const code of body.selectedPrograms) {
@@ -303,26 +303,49 @@ export function validatePublicApplicationInput(body) {
       }
     }
   }
-  if (!body.profile || typeof body.profile !== 'object' || Array.isArray(body.profile)) {
+  if (
+    !body.profile ||
+    typeof body.profile !== 'object' ||
+    Array.isArray(body.profile)
+  ) {
     problems.push('Household screening profile is required.');
   } else {
     problems.push(...validateProfileInput(body.profile));
   }
-  if (typeof body.applicantName !== 'string' || !isStorableText(body.applicantName) || !body.applicantName.trim() || body.applicantName.trim().length > 120) {
+  if (
+    typeof body.applicantName !== 'string' ||
+    !isStorableText(body.applicantName) ||
+    !body.applicantName.trim() ||
+    body.applicantName.trim().length > 120
+  ) {
     problems.push('Enter the applicant full name (1 to 120 characters).');
   }
   if (!CONTACT_METHODS.has(body.preferredContactMethod)) {
-    problems.push('preferredContactMethod must be email, phone, mail, or none.');
+    problems.push(
+      'preferredContactMethod must be email, phone, mail, or none.',
+    );
   }
   if (body.preferredContactMethod && body.preferredContactMethod !== 'none') {
-    if (typeof body.contactValue !== 'string' || !isStorableText(body.contactValue) || !body.contactValue.trim() || body.contactValue.trim().length > 200) {
-      problems.push('Enter your contact details for the selected contact method (1 to 200 characters).');
+    if (
+      typeof body.contactValue !== 'string' ||
+      !isStorableText(body.contactValue) ||
+      !body.contactValue.trim() ||
+      body.contactValue.trim().length > 200
+    ) {
+      problems.push(
+        'Enter your contact details for the selected contact method (1 to 200 characters).',
+      );
     }
   }
   if (body.attestationAccepted !== true) {
     problems.push('Confirm the application attestation before submitting.');
   }
-  if (typeof body.attestationSignedBy !== 'string' || !isStorableText(body.attestationSignedBy) || !body.attestationSignedBy.trim() || body.attestationSignedBy.trim().length > 120) {
+  if (
+    typeof body.attestationSignedBy !== 'string' ||
+    !isStorableText(body.attestationSignedBy) ||
+    !body.attestationSignedBy.trim() ||
+    body.attestationSignedBy.trim().length > 120
+  ) {
     problems.push('Type your full name to sign the application attestation.');
   }
   return problems;
@@ -334,34 +357,46 @@ async function ensureApplicationsTable(q) {
   }
 }
 
-export async function submitPublicApplication(q, body, solver = runZ3, instanceScope = null) {
+export async function submitPublicApplication(
+  q,
+  body,
+  solver = runZ3,
+  instanceScope = null,
+) {
   const problems = validatePublicApplicationInput(body);
   if (problems.length) {
-    return { errorStatus: 422, error: problems[0], details: problems };
+    return {errorStatus: 422, error: problems[0], details: problems};
   }
 
   await ensureApplicationsTable(q);
 
   const normalizedPrograms = Array.from(
-    new Set(body.selectedPrograms.map((raw) => findProgram(raw).code)),
+    new Set(body.selectedPrograms.map(raw => findProgram(raw).code)),
   );
   const profile = normalizeProfileSnapshot(
     instanceScope?.locked && !body.profile.jurisdictionCode
-      ? { ...body.profile, jurisdictionCode: instanceScope.jurisdictionCode }
+      ? {...body.profile, jurisdictionCode: instanceScope.jurisdictionCode}
       : body.profile,
   );
-  const jurisdictionProblem = validateJurisdictionAgainstScope(instanceScope, profile.jurisdictionCode);
+  const jurisdictionProblem = validateJurisdictionAgainstScope(
+    instanceScope,
+    profile.jurisdictionCode,
+  );
   if (jurisdictionProblem) {
-    return { errorStatus: 422, error: jurisdictionProblem };
+    return {errorStatus: 422, error: jurisdictionProblem};
   }
   for (const code of normalizedPrograms) {
-    const progProblem = validateProgramAgainstScope(instanceScope, code, profile.jurisdictionCode);
+    const progProblem = validateProgramAgainstScope(
+      instanceScope,
+      code,
+      profile.jurisdictionCode,
+    );
     if (progProblem) {
-      return { errorStatus: 422, error: progProblem };
+      return {errorStatus: 422, error: progProblem};
     }
   }
   const screen = await screenPublicEligibility(
-    { profile, programCodes: normalizedPrograms },
+    {profile, programCodes: normalizedPrograms},
     solver,
     instanceScope,
     q,
@@ -372,9 +407,7 @@ export async function submitPublicApplication(q, body, solver = runZ3, instanceS
   const caseId = `APP-${datePart}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
   const contactValue =
-    body.preferredContactMethod === 'none'
-      ? null
-      : body.contactValue.trim();
+    body.preferredContactMethod === 'none' ? null : body.contactValue.trim();
 
   const appRows = await q(
     `insert into benefit_applications (
@@ -441,14 +474,19 @@ export async function submitPublicApplication(q, body, solver = runZ3, instanceS
   );
 
   const row = appRows[0];
-  await audit(q, 'applicant:public', 'PUBLIC_APPLICATION_SUBMITTED', redactAuditDetail({
-    id: 'BA-' + row.id,
-    caseId,
-    applicationKind: row.application_kind,
-    programCount: normalizedPrograms.length,
-    selectedPrograms: normalizedPrograms,
-    jurisdictionCode: profile.jurisdictionCode,
-  }));
+  await audit(
+    q,
+    'applicant:public',
+    'PUBLIC_APPLICATION_SUBMITTED',
+    redactAuditDetail({
+      id: 'BA-' + row.id,
+      caseId,
+      applicationKind: row.application_kind,
+      programCount: normalizedPrograms.length,
+      selectedPrograms: normalizedPrograms,
+      jurisdictionCode: profile.jurisdictionCode,
+    }),
+  );
 
   return {
     application: {
@@ -471,22 +509,30 @@ export async function listStaffApplications(q, staff) {
     'select * from benefit_applications order by created_at desc, id desc limit 50',
   );
   const isAdmin = staff.role === 'admin';
-  const allowedKeys = new Set(Array.isArray(staff.programs) ? staff.programs : []);
+  const allowedKeys = new Set(
+    Array.isArray(staff.programs) ? staff.programs : [],
+  );
 
   return rows
-    .map((r) => {
-      const selected = Array.isArray(r.selected_programs) ? r.selected_programs : [];
+    .map(r => {
+      const selected = Array.isArray(r.selected_programs)
+        ? r.selected_programs
+        : [];
       const visibleSelected = isAdmin
         ? selected
-        : selected.filter((code) => {
+        : selected.filter(code => {
             const p = findProgram(code);
             return p && allowedKeys.has(p.key);
           });
       if (!isAdmin && visibleSelected.length === 0) return null;
-      const results = Array.isArray(r.screening_results) ? r.screening_results : [];
+      const results = Array.isArray(r.screening_results)
+        ? r.screening_results
+        : [];
       const visibleResults = isAdmin
         ? results
-        : results.filter((res) => allowedKeys.has(String(res.programKey || '').toLowerCase()));
+        : results.filter(res =>
+            allowedKeys.has(String(res.programKey || '').toLowerCase()),
+          );
       return {
         id: 'BA-' + r.id,
         caseId: r.case_id,

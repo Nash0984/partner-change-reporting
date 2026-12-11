@@ -1,3 +1,4 @@
+const globals = require('globals');
 const gts = require('gts');
 const ignores = require('gts/eslint.ignores.js');
 
@@ -6,6 +7,26 @@ module.exports = [
     ignores: [...ignores, '**/dist/', '**/.expo/', '**/expo-env.d.ts'],
   },
   ...gts,
+  {
+    files: [
+      'artifacts/api-server/src/**/*.js',
+      'artifacts/api-server/src/**/*.mjs',
+    ],
+    languageOptions: {
+      sourceType: 'module',
+      globals: globals.node,
+    },
+    rules: {
+      'no-unused-vars': [
+        'error',
+        {
+          ignoreRestSiblings: true,
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+        },
+      ],
+    },
+  },
   {
     files: [
       'artifacts/**/*.ts',

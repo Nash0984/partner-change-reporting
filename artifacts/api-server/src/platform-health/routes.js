@@ -1,7 +1,10 @@
-import crypto from "node:crypto";
-import { audit } from "../partner-reporting/audit-log.js";
-import { currentStaff, staffAccountRoutes } from "../partner-reporting/staff-accounts.js";
-import { PROGRAM_CATALOG } from "../eligibility/program-catalog.js";
+import crypto from 'node:crypto';
+import {audit} from '../partner-reporting/audit-log.js';
+import {
+  currentStaff,
+  staffAccountRoutes,
+} from '../partner-reporting/staff-accounts.js';
+import {PROGRAM_CATALOG} from '../eligibility/program-catalog.js';
 import {
   computeRetentionExpiry,
   getRetentionPolicy,
@@ -11,57 +14,75 @@ import {
   retentionPolicyCoverage,
   RETENTION_AUTHORITY_TYPES,
   RETENTION_CLOCK_TYPES,
-} from "./retention-policy.js";
-import { isPlatformHealthSchemaReady } from "./schema.js";
+} from './retention-policy.js';
+import {isPlatformHealthSchemaReady} from './schema.js';
 
-const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map((program) => program.code));
+const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map(program => program.code));
 const ROUTE_GROUPS = new Set([
-  "public_application",
-  "eligibility",
-  "partner_report",
-  "staff_work",
-  "authentication",
-  "other",
+  'public_application',
+  'eligibility',
+  'partner_report',
+  'staff_work',
+  'authentication',
+  'other',
 ]);
-const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
-const HOLD_REASONS = new Set(["audit", "litigation", "claim", "investigation", "other"]);
+const METHODS = new Set([
+  'GET',
+  'POST',
+  'PUT',
+  'PATCH',
+  'DELETE',
+  'HEAD',
+  'OPTIONS',
+]);
+const HOLD_REASONS = new Set([
+  'audit',
+  'litigation',
+  'claim',
+  'investigation',
+  'other',
+]);
 const SCHEDULE_CLOCKS = new Set(RETENTION_CLOCK_TYPES);
-const SCHEDULE_AUTHORITY_TYPES = new Set(RETENTION_AUTHORITY_TYPES.filter((type) => type !== "unverified"));
+const SCHEDULE_AUTHORITY_TYPES = new Set(
+  RETENTION_AUTHORITY_TYPES.filter(type => type !== 'unverified'),
+);
 const WINDOWS = new Map([
-  ["1h", "1 hour"],
-  ["24h", "24 hours"],
-  ["7d", "7 days"],
-  ["30d", "30 days"],
+  ['1h', '1 hour'],
+  ['24h', '24 hours'],
+  ['7d', '7 days'],
+  ['30d', '30 days'],
 ]);
 const SAFE_ID = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
 const PERIOD_KEY = /^(?:\d{4}|\d{4}-\d{2}|FY\d{4}|TY\d{4})$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const SECRET_TOKEN = /^[A-Za-z0-9_-]{43,128}$/;
-const HASH = (value) => crypto.createHash("sha256").update(value).digest("hex");
-const response = (status, body) => ({ status, body });
+const HASH = value => crypto.createHash('sha256').update(value).digest('hex');
+const response = (status, body) => ({status, body});
 
 function object(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function exactKeys(value, allowed) {
-  return object(value) && Object.keys(value).every((key) => allowed.has(key));
+  return object(value) && Object.keys(value).every(key => allowed.has(key));
 }
 
 function validDate(value) {
-  if (typeof value !== "string" || !DATE_ONLY.test(value)) return false;
+  if (typeof value !== 'string' || !DATE_ONLY.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
 }
 
 function dateOnly(value) {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === "string") return value.slice(0, 10);
+  if (typeof value === 'string') return value.slice(0, 10);
   return null;
 }
 
 function validPeriodKey(value) {
-  if (typeof value !== "string" || !PERIOD_KEY.test(value)) return false;
+  if (typeof value !== 'string' || !PERIOD_KEY.test(value)) return false;
   if (/^\d{4}-\d{2}$/.test(value)) {
     const month = Number(value.slice(5, 7));
     return month >= 1 && month <= 12;
@@ -70,11 +91,16 @@ function validPeriodKey(value) {
 }
 
 function validTimestamp(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.\d{3})?Z$/.test(value)) {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00(?:\.\d{3})?Z$/.test(value)
+  ) {
     return null;
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) || date.getUTCMilliseconds() !== 0 ? null : date;
+  return Number.isNaN(date.getTime()) || date.getUTCMilliseconds() !== 0
+    ? null
+    : date;
 }
 
 function validBucket(bucket, now = new Date()) {
@@ -89,11 +115,13 @@ function actor(staff) {
 }
 
 function staffRoleAllowed(staff) {
-  return staff?.role === "platform_operator" || staff?.role === "platform_admin";
+  return (
+    staff?.role === 'platform_operator' || staff?.role === 'platform_admin'
+  );
 }
 
 function adminAllowed(staff) {
-  return staff?.role === "platform_admin";
+  return staff?.role === 'platform_admin';
 }
 
 function safeDeployment(row) {
@@ -138,7 +166,9 @@ function safeRetentionSchedule(row) {
 }
 
 function schedulePath(path) {
-  const match = path.match(/^\/v1\/platform-health\/deployments\/([^/]+)\/programs\/([^/]+)\/retention$/);
+  const match = path.match(
+    /^\/v1\/platform-health\/deployments\/([^/]+)\/programs\/([^/]+)\/retention$/,
+  );
   if (!match) return null;
   try {
     return match.slice(1).map(decodeURIComponent);
@@ -149,25 +179,26 @@ function schedulePath(path) {
 
 function parseIngestBody(body) {
   const allowed = new Set([
-    "programCode",
-    "periodKey",
-    "bucketStart",
-    "routeGroup",
-    "method",
-    "statusClass",
-    "requestCount",
-    "errorCount",
-    "durationTotalMs",
-    "durationMaxMs",
+    'programCode',
+    'periodKey',
+    'bucketStart',
+    'routeGroup',
+    'method',
+    'statusClass',
+    'requestCount',
+    'errorCount',
+    'durationTotalMs',
+    'durationMaxMs',
   ]);
-  if (!exactKeys(body, allowed) || Object.keys(body).length !== allowed.size) return null;
+  if (!exactKeys(body, allowed) || Object.keys(body).length !== allowed.size)
+    return null;
   if (
-    typeof body.programCode !== "string" ||
+    typeof body.programCode !== 'string' ||
     !PROGRAM_CODES.has(body.programCode) ||
     !validPeriodKey(body.periodKey) ||
-    typeof body.routeGroup !== "string" ||
+    typeof body.routeGroup !== 'string' ||
     !ROUTE_GROUPS.has(body.routeGroup) ||
-    typeof body.method !== "string" ||
+    typeof body.method !== 'string' ||
     !METHODS.has(body.method) ||
     ![2, 3, 4, 5].includes(body.statusClass) ||
     !Number.isSafeInteger(body.requestCount) ||
@@ -189,15 +220,17 @@ function parseIngestBody(body) {
   }
   const bucketDate = validBucket(body.bucketStart);
   if (!bucketDate) return null;
-  return { ...body, bucketDate };
+  return {...body, bucketDate};
 }
 
 function parseWindow(value) {
-  return typeof value === "string" && WINDOWS.has(value) ? value : "24h";
+  return typeof value === 'string' && WINDOWS.has(value) ? value : '24h';
 }
 
 function urlPeriodPath(path) {
-  const match = path.match(/^\/v1\/platform-health\/periods\/([^/]+)\/([^/]+)\/([^/]+)$/);
+  const match = path.match(
+    /^\/v1\/platform-health\/periods\/([^/]+)\/([^/]+)\/([^/]+)$/,
+  );
   if (!match) return null;
   try {
     return match.slice(1).map(decodeURIComponent);
@@ -226,12 +259,12 @@ export function createPlatformHealthRateCheck() {
   return async (_query, bucket) => {
     const key = HASH(bucket);
     const now = Date.now();
-    const prior = (hitTimes.get(key) || []).filter((time) => now - time < 60_000);
+    const prior = (hitTimes.get(key) || []).filter(time => now - time < 60_000);
     prior.push(now);
     hitTimes.set(key, prior);
     if (hitTimes.size > 10_000) {
       for (const [entryKey, times] of hitTimes) {
-        if (!times.some((time) => now - time < 60_000)) hitTimes.delete(entryKey);
+        if (!times.some(time => now - time < 60_000)) hitTimes.delete(entryKey);
       }
     }
     return prior.length;
@@ -255,16 +288,19 @@ export async function purgeExpiredHealthData(q) {
   return removed.length;
 }
 
-export function startPlatformHealthMaintenance({ query, logger }) {
+export function startPlatformHealthMaintenance({query, logger}) {
   const run = async () => {
     try {
       await purgeExpiredHealthData(query);
       await refreshPlatformHealthAlerts(query);
     } catch (error) {
-      logger.error({
-        component: "platform-health-maintenance",
-        errorType: error instanceof Error ? error.name : "UnknownError",
-      }, "Platform health maintenance failed");
+      logger.error(
+        {
+          component: 'platform-health-maintenance',
+          errorType: error instanceof Error ? error.name : 'UnknownError',
+        },
+        'Platform health maintenance failed',
+      );
     }
   };
   void run();
@@ -278,10 +314,15 @@ export async function refreshPlatformHealthAlerts(q, now = new Date()) {
     `select error_rate_percent, error_window_minutes, stale_after_minutes
      from platform_health_settings where id = 1`,
   );
-  if (!settingsRows.length) throw new Error("Platform health alert settings are missing.");
+  if (!settingsRows.length)
+    throw new Error('Platform health alert settings are missing.');
   const settings = settingsRows[0];
-  const windowStart = new Date(now.getTime() - Number(settings.error_window_minutes) * 60_000).toISOString();
-  const staleBefore = new Date(now.getTime() - Number(settings.stale_after_minutes) * 60_000).toISOString();
+  const windowStart = new Date(
+    now.getTime() - Number(settings.error_window_minutes) * 60_000,
+  ).toISOString();
+  const staleBefore = new Date(
+    now.getTime() - Number(settings.stale_after_minutes) * 60_000,
+  ).toISOString();
   const activeScopes = await q(
     `select d.id as deployment_id, d.display_name, p.program_code
      from platform_deployments d
@@ -321,7 +362,9 @@ export async function refreshPlatformHealthAlerts(q, now = new Date()) {
     const values = eventRows[0] || {};
     const total = Number(values.requests || 0);
     const errors = Number(values.errors || 0);
-    const lastSeen = values.last_seen ? new Date(values.last_seen).toISOString() : null;
+    const lastSeen = values.last_seen
+      ? new Date(values.last_seen).toISOString()
+      : null;
     const alertKey = `stale:${scope.deployment_id}:${scope.program_code}`;
     if (!lastSeen || lastSeen < staleBefore) {
       const firstSeen = lastSeen || staleBefore;
@@ -335,7 +378,13 @@ export async function refreshPlatformHealthAlerts(q, now = new Date()) {
            resolved_at = null,
            resolved_by = null,
            updated_at = now()`,
-        [alertKey, scope.deployment_id, scope.program_code, firstSeen, now.toISOString()],
+        [
+          alertKey,
+          scope.deployment_id,
+          scope.program_code,
+          firstSeen,
+          now.toISOString(),
+        ],
       );
     } else {
       await q(
@@ -349,7 +398,10 @@ export async function refreshPlatformHealthAlerts(q, now = new Date()) {
     const rate = total ? (errors / total) * 100 : 0;
     const errorKey = `error-rate:${scope.deployment_id}:${scope.program_code}`;
     if (total > 0 && rate > Number(settings.error_rate_percent)) {
-      const severity = rate >= Number(settings.error_rate_percent) * 2 ? "critical" : "warning";
+      const severity =
+        rate >= Number(settings.error_rate_percent) * 2
+          ? 'critical'
+          : 'warning';
       const summary = `Health-check error rate is ${rate.toFixed(1)}% over the configured window.`;
       await q(
         `insert into platform_health_alerts
@@ -363,7 +415,15 @@ export async function refreshPlatformHealthAlerts(q, now = new Date()) {
            resolved_at = null,
            resolved_by = null,
            updated_at = now()`,
-        [errorKey, severity, scope.deployment_id, scope.program_code, summary, windowStart, now.toISOString()],
+        [
+          errorKey,
+          severity,
+          scope.deployment_id,
+          scope.program_code,
+          summary,
+          windowStart,
+          now.toISOString(),
+        ],
       );
     } else {
       await q(
@@ -379,11 +439,16 @@ export async function refreshPlatformHealthAlerts(q, now = new Date()) {
 async function getOverview(q, queryParams) {
   const windowKey = parseWindow(queryParams.window);
   const interval = WINDOWS.get(windowKey);
-  const start = new Date(Date.now() - (
-    windowKey === "1h" ? 60 * 60_000 :
-      windowKey === "24h" ? 24 * 60 * 60_000 :
-        windowKey === "7d" ? 7 * 24 * 60 * 60_000 : 30 * 24 * 60 * 60_000
-  )).toISOString();
+  const start = new Date(
+    Date.now() -
+      (windowKey === '1h'
+        ? 60 * 60_000
+        : windowKey === '24h'
+          ? 24 * 60 * 60_000
+          : windowKey === '7d'
+            ? 7 * 24 * 60 * 60_000
+            : 30 * 24 * 60 * 60_000),
+  ).toISOString();
   await refreshPlatformHealthAlerts(q);
   const rows = await q(
     `select deployment_id, program_code,
@@ -436,7 +501,7 @@ async function getOverview(q, queryParams) {
      limit 100`,
   );
   const deployments = await q(
-    `select id, display_name, program_codes, active from platform_deployments order by display_name`,
+    'select id, display_name, program_codes, active from platform_deployments order by display_name',
   );
   const checks = rows.reduce((sum, row) => sum + Number(row.checks || 0), 0);
   const errors = rows.reduce((sum, row) => sum + Number(row.errors || 0), 0);
@@ -448,11 +513,14 @@ async function getOverview(q, queryParams) {
     totals: {
       checks,
       errors,
-      errorRatePercent: checks ? Number(((errors / checks) * 100).toFixed(2)) : 0,
-      activeDeployments: deployments.filter((deployment) => deployment.active).length,
+      errorRatePercent: checks
+        ? Number(((errors / checks) * 100).toFixed(2))
+        : 0,
+      activeDeployments: deployments.filter(deployment => deployment.active)
+        .length,
     },
     deployments: deployments.map(safeDeployment),
-    byProgram: rows.map((row) => ({
+    byProgram: rows.map(row => ({
       deploymentId: row.deployment_id,
       programCode: row.program_code,
       checks: Number(row.checks || 0),
@@ -460,7 +528,7 @@ async function getOverview(q, queryParams) {
       meanDurationMs: Number(row.mean_duration_ms || 0),
       lastSeen: row.last_seen,
     })),
-    series: series.map((row) => ({
+    series: series.map(row => ({
       at: row.at,
       checks: Number(row.checks || 0),
       errors: Number(row.errors || 0),
@@ -473,7 +541,7 @@ async function getOverview(q, queryParams) {
 async function getRetention(q) {
   const [periods, schedules] = await Promise.all([
     q(
-    `select deployment_id, program_code, period_key, period_start_date, period_end_date,
+      `select deployment_id, program_code, period_key, period_start_date, period_end_date,
             status, retention_anchor_date,
             scope_confirmed, hold_active, hold_reason_code, updated_at
      from platform_retention_periods
@@ -489,11 +557,13 @@ async function getRetention(q) {
   return {
     success: true,
     coverage: retentionPolicyCoverage(),
-    programs: listRetentionPolicies().map((policy) => ({
+    programs: listRetentionPolicies().map(policy => ({
       ...policy,
-      periods: periods.filter((period) => period.program_code === policy.programCode).map(safePeriod),
+      periods: periods
+        .filter(period => period.program_code === policy.programCode)
+        .map(safePeriod),
       deploymentSchedules: schedules
-        .filter((schedule) => schedule.program_code === policy.programCode)
+        .filter(schedule => schedule.program_code === policy.programCode)
         .map(safeRetentionSchedule),
     })),
   };
@@ -504,120 +574,199 @@ async function listDeployments(q) {
     `select id, display_name, program_codes, active, created_at, updated_at
      from platform_deployments order by display_name`,
   );
-  return { success: true, deployments: rows.map(safeDeployment) };
+  return {success: true, deployments: rows.map(safeDeployment)};
 }
 
 async function createDeployment(q, req, staff) {
   const body = req.body || {};
-  const allowed = new Set(["id", "displayName", "programCodes", "ingestToken"]);
+  const allowed = new Set(['id', 'displayName', 'programCodes', 'ingestToken']);
   if (!exactKeys(body, allowed) || Object.keys(body).length !== allowed.size) {
-    return response(422, { success: false, error: "Send only an id, displayName, programCodes, and ingestToken." });
+    return response(422, {
+      success: false,
+      error: 'Send only an id, displayName, programCodes, and ingestToken.',
+    });
   }
-  const id = typeof body.id === "string" ? body.id.trim() : "";
-  const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+  const id = typeof body.id === 'string' ? body.id.trim() : '';
+  const displayName =
+    typeof body.displayName === 'string' ? body.displayName.trim() : '';
   const programCodes = body.programCodes;
-  if (!SAFE_ID.test(id)) return response(422, { success: false, error: "The deployment id must use 3–64 lowercase letters, digits, or hyphens." });
-  if (!displayName || displayName.length > 100 || /[\u0000-\u001f\u007f]/.test(displayName)) {
-    return response(422, { success: false, error: "The service label must be 1–100 printable characters." });
+  if (!SAFE_ID.test(id))
+    return response(422, {
+      success: false,
+      error:
+        'The deployment id must use 3–64 lowercase letters, digits, or hyphens.',
+    });
+  const hasControlChar = Array.from(displayName).some(ch => {
+    const code = ch.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  });
+  if (!displayName || displayName.length > 100 || hasControlChar) {
+    return response(422, {
+      success: false,
+      error: 'The service label must be 1–100 printable characters.',
+    });
   }
   if (
     !Array.isArray(programCodes) ||
     programCodes.length < 1 ||
     programCodes.length > PROGRAM_CODES.size ||
-    programCodes.some((code) => typeof code !== "string" || !PROGRAM_CODES.has(code)) ||
+    programCodes.some(
+      code => typeof code !== 'string' || !PROGRAM_CODES.has(code),
+    ) ||
     new Set(programCodes).size !== programCodes.length
   ) {
-    return response(422, { success: false, error: "Choose one or more supported program codes without duplicates." });
+    return response(422, {
+      success: false,
+      error: 'Choose one or more supported program codes without duplicates.',
+    });
   }
-  if (typeof body.ingestToken !== "string" || !SECRET_TOKEN.test(body.ingestToken)) {
-    return response(422, { success: false, error: "Enter a unique 32-byte-or-stronger token generated by a password manager." });
+  if (
+    typeof body.ingestToken !== 'string' ||
+    !SECRET_TOKEN.test(body.ingestToken)
+  ) {
+    return response(422, {
+      success: false,
+      error:
+        'Enter a unique 32-byte-or-stronger token generated by a password manager.',
+    });
   }
   try {
     await q(
       `insert into platform_deployments
         (id, display_name, program_codes, ingest_secret_hash, created_by)
        values ($1, $2, $3, $4, $5)`,
-      [id, displayName, [...programCodes].sort(), HASH(body.ingestToken), actor(staff)],
+      [
+        id,
+        displayName,
+        [...programCodes].sort(),
+        HASH(body.ingestToken),
+        actor(staff),
+      ],
     );
   } catch (error) {
-    if (error?.code === "23505") return response(409, { success: false, error: "That deployment id is already registered." });
+    if (error?.code === '23505')
+      return response(409, {
+        success: false,
+        error: 'That deployment id is already registered.',
+      });
     throw error;
   }
-  await audit(q, actor(staff), "PLATFORM_DEPLOYMENT_REGISTERED", {
+  await audit(q, actor(staff), 'PLATFORM_DEPLOYMENT_REGISTERED', {
     deploymentId: id,
     programCodes: [...programCodes].sort(),
   });
-  return response(201, { success: true, deployment: { id, displayName, programCodes: [...programCodes].sort(), active: true } });
+  return response(201, {
+    success: true,
+    deployment: {
+      id,
+      displayName,
+      programCodes: [...programCodes].sort(),
+      active: true,
+    },
+  });
 }
 
 async function setDeploymentActive(q, req, staff, deploymentId) {
-  if (!SAFE_ID.test(deploymentId)) return response(400, { success: false, error: "Invalid deployment id." });
+  if (!SAFE_ID.test(deploymentId))
+    return response(400, {success: false, error: 'Invalid deployment id.'});
   const active = req.body?.active;
-  if (typeof active !== "boolean" || Object.keys(req.body || {}).length !== 1) {
-    return response(422, { success: false, error: "Send only active as true or false." });
+  if (typeof active !== 'boolean' || Object.keys(req.body || {}).length !== 1) {
+    return response(422, {
+      success: false,
+      error: 'Send only active as true or false.',
+    });
   }
   const rows = await q(
     `update platform_deployments set active = $2, updated_at = now()
      where id = $1 returning id, display_name, program_codes, active, created_at, updated_at`,
     [deploymentId, active],
   );
-  if (!rows.length) return response(404, { success: false, error: "Deployment not found." });
-  await audit(q, actor(staff), active ? "PLATFORM_DEPLOYMENT_ENABLED" : "PLATFORM_DEPLOYMENT_DISABLED", { deploymentId });
-  return response(200, { success: true, deployment: safeDeployment(rows[0]) });
+  if (!rows.length)
+    return response(404, {success: false, error: 'Deployment not found.'});
+  await audit(
+    q,
+    actor(staff),
+    active ? 'PLATFORM_DEPLOYMENT_ENABLED' : 'PLATFORM_DEPLOYMENT_DISABLED',
+    {deploymentId},
+  );
+  return response(200, {success: true, deployment: safeDeployment(rows[0])});
 }
 
 async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
   const [deploymentId, programCode] = pathParts;
   if (!SAFE_ID.test(deploymentId) || !PROGRAM_CODES.has(programCode)) {
-    return response(400, { success: false, error: "The deployment or program identifier is invalid." });
+    return response(400, {
+      success: false,
+      error: 'The deployment or program identifier is invalid.',
+    });
   }
   const allowed = new Set([
-    "recordScope",
-    "authorityType",
-    "authorityReference",
-    "sourceUrl",
-    "clockType",
-    "retentionMonths",
-    "applyToExisting",
+    'recordScope',
+    'authorityType',
+    'authorityReference',
+    'sourceUrl',
+    'clockType',
+    'retentionMonths',
+    'applyToExisting',
   ]);
   const body = req.body || {};
-  const sourceUrl = body.sourceUrl === "" ? null : body.sourceUrl;
+  const sourceUrl = body.sourceUrl === '' ? null : body.sourceUrl;
   if (
     !exactKeys(body, allowed) ||
     Object.keys(body).length !== allowed.size ||
-    typeof body.recordScope !== "string" ||
+    typeof body.recordScope !== 'string' ||
     body.recordScope.trim().length < 3 ||
     body.recordScope.trim().length > 500 ||
     !SCHEDULE_AUTHORITY_TYPES.has(body.authorityType) ||
-    typeof body.authorityReference !== "string" ||
+    typeof body.authorityReference !== 'string' ||
     body.authorityReference.trim().length < 3 ||
     body.authorityReference.trim().length > 300 ||
-    (sourceUrl !== null && (typeof sourceUrl !== "string" || sourceUrl.length > 2000)) ||
+    (sourceUrl !== null &&
+      (typeof sourceUrl !== 'string' || sourceUrl.length > 2000)) ||
     !SCHEDULE_CLOCKS.has(body.clockType) ||
     !Number.isInteger(body.retentionMonths) ||
     body.retentionMonths < 1 ||
     body.retentionMonths > 1200 ||
-    typeof body.applyToExisting !== "boolean"
+    typeof body.applyToExisting !== 'boolean'
   ) {
-    return response(422, { success: false, error: "Enter the record class, source type, schedule authority, clock, and retention duration." });
+    return response(422, {
+      success: false,
+      error:
+        'Enter the record class, source type, schedule authority, clock, and retention duration.',
+    });
   }
   if (sourceUrl !== null) {
     try {
       const parsedUrl = new URL(sourceUrl);
-      if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password) {
-        return response(422, { success: false, error: "The source link must use HTTPS and must not contain credentials." });
+      if (
+        parsedUrl.protocol !== 'https:' ||
+        parsedUrl.username ||
+        parsedUrl.password
+      ) {
+        return response(422, {
+          success: false,
+          error:
+            'The source link must use HTTPS and must not contain credentials.',
+        });
       }
     } catch {
-      return response(422, { success: false, error: "Enter a valid HTTPS source link or leave it blank." });
+      return response(422, {
+        success: false,
+        error: 'Enter a valid HTTPS source link or leave it blank.',
+      });
     }
   }
   const deploymentRows = await q(
-    `select id, program_codes from platform_deployments where id = $1`,
+    'select id, program_codes from platform_deployments where id = $1',
     [deploymentId],
   );
-  if (!deploymentRows.length) return response(404, { success: false, error: "Deployment not found." });
+  if (!deploymentRows.length)
+    return response(404, {success: false, error: 'Deployment not found.'});
   if (!deploymentRows[0].program_codes.includes(programCode)) {
-    return response(422, { success: false, error: "This program is not registered for the deployment." });
+    return response(422, {
+      success: false,
+      error: 'This program is not registered for the deployment.',
+    });
   }
   const countRows = await q(
     `select count(*)::int as count from platform_health_buckets
@@ -630,7 +779,8 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
       success: false,
       requiresExistingDataConfirmation: true,
       existingCheckCount: existingCount,
-      error: "This change will recalculate retention dates for existing health checks. Confirm before saving.",
+      error:
+        'This change will recalculate retention dates for existing health checks. Confirm before saving.',
     });
   }
 
@@ -676,8 +826,9 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
       ],
     ],
     ...(existingCount > 0
-      ? [[
-        `update platform_health_buckets b
+      ? [
+          [
+            `update platform_health_buckets b
          set expires_at = case
            when s.clock_type = 'event_date'
              then b.bucket_start + make_interval(months => s.retention_months) + interval '1 day'
@@ -703,8 +854,9 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
            and b.deployment_id = p.deployment_id
            and b.program_code = p.program_code
            and b.period_key = p.period_key`,
-        [deploymentId, programCode],
-      ]]
+            [deploymentId, programCode],
+          ],
+        ]
       : []),
     [
       `insert into audit_log (actor, action, detail)
@@ -721,84 +873,146 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
 
 async function saveRetentionPeriod(q, req, staff, pathParts) {
   const [deploymentId, programCode, periodKey] = pathParts;
-  if (!SAFE_ID.test(deploymentId) || !PROGRAM_CODES.has(programCode) || !validPeriodKey(periodKey)) {
-    return response(400, { success: false, error: "The deployment, program, or period identifier is invalid." });
+  if (
+    !SAFE_ID.test(deploymentId) ||
+    !PROGRAM_CODES.has(programCode) ||
+    !validPeriodKey(periodKey)
+  ) {
+    return response(400, {
+      success: false,
+      error: 'The deployment, program, or period identifier is invalid.',
+    });
   }
   const allowed = new Set([
-    "periodStartDate",
-    "periodEndDate",
-    "status",
-    "retentionAnchorDate",
-    "scopeConfirmed",
-    "holdActive",
-    "holdReasonCode",
+    'periodStartDate',
+    'periodEndDate',
+    'status',
+    'retentionAnchorDate',
+    'scopeConfirmed',
+    'holdActive',
+    'holdReasonCode',
   ]);
   const body = req.body || {};
-  if (!exactKeys(body, allowed) || !["active", "final_reported", "closed"].includes(body.status)) {
-    return response(422, { success: false, error: "Send a supported status and only the retention-period fields." });
+  if (
+    !exactKeys(body, allowed) ||
+    !['active', 'final_reported', 'closed'].includes(body.status)
+  ) {
+    return response(422, {
+      success: false,
+      error: 'Send a supported status and only the retention-period fields.',
+    });
   }
   if (
-    typeof body.scopeConfirmed !== "boolean" ||
-    typeof body.holdActive !== "boolean" ||
-    (body.holdReasonCode != null && (typeof body.holdReasonCode !== "string" || !HOLD_REASONS.has(body.holdReasonCode))) ||
+    typeof body.scopeConfirmed !== 'boolean' ||
+    typeof body.holdActive !== 'boolean' ||
+    (body.holdReasonCode !== null &&
+      body.holdReasonCode !== undefined &&
+      (typeof body.holdReasonCode !== 'string' ||
+        !HOLD_REASONS.has(body.holdReasonCode))) ||
     (body.holdActive && !HOLD_REASONS.has(body.holdReasonCode))
   ) {
-    return response(422, { success: false, error: "Confirm the record scope and provide an allowed reason code for an active hold." });
+    return response(422, {
+      success: false,
+      error:
+        'Confirm the record scope and provide an allowed reason code for an active hold.',
+    });
   }
   if (!validDate(body.periodStartDate)) {
-    return response(422, { success: false, error: "A valid period start date is required." });
+    return response(422, {
+      success: false,
+      error: 'A valid period start date is required.',
+    });
   }
   if (body.periodStartDate > new Date().toISOString().slice(0, 10)) {
-    return response(422, { success: false, error: "A period cannot start in the future." });
+    return response(422, {
+      success: false,
+      error: 'A period cannot start in the future.',
+    });
   }
-  if (body.status === "active") {
+  if (body.status === 'active') {
     if (
       (body.periodEndDate !== null && body.periodEndDate !== undefined) ||
-      (body.retentionAnchorDate !== null && body.retentionAnchorDate !== undefined)
+      (body.retentionAnchorDate !== null &&
+        body.retentionAnchorDate !== undefined)
     ) {
-      return response(422, { success: false, error: "An active period must not have an end or retention anchor date." });
+      return response(422, {
+        success: false,
+        error:
+          'An active period must not have an end or retention anchor date.',
+      });
     }
-  } else if (!validDate(body.periodEndDate) || !validDate(body.retentionAnchorDate)) {
-    return response(422, { success: false, error: "A completed period needs valid end and retention-anchor dates." });
+  } else if (
+    !validDate(body.periodEndDate) ||
+    !validDate(body.retentionAnchorDate)
+  ) {
+    return response(422, {
+      success: false,
+      error: 'A completed period needs valid end and retention-anchor dates.',
+    });
   }
-  if (body.status !== "active") {
+  if (body.status !== 'active') {
     if (body.periodStartDate > body.periodEndDate) {
-      return response(422, { success: false, error: "The period end date cannot be before its start date." });
+      return response(422, {
+        success: false,
+        error: 'The period end date cannot be before its start date.',
+      });
     }
     if (body.retentionAnchorDate < body.periodEndDate) {
-      return response(422, { success: false, error: "The retention anchor cannot be before the period ends." });
+      return response(422, {
+        success: false,
+        error: 'The retention anchor cannot be before the period ends.',
+      });
     }
     if (body.periodEndDate > new Date().toISOString().slice(0, 10)) {
-      return response(422, { success: false, error: "A completed period cannot end in the future." });
+      return response(422, {
+        success: false,
+        error: 'A completed period cannot end in the future.',
+      });
     }
   }
   const policy = getRetentionPolicy(programCode);
-  if (!policy) return response(404, { success: false, error: "Program not found." });
+  if (!policy)
+    return response(404, {success: false, error: 'Program not found.'});
   const deployments = await q(
-    `select id, program_codes from platform_deployments where id = $1`,
+    'select id, program_codes from platform_deployments where id = $1',
     [deploymentId],
   );
-  if (!deployments.length) return response(404, { success: false, error: "Deployment not found." });
+  if (!deployments.length)
+    return response(404, {success: false, error: 'Deployment not found.'});
   if (!deployments[0].program_codes.includes(programCode)) {
-    return response(422, { success: false, error: "This program is not registered for the deployment." });
+    return response(422, {
+      success: false,
+      error: 'This program is not registered for the deployment.',
+    });
   }
-  const schedule = await getDeploymentRetentionSchedule(q, deploymentId, programCode);
+  const schedule = await getDeploymentRetentionSchedule(
+    q,
+    deploymentId,
+    programCode,
+  );
   if (!isValidRetentionSchedule(schedule)) {
-    return response(409, { success: false, error: "Configure and classify this deployment's program retention schedule before opening a period." });
+    return response(409, {
+      success: false,
+      error:
+        "Configure and classify this deployment's program retention schedule before opening a period.",
+    });
   }
-  if (schedule.clockType === "month_of_origin") {
+  if (schedule.clockType === 'month_of_origin') {
     const month = body.periodStartDate.slice(0, 7);
-    const lastDay = new Date(Date.UTC(
-      Number(month.slice(0, 4)),
-      Number(month.slice(5, 7)),
-      0,
-    )).toISOString().slice(0, 10);
+    const lastDay = new Date(
+      Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0),
+    )
+      .toISOString()
+      .slice(0, 10);
     if (
       periodKey !== month ||
       body.periodStartDate !== `${month}-01` ||
-      (body.status !== "active" && body.periodEndDate !== lastDay)
+      (body.status !== 'active' && body.periodEndDate !== lastDay)
     ) {
-      return response(422, { success: false, error: "SNAP periods must match one exact calendar month." });
+      return response(422, {
+        success: false,
+        error: 'SNAP periods must match one exact calendar month.',
+      });
     }
   }
   const existingPeriods = await q(
@@ -808,29 +1022,47 @@ async function saveRetentionPeriod(q, req, staff, pathParts) {
     [deploymentId, programCode, periodKey],
   );
   const start = new Date(`${body.periodStartDate}T00:00:00.000Z`).getTime();
-  const end = body.status === "active"
-    ? Number.POSITIVE_INFINITY
-    : new Date(`${body.periodEndDate}T00:00:00.000Z`).getTime();
-  if (existingPeriods.some((existing) => {
-    const existingStart = new Date(existing.period_start_date).getTime();
-    const existingEnd = existing.period_end_date
-      ? new Date(existing.period_end_date).getTime()
-      : Number.POSITIVE_INFINITY;
-    return start <= existingEnd && existingStart <= end;
-  })) {
-    return response(409, { success: false, error: "This period overlaps another period for the same deployment and program." });
+  const end =
+    body.status === 'active'
+      ? Number.POSITIVE_INFINITY
+      : new Date(`${body.periodEndDate}T00:00:00.000Z`).getTime();
+  if (
+    existingPeriods.some(existing => {
+      const existingStart = new Date(existing.period_start_date).getTime();
+      const existingEnd = existing.period_end_date
+        ? new Date(existing.period_end_date).getTime()
+        : Number.POSITIVE_INFINITY;
+      return start <= existingEnd && existingStart <= end;
+    })
+  ) {
+    return response(409, {
+      success: false,
+      error:
+        'This period overlaps another period for the same deployment and program.',
+    });
   }
-  if (!isProgramScheduleReady(programCode, {
-    status: body.status,
-    periodEndDate: body.periodEndDate,
-    retentionAnchorDate: body.retentionAnchorDate,
-    scopeConfirmed: body.scopeConfirmed,
-  }, schedule)) {
-    return response(422, { success: false, error: "The program record schedule is incomplete or its record scope is not confirmed." });
+  if (
+    !isProgramScheduleReady(
+      programCode,
+      {
+        status: body.status,
+        periodEndDate: body.periodEndDate,
+        retentionAnchorDate: body.retentionAnchorDate,
+        scopeConfirmed: body.scopeConfirmed,
+      },
+      schedule,
+    )
+  ) {
+    return response(422, {
+      success: false,
+      error:
+        'The program record schedule is incomplete or its record scope is not confirmed.',
+    });
   }
 
-  const period = (await q(
-    `insert into platform_retention_periods
+  const period = (
+    await q(
+      `insert into platform_retention_periods
       (deployment_id, program_code, period_key, period_start_date, period_end_date,
        status, retention_anchor_date,
        scope_confirmed, hold_active, hold_reason_code, updated_by, updated_at)
@@ -848,34 +1080,43 @@ async function saveRetentionPeriod(q, req, staff, pathParts) {
      returning deployment_id, program_code, period_key, period_start_date, period_end_date,
                status, retention_anchor_date,
                scope_confirmed, hold_active, hold_reason_code, updated_at`,
-    [
-      deploymentId,
+      [
+        deploymentId,
+        programCode,
+        periodKey,
+        body.periodStartDate,
+        body.periodEndDate ?? null,
+        body.status,
+        body.retentionAnchorDate ?? null,
+        body.scopeConfirmed,
+        body.holdActive,
+        body.holdActive ? body.holdReasonCode : null,
+        actor(staff),
+      ],
+    )
+  )[0];
+  if (
+    schedule.clockType === 'period_end' ||
+    schedule.clockType === 'manual_anchor'
+  ) {
+    const expiry = computeRetentionExpiry(
       programCode,
-      periodKey,
-      body.periodStartDate,
-      body.periodEndDate ?? null,
-      body.status,
-      body.retentionAnchorDate ?? null,
-      body.scopeConfirmed,
-      body.holdActive,
-      body.holdActive ? body.holdReasonCode : null,
-      actor(staff),
-    ],
-  ))[0];
-  if (schedule.clockType === "period_end" || schedule.clockType === "manual_anchor") {
-    const expiry = computeRetentionExpiry(programCode, new Date().toISOString(), {
-      status: body.status,
-      periodEndDate: body.periodEndDate,
-      retentionAnchorDate: body.retentionAnchorDate,
-      scopeConfirmed: body.scopeConfirmed,
-    }, schedule);
+      new Date().toISOString(),
+      {
+        status: body.status,
+        periodEndDate: body.periodEndDate,
+        retentionAnchorDate: body.retentionAnchorDate,
+        scopeConfirmed: body.scopeConfirmed,
+      },
+      schedule,
+    );
     await q(
       `update platform_health_buckets set expires_at = $4
        where deployment_id = $1 and program_code = $2 and period_key = $3`,
       [deploymentId, programCode, periodKey, expiry],
     );
   }
-  await audit(q, actor(staff), "PLATFORM_RETENTION_PERIOD_UPDATED", {
+  await audit(q, actor(staff), 'PLATFORM_RETENTION_PERIOD_UPDATED', {
     deploymentId,
     programCode,
     periodKey,
@@ -884,31 +1125,59 @@ async function saveRetentionPeriod(q, req, staff, pathParts) {
     holdActive: body.holdActive,
     holdReasonCode: body.holdActive ? body.holdReasonCode : null,
   });
-  return response(200, { success: true, period: safePeriod(period) });
+  return response(200, {success: true, period: safePeriod(period)});
 }
 
 async function ingestHealthBucket(q, req, rateCheck) {
-  const auth = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+  const auth =
+    typeof req.headers.authorization === 'string'
+      ? req.headers.authorization
+      : '';
   const tokenMatch = /^Bearer\s+([A-Za-z0-9_-]{43,128})$/.exec(auth.trim());
-  if (!tokenMatch || (await rateCheck(q, `ingest:${HASH(tokenMatch[1])}`)) > 600) {
-    return response(401, { success: false, error: "Ingest authorization failed." });
+  if (
+    !tokenMatch ||
+    (await rateCheck(q, `ingest:${HASH(tokenMatch[1])}`)) > 600
+  ) {
+    return response(401, {
+      success: false,
+      error: 'Ingest authorization failed.',
+    });
   }
   const body = parseIngestBody(req.body);
-  if (!body) return response(422, { success: false, error: "The health event does not match the accepted aggregate format." });
+  if (!body)
+    return response(422, {
+      success: false,
+      error: 'The health event does not match the accepted aggregate format.',
+    });
   const deployments = await q(
     `select id, program_codes from platform_deployments
      where ingest_secret_hash = $1 and active = true`,
     [HASH(tokenMatch[1])],
   );
-  if (!deployments.length) return response(401, { success: false, error: "Ingest authorization failed." });
+  if (!deployments.length)
+    return response(401, {
+      success: false,
+      error: 'Ingest authorization failed.',
+    });
   const deployment = deployments[0];
   if (!deployment.program_codes.includes(body.programCode)) {
-    return response(403, { success: false, error: "This program is not enabled for the deployment." });
+    return response(403, {
+      success: false,
+      error: 'This program is not enabled for the deployment.',
+    });
   }
   const policy = getRetentionPolicy(body.programCode);
-  const schedule = await getDeploymentRetentionSchedule(q, deployment.id, body.programCode);
+  const schedule = await getDeploymentRetentionSchedule(
+    q,
+    deployment.id,
+    body.programCode,
+  );
   if (!policy || !isValidRetentionSchedule(schedule)) {
-    return response(409, { success: false, error: "The deployment has no classified retention schedule for this program." });
+    return response(409, {
+      success: false,
+      error:
+        'The deployment has no classified retention schedule for this program.',
+    });
   }
   const periods = await q(
     `select status, period_start_date, period_end_date, retention_anchor_date,
@@ -925,17 +1194,36 @@ async function ingestHealthBucket(q, req, rateCheck) {
     scopeConfirmed: period.scope_confirmed,
   };
   if (!period || !isVerifiedScope(policy, scheduleScope, schedule)) {
-    return response(409, { success: false, error: "The program period and record scope are not approved for collection." });
+    return response(409, {
+      success: false,
+      error:
+        'The program period and record scope are not approved for collection.',
+    });
   }
   const eventDate = body.bucketDate.toISOString().slice(0, 10);
   const periodStart = dateOnly(period.period_start_date);
   const periodEnd = dateOnly(period.period_end_date);
-  if (!periodStart || eventDate < periodStart || (periodEnd && eventDate > periodEnd)) {
-    return response(422, { success: false, error: "The health check falls outside the configured program period." });
+  if (
+    !periodStart ||
+    eventDate < periodStart ||
+    (periodEnd && eventDate > periodEnd)
+  ) {
+    return response(422, {
+      success: false,
+      error: 'The health check falls outside the configured program period.',
+    });
   }
-  const expiresAt = computeRetentionExpiry(body.programCode, body.bucketDate, scheduleScope, schedule);
+  const expiresAt = computeRetentionExpiry(
+    body.programCode,
+    body.bucketDate,
+    scheduleScope,
+    schedule,
+  );
   if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) {
-    return response(410, { success: false, error: "This health event is outside the approved retention period." });
+    return response(410, {
+      success: false,
+      error: 'This health event is outside the approved retention period.',
+    });
   }
   await q(
     `insert into platform_health_buckets
@@ -959,7 +1247,7 @@ async function ingestHealthBucket(q, req, rateCheck) {
       expiresAt,
     ],
   );
-  return response(202, { success: true, accepted: true });
+  return response(202, {success: true, accepted: true});
 }
 
 async function getSettings(q) {
@@ -967,7 +1255,7 @@ async function getSettings(q) {
     `select error_rate_percent, error_window_minutes, stale_after_minutes, updated_at
      from platform_health_settings where id = 1`,
   );
-  if (!rows.length) throw new Error("Platform health settings are missing.");
+  if (!rows.length) throw new Error('Platform health settings are missing.');
   return {
     success: true,
     settings: {
@@ -981,11 +1269,15 @@ async function getSettings(q) {
 
 async function saveSettings(q, req, staff) {
   const body = req.body || {};
-  const allowed = new Set(["errorRatePercent", "errorWindowMinutes", "staleAfterMinutes"]);
+  const allowed = new Set([
+    'errorRatePercent',
+    'errorWindowMinutes',
+    'staleAfterMinutes',
+  ]);
   if (
     !exactKeys(body, allowed) ||
     Object.keys(body).length !== allowed.size ||
-    typeof body.errorRatePercent !== "number" ||
+    typeof body.errorRatePercent !== 'number' ||
     body.errorRatePercent <= 0 ||
     body.errorRatePercent > 100 ||
     !Number.isInteger(body.errorWindowMinutes) ||
@@ -995,16 +1287,25 @@ async function saveSettings(q, req, staff) {
     body.staleAfterMinutes < 1 ||
     body.staleAfterMinutes > 1440
   ) {
-    return response(422, { success: false, error: "Settings must use an error rate from 0–100% and time windows from 1–1440 minutes." });
+    return response(422, {
+      success: false,
+      error:
+        'Settings must use an error rate from 0–100% and time windows from 1–1440 minutes.',
+    });
   }
   await q(
     `update platform_health_settings
      set error_rate_percent = $1, error_window_minutes = $2,
          stale_after_minutes = $3, updated_by = $4, updated_at = now()
      where id = 1`,
-    [body.errorRatePercent, body.errorWindowMinutes, body.staleAfterMinutes, actor(staff)],
+    [
+      body.errorRatePercent,
+      body.errorWindowMinutes,
+      body.staleAfterMinutes,
+      actor(staff),
+    ],
   );
-  await audit(q, actor(staff), "PLATFORM_HEALTH_SETTINGS_CHANGED", {
+  await audit(q, actor(staff), 'PLATFORM_HEALTH_SETTINGS_CHANGED', {
     errorRatePercent: body.errorRatePercent,
     errorWindowMinutes: body.errorWindowMinutes,
     staleAfterMinutes: body.staleAfterMinutes,
@@ -1021,11 +1322,12 @@ async function getAlerts(q) {
        case severity when 'critical' then 0 else 1 end,
        last_seen desc limit 200`,
   );
-  return { success: true, alerts: rows };
+  return {success: true, alerts: rows};
 }
 
 async function acknowledgeAlert(q, req, staff, alertId) {
-  if (!/^\d{1,12}$/.test(alertId)) return response(400, { success: false, error: "Invalid alert id." });
+  if (!/^\d{1,12}$/.test(alertId))
+    return response(400, {success: false, error: 'Invalid alert id.'});
   const rows = await q(
     `update platform_health_alerts
      set status = 'acknowledged', acknowledged_by = $2, acknowledged_at = now(), updated_at = now()
@@ -1033,13 +1335,17 @@ async function acknowledgeAlert(q, req, staff, alertId) {
      returning id, deployment_id, program_code`,
     [Number(alertId), actor(staff)],
   );
-  if (!rows.length) return response(409, { success: false, error: "This alert is no longer open." });
-  await audit(q, actor(staff), "PLATFORM_ALERT_ACKNOWLEDGED", {
+  if (!rows.length)
+    return response(409, {
+      success: false,
+      error: 'This alert is no longer open.',
+    });
+  await audit(q, actor(staff), 'PLATFORM_ALERT_ACKNOWLEDGED', {
     alertId: Number(alertId),
     deploymentId: rows[0].deployment_id,
     programCode: rows[0].program_code,
   });
-  return response(200, { success: true });
+  return response(200, {success: true});
 }
 
 async function getAudit(q) {
@@ -1048,142 +1354,211 @@ async function getAudit(q) {
      where actor like 'platform-user:%' or action like 'PLATFORM_%'
      order by at desc limit 100`,
   );
-  return { success: true, entries: rows };
+  return {success: true, entries: rows};
 }
 
 export async function handlePlatformHealth(req, q, env, rateCheck) {
-  const { method, path } = req;
-  if (method === "GET" && path === "/v1/health") {
+  const {method, path} = req;
+  if (method === 'GET' && path === '/v1/health') {
     const ready = await isPlatformHealthSchemaReady(q);
     return response(200, {
       success: ready,
-      mode: "central",
-      database: ready ? "ready" : "unavailable",
+      mode: 'central',
+      database: ready ? 'ready' : 'unavailable',
     });
   }
-  if (method === "GET" && path === "/openapi.json") {
+  if (method === 'GET' && path === '/openapi.json') {
     return response(200, platformHealthOpenApi());
   }
-  if (method === "POST" && path === "/v1/platform-health/ingest") {
+  if (method === 'POST' && path === '/v1/platform-health/ingest') {
     return ingestHealthBucket(q, req, rateCheck);
   }
 
-  if (path.startsWith("/v1/staff/")) {
-    if (path.startsWith("/v1/staff/users/") && path.endsWith("/program-access")) {
-      return response(404, { success: false, error: "Route not found." });
+  if (path.startsWith('/v1/staff/')) {
+    if (
+      path.startsWith('/v1/staff/users/') &&
+      path.endsWith('/program-access')
+    ) {
+      return response(404, {success: false, error: 'Route not found.'});
     }
-    const account = await staffAccountRoutes(q, { ...req, platformHealthMode: true }, {
-      ...env,
-      PLATFORM_HEALTH_MODE: "central",
-    }, rateCheck);
+    const account = await staffAccountRoutes(
+      q,
+      {...req, platformHealthMode: true},
+      {
+        ...env,
+        PLATFORM_HEALTH_MODE: 'central',
+      },
+      rateCheck,
+    );
     if (account?.response) return account.response;
-    if (path === "/v1/staff/session" && method === "GET") return account?.response;
-    return account?.response || response(404, { success: false, error: "Route not found." });
+    if (path === '/v1/staff/session' && method === 'GET')
+      return account?.response;
+    return (
+      account?.response ||
+      response(404, {success: false, error: 'Route not found.'})
+    );
   }
 
-  const staff = await currentStaff(q, { ...req, platformHealthMode: true });
+  const staff = await currentStaff(q, {...req, platformHealthMode: true});
   if (!staff || !staffRoleAllowed(staff)) {
-    return response(401, { success: false, error: "Sign in with a platform account to continue." });
+    return response(401, {
+      success: false,
+      error: 'Sign in with a platform account to continue.',
+    });
   }
   if (staff.must_change_password) {
-    return response(403, { success: false, code: "PASSWORD_CHANGE_REQUIRED", error: "Choose a new password before continuing." });
+    return response(403, {
+      success: false,
+      code: 'PASSWORD_CHANGE_REQUIRED',
+      error: 'Choose a new password before continuing.',
+    });
   }
 
-  if (method === "GET" && path === "/v1/platform-health/overview") {
+  if (method === 'GET' && path === '/v1/platform-health/overview') {
     await purgeExpiredHealthData(q);
     return response(200, await getOverview(q, req.query || {}));
   }
-  if (method === "GET" && path === "/v1/platform-health/retention") return response(200, await getRetention(q));
-  if (method === "GET" && path === "/v1/platform-health/deployments") return response(200, await listDeployments(q));
-  if (method === "GET" && path === "/v1/platform-health/alerts") return response(200, await getAlerts(q));
-  if (method === "GET" && path === "/v1/platform-health/settings") return response(200, await getSettings(q));
-  if (method === "GET" && path === "/v1/platform-health/audit") {
-    if (!adminAllowed(staff)) return response(403, { success: false, error: "Platform administrator access is required." });
+  if (method === 'GET' && path === '/v1/platform-health/retention')
+    return response(200, await getRetention(q));
+  if (method === 'GET' && path === '/v1/platform-health/deployments')
+    return response(200, await listDeployments(q));
+  if (method === 'GET' && path === '/v1/platform-health/alerts')
+    return response(200, await getAlerts(q));
+  if (method === 'GET' && path === '/v1/platform-health/settings')
+    return response(200, await getSettings(q));
+  if (method === 'GET' && path === '/v1/platform-health/audit') {
+    if (!adminAllowed(staff))
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
     return response(200, await getAudit(q));
   }
-  if (method === "POST" && path === "/v1/platform-health/deployments") {
-    if (!adminAllowed(staff)) return response(403, { success: false, error: "Platform administrator access is required." });
+  if (method === 'POST' && path === '/v1/platform-health/deployments') {
+    if (!adminAllowed(staff))
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
     return createDeployment(q, req, staff);
   }
-  if (method === "PUT" && path.match(/^\/v1\/platform-health\/deployments\/[^/]+\/active$/)) {
-    if (!adminAllowed(staff)) return response(403, { success: false, error: "Platform administrator access is required." });
-    const deploymentId = path.split("/")[4];
+  if (
+    method === 'PUT' &&
+    path.match(/^\/v1\/platform-health\/deployments\/[^/]+\/active$/)
+  ) {
+    if (!adminAllowed(staff))
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
+    const deploymentId = path.split('/')[4];
     return setDeploymentActive(q, req, staff, decodeURIComponent(deploymentId));
   }
-  const policyParts = method === "PUT" ? schedulePath(path) : null;
+  const policyParts = method === 'PUT' ? schedulePath(path) : null;
   if (policyParts) {
-    if (!adminAllowed(staff)) return response(403, { success: false, error: "Platform administrator access is required." });
+    if (!adminAllowed(staff))
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
     return saveDeploymentRetentionSchedule(q, req, staff, policyParts);
   }
-  const periodParts = method === "PUT" ? urlPeriodPath(path) : null;
+  const periodParts = method === 'PUT' ? urlPeriodPath(path) : null;
   if (periodParts) {
-    if (!adminAllowed(staff)) return response(403, { success: false, error: "Platform administrator access is required." });
+    if (!adminAllowed(staff))
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
     return saveRetentionPeriod(q, req, staff, periodParts);
   }
-  if (method === "PUT" && path === "/v1/platform-health/settings") {
-    if (!adminAllowed(staff)) return response(403, { success: false, error: "Platform administrator access is required." });
+  if (method === 'PUT' && path === '/v1/platform-health/settings') {
+    if (!adminAllowed(staff))
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
     return saveSettings(q, req, staff);
   }
-  const alertMatch = path.match(/^\/v1\/platform-health\/alerts\/([^/]+)\/acknowledge$/);
-  if (method === "POST" && alertMatch) {
-    if (!adminAllowed(staff)) return response(403, { success: false, error: "Platform administrator access is required." });
+  const alertMatch = path.match(
+    /^\/v1\/platform-health\/alerts\/([^/]+)\/acknowledge$/,
+  );
+  if (method === 'POST' && alertMatch) {
+    if (!adminAllowed(staff))
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
     return acknowledgeAlert(q, req, staff, decodeURIComponent(alertMatch[1]));
   }
-  if (path.startsWith("/v1/platform-health/")) {
-    return response(405, { success: false, error: "Method not allowed." });
+  if (path.startsWith('/v1/platform-health/')) {
+    return response(405, {success: false, error: 'Method not allowed.'});
   }
-  return response(404, { success: false, error: "Route not found." });
+  return response(404, {success: false, error: 'Route not found.'});
 }
 
 function platformHealthOpenApi() {
   return {
-    openapi: "3.1.0",
+    openapi: '3.1.0',
     info: {
-      title: "Platform Health API",
-      version: "1.0.0",
-      description: "Aggregated service-health data with program-specific retention and operator-only access.",
+      title: 'Platform Health API',
+      version: '1.0.0',
+      description:
+        'Aggregated service-health data with program-specific retention and operator-only access.',
     },
-    servers: [{ url: "/" }],
+    servers: [{url: '/'}],
     paths: {
-      "/v1/platform-health/overview": {
+      '/v1/platform-health/overview': {
         get: {
-          summary: "Read aggregate service-health trends",
-          parameters: [{
-            name: "window",
-            in: "query",
-            schema: { type: "string", enum: [...WINDOWS.keys()] },
-          }],
-          responses: { "200": { description: "Aggregate dashboard data" } },
+          summary: 'Read aggregate service-health trends',
+          parameters: [
+            {
+              name: 'window',
+              in: 'query',
+              schema: {type: 'string', enum: [...WINDOWS.keys()]},
+            },
+          ],
+          responses: {200: {description: 'Aggregate dashboard data'}},
         },
       },
-      "/v1/platform-health/retention": {
+      '/v1/platform-health/retention': {
         get: {
-          summary: "Read source notes and deployment-specific retention schedules",
-          responses: { "200": { description: "Program policy and deployment period coverage" } },
-        },
-      },
-      "/v1/platform-health/deployments/{deploymentId}/programs/{programCode}/retention": {
-        put: {
-          summary: "Set a deployment's retention parameters for one program",
+          summary:
+            'Read source notes and deployment-specific retention schedules',
           responses: {
-            "200": { description: "Retention parameters saved" },
-            "409": { description: "Existing events need explicit confirmation before recalculation" },
+            200: {description: 'Program policy and deployment period coverage'},
           },
         },
       },
-      "/v1/platform-health/ingest": {
+      '/v1/platform-health/deployments/{deploymentId}/programs/{programCode}/retention':
+        {
+          put: {
+            summary: "Set a deployment's retention parameters for one program",
+            responses: {
+              200: {description: 'Retention parameters saved'},
+              409: {
+                description:
+                  'Existing events need explicit confirmation before recalculation',
+              },
+            },
+          },
+        },
+      '/v1/platform-health/ingest': {
         post: {
-          summary: "Submit one aggregated health bucket",
-          security: [{ bearerAuth: [] }],
-          requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
-          responses: { "202": { description: "Aggregate accepted" } },
+          summary: 'Submit one aggregated health bucket',
+          security: [{bearerAuth: []}],
+          requestBody: {
+            required: true,
+            content: {'application/json': {schema: {type: 'object'}}},
+          },
+          responses: {202: {description: 'Aggregate accepted'}},
         },
       },
     },
     components: {
-      securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
+      securitySchemes: {bearerAuth: {type: 'http', scheme: 'bearer'}},
     },
   };
 }
 
-export { listRetentionPolicies, retentionPolicyCoverage };
+export {listRetentionPolicies, retentionPolicyCoverage};

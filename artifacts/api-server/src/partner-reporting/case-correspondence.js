@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { isStorableText, PROGRAMS } from './rules.js';
+import {isStorableText, PROGRAMS} from './rules.js';
 
 const CASE_ID = /^[A-Za-z0-9-]{3,64}$/;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -46,21 +46,39 @@ export const CASE_CORRESPONDENCE_SCHEMA = [
      on case_correspondence using gin (programs)`,
 ];
 
-const json = (status, body) => ({ status, body });
+const json = (status, body) => ({status, body});
 const plain = (value, maxLength) =>
-  typeof value === 'string'
-  && isStorableText(value)
-  && Array.from(value).length <= maxLength;
-const actor = (staff) => `staff:${staff.username}`;
-const contentAAD = ({ caseId, provider, providerMessageId, providerEventId, version = 1 }) => Buffer.from(
-  JSON.stringify({ caseId, provider, providerMessageId, providerEventId, version }),
-);
+  typeof value === 'string' &&
+  isStorableText(value) &&
+  Array.from(value).length <= maxLength;
+const actor = staff => `staff:${staff.username}`;
+const contentAAD = ({
+  caseId,
+  provider,
+  providerMessageId,
+  providerEventId,
+  version = 1,
+}) =>
+  Buffer.from(
+    JSON.stringify({
+      caseId,
+      provider,
+      providerMessageId,
+      providerEventId,
+      version,
+    }),
+  );
 
 function encryptionKey(env) {
   const encoded = env.CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1;
   if (typeof encoded !== 'string') return null;
   if (/^[A-Fa-f0-9]{64}$/.test(encoded)) return Buffer.from(encoded, 'hex');
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) return null;
+  if (
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+      encoded,
+    )
+  )
+    return null;
   const key = Buffer.from(encoded, 'base64');
   return key.length === 32 && key.toString('base64') === encoded ? key : null;
 }
@@ -75,27 +93,38 @@ function encryptContent(value, env, context) {
     cipher.update(JSON.stringify(value), 'utf8'),
     cipher.final(),
   ]);
-  return { ciphertext, nonce, authTag: cipher.getAuthTag() };
+  return {ciphertext, nonce, authTag: cipher.getAuthTag()};
 }
 
 function decryptContent(row, env) {
   const key = encryptionKey(env);
-  if (!key || row.encryption_key_version !== 1) throw new Error('Correspondence encryption is not available.');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(row.content_nonce));
-  decipher.setAAD(contentAAD({
-    caseId: row.case_id,
-    provider: row.provider,
-    providerMessageId: row.provider_message_id,
-    providerEventId: row.provider_event_id,
-    version: row.encryption_key_version,
-  }));
+  if (!key || row.encryption_key_version !== 1)
+    throw new Error('Correspondence encryption is not available.');
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    key,
+    Buffer.from(row.content_nonce),
+  );
+  decipher.setAAD(
+    contentAAD({
+      caseId: row.case_id,
+      provider: row.provider,
+      providerMessageId: row.provider_message_id,
+      providerEventId: row.provider_event_id,
+      version: row.encryption_key_version,
+    }),
+  );
   decipher.setAuthTag(Buffer.from(row.content_auth_tag));
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(row.content_ciphertext)),
     decipher.final(),
   ]).toString('utf8');
   const value = JSON.parse(plaintext);
-  if (typeof value.senderEmail !== 'string' || typeof value.subject !== 'string' || typeof value.textBody !== 'string') {
+  if (
+    typeof value.senderEmail !== 'string' ||
+    typeof value.subject !== 'string' ||
+    typeof value.textBody !== 'string'
+  ) {
     throw new Error('Correspondence content is not readable.');
   }
   return value;
@@ -104,11 +133,16 @@ function decryptContent(row, env) {
 function validDate(value) {
   if (typeof value !== 'string' || !DATE.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  return (
+    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
 }
 
 function dateText(value) {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? '' : value.toISOString().slice(0, 10);
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime())
+      ? ''
+      : value.toISOString().slice(0, 10);
   return typeof value === 'string' ? value.slice(0, 10) : '';
 }
 
@@ -117,8 +151,13 @@ function validCase(caseId) {
 }
 
 function normalizePrograms(value) {
-  if (!Array.isArray(value) || value.length < 1 || value.length > PROGRAMS.length) return null;
-  if (!value.every((program) => PROGRAMS.includes(program))) return null;
+  if (
+    !Array.isArray(value) ||
+    value.length < 1 ||
+    value.length > PROGRAMS.length
+  )
+    return null;
+  if (!value.every(program => PROGRAMS.includes(program))) return null;
   return [...new Set(value)].sort();
 }
 
@@ -136,7 +175,13 @@ function retentionReviewAfter(message, statuses) {
     const status = statuses.get(program);
     if (program === 'snap') {
       // 7 CFR 272.1(f): retain through the month three years after the month of origin.
-      dates.push(dateFromParts(receivedAt.getUTCFullYear() + 3, receivedAt.getUTCMonth() + 1, 1));
+      dates.push(
+        dateFromParts(
+          receivedAt.getUTCFullYear() + 3,
+          receivedAt.getUTCMonth() + 1,
+          1,
+        ),
+      );
       continue;
     }
     if (program === 'medicaid') {
@@ -148,11 +193,13 @@ function retentionReviewAfter(message, statuses) {
       // 42 CFR 431.17(c)(1): retain while the case is active and for at least three years after closure.
       const anniversary = new Date(Date.UTC(year + 3, month - 1, day));
       if (anniversary.getUTCMonth() !== month - 1) anniversary.setUTCDate(0);
-      dates.push(dateFromParts(
-        anniversary.getUTCFullYear(),
-        anniversary.getUTCMonth(),
-        anniversary.getUTCDate() + 1,
-      ));
+      dates.push(
+        dateFromParts(
+          anniversary.getUTCFullYear(),
+          anniversary.getUTCMonth(),
+          anniversary.getUTCDate() + 1,
+        ),
+      );
     }
   }
   if (!dates.length) return null;
@@ -160,23 +207,37 @@ function retentionReviewAfter(message, statuses) {
 }
 
 async function caseExists(q, caseId) {
-  return (await q('select 1 from tracked_cases where case_id = $1', [caseId])).length > 0;
+  return (
+    (await q('select 1 from tracked_cases where case_id = $1', [caseId]))
+      .length > 0
+  );
 }
 
 export async function getCaseProgramStatus(q, staff, caseId) {
-  if (!validCase(caseId)) return json(422, { success: false, error: 'The case number is not valid.' });
-  if (!(await caseExists(q, caseId))) return json(404, { success: false, error: 'The case was not found.' });
+  if (!validCase(caseId))
+    return json(422, {success: false, error: 'The case number is not valid.'});
+  if (!(await caseExists(q, caseId)))
+    return json(404, {success: false, error: 'The case was not found.'});
   const rows = await q(
     `select program, status, closed_at, updated_at, updated_by
      from case_program_status where case_id = $1 order by program`,
     [caseId],
   );
-  const byProgram = new Map(rows.map((row) => [row.program, row]));
+  const byProgram = new Map(rows.map(row => [row.program, row]));
   return json(200, {
     success: true,
-    statuses: PROGRAMS.filter((program) => staff.role === 'admin' || staff.programs.includes(program)).map((program) => {
+    statuses: PROGRAMS.filter(
+      program => staff.role === 'admin' || staff.programs.includes(program),
+    ).map(program => {
       const row = byProgram.get(program);
-      if (!row) return { program, status: 'unknown', closedAt: null, updatedAt: null, updatedBy: null };
+      if (!row)
+        return {
+          program,
+          status: 'unknown',
+          closedAt: null,
+          updatedAt: null,
+          updatedBy: null,
+        };
       return {
         program,
         status: row.status,
@@ -189,25 +250,44 @@ export async function getCaseProgramStatus(q, staff, caseId) {
 }
 
 export async function saveCaseProgramStatus(q, req, staff, caseId) {
-  if (!validCase(caseId)) return json(422, { success: false, error: 'The case number is not valid.' });
+  if (!validCase(caseId))
+    return json(422, {success: false, error: 'The case number is not valid.'});
   const body = req.body;
   const program = body?.program;
   const status = body?.status;
   const closedAt = body?.closedAt ?? null;
-  if (!PROGRAMS.includes(program)) return json(422, { success: false, error: 'Choose SNAP or Medicaid.' });
+  if (!PROGRAMS.includes(program))
+    return json(422, {success: false, error: 'Choose SNAP or Medicaid.'});
   if (staff.role !== 'admin' && !staff.programs.includes(program)) {
-    return json(403, { success: false, error: 'You do not have access to this program.' });
+    return json(403, {
+      success: false,
+      error: 'You do not have access to this program.',
+    });
   }
   if (!['active', 'closed', 'not_enrolled'].includes(status)) {
-    return json(422, { success: false, error: 'Choose active, closed, or not enrolled.' });
+    return json(422, {
+      success: false,
+      error: 'Choose active, closed, or not enrolled.',
+    });
   }
-  if (status === 'closed' && (!validDate(closedAt) || closedAt > new Date().toISOString().slice(0, 10))) {
-    return json(422, { success: false, error: 'A closed program needs a valid closure date that is not in the future.' });
+  if (
+    status === 'closed' &&
+    (!validDate(closedAt) || closedAt > new Date().toISOString().slice(0, 10))
+  ) {
+    return json(422, {
+      success: false,
+      error:
+        'A closed program needs a valid closure date that is not in the future.',
+    });
   }
   if (status !== 'closed' && closedAt !== null) {
-    return json(422, { success: false, error: 'Only a closed program can have a closure date.' });
+    return json(422, {
+      success: false,
+      error: 'Only a closed program can have a closure date.',
+    });
   }
-  if (!(await caseExists(q, caseId))) return json(404, { success: false, error: 'The case was not found.' });
+  if (!(await caseExists(q, caseId)))
+    return json(404, {success: false, error: 'The case was not found.'});
   const rows = await q(
     `with saved as (
        insert into case_program_status (case_id, program, status, closed_at, updated_at, updated_by)
@@ -231,14 +311,26 @@ export async function saveCaseProgramStatus(q, req, staff, caseId) {
   const row = rows[0];
   return json(200, {
     success: true,
-    status: { program: row.program, status: row.status, closedAt: row.closed_at, updatedAt: row.updated_at, updatedBy: row.updated_by },
+    status: {
+      program: row.program,
+      status: row.status,
+      closedAt: row.closed_at,
+      updatedAt: row.updated_at,
+      updatedBy: row.updated_by,
+    },
   });
 }
 
 export async function listCaseCorrespondence(q, staff, caseId, env = {}) {
-  if (!validCase(caseId)) return json(422, { success: false, error: 'The case number is not valid.' });
-  if (!(await caseExists(q, caseId))) return json(404, { success: false, error: 'The case was not found.' });
-  if (!encryptionKey(env)) return json(503, { success: false, error: 'Secure correspondence access is not configured.' });
+  if (!validCase(caseId))
+    return json(422, {success: false, error: 'The case number is not valid.'});
+  if (!(await caseExists(q, caseId)))
+    return json(404, {success: false, error: 'The case was not found.'});
+  if (!encryptionKey(env))
+    return json(503, {
+      success: false,
+      error: 'Secure correspondence access is not configured.',
+    });
   const rows = await q(
     `select id, case_id, provider, provider_message_id, provider_event_id, received_at,
             content_ciphertext, content_nonce, content_auth_tag,
@@ -250,19 +342,24 @@ export async function listCaseCorrespondence(q, staff, caseId, env = {}) {
     [caseId, staff.role === 'admin', staff.programs],
   );
   const statuses = await q(
-    `select program, status, closed_at from case_program_status where case_id = $1`,
+    'select program, status, closed_at from case_program_status where case_id = $1',
     [caseId],
   );
-  const statusByProgram = new Map(statuses.map((status) => [status.program, status]));
+  const statusByProgram = new Map(
+    statuses.map(status => [status.program, status]),
+  );
   let content;
   try {
-    content = new Map(rows.map((row) => [row.id, decryptContent(row, env)]));
+    content = new Map(rows.map(row => [row.id, decryptContent(row, env)]));
   } catch {
-    return json(503, { success: false, error: 'Secure correspondence content could not be opened.' });
+    return json(503, {
+      success: false,
+      error: 'Secure correspondence content could not be opened.',
+    });
   }
   return json(200, {
     success: true,
-    messages: rows.map((row) => {
+    messages: rows.map(row => {
       const privateContent = content.get(row.id);
       return {
         id: row.id,
@@ -282,13 +379,32 @@ export async function listCaseCorrespondence(q, staff, caseId, env = {}) {
   });
 }
 
-export async function assignCorrespondencePrograms(q, req, staff, caseId, correspondenceId) {
-  if (!validCase(caseId)) return json(422, { success: false, error: 'The case number is not valid.' });
-  if (staff.role !== 'admin') return json(403, { success: false, error: 'Only an administrator can assign program access.' });
+export async function assignCorrespondencePrograms(
+  q,
+  req,
+  staff,
+  caseId,
+  correspondenceId,
+) {
+  if (!validCase(caseId))
+    return json(422, {success: false, error: 'The case number is not valid.'});
+  if (staff.role !== 'admin')
+    return json(403, {
+      success: false,
+      error: 'Only an administrator can assign program access.',
+    });
   const id = Number(correspondenceId);
-  if (!Number.isSafeInteger(id) || id < 1) return json(400, { success: false, error: 'The message number is not valid.' });
+  if (!Number.isSafeInteger(id) || id < 1)
+    return json(400, {
+      success: false,
+      error: 'The message number is not valid.',
+    });
   const programs = normalizePrograms(req.body?.programs);
-  if (!programs) return json(422, { success: false, error: 'Assign the message to SNAP, Medicaid, or both.' });
+  if (!programs)
+    return json(422, {
+      success: false,
+      error: 'Assign the message to SNAP, Medicaid, or both.',
+    });
   const rows = await q(
     `with saved as (
        update case_correspondence set programs = $3::text[]
@@ -304,14 +420,33 @@ export async function assignCorrespondencePrograms(q, req, staff, caseId, corres
      select id, case_id, programs, review_status from saved`,
     [caseId, id, programs, actor(staff)],
   );
-  if (!rows.length) return json(404, { success: false, error: 'The message was not found.' });
-  return json(200, { success: true, message: { id: rows[0].id, caseId: rows[0].case_id, programs: rows[0].programs, reviewStatus: rows[0].review_status } });
+  if (!rows.length)
+    return json(404, {success: false, error: 'The message was not found.'});
+  return json(200, {
+    success: true,
+    message: {
+      id: rows[0].id,
+      caseId: rows[0].case_id,
+      programs: rows[0].programs,
+      reviewStatus: rows[0].review_status,
+    },
+  });
 }
 
-export async function markCorrespondenceReviewed(q, staff, caseId, correspondenceId) {
-  if (!validCase(caseId)) return json(422, { success: false, error: 'The case number is not valid.' });
+export async function markCorrespondenceReviewed(
+  q,
+  staff,
+  caseId,
+  correspondenceId,
+) {
+  if (!validCase(caseId))
+    return json(422, {success: false, error: 'The case number is not valid.'});
   const id = Number(correspondenceId);
-  if (!Number.isSafeInteger(id) || id < 1) return json(400, { success: false, error: 'The message number is not valid.' });
+  if (!Number.isSafeInteger(id) || id < 1)
+    return json(400, {
+      success: false,
+      error: 'The message number is not valid.',
+    });
   const rows = await q(
     `with marked as (
        update case_correspondence
@@ -341,7 +476,11 @@ export async function markCorrespondenceReviewed(q, staff, caseId, correspondenc
          and ($3::boolean or programs && $4::text[])`,
       [caseId, id, staff.role === 'admin', staff.programs],
     );
-    if (!existing.length) return json(404, { success: false, error: 'The assigned message was not found.' });
+    if (!existing.length)
+      return json(404, {
+        success: false,
+        error: 'The assigned message was not found.',
+      });
     row = existing[0];
   }
   return json(200, {
@@ -357,14 +496,33 @@ export async function markCorrespondenceReviewed(q, staff, caseId, correspondenc
   });
 }
 
-export async function deleteCorrespondenceAfterReview(q, req, staff, caseId, correspondenceId) {
-  if (!validCase(caseId)) return json(422, { success: false, error: 'The case number is not valid.' });
-  if (staff.role !== 'admin') return json(403, { success: false, error: 'Only an administrator can delete correspondence.' });
+export async function deleteCorrespondenceAfterReview(
+  q,
+  req,
+  staff,
+  caseId,
+  correspondenceId,
+) {
+  if (!validCase(caseId))
+    return json(422, {success: false, error: 'The case number is not valid.'});
+  if (staff.role !== 'admin')
+    return json(403, {
+      success: false,
+      error: 'Only an administrator can delete correspondence.',
+    });
   if (req.body?.retentionScheduleReviewed !== true) {
-    return json(422, { success: false, error: 'Confirm that you checked the applicable agency retention schedule.' });
+    return json(422, {
+      success: false,
+      error:
+        'Confirm that you checked the applicable agency retention schedule.',
+    });
   }
   const id = Number(correspondenceId);
-  if (!Number.isSafeInteger(id) || id < 1) return json(400, { success: false, error: 'The message number is not valid.' });
+  if (!Number.isSafeInteger(id) || id < 1)
+    return json(400, {
+      success: false,
+      error: 'The message number is not valid.',
+    });
   const rows = await q(
     `with deleted as (
        delete from case_correspondence c
@@ -392,16 +550,31 @@ export async function deleteCorrespondenceAfterReview(q, req, staff, caseId, cor
      select id from deleted`,
     [caseId, id, actor(staff)],
   );
-  if (rows.length) return json(200, { success: true, deleted: true, id });
-  const exists = (await q('select id from case_correspondence where case_id = $1 and id = $2', [caseId, id])).length > 0;
+  if (rows.length) return json(200, {success: true, deleted: true, id});
+  const exists =
+    (
+      await q(
+        'select id from case_correspondence where case_id = $1 and id = $2',
+        [caseId, id],
+      )
+    ).length > 0;
   return exists
-    ? json(409, { success: false, error: 'This message is not yet eligible for retention review or has not been marked reviewed.' })
-    : json(404, { success: false, error: 'The message was not found.' });
+    ? json(409, {
+        success: false,
+        error:
+          'This message is not yet eligible for retention review or has not been marked reviewed.',
+      })
+    : json(404, {success: false, error: 'The message was not found.'});
 }
 
 function bodyFromMessage(message) {
   const value = message?.text_body ?? message?.reply_text ?? message?.text;
-  if (typeof value !== 'string' || !isStorableText(value) || Buffer.byteLength(value, 'utf8') > MAX_BODY_BYTES) return null;
+  if (
+    typeof value !== 'string' ||
+    !isStorableText(value) ||
+    Buffer.byteLength(value, 'utf8') > MAX_BODY_BYTES
+  )
+    return null;
   return value;
 }
 
@@ -409,11 +582,18 @@ function contentUrl(value) {
   if (typeof value !== 'string' || value.length > 4096) return null;
   try {
     const url = new URL(value);
-    const hostAllowed = url.hostname === 'api.telnyx.com'
-      || url.hostname === 'telnyx.com'
-      || url.hostname.endsWith('.telnyx.com');
+    const hostAllowed =
+      url.hostname === 'api.telnyx.com' ||
+      url.hostname === 'telnyx.com' ||
+      url.hostname.endsWith('.telnyx.com');
     const portAllowed = !url.port || url.port === '443';
-    return url.protocol === 'https:' && portAllowed && !url.username && !url.password && hostAllowed ? url : null;
+    return url.protocol === 'https:' &&
+      portAllowed &&
+      !url.username &&
+      !url.password &&
+      hostAllowed
+      ? url
+      : null;
   } catch {
     return null;
   }
@@ -422,7 +602,7 @@ function contentUrl(value) {
 async function fetchJson(fetchFn, url, apiKey) {
   try {
     const response = await fetchFn(url, {
-      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+      headers: {Authorization: `Bearer ${apiKey}`, Accept: 'application/json'},
       signal: AbortSignal.timeout(5_000),
       redirect: 'error',
     });
@@ -434,11 +614,14 @@ async function fetchJson(fetchFn, url, apiKey) {
 }
 
 async function fetchPlainTextUrl(url, env, fetchFn) {
-  const headers = url.hostname === 'api.telnyx.com' ? { Authorization: `Bearer ${env.TELNYX_API_KEY}` } : {};
+  const headers =
+    url.hostname === 'api.telnyx.com'
+      ? {Authorization: `Bearer ${env.TELNYX_API_KEY}`}
+      : {};
   let response;
   try {
     response = await fetchFn(url.toString(), {
-      headers: { Accept: 'text/plain, application/json', ...headers },
+      headers: {Accept: 'text/plain, application/json', ...headers},
       signal: AbortSignal.timeout(5_000),
       redirect: 'error',
     });
@@ -446,16 +629,22 @@ async function fetchPlainTextUrl(url, env, fetchFn) {
     return null;
   }
   if (!response.ok) return null;
-  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  const contentType = (
+    response.headers.get('content-type') || ''
+  ).toLowerCase();
   const contentLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) return null;
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES)
+    return null;
   const text = await response.text().catch(() => '');
   if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) return null;
   if (contentType.includes('application/json')) {
     try {
       const jsonBody = JSON.parse(text);
-      const candidate = jsonBody?.text_body ?? jsonBody?.data?.text_body ?? jsonBody?.data;
-      return typeof candidate === 'string' && isStorableText(candidate) ? candidate : null;
+      const candidate =
+        jsonBody?.text_body ?? jsonBody?.data?.text_body ?? jsonBody?.data;
+      return typeof candidate === 'string' && isStorableText(candidate)
+        ? candidate
+        : null;
     } catch {
       return null;
     }
@@ -467,7 +656,8 @@ async function fetchPlainTextUrl(url, env, fetchFn) {
 async function getTelnyxInboxMessage(event, env, fetchFn) {
   if (!env.TELNYX_API_KEY || !env.TELNYX_EMAIL_INBOX_ID) return null;
   const inboxId = env.TELNYX_EMAIL_INBOX_ID;
-  if (typeof inboxId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(inboxId)) return null;
+  if (typeof inboxId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(inboxId))
+    return null;
   const base = `https://api.telnyx.com/v2/email_inboxes/${encodeURIComponent(inboxId)}/messages`;
   let cursor = '';
   const seenCursors = new Set();
@@ -477,9 +667,12 @@ async function getTelnyxInboxMessage(event, env, fetchFn) {
     if (cursor) url.searchParams.set('page[after]', cursor);
     const result = await fetchJson(fetchFn, url.toString(), env.TELNYX_API_KEY);
     if (!result || !Array.isArray(result.data)) return null;
-    const match = result.data.find((message) => message?.id === event.providerMessageId);
+    const match = result.data.find(
+      message => message?.id === event.providerMessageId,
+    );
     if (match) return match;
-    const next = result.meta?.next_cursor || result.meta?.pagination?.next_cursor || '';
+    const next =
+      result.meta?.next_cursor || result.meta?.pagination?.next_cursor || '';
     if (typeof next !== 'string' || !next || seenCursors.has(next)) return null;
     seenCursors.add(next);
     cursor = next;
@@ -502,18 +695,41 @@ async function getPlainTextBody(event, env, fetchFn) {
   return url ? fetchPlainTextUrl(url, env, fetchFn) : null;
 }
 
-export async function recordTelnyxInboundEmail(q, event, env = {}, fetchFn = globalThis.fetch) {
+export async function recordTelnyxInboundEmail(
+  q,
+  event,
+  env = {},
+  fetchFn = globalThis.fetch,
+) {
   if (!env.TELNYX_API_KEY || !env.TELNYX_EMAIL_INBOX_ID) {
-    return json(503, { success: false, error: 'Telnyx inbound email is not configured.' });
+    return json(503, {
+      success: false,
+      error: 'Telnyx inbound email is not configured.',
+    });
   }
-  const sender = typeof event.senderEmail === 'string' ? event.senderEmail.trim() : '';
+  const sender =
+    typeof event.senderEmail === 'string' ? event.senderEmail.trim() : '';
   const subject = typeof event.subject === 'string' ? event.subject.trim() : '';
-  if (!EMAIL.test(sender) || !plain(subject, MAX_SUBJECT_LENGTH) || !event.providerMessageId || !event.providerEventId) {
-    return json(400, { success: false, error: 'The inbound email event is missing required fields.' });
+  if (
+    !EMAIL.test(sender) ||
+    !plain(subject, MAX_SUBJECT_LENGTH) ||
+    !event.providerMessageId ||
+    !event.providerEventId
+  ) {
+    return json(400, {
+      success: false,
+      error: 'The inbound email event is missing required fields.',
+    });
   }
   const receivedAt = event.receivedAt;
-  if (typeof receivedAt !== 'string' || Number.isNaN(new Date(receivedAt).getTime())) {
-    return json(400, { success: false, error: 'The inbound email event has no valid received time.' });
+  if (
+    typeof receivedAt !== 'string' ||
+    Number.isNaN(new Date(receivedAt).getTime())
+  ) {
+    return json(400, {
+      success: false,
+      error: 'The inbound email event has no valid received time.',
+    });
   }
   const matched = await q(
     `select p.case_id
@@ -523,20 +739,40 @@ export async function recordTelnyxInboundEmail(q, event, env = {}, fetchFn = glo
        and p.email_address is not null`,
     [sender],
   );
-  if (matched.length !== 1) return json(200, { success: true, filed: false, reason: matched.length ? 'ambiguous_address' : 'no_case_match' });
+  if (matched.length !== 1)
+    return json(200, {
+      success: true,
+      filed: false,
+      reason: matched.length ? 'ambiguous_address' : 'no_case_match',
+    });
   const caseId = matched[0].case_id;
-  if (!encryptionKey(env)) return json(503, { success: false, error: 'Secure correspondence storage is not configured.' });
+  if (!encryptionKey(env))
+    return json(503, {
+      success: false,
+      error: 'Secure correspondence storage is not configured.',
+    });
   const textBody = await getPlainTextBody(event, env, fetchFn);
   if (textBody === null) {
-    return json(503, { success: false, error: 'The inbound message body could not be retrieved as plain text.' });
+    return json(503, {
+      success: false,
+      error: 'The inbound message body could not be retrieved as plain text.',
+    });
   }
-  const encrypted = encryptContent({ senderEmail: sender, subject, textBody }, env, {
-    caseId,
-    provider: 'telnyx',
-    providerMessageId: event.providerMessageId,
-    providerEventId: event.providerEventId,
-  });
-  if (!encrypted) return json(503, { success: false, error: 'Secure correspondence storage is not configured.' });
+  const encrypted = encryptContent(
+    {senderEmail: sender, subject, textBody},
+    env,
+    {
+      caseId,
+      provider: 'telnyx',
+      providerMessageId: event.providerMessageId,
+      providerEventId: event.providerEventId,
+    },
+  );
+  if (!encrypted)
+    return json(503, {
+      success: false,
+      error: 'Secure correspondence storage is not configured.',
+    });
   const rows = await q(
     `with matched_case as (
        select min(p.case_id) as case_id
@@ -570,7 +806,19 @@ export async function recordTelnyxInboundEmail(q, event, env = {}, fetchFn = glo
        from inserted returning 1
      )
      select id from inserted`,
-    [sender, event.providerMessageId, event.providerEventId, receivedAt, encrypted.ciphertext, encrypted.nonce, encrypted.authTag],
+    [
+      sender,
+      event.providerMessageId,
+      event.providerEventId,
+      receivedAt,
+      encrypted.ciphertext,
+      encrypted.nonce,
+      encrypted.authTag,
+    ],
   );
-  return json(200, { success: true, filed: Boolean(rows.length), duplicate: !rows.length });
+  return json(200, {
+    success: true,
+    filed: Boolean(rows.length),
+    duplicate: !rows.length,
+  });
 }

@@ -2,10 +2,10 @@
 //
 // Aggregates monthly work-requirement verification outcomes for the staff member's assigned programs.
 // Strictly separate from eligibility worker benefit determinations.
-import { monthResult, visibleRecords } from './monthly-results.js';
-import { programOf } from './rules.js';
+import {monthResult, visibleRecords} from './monthly-results.js';
+import {programOf} from './rules.js';
 
-const json = (status, body) => ({ status, body });
+const json = (status, body) => ({status, body});
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const RESOLVED = new Set(['met', 'exempt', 'excluded']);
 
@@ -18,16 +18,22 @@ function classifyReason(result) {
   if (result.status === 'short') return 'shortfall';
   if (result.decidedBy === 'agency income') return 'agency_income';
   if (result.decidedBy === 'agency hours') return 'agency_hours';
-  if (result.decidedBy === 'agency and partner hours') return 'agency_and_partner_hours';
-  if (typeof result.decidedBy === 'string' && result.decidedBy.startsWith('A-')) return 'agency_exemption';
-  if (typeof result.decidedBy === 'string' && result.decidedBy.startsWith('S-')) return 'partner_exemption';
+  if (result.decidedBy === 'agency and partner hours')
+    return 'agency_and_partner_hours';
+  if (typeof result.decidedBy === 'string' && result.decidedBy.startsWith('A-'))
+    return 'agency_exemption';
+  if (typeof result.decidedBy === 'string' && result.decidedBy.startsWith('S-'))
+    return 'partner_exemption';
   return 'other';
 }
 
 export async function getOperationsReport(q, staff, requestedMonth) {
   const month = requestedMonth || new Date().toISOString().slice(0, 7);
   if (!MONTH.test(month)) {
-    return json(422, { success: false, error: 'The month is written like 2027-03.' });
+    return json(422, {
+      success: false,
+      error: 'The month is written like 2027-03.',
+    });
   }
 
   const programs = staff.programs;
@@ -38,27 +44,31 @@ export async function getOperationsReport(q, staff, requestedMonth) {
      from tracked_cases
      order by case_id`,
   );
-  const caseIds = trackedCases.map((c) => c.case_id);
+  const caseIds = trackedCases.map(c => c.case_id);
 
   const agencyRows = caseIds.length
-    ? await q('select * from agency_records where case_id = any($1) order by case_id, month, id', [caseIds])
-    : [];
-  const partnerRows = caseIds.length && programs.length
     ? await q(
-        `select s.id, s.kind, s.case_id, s.body, s.status, s.hours, s.created_at, s.reviewed_at,
+        'select * from agency_records where case_id = any($1) order by case_id, month, id',
+        [caseIds],
+      )
+    : [];
+  const partnerRows =
+    caseIds.length && programs.length
+      ? await q(
+          `select s.id, s.kind, s.case_id, s.body, s.status, s.hours, s.created_at, s.reviewed_at,
                 p.name as partner_name
          from submissions s join partners p on p.id = s.partner_id
          where s.case_id = any($1) and coalesce(s.body->>'program', 'snap') = any($2)
          order by s.case_id, s.id`,
-        [caseIds, programs],
-      )
-    : [];
+          [caseIds, programs],
+        )
+      : [];
 
   const byCase = new Map();
   for (const c of trackedCases) {
     byCase.set(c.case_id, {
-      agency: agencyRows.filter((r) => r.case_id === c.case_id),
-      partner: partnerRows.filter((r) => r.case_id === c.case_id),
+      agency: agencyRows.filter(r => r.case_id === c.case_id),
+      partner: partnerRows.filter(r => r.case_id === c.case_id),
     });
   }
 
@@ -91,10 +101,14 @@ export async function getOperationsReport(q, staff, requestedMonth) {
 
     for (const c of trackedCases) {
       const records = visibleRecords(byCase.get(c.case_id), [program]);
-      const agencyOnly = monthResult(program, month, { agency: records.agency, partner: [] });
+      const agencyOnly = monthResult(program, month, {
+        agency: records.agency,
+        partner: [],
+      });
       const current = monthResult(program, month, records);
 
-      if (program === 'medicaid') medicaidCaseStatus.set(c.case_id, current.status);
+      if (program === 'medicaid')
+        medicaidCaseStatus.set(c.case_id, current.status);
 
       if (current.status === 'unknown') {
         resolution.unknown += 1;
@@ -109,31 +123,46 @@ export async function getOperationsReport(q, staff, requestedMonth) {
       const reasonKey = classifyReason(current);
       byReason[reasonKey] = (byReason[reasonKey] || 0) + 1;
 
-      const pendingForCase = records.partner.filter((r) => r.status === 'pending' && programOf(r.body) === program);
+      const pendingForCase = records.partner.filter(
+        r => r.status === 'pending' && programOf(r.body) === program,
+      );
       for (const submission of pendingForCase) {
-        const subMonth = monthOf(submission.kind === 'activity'
-          ? submission.body.activityStartDate
-          : submission.body.appliesFrom);
+        const subMonth = monthOf(
+          submission.kind === 'activity'
+            ? submission.body.activityStartDate
+            : submission.body.appliesFrom,
+        );
         if (!subMonth) continue;
         pendingReviewImpact.pendingReports += 1;
-        const subAgencyOnly = monthResult(program, subMonth, { agency: records.agency, partner: [] });
+        const subAgencyOnly = monthResult(program, subMonth, {
+          agency: records.agency,
+          partner: [],
+        });
         const subCurrent = monthResult(program, subMonth, records);
         const subAfter = monthResult(program, subMonth, {
           agency: records.agency,
-          partner: records.partner.map((r) => (r.id === submission.id ? { ...r, status: 'approved' } : r)),
+          partner: records.partner.map(r =>
+            r.id === submission.id ? {...r, status: 'approved'} : r,
+          ),
         });
-        if (RESOLVED.has(subAgencyOnly.status)) pendingReviewImpact.redundantWithAgency += 1;
-        else if (RESOLVED.has(subCurrent.status)) pendingReviewImpact.alreadyResolvedByPartner += 1;
-        else if (RESOLVED.has(subAfter.status)) pendingReviewImpact.wouldResolveShortfall += 1;
-        else if (subCurrent.status === 'short') pendingReviewImpact.shortfallRemains += 1;
+        if (RESOLVED.has(subAgencyOnly.status))
+          pendingReviewImpact.redundantWithAgency += 1;
+        else if (RESOLVED.has(subCurrent.status))
+          pendingReviewImpact.alreadyResolvedByPartner += 1;
+        else if (RESOLVED.has(subAfter.status))
+          pendingReviewImpact.wouldResolveShortfall += 1;
+        else if (subCurrent.status === 'short')
+          pendingReviewImpact.shortfallRemains += 1;
       }
     }
 
     const applicable = trackedCases.length - resolution.unknown;
-    const administrativelyVerified = resolution.agencyOnly + resolution.agencyAndPartner;
-    const administrativeVerificationRate = applicable > 0
-      ? Math.round((administrativelyVerified / applicable) * 1000) / 10
-      : null;
+    const administrativelyVerified =
+      resolution.agencyOnly + resolution.agencyAndPartner;
+    const administrativeVerificationRate =
+      applicable > 0
+        ? Math.round((administrativelyVerified / applicable) * 1000) / 10
+        : null;
 
     byProgram.push({
       program,
@@ -146,14 +175,22 @@ export async function getOperationsReport(q, staff, requestedMonth) {
     });
   }
 
-  const todayMs = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  const todayMs = Date.parse(
+    `${new Date().toISOString().slice(0, 10)}T00:00:00Z`,
+  );
   const upcomingDeadlines = programs.includes('medicaid')
     ? trackedCases
-        .filter((c) => c.noncompliance_notice_date && c.response_due)
-        .map((c) => {
-          const noticeDate = new Date(c.noncompliance_notice_date).toISOString().slice(0, 10);
-          const responseDue = new Date(c.response_due).toISOString().slice(0, 10);
-          const daysRemaining = Math.round((Date.parse(`${responseDue}T00:00:00Z`) - todayMs) / 86_400_000);
+        .filter(c => c.noncompliance_notice_date && c.response_due)
+        .map(c => {
+          const noticeDate = new Date(c.noncompliance_notice_date)
+            .toISOString()
+            .slice(0, 10);
+          const responseDue = new Date(c.response_due)
+            .toISOString()
+            .slice(0, 10);
+          const daysRemaining = Math.round(
+            (Date.parse(`${responseDue}T00:00:00Z`) - todayMs) / 86_400_000,
+          );
           return {
             caseId: c.case_id,
             program: 'medicaid',

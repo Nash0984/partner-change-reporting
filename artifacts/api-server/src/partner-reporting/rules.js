@@ -5,13 +5,29 @@
 // Six E&T components from 7 CFR 273.7(e)(2), plus community service, which counts toward the
 // time limit as unpaid work the agency verifies (7 CFR 273.24(a)(2)(iii)), not as an E&T component.
 export const ACTIVITY_COMPONENTS = [
-  { code: 'JSS', label: 'Supervised job search or job search training', citation: '7 CFR 273.7(e)(2)(i)-(ii)' },
-  { code: 'EDU', label: 'Education', citation: '7 CFR 273.7(e)(2)(vi)' },
-  { code: 'WEX', label: 'Work experience', citation: '7 CFR 273.7(e)(2)(iv)' },
-  { code: 'OJT', label: 'On-the-job training', citation: '7 CFR 273.7(e)(2)(iv)(A)(2)' },
-  { code: 'VTR', label: 'Vocational or job skills training', citation: '7 CFR 273.7(e)(2)(vi)(A)' },
-  { code: 'WKF', label: 'Workfare', citation: '7 CFR 273.7(e)(2)(iii)' },
-  { code: 'CSR', label: 'Community service (unpaid work)', citation: '7 CFR 273.24(a)(2)(iii)' },
+  {
+    code: 'JSS',
+    label: 'Supervised job search or job search training',
+    citation: '7 CFR 273.7(e)(2)(i)-(ii)',
+  },
+  {code: 'EDU', label: 'Education', citation: '7 CFR 273.7(e)(2)(vi)'},
+  {code: 'WEX', label: 'Work experience', citation: '7 CFR 273.7(e)(2)(iv)'},
+  {
+    code: 'OJT',
+    label: 'On-the-job training',
+    citation: '7 CFR 273.7(e)(2)(iv)(A)(2)',
+  },
+  {
+    code: 'VTR',
+    label: 'Vocational or job skills training',
+    citation: '7 CFR 273.7(e)(2)(vi)(A)',
+  },
+  {code: 'WKF', label: 'Workfare', citation: '7 CFR 273.7(e)(2)(iii)'},
+  {
+    code: 'CSR',
+    label: 'Community service (unpaid work)',
+    citation: '7 CFR 273.24(a)(2)(iii)',
+  },
 ];
 
 // Job search counts toward the 80-hour time-limit requirement only as a subsidiary activity
@@ -22,22 +38,62 @@ export function jobSearchNote(code, hours) {
 }
 
 export const EXEMPTION_BASES = [
-  { id: 'unfit', label: 'Physically or mentally unfit for work', claimable: true, needsStatement: true,
-    citation: '7 U.S.C. 2015(o)(3); 7 CFR 273.24(c)(2)' },
-  { id: 'pregnant', label: 'Pregnant', claimable: true, needsStatement: false,
-    citation: '7 U.S.C. 2015(o)(3); 7 CFR 273.24(c)(6)' },
-  { id: 'child_under_14', label: 'Parent or household member responsible for a child under 14', claimable: true, needsStatement: false,
-    citation: '7 U.S.C. 2015(o)(3) as amended by P.L. 119-21 sec. 10102(a)' },
-  { id: 'work_rule_exempt', label: 'Exempt from the general work rules under section 6(d)(2)', claimable: true, needsStatement: false,
-    citation: '7 U.S.C. 2015(o)(3); 7 CFR 273.7(b)' },
-  { id: 'indian', label: 'Indian, Urban Indian or California Indian', claimable: true, needsStatement: false,
-    citation: '7 U.S.C. 2015(o)(3) as amended by P.L. 119-21 sec. 10102(a)' },
-  { id: 'homeless', label: 'Homeless', claimable: false,
-    citation: 'Removed by P.L. 119-21 sec. 10102(a). 7 CFR 273.24(c)(7) still lists it; the statute controls.' },
-  { id: 'veteran', label: 'Veteran', claimable: false,
-    citation: 'Removed by P.L. 119-21 sec. 10102(a). 7 CFR 273.24(c)(8) still lists it; the statute controls.' },
-  { id: 'former_foster_youth', label: 'Former foster youth age 24 or under', claimable: false,
-    citation: 'Removed by P.L. 119-21 sec. 10102(a). 7 CFR 273.24(c) still lists it; the statute controls.' },
+  {
+    id: 'unfit',
+    label: 'Physically or mentally unfit for work',
+    claimable: true,
+    needsStatement: true,
+    citation: '7 U.S.C. 2015(o)(3); 7 CFR 273.24(c)(2)',
+  },
+  {
+    id: 'pregnant',
+    label: 'Pregnant',
+    claimable: true,
+    needsStatement: false,
+    citation: '7 U.S.C. 2015(o)(3); 7 CFR 273.24(c)(6)',
+  },
+  {
+    id: 'child_under_14',
+    label: 'Parent or household member responsible for a child under 14',
+    claimable: true,
+    needsStatement: false,
+    citation: '7 U.S.C. 2015(o)(3) as amended by P.L. 119-21 sec. 10102(a)',
+  },
+  {
+    id: 'work_rule_exempt',
+    label: 'Exempt from the general work rules under section 6(d)(2)',
+    claimable: true,
+    needsStatement: false,
+    citation: '7 U.S.C. 2015(o)(3); 7 CFR 273.7(b)',
+  },
+  {
+    id: 'indian',
+    label: 'Indian, Urban Indian or California Indian',
+    claimable: true,
+    needsStatement: false,
+    citation: '7 U.S.C. 2015(o)(3) as amended by P.L. 119-21 sec. 10102(a)',
+  },
+  {
+    id: 'homeless',
+    label: 'Homeless',
+    claimable: false,
+    citation:
+      'Removed by P.L. 119-21 sec. 10102(a). 7 CFR 273.24(c)(7) still lists it; the statute controls.',
+  },
+  {
+    id: 'veteran',
+    label: 'Veteran',
+    claimable: false,
+    citation:
+      'Removed by P.L. 119-21 sec. 10102(a). 7 CFR 273.24(c)(8) still lists it; the statute controls.',
+  },
+  {
+    id: 'former_foster_youth',
+    label: 'Former foster youth age 24 or under',
+    claimable: false,
+    citation:
+      'Removed by P.L. 119-21 sec. 10102(a). 7 CFR 273.24(c) still lists it; the statute controls.',
+  },
 ];
 
 // Medicaid community engagement (SSA 1902(xx), added by P.L. 119-21 sec. 71119; 42 CFR 435.550 to 435.563).
@@ -54,32 +110,121 @@ export const MEDICAID_MINIMUM_MONTHLY_INCOME = 7.25 * 80;
 export const MEDICAID_REQUIREMENT_STARTS = '2027-01';
 
 export const MEDICAID_ACTIVITIES = [
-  { code: 'work', label: 'Work: for money, for goods or services, or unpaid work other than community service', citation: '42 CFR 435.552(a)(1); 435.552(b)' },
-  { code: 'community_service', label: 'Community service with a public or nonprofit organization that tracks dates and hours', citation: '42 CFR 435.552(a)(2); 435.552(b)' },
-  { code: 'work_program', label: 'Work program: WIOA title I, Trade Act section 236, a State or SNAP employment and training program, or a veterans program', citation: '42 CFR 435.552(a)(3); 435.552(b)' },
-  { code: 'educational_program', label: 'Hours in an educational program, for a person enrolled less than half time', citation: '42 CFR 435.552(a)(5); 435.552(b)' },
+  {
+    code: 'work',
+    label:
+      'Work: for money, for goods or services, or unpaid work other than community service',
+    citation: '42 CFR 435.552(a)(1); 435.552(b)',
+  },
+  {
+    code: 'community_service',
+    label:
+      'Community service with a public or nonprofit organization that tracks dates and hours',
+    citation: '42 CFR 435.552(a)(2); 435.552(b)',
+  },
+  {
+    code: 'work_program',
+    label:
+      'Work program: WIOA title I, Trade Act section 236, a State or SNAP employment and training program, or a veterans program',
+    citation: '42 CFR 435.552(a)(3); 435.552(b)',
+  },
+  {
+    code: 'educational_program',
+    label:
+      'Hours in an educational program, for a person enrolled less than half time',
+    citation: '42 CFR 435.552(a)(5); 435.552(b)',
+  },
 ];
 
 // Every basis here is claimable. half_time_education demonstrates community engagement; the rest make the person
 // a specified excluded individual. medically_frail carries no category or diagnosis, only the basis and dates.
 export const MEDICAID_EXEMPTION_BASES = [
-  { id: 'half_time_education', label: 'Enrolled in an educational program at least half time', claimable: true, needsStatement: false, citation: '42 CFR 435.552(a)(4); 435.552(c)' },
-  { id: 'former_foster_youth', label: 'Meets the former foster care children eligibility group', claimable: true, needsStatement: false, citation: '42 CFR 435.554(c)(1)' },
-  { id: 'indian', label: 'Indian, as defined in 42 CFR 447.51', claimable: true, needsStatement: false, citation: '42 CFR 435.554(c)(2)' },
-  { id: 'parent_or_caretaker', label: 'Parent, guardian, caretaker relative or family caregiver of a dependent child 13 or under or of a disabled individual', claimable: true, needsStatement: false, citation: '42 CFR 435.554(c)(3)' },
-  { id: 'veteran_total_disability', label: 'Veteran with a disability rated 100 percent (total) under 38 U.S.C. 1155', claimable: true, needsStatement: false, citation: '42 CFR 435.554(c)(4)' },
-  { id: 'medically_frail', label: 'Medically frail or otherwise has special medical needs', claimable: true, needsStatement: true,
-    citation: '42 CFR 435.554(c)(5), as limited by Commonwealth of Massachusetts v. Oz, No. 26-12962-RGS (D. Mass. Oct. 29, 2026)' },
-  { id: 'complying_with_tanf_work_requirements', label: 'Complying with requirements imposed under section 407 of the Social Security Act', claimable: true, needsStatement: false, citation: '42 CFR 435.554(c)(6)' },
-  { id: 'treatment_program', label: 'Participating in a drug addiction or alcoholic treatment and rehabilitation program', claimable: true, needsStatement: false, citation: '42 CFR 435.554(c)(8)' },
-  { id: 'pregnant_or_postpartum', label: 'Pregnant or entitled to postpartum medical assistance', claimable: true, needsStatement: false, citation: '42 CFR 435.554(c)(10)' },
+  {
+    id: 'half_time_education',
+    label: 'Enrolled in an educational program at least half time',
+    claimable: true,
+    needsStatement: false,
+    citation: '42 CFR 435.552(a)(4); 435.552(c)',
+  },
+  {
+    id: 'former_foster_youth',
+    label: 'Meets the former foster care children eligibility group',
+    claimable: true,
+    needsStatement: false,
+    citation: '42 CFR 435.554(c)(1)',
+  },
+  {
+    id: 'indian',
+    label: 'Indian, as defined in 42 CFR 447.51',
+    claimable: true,
+    needsStatement: false,
+    citation: '42 CFR 435.554(c)(2)',
+  },
+  {
+    id: 'parent_or_caretaker',
+    label:
+      'Parent, guardian, caretaker relative or family caregiver of a dependent child 13 or under or of a disabled individual',
+    claimable: true,
+    needsStatement: false,
+    citation: '42 CFR 435.554(c)(3)',
+  },
+  {
+    id: 'veteran_total_disability',
+    label:
+      'Veteran with a disability rated 100 percent (total) under 38 U.S.C. 1155',
+    claimable: true,
+    needsStatement: false,
+    citation: '42 CFR 435.554(c)(4)',
+  },
+  {
+    id: 'medically_frail',
+    label: 'Medically frail or otherwise has special medical needs',
+    claimable: true,
+    needsStatement: true,
+    citation:
+      '42 CFR 435.554(c)(5), as limited by Commonwealth of Massachusetts v. Oz, No. 26-12962-RGS (D. Mass. Oct. 29, 2026)',
+  },
+  {
+    id: 'complying_with_tanf_work_requirements',
+    label:
+      'Complying with requirements imposed under section 407 of the Social Security Act',
+    claimable: true,
+    needsStatement: false,
+    citation: '42 CFR 435.554(c)(6)',
+  },
+  {
+    id: 'treatment_program',
+    label:
+      'Participating in a drug addiction or alcoholic treatment and rehabilitation program',
+    claimable: true,
+    needsStatement: false,
+    citation: '42 CFR 435.554(c)(8)',
+  },
+  {
+    id: 'pregnant_or_postpartum',
+    label: 'Pregnant or entitled to postpartum medical assistance',
+    claimable: true,
+    needsStatement: false,
+    citation: '42 CFR 435.554(c)(10)',
+  },
 ];
 
 // The program a report is for: SNAP when the field is left out.
-export const programOf = (body) => (body && body.program !== undefined && body.program !== null ? body.program : 'snap');
+export const programOf = body =>
+  body && body.program !== undefined && body.program !== null
+    ? body.program
+    : 'snap';
 export function programProblems(b) {
-  if (!b || typeof b !== 'object' || b.program === undefined || b.program === null) return [];
-  return PROGRAMS.includes(b.program) ? [] : ['program must be "snap" or "medicaid", or left out for SNAP.'];
+  if (
+    !b ||
+    typeof b !== 'object' ||
+    b.program === undefined ||
+    b.program === null
+  )
+    return [];
+  return PROGRAMS.includes(b.program)
+    ? []
+    : ['program must be "snap" or "medicaid", or left out for SNAP.'];
 }
 
 export const RATE_LIMIT_PER_MINUTE = 100;
@@ -96,7 +241,9 @@ export function isDate(s) {
 export function isStorableText(s) {
   return typeof s === 'string' && !s.includes('\u0000') && s.isWellFormed();
 }
-function text(s) { return isStorableText(s) && s.trim().length > 0 && s.length <= 200; }
+function text(s) {
+  return isStorableText(s) && s.trim().length > 0 && s.length <= 200;
+}
 // Hours: a JSON number, or a plain decimal string such as "40" or "12.5".
 export function parseHours(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
@@ -106,71 +253,148 @@ export function parseHours(v) {
 
 // Only these fields may appear in a record, so a report cannot carry anything the agency did not ask
 // for, such as a diagnosis or free-text case notes (minimum necessary information).
-const ACTIVITY_FIELDS = ['program', 'clientCaseId', 'activityTypeCode', 'hoursCertified', 'activityStartDate', 'activityEndDate',
-  'certifyingOfficialName', 'certifyingOfficialTitle', 'supportingEvidence', 'confirmingContact'];
-const EXEMPTION_FIELDS = ['program', 'clientCaseId', 'exemptionBasis', 'providerStatementAttached', 'appliesFrom', 'appliesThrough',
-  'certifyingOfficialName', 'certifyingOfficialTitle'];
+const ACTIVITY_FIELDS = [
+  'program',
+  'clientCaseId',
+  'activityTypeCode',
+  'hoursCertified',
+  'activityStartDate',
+  'activityEndDate',
+  'certifyingOfficialName',
+  'certifyingOfficialTitle',
+  'supportingEvidence',
+  'confirmingContact',
+];
+const EXEMPTION_FIELDS = [
+  'program',
+  'clientCaseId',
+  'exemptionBasis',
+  'providerStatementAttached',
+  'appliesFrom',
+  'appliesThrough',
+  'certifyingOfficialName',
+  'certifyingOfficialTitle',
+];
 function unexpectedFields(b, allowed) {
-  const extra = Object.keys(b).filter((k) => !allowed.includes(k));
-  return extra.length ? [`Leave out fields the agency does not take: ${extra.slice(0, 5).join(', ')}.`] : [];
+  const extra = Object.keys(b).filter(k => !allowed.includes(k));
+  return extra.length
+    ? [
+        `Leave out fields the agency does not take: ${extra.slice(0, 5).join(', ')}.`,
+      ]
+    : [];
 }
 
 export function validateActivity(b) {
   const problems = [];
-  if (!b || typeof b !== 'object' || Array.isArray(b)) return ['Send a JSON object.'];
+  if (!b || typeof b !== 'object' || Array.isArray(b))
+    return ['Send a JSON object.'];
   problems.push(...unexpectedFields(b, ACTIVITY_FIELDS));
   problems.push(...programProblems(b));
   if (!text(b.clientCaseId)) problems.push('clientCaseId is required.');
   if (!text(b.activityTypeCode)) problems.push('activityTypeCode is required.');
   const hours = parseHours(b.hoursCertified);
-  if (!(hours > 0 && hours <= 744)) problems.push('hoursCertified must be a number above 0 and at most 744, such as 40.');
-  if (!isDate(b.activityStartDate)) problems.push('activityStartDate must be a date like 2026-11-01.');
-  if (!isDate(b.activityEndDate)) problems.push('activityEndDate must be a date like 2026-11-30.');
-  if (isDate(b.activityStartDate) && isDate(b.activityEndDate) && b.activityEndDate < b.activityStartDate)
+  if (!(hours > 0 && hours <= 744))
+    problems.push(
+      'hoursCertified must be a number above 0 and at most 744, such as 40.',
+    );
+  if (!isDate(b.activityStartDate))
+    problems.push('activityStartDate must be a date like 2026-11-01.');
+  if (!isDate(b.activityEndDate))
+    problems.push('activityEndDate must be a date like 2026-11-30.');
+  if (
+    isDate(b.activityStartDate) &&
+    isDate(b.activityEndDate) &&
+    b.activityEndDate < b.activityStartDate
+  )
     problems.push('activityEndDate must be on or after activityStartDate.');
   // Both programs count hours by calendar month (7 CFR 273.24(a)(1)(i); 42 CFR 435.552(e)(2)), so one
   // report covers one month. Send a report for each month.
-  if (isDate(b.activityStartDate) && isDate(b.activityEndDate) && b.activityStartDate.slice(0, 7) !== b.activityEndDate.slice(0, 7))
-    problems.push('activityStartDate and activityEndDate must be in the same month. Send one report for each month.');
+  if (
+    isDate(b.activityStartDate) &&
+    isDate(b.activityEndDate) &&
+    b.activityStartDate.slice(0, 7) !== b.activityEndDate.slice(0, 7)
+  )
+    problems.push(
+      'activityStartDate and activityEndDate must be in the same month. Send one report for each month.',
+    );
   // 42 CFR 435.552(b): the organization keeps a point of contact who can confirm community service hours.
-  if (b.program === 'medicaid' && b.activityTypeCode === 'community_service' && !text(b.confirmingContact))
-    problems.push('confirmingContact is required for community service: the person who can confirm the hours (42 CFR 435.552(b)).');
-  if (b.confirmingContact !== undefined && b.confirmingContact !== null && !text(b.confirmingContact))
-    problems.push('confirmingContact is a name and phone or email, 200 characters or fewer.');
-  if (!text(b.certifyingOfficialName)) problems.push('certifyingOfficialName is required.');
-  if (!text(b.certifyingOfficialTitle)) problems.push('certifyingOfficialTitle is required.');
-  if (b.supportingEvidence !== undefined && b.supportingEvidence !== null && !(isStorableText(b.supportingEvidence) && b.supportingEvidence.length <= 2000))
-    problems.push('supportingEvidence must be text of 2,000 characters or fewer.');
+  if (
+    b.program === 'medicaid' &&
+    b.activityTypeCode === 'community_service' &&
+    !text(b.confirmingContact)
+  )
+    problems.push(
+      'confirmingContact is required for community service: the person who can confirm the hours (42 CFR 435.552(b)).',
+    );
+  if (
+    b.confirmingContact !== undefined &&
+    b.confirmingContact !== null &&
+    !text(b.confirmingContact)
+  )
+    problems.push(
+      'confirmingContact is a name and phone or email, 200 characters or fewer.',
+    );
+  if (!text(b.certifyingOfficialName))
+    problems.push('certifyingOfficialName is required.');
+  if (!text(b.certifyingOfficialTitle))
+    problems.push('certifyingOfficialTitle is required.');
+  if (
+    b.supportingEvidence !== undefined &&
+    b.supportingEvidence !== null &&
+    !(
+      isStorableText(b.supportingEvidence) &&
+      b.supportingEvidence.length <= 2000
+    )
+  )
+    problems.push(
+      'supportingEvidence must be text of 2,000 characters or fewer.',
+    );
   return problems;
 }
 
 export function validateExemption(b) {
   const problems = [];
-  if (!b || typeof b !== 'object' || Array.isArray(b)) return ['Send a JSON object.'];
+  if (!b || typeof b !== 'object' || Array.isArray(b))
+    return ['Send a JSON object.'];
   problems.push(...unexpectedFields(b, EXEMPTION_FIELDS));
   problems.push(...programProblems(b));
   if (!text(b.clientCaseId)) problems.push('clientCaseId is required.');
   if (!text(b.exemptionBasis)) problems.push('exemptionBasis is required.');
-  if (b.providerStatementAttached !== undefined && typeof b.providerStatementAttached !== 'boolean')
+  if (
+    b.providerStatementAttached !== undefined &&
+    typeof b.providerStatementAttached !== 'boolean'
+  )
     problems.push('providerStatementAttached must be true or false.');
-  if (!isDate(b.appliesFrom)) problems.push('appliesFrom must be a date like 2026-11-01.');
-  if (b.appliesThrough !== undefined && b.appliesThrough !== null && b.appliesThrough !== '') {
-    if (!isDate(b.appliesThrough)) problems.push('appliesThrough must be a date like 2026-11-30.');
-    else if (isDate(b.appliesFrom) && b.appliesThrough < b.appliesFrom) problems.push('appliesThrough must be on or after appliesFrom.');
+  if (!isDate(b.appliesFrom))
+    problems.push('appliesFrom must be a date like 2026-11-01.');
+  if (
+    b.appliesThrough !== undefined &&
+    b.appliesThrough !== null &&
+    b.appliesThrough !== ''
+  ) {
+    if (!isDate(b.appliesThrough))
+      problems.push('appliesThrough must be a date like 2026-11-30.');
+    else if (isDate(b.appliesFrom) && b.appliesThrough < b.appliesFrom)
+      problems.push('appliesThrough must be on or after appliesFrom.');
   }
-  if (!text(b.certifyingOfficialName)) problems.push('certifyingOfficialName is required.');
-  if (!text(b.certifyingOfficialTitle)) problems.push('certifyingOfficialTitle is required.');
+  if (!text(b.certifyingOfficialName))
+    problems.push('certifyingOfficialName is required.');
+  if (!text(b.certifyingOfficialTitle))
+    problems.push('certifyingOfficialTitle is required.');
   return problems;
 }
 
 // Case ledger. Dollar effect uses one illustrative marginal rule:
 // $1 of earned income lowers the benefit by $0.24 (30% of net income after the 20% earned income deduction).
 export function expectedChange(row) {
-  return row.change_kind === 'income' ? Math.round(-0.24 * row.income_delta) : 0;
+  return row.change_kind === 'income'
+    ? Math.round(-0.24 * row.income_delta)
+    : 0;
 }
 export function ledgerResult(row) {
   const expected = expectedChange(row);
-  if (row.change_kind === 'none') return row.recorded_change !== 0 ? 'unexplained' : 'balanced';
+  if (row.change_kind === 'none')
+    return row.recorded_change !== 0 ? 'unexplained' : 'balanced';
   if (!row.documented) return 'undocumented';
   if (row.recorded_change === expected) return 'balanced';
   return row.recorded_change === 0 ? 'not applied' : 'mismatch';
@@ -179,7 +403,8 @@ export function dollarsToReview(rows) {
   let total = 0;
   for (const r of rows) {
     const s = ledgerResult(r);
-    if (s === 'unexplained' || s === 'mismatch' || s === 'not applied') total += Math.abs(r.recorded_change - expectedChange(r));
+    if (s === 'unexplained' || s === 'mismatch' || s === 'not applied')
+      total += Math.abs(r.recorded_change - expectedChange(r));
   }
   return total;
 }

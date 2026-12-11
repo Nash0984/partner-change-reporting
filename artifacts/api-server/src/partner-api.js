@@ -1,15 +1,15 @@
-import { handle } from "./partner-reporting/routes.js";
-import { resolveDatabaseUrl } from "./database-url.js";
+import {handle} from './partner-reporting/routes.js';
+import {resolveDatabaseUrl} from './database-url.js';
 import {
   createPlatformHealthRateCheck,
   handlePlatformHealth,
   startPlatformHealthMaintenance,
-} from "./platform-health/routes.js";
-import { isPlatformHealthSchemaReady } from "./platform-health/schema.js";
+} from './platform-health/routes.js';
+import {isPlatformHealthSchemaReady} from './platform-health/schema.js';
 
-import { createPgQuery } from "./pg-client.js";
+import {createPgQuery} from './pg-client.js';
 
-export { resolveDatabaseUrl } from "./database-url.js";
+export {resolveDatabaseUrl} from './database-url.js';
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
@@ -19,7 +19,7 @@ const platformHealthRateCheck = createPlatformHealthRateCheck();
 
 export function getPostgresQuery(connectionString) {
   if (!connectionString) {
-    throw new Error("Neither NEON_DATABASE_URL nor DATABASE_URL is configured");
+    throw new Error('Neither NEON_DATABASE_URL nor DATABASE_URL is configured');
   }
 
   if (!cachedQuery || cachedConnectionString !== connectionString) {
@@ -30,29 +30,34 @@ export function getPostgresQuery(connectionString) {
   return cachedQuery;
 }
 
-export { startPlatformHealthMaintenance };
-
+export {startPlatformHealthMaintenance};
 
 function firstHeaderValue(value) {
   if (Array.isArray(value)) return firstHeaderValue(value[0]);
-  if (typeof value !== "string") return "";
-  return value.split(",")[0]?.trim() || "";
+  if (typeof value !== 'string') return '';
+  return value.split(',')[0]?.trim() || '';
 }
 
 function resolvePublicOrigin(req, configuredOrigin) {
-  if (configuredOrigin) return configuredOrigin.replace(/\/+$/, "");
+  if (configuredOrigin) return configuredOrigin.replace(/\/+$/, '');
 
-  const rawProto = firstHeaderValue(req.headers["x-forwarded-proto"]) || req.protocol || "http";
-  const proto = rawProto === "https" ? "https" : "http";
-  const host = firstHeaderValue(req.headers["x-forwarded-host"]) || firstHeaderValue(req.headers.host);
+  const rawProto =
+    firstHeaderValue(req.headers['x-forwarded-proto']) ||
+    req.protocol ||
+    'http';
+  const proto = rawProto === 'https' ? 'https' : 'http';
+  const host =
+    firstHeaderValue(req.headers['x-forwarded-host']) ||
+    firstHeaderValue(req.headers.host);
   return host ? `${proto}://${host}` : undefined;
 }
 
 export async function checkDatabaseReadiness(options = {}) {
   const runtimeEnv = options.env || process.env;
-  if (runtimeEnv.PLATFORM_HEALTH_MODE === "central") {
+  if (runtimeEnv.PLATFORM_HEALTH_MODE === 'central') {
     const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
-    const centralQuery = options.query || (centralUrl ? getPostgresQuery(centralUrl) : null);
+    const centralQuery =
+      options.query || (centralUrl ? getPostgresQuery(centralUrl) : null);
     if (!centralQuery) return false;
     return isPlatformHealthSchemaReady(centralQuery);
   }
@@ -99,29 +104,32 @@ export async function checkDatabaseReadiness(options = {}) {
 
 export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const runtimeEnv = options.env || process.env;
-  if (runtimeEnv.PLATFORM_HEALTH_MODE === "central") {
+  if (runtimeEnv.PLATFORM_HEALTH_MODE === 'central') {
     return dispatchPlatformHealthApi(req, res, clientIp, options, runtimeEnv);
   }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
   const requiresDatabase =
-    req.method !== "OPTIONS" &&
-    !(req.method === "GET" && (req.path === "/openapi.json" || req.path === "/v1/eligibility/programs")) &&
-    !(req.method === "POST" && req.path === "/v1/public/eligibility-screen");
+    req.method !== 'OPTIONS' &&
+    !(
+      req.method === 'GET' &&
+      (req.path === '/openapi.json' || req.path === '/v1/eligibility/programs')
+    ) &&
+    !(req.method === 'POST' && req.path === '/v1/public/eligibility-screen');
   if (!query && requiresDatabase) {
-    return res
-      .status(503)
-      .set("Cache-Control", "no-store")
-      .json({ success: false, error: "The reporting service is not configured." });
+    return res.status(503).set('Cache-Control', 'no-store').json({
+      success: false,
+      error: 'The reporting service is not configured.',
+    });
   }
   const rawBody =
-    req.method === "GET" || !Buffer.isBuffer(req.body)
+    req.method === 'GET' || !Buffer.isBuffer(req.body)
       ? Buffer.alloc(0)
       : req.body;
   let body = null;
   if (rawBody.length) {
     try {
-      body = JSON.parse(rawBody.toString("utf8"));
+      body = JSON.parse(rawBody.toString('utf8'));
     } catch {
       body = null;
     }
@@ -152,7 +160,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       TELNYX_EMAIL_FROM_ADDRESS: runtimeEnv.TELNYX_EMAIL_FROM_ADDRESS,
       TELNYX_EMAIL_REPLY_TO: runtimeEnv.TELNYX_EMAIL_REPLY_TO,
       TELNYX_EMAIL_INBOX_ID: runtimeEnv.TELNYX_EMAIL_INBOX_ID,
-      CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: runtimeEnv.CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1,
+      CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1:
+        runtimeEnv.CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1,
       LOB_API_KEY: runtimeEnv.LOB_API_KEY,
       LOB_WEBHOOK_SECRET: runtimeEnv.LOB_WEBHOOK_SECRET,
       LOB_FROM_NAME: runtimeEnv.LOB_FROM_NAME,
@@ -167,40 +176,50 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   );
 
   const headers = {
-    "Cache-Control": "no-store",
+    'Cache-Control': 'no-store',
     ...(out.headers || {}),
   };
   res.status(out.status).set(headers);
 
   if (out.text !== undefined) {
-    return res.type("text/plain; charset=utf-8").send(out.text);
+    return res.type('text/plain; charset=utf-8').send(out.text);
   }
   if (out.body === null) {
     return res.end();
   }
-  return res.type("application/json").send(JSON.stringify(out.body));
+  return res.type('application/json').send(JSON.stringify(out.body));
 }
 
-async function dispatchPlatformHealthApi(req, res, clientIp, options, runtimeEnv) {
+async function dispatchPlatformHealthApi(
+  req,
+  res,
+  clientIp,
+  options,
+  runtimeEnv,
+) {
   const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
-  const query = options.query || (centralUrl ? getPostgresQuery(centralUrl) : null);
+  const query =
+    options.query || (centralUrl ? getPostgresQuery(centralUrl) : null);
   const requiresDatabase =
-    req.method !== "OPTIONS" &&
-    !(req.method === "GET" && (req.path === "/openapi.json" || req.path === "/v1/health"));
+    req.method !== 'OPTIONS' &&
+    !(
+      req.method === 'GET' &&
+      (req.path === '/openapi.json' || req.path === '/v1/health')
+    );
   if (!query && requiresDatabase) {
-    return res
-      .status(503)
-      .set("Cache-Control", "no-store")
-      .json({ success: false, error: "The platform health service is not configured." });
+    return res.status(503).set('Cache-Control', 'no-store').json({
+      success: false,
+      error: 'The platform health service is not configured.',
+    });
   }
   const rawBody =
-    req.method === "GET" || !Buffer.isBuffer(req.body)
+    req.method === 'GET' || !Buffer.isBuffer(req.body)
       ? Buffer.alloc(0)
       : req.body;
   let body = null;
   if (rawBody.length) {
     try {
-      body = JSON.parse(rawBody.toString("utf8"));
+      body = JSON.parse(rawBody.toString('utf8'));
     } catch {
       body = null;
     }
@@ -219,18 +238,19 @@ async function dispatchPlatformHealthApi(req, res, clientIp, options, runtimeEnv
     query,
     {
       NODE_ENV: runtimeEnv.NODE_ENV,
-      PLATFORM_HEALTH_MODE: "central",
-      PLATFORM_HEALTH_OWNER_SETUP_CODE: runtimeEnv.PLATFORM_HEALTH_OWNER_SETUP_CODE,
+      PLATFORM_HEALTH_MODE: 'central',
+      PLATFORM_HEALTH_OWNER_SETUP_CODE:
+        runtimeEnv.PLATFORM_HEALTH_OWNER_SETUP_CODE,
       AUDIT_CHECKPOINT_SIGNING_KEY: runtimeEnv.AUDIT_CHECKPOINT_SIGNING_KEY,
     },
     platformHealthRateCheck,
   );
   res.status(out.status).set({
-    "Cache-Control": "no-store",
+    'Cache-Control': 'no-store',
     ...(out.headers || {}),
   });
   if (out.body === null || out.body === undefined) return res.end();
-  return res.type("application/json").send(JSON.stringify(out.body));
+  return res.type('application/json').send(JSON.stringify(out.body));
 }
 
-export { MAX_REQUEST_BYTES };
+export {MAX_REQUEST_BYTES};

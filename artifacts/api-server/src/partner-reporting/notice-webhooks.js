@@ -1,15 +1,15 @@
 import crypto from 'node:crypto';
-import { recordTelnyxInboundEmail } from './case-correspondence.js';
+import {recordTelnyxInboundEmail} from './case-correspondence.js';
 
 const CLOCK_TOLERANCE_SECONDS = 5 * 60;
 const TELNYX_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 const PROVIDERS = new Set(['telnyx', 'lob']);
 
 export const NOTICE_WEBHOOK_SCHEMA = [
-  `alter table notice_deliveries drop constraint if exists notice_deliveries_status_check`,
+  'alter table notice_deliveries drop constraint if exists notice_deliveries_status_check',
   `alter table notice_deliveries add constraint notice_deliveries_status_check
      check (status in ('sent','queued','unconfigured','failed','skipped','delivered','bounced','opted_out'))`,
-  `alter table notice_deliveries add column if not exists status_updated_at timestamptz not null default now()`,
+  'alter table notice_deliveries add column if not exists status_updated_at timestamptz not null default now()',
   `create index if not exists notice_deliveries_provider_message
      on notice_deliveries (provider, provider_message_id) where provider_message_id is not null`,
   `create table if not exists notice_delivery_events (
@@ -37,18 +37,29 @@ function rawBytes(value) {
 
 function header(req, name) {
   const value = req.headers?.[name];
-  return Array.isArray(value) ? String(value[0] || '') : typeof value === 'string' ? value : '';
+  return Array.isArray(value)
+    ? String(value[0] || '')
+    : typeof value === 'string'
+      ? value
+      : '';
 }
 
 function freshTimestamp(value, nowMs = Date.now()) {
   if (!/^\d{1,12}$/.test(value)) return false;
   const seconds = Number(value);
-  return Number.isSafeInteger(seconds)
-    && Math.abs(Math.floor(nowMs / 1000) - seconds) <= CLOCK_TOLERANCE_SECONDS;
+  return (
+    Number.isSafeInteger(seconds) &&
+    Math.abs(Math.floor(nowMs / 1000) - seconds) <= CLOCK_TOLERANCE_SECONDS
+  );
 }
 
 function strictBase64(value) {
-  if (typeof value !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+  if (
+    typeof value !== 'string' ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+      value,
+    )
+  ) {
     return null;
   }
   const decoded = Buffer.from(value, 'base64');
@@ -59,11 +70,17 @@ function safeEqual(left, right) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
-export function verifyTelnyxWebhook(req, rawBody, env = {}, nowMs = Date.now()) {
+export function verifyTelnyxWebhook(
+  req,
+  rawBody,
+  env = {},
+  nowMs = Date.now(),
+) {
   const signatureText = header(req, 'telnyx-signature-ed25519');
   const timestamp = header(req, 'telnyx-timestamp');
   const configuredKey = env.TELNYX_PUBLIC_KEY;
-  if (!configuredKey || !signatureText || !freshTimestamp(timestamp, nowMs)) return false;
+  if (!configuredKey || !signatureText || !freshTimestamp(timestamp, nowMs))
+    return false;
 
   try {
     const signature = strictBase64(signatureText);
@@ -81,7 +98,10 @@ export function verifyTelnyxWebhook(req, rawBody, env = {}, nowMs = Date.now()) 
         type: 'spki',
       });
     }
-    const signed = Buffer.concat([Buffer.from(`${timestamp}|`, 'utf8'), rawBody]);
+    const signed = Buffer.concat([
+      Buffer.from(`${timestamp}|`, 'utf8'),
+      rawBody,
+    ]);
     return crypto.verify(null, signed, publicKey, signature);
   } catch {
     return false;
@@ -92,7 +112,12 @@ export function verifyLobWebhook(req, rawBody, env = {}, nowMs = Date.now()) {
   const signature = header(req, 'lob-signature');
   const timestamp = header(req, 'lob-signature-timestamp');
   const secret = env.LOB_WEBHOOK_SECRET;
-  if (!secret || !/^[a-f0-9]{64}$/i.test(signature) || !freshTimestamp(timestamp, nowMs)) return false;
+  if (
+    !secret ||
+    !/^[a-f0-9]{64}$/i.test(signature) ||
+    !freshTimestamp(timestamp, nowMs)
+  )
+    return false;
 
   const signed = Buffer.concat([Buffer.from(`${timestamp}.`, 'utf8'), rawBody]);
   const expected = crypto.createHmac('sha256', secret).update(signed).digest();
@@ -113,12 +138,24 @@ function safeProviderCode(value) {
 function telnyxEvent(event) {
   const data = event?.data;
   const payload = data?.payload;
-  if (!data || typeof data.id !== 'string' || data.id.length > 200 || !payload || typeof payload !== 'object') return null;
+  if (
+    !data ||
+    typeof data.id !== 'string' ||
+    data.id.length > 200 ||
+    !payload ||
+    typeof payload !== 'object'
+  )
+    return null;
 
   if (data.event_type === 'message.received') {
     const text = typeof payload.text === 'string' ? payload.text.trim() : '';
     const phone = payload.from?.phone_number;
-    if (payload.direction === 'inbound' && /^stop$/i.test(text) && typeof phone === 'string' && /^\+1[2-9]\d{9}$/.test(phone)) {
+    if (
+      payload.direction === 'inbound' &&
+      /^stop$/i.test(text) &&
+      typeof phone === 'string' &&
+      /^\+1[2-9]\d{9}$/.test(phone)
+    ) {
       return {
         provider: 'telnyx',
         providerEventId: data.id,
@@ -128,15 +165,21 @@ function telnyxEvent(event) {
         occurredAt: eventTime(data.occurred_at),
       };
     }
-    return { provider: 'telnyx', kind: 'ignore' };
+    return {provider: 'telnyx', kind: 'ignore'};
   }
 
   if (data.event_type === 'email.received') {
     const senderEmail = payload.from?.email;
     const messageId = payload.id;
-    if (typeof messageId !== 'string' || !messageId || messageId.length > 200
-      || typeof senderEmail !== 'string' || senderEmail.length > 320
-      || typeof payload.subject !== 'string' || payload.subject.length > 2000) {
+    if (
+      typeof messageId !== 'string' ||
+      !messageId ||
+      messageId.length > 200 ||
+      typeof senderEmail !== 'string' ||
+      senderEmail.length > 320 ||
+      typeof payload.subject !== 'string' ||
+      payload.subject.length > 2000
+    ) {
       return null;
     }
     return {
@@ -152,15 +195,22 @@ function telnyxEvent(event) {
     };
   }
 
-  if (['email.delivered', 'email.bounced', 'email.failed'].includes(data.event_type)) {
+  if (
+    ['email.delivered', 'email.bounced', 'email.failed'].includes(
+      data.event_type,
+    )
+  ) {
     const messageId = payload.id;
-    if (payload.direction && payload.direction !== 'outbound') return { provider: 'telnyx', kind: 'ignore' };
-    if (typeof messageId !== 'string' || !messageId || messageId.length > 200) return null;
-    const outcome = data.event_type === 'email.delivered'
-      ? 'delivered'
-      : data.event_type === 'email.bounced'
-        ? 'bounced'
-        : 'failed';
+    if (payload.direction && payload.direction !== 'outbound')
+      return {provider: 'telnyx', kind: 'ignore'};
+    if (typeof messageId !== 'string' || !messageId || messageId.length > 200)
+      return null;
+    const outcome =
+      data.event_type === 'email.delivered'
+        ? 'delivered'
+        : data.event_type === 'email.bounced'
+          ? 'bounced'
+          : 'failed';
     return {
       provider: 'telnyx',
       providerEventId: data.id,
@@ -168,24 +218,33 @@ function telnyxEvent(event) {
       providerMessageId: messageId,
       outcome,
       occurredAt: eventTime(data.occurred_at),
-      reasonCode: safeProviderCode(payload.errors?.[0]?.code || payload.error?.code),
+      reasonCode: safeProviderCode(
+        payload.errors?.[0]?.code || payload.error?.code,
+      ),
     };
   }
 
-  if (data.event_type !== 'message.finalized'
-    || payload.direction !== 'outbound'
-    || typeof payload.id !== 'string'
-    || payload.id.length > 200) {
-    return { provider: 'telnyx', kind: 'ignore' };
+  if (
+    data.event_type !== 'message.finalized' ||
+    payload.direction !== 'outbound' ||
+    typeof payload.id !== 'string' ||
+    payload.id.length > 200
+  ) {
+    return {provider: 'telnyx', kind: 'ignore'};
   }
 
-  const recipientStatus = Array.isArray(payload.to) ? payload.to[0]?.status : null;
-  const outcome = recipientStatus === 'delivered'
-    ? 'delivered'
-    : ['sending_failed', 'delivery_failed', 'delivery_unconfirmed'].includes(recipientStatus)
-      ? 'failed'
-      : null;
-  if (!outcome) return { provider: 'telnyx', kind: 'ignore' };
+  const recipientStatus = Array.isArray(payload.to)
+    ? payload.to[0]?.status
+    : null;
+  const outcome =
+    recipientStatus === 'delivered'
+      ? 'delivered'
+      : ['sending_failed', 'delivery_failed', 'delivery_unconfirmed'].includes(
+            recipientStatus,
+          )
+        ? 'failed'
+        : null;
+  if (!outcome) return {provider: 'telnyx', kind: 'ignore'};
   return {
     provider: 'telnyx',
     providerEventId: data.id,
@@ -199,21 +258,37 @@ function telnyxEvent(event) {
 
 function lobEvent(event) {
   const eventId = event?.id;
-  const eventType = typeof event?.event_type === 'string' ? event.event_type : event?.event_type?.id;
+  const eventType =
+    typeof event?.event_type === 'string'
+      ? event.event_type
+      : event?.event_type?.id;
   const messageId = event?.body?.id;
-  if (typeof eventId !== 'string' || eventId.length > 200
-    || typeof eventType !== 'string' || !/^letter\.[a-z0-9_-]{1,80}$/.test(eventType)
-    || typeof messageId !== 'string' || messageId.length > 200) {
-    return { provider: 'lob', kind: 'ignore' };
+  if (
+    typeof eventId !== 'string' ||
+    eventId.length > 200 ||
+    typeof eventType !== 'string' ||
+    !/^letter\.[a-z0-9_-]{1,80}$/.test(eventType) ||
+    typeof messageId !== 'string' ||
+    messageId.length > 200
+  ) {
+    return {provider: 'lob', kind: 'ignore'};
   }
 
   let outcome = null;
   if (eventType === 'letter.delivered') outcome = 'delivered';
-  else if (eventType === 'letter.returned_to_sender' || eventType === 'letter.returned-to-sender') outcome = 'bounced';
+  else if (
+    eventType === 'letter.returned_to_sender' ||
+    eventType === 'letter.returned-to-sender'
+  )
+    outcome = 'bounced';
   else if (eventType === 'letter.rejected') outcome = 'failed';
 
-  const scanEvents = Array.isArray(event.body.tracking_events) ? event.body.tracking_events : [];
-  const scanTime = [...scanEvents].reverse().find((scan) => eventTime(scan?.time))?.time;
+  const scanEvents = Array.isArray(event.body.tracking_events)
+    ? event.body.tracking_events
+    : [];
+  const scanTime = [...scanEvents]
+    .reverse()
+    .find(scan => eventTime(scan?.time))?.time;
   return {
     provider: 'lob',
     providerEventId: eventId,
@@ -284,7 +359,7 @@ async function recordDeliveryEvent(q, event) {
       event.eventType,
       event.outcome,
       event.occurredAt,
-      JSON.stringify(event.reasonCode ? { reasonCode: event.reasonCode } : {}),
+      JSON.stringify(event.reasonCode ? {reasonCode: event.reasonCode} : {}),
       event.reasonCode,
     ],
   );
@@ -321,52 +396,101 @@ async function recordOptOut(q, event) {
 }
 
 export async function handleProviderWebhook(q, req, env = {}) {
-  if (req.method !== 'POST') return { status: 405, body: { success: false, error: 'Use POST.' } };
+  if (req.method !== 'POST')
+    return {status: 405, body: {success: false, error: 'Use POST.'}};
   const provider = req.path?.split('/').at(-1);
-  if (!PROVIDERS.has(provider)) return { status: 404, body: { success: false, error: 'Webhook provider not found.' } };
+  if (!PROVIDERS.has(provider))
+    return {
+      status: 404,
+      body: {success: false, error: 'Webhook provider not found.'},
+    };
 
   const secrets = {
     telnyx: env.TELNYX_PUBLIC_KEY,
     lob: env.LOB_WEBHOOK_SECRET,
   };
-  if (!secrets[provider]) return { status: 503, body: { success: false, error: 'Webhook verification is not configured.' } };
+  if (!secrets[provider])
+    return {
+      status: 503,
+      body: {success: false, error: 'Webhook verification is not configured.'},
+    };
 
   const body = rawBytes(req.rawBody);
   const verify = {
     telnyx: verifyTelnyxWebhook,
     lob: verifyLobWebhook,
   }[provider];
-  if (!verify(req, body, env)) return { status: 401, body: { success: false, error: 'Webhook signature is invalid or expired.' } };
+  if (!verify(req, body, env))
+    return {
+      status: 401,
+      body: {success: false, error: 'Webhook signature is invalid or expired.'},
+    };
 
   let payload;
   try {
     payload = JSON.parse(body.toString('utf8'));
   } catch {
-    return { status: 400, body: { success: false, error: 'Webhook body must be valid JSON.' } };
+    return {
+      status: 400,
+      body: {success: false, error: 'Webhook body must be valid JSON.'},
+    };
   }
 
   let event;
   if (provider === 'telnyx') event = telnyxEvent(payload);
   else event = lobEvent(payload);
-  if (!event) return { status: 400, body: { success: false, error: 'Webhook event is missing required identifiers.' } };
-  if (event.kind === 'ignore') return { status: 200, body: { success: true, ignored: true } };
+  if (!event)
+    return {
+      status: 400,
+      body: {
+        success: false,
+        error: 'Webhook event is missing required identifiers.',
+      },
+    };
+  if (event.kind === 'ignore')
+    return {status: 200, body: {success: true, ignored: true}};
 
   if (event.kind === 'opt_out') {
     const updated = await recordOptOut(q, event);
-    return { status: 200, body: { success: true, processed: true, preferencesUpdated: updated } };
+    return {
+      status: 200,
+      body: {success: true, processed: true, preferencesUpdated: updated},
+    };
   }
   if (event.kind === 'inbound_email') {
-    return recordTelnyxInboundEmail(q, event, env, env.__fetch || globalThis.fetch);
+    return recordTelnyxInboundEmail(
+      q,
+      event,
+      env,
+      env.__fetch || globalThis.fetch,
+    );
   }
 
   const result = await recordDeliveryEvent(q, event);
   if (!result.matched) {
-    return { status: 503, body: { success: false, error: 'Delivery record is not available yet; retry this event.' } };
+    return {
+      status: 503,
+      body: {
+        success: false,
+        error: 'Delivery record is not available yet; retry this event.',
+      },
+    };
   }
-  return { status: 200, body: { success: true, processed: Boolean(result.inserted), updated: Boolean(result.updated) } };
+  return {
+    status: 200,
+    body: {
+      success: true,
+      processed: Boolean(result.inserted),
+      updated: Boolean(result.updated),
+    },
+  };
 }
 
-export async function suppressSmsAfterProviderOptOut(q, caseId, providerEventId) {
+export async function suppressSmsAfterProviderOptOut(
+  q,
+  caseId,
+  providerEventId,
+) {
   const rows = await q(
     `update case_contact_preferences set sms_enabled = false, updated_at = now(), updated_by = 'provider:telnyx'
      where case_id = $1 and sms_enabled = true returning case_id`,
@@ -374,8 +498,8 @@ export async function suppressSmsAfterProviderOptOut(q, caseId, providerEventId)
   );
   if (rows.length) {
     await q(
-      `insert into audit_log (actor, action, detail) values ('webhook:telnyx', 'SMS_OPT_OUT_RECEIVED', $1::jsonb)`,
-      [JSON.stringify({ caseId, provider: 'telnyx', providerEventId })],
+      "insert into audit_log (actor, action, detail) values ('webhook:telnyx', 'SMS_OPT_OUT_RECEIVED', $1::jsonb)",
+      [JSON.stringify({caseId, provider: 'telnyx', providerEventId})],
     );
   }
   return rows.length;

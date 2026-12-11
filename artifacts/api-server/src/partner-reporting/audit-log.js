@@ -12,8 +12,8 @@
 import crypto from 'node:crypto';
 
 export const AUDIT_SCHEMA = [
-  `create table if not exists audit_log (id serial primary key, at timestamptz not null default now(), actor text not null, action text not null, detail jsonb not null default '{}')`,
-  `alter table audit_log add column if not exists entry_hash text`,
+  "create table if not exists audit_log (id serial primary key, at timestamptz not null default now(), actor text not null, action text not null, detail jsonb not null default '{}')",
+  'alter table audit_log add column if not exists entry_hash text',
   `create or replace function audit_log_entry_hash(id int, at timestamptz, actor text, action text, detail jsonb) returns text
      language sql immutable as $$
        select encode(sha256('\\x00'::bytea || convert_to(jsonb_build_object(
@@ -29,8 +29,8 @@ export const AUDIT_SCHEMA = [
   `create or replace trigger audit_log_set_entry_hash before insert on audit_log
      for each row execute function audit_log_set_entry_hash()`,
   // Existing entries get their hash before the refuse-change trigger is installed.
-  `update audit_log set entry_hash = audit_log_entry_hash(id, at, actor, action, detail) where entry_hash is null`,
-  `alter table audit_log alter column entry_hash set not null`,
+  'update audit_log set entry_hash = audit_log_entry_hash(id, at, actor, action, detail) where entry_hash is null',
+  'alter table audit_log alter column entry_hash set not null',
   `create or replace function audit_log_refuse_changes() returns trigger language plpgsql as $$
      begin
        raise exception 'Audit log entries cannot be changed or deleted (table %).', tg_table_name;
@@ -43,7 +43,7 @@ export const AUDIT_SCHEMA = [
      id serial primary key, made_at timestamptz not null default now(), tree_size int not null,
      root_hash text not null, signed_note text not null)`,
   // One checkpoint per UTC day, so two requests at once cannot both sign one.
-  `create unique index if not exists audit_checkpoints_one_per_day on audit_checkpoints (((made_at at time zone 'UTC')::date))`,
+  "create unique index if not exists audit_checkpoints_one_per_day on audit_checkpoints (((made_at at time zone 'UTC')::date))",
   `create or replace trigger audit_checkpoints_refuse_changes before update or delete on audit_checkpoints
      for each row execute function audit_log_refuse_changes()`,
   `create or replace trigger audit_checkpoints_refuse_truncate before truncate on audit_checkpoints
@@ -52,10 +52,14 @@ export const AUDIT_SCHEMA = [
 
 // Write one audit entry. Never pass a key, password or code in detail (OWASP ASVS 5.0 16.2.5).
 export async function audit(q, actor, action, detail = {}) {
-  await q('insert into audit_log (actor, action, detail) values ($1, $2, $3::jsonb)', [actor, action, JSON.stringify(detail)]);
+  await q(
+    'insert into audit_log (actor, action, detail) values ($1, $2, $3::jsonb)',
+    [actor, action, JSON.stringify(detail)],
+  );
 }
 
-const sha256 = (...parts) => crypto.createHash('sha256').update(Buffer.concat(parts)).digest();
+const sha256 = (...parts) =>
+  crypto.createHash('sha256').update(Buffer.concat(parts)).digest();
 
 // RFC 9162 section 2.1.1 Merkle Tree Hash over leaf hashes that are already SHA-256(0x00 || entry).
 export function merkleRoot(leafHashes) {
@@ -63,12 +67,16 @@ export function merkleRoot(leafHashes) {
   if (leafHashes.length === 1) return leafHashes[0];
   let k = 1;
   while (k * 2 < leafHashes.length) k *= 2;
-  return sha256(Buffer.from([1]), merkleRoot(leafHashes.slice(0, k)), merkleRoot(leafHashes.slice(k)));
+  return sha256(
+    Buffer.from([1]),
+    merkleRoot(leafHashes.slice(0, k)),
+    merkleRoot(leafHashes.slice(k)),
+  );
 }
 
 // C2SP signed-note key id for Ed25519: the first 4 bytes of SHA-256(name || "\n" || 0x01 || public key).
 function noteKeyId(name, publicKey) {
-  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const raw = publicKey.export({format: 'der', type: 'spki'}).subarray(-32);
   return sha256(Buffer.from(name + '\n'), Buffer.from([1]), raw).subarray(0, 4);
 }
 
@@ -85,45 +93,72 @@ export function signCheckpoint(origin, treeSize, rootHash, privateKeyPem) {
 // same log always signs under the same name: "partner-change-reporting/audit-log/" and the first 16 hex
 // characters of SHA-256 over the raw Ed25519 public key.
 export function checkpointOrigin(privateKeyPem) {
-  const raw = crypto.createPublicKey(crypto.createPrivateKey(privateKeyPem)).export({ format: 'der', type: 'spki' }).subarray(-32);
+  const raw = crypto
+    .createPublicKey(crypto.createPrivateKey(privateKeyPem))
+    .export({format: 'der', type: 'spki'})
+    .subarray(-32);
   return `partner-change-reporting/audit-log/${sha256(raw).toString('hex').slice(0, 16)}`;
 }
 
 // Read and verify a signed checkpoint with the configured key. Returns null if the note is not
 // well formed or its signature does not verify.
 export function readCheckpoint(note, privateKeyPem) {
-  const match = /^([^\n]+)\n(\d+)\n([A-Za-z0-9+/=]+)\n\n\u2014 (\S+) ([A-Za-z0-9+/=]+)\n$/.exec(note);
+  const match =
+    /^([^\n]+)\n(\d+)\n([A-Za-z0-9+/=]+)\n\n\u2014 (\S+) ([A-Za-z0-9+/=]+)\n$/.exec(
+      note,
+    );
   if (!match) return null;
   const [, origin, size, root, keyName, signed] = match;
-  const publicKey = crypto.createPublicKey(crypto.createPrivateKey(privateKeyPem));
+  const publicKey = crypto.createPublicKey(
+    crypto.createPrivateKey(privateKeyPem),
+  );
   const raw = Buffer.from(signed, 'base64');
   const body = `${origin}\n${size}\n${root}\n`;
-  const ok = keyName === origin && origin === checkpointOrigin(privateKeyPem) && raw.length === 68
-    && raw.subarray(0, 4).equals(noteKeyId(origin, publicKey)) && crypto.verify(null, Buffer.from(body), publicKey, raw.subarray(4));
-  return ok ? { origin, treeSize: Number(size), rootHash: root } : null;
+  const ok =
+    keyName === origin &&
+    origin === checkpointOrigin(privateKeyPem) &&
+    raw.length === 68 &&
+    raw.subarray(0, 4).equals(noteKeyId(origin, publicKey)) &&
+    crypto.verify(null, Buffer.from(body), publicKey, raw.subarray(4));
+  return ok ? {origin, treeSize: Number(size), rootHash: root} : null;
 }
 
 // The longest run of entries, in id order from the first, that are all older than one minute. Each
 // request's transaction commits in well under a minute, so no entry can still appear inside that run.
 async function settledLeaves(q) {
-  const rows = await q(`select entry_hash, at < now() - interval '1 minute' as settled from audit_log order by id`);
-  const end = rows.findIndex((r) => !r.settled);
-  return rows.slice(0, end === -1 ? rows.length : end).map((r) => Buffer.from(r.entry_hash, 'hex'));
+  const rows = await q(
+    "select entry_hash, at < now() - interval '1 minute' as settled from audit_log order by id",
+  );
+  const end = rows.findIndex(r => !r.settled);
+  return rows
+    .slice(0, end === -1 ? rows.length : end)
+    .map(r => Buffer.from(r.entry_hash, 'hex'));
 }
 
 // Sign a checkpoint when none was made in the last 24 hours and the settled log has grown.
 export async function checkpointIfDue(q, env) {
   if (!env.AUDIT_CHECKPOINT_SIGNING_KEY) return null;
-  const last = (await q('select made_at, tree_size from audit_checkpoints order by id desc limit 1'))[0];
-  if (last && Date.now() - new Date(last.made_at).getTime() < 24 * 60 * 60 * 1000) return null;
+  const last = (
+    await q(
+      'select made_at, tree_size from audit_checkpoints order by id desc limit 1',
+    )
+  )[0];
+  if (
+    last &&
+    Date.now() - new Date(last.made_at).getTime() < 24 * 60 * 60 * 1000
+  )
+    return null;
   const leaves = await settledLeaves(q);
-  if (leaves.length === 0 || (last && leaves.length <= last.tree_size)) return null;
+  if (leaves.length === 0 || (last && leaves.length <= last.tree_size))
+    return null;
   const root = merkleRoot(leaves);
   const key = env.AUDIT_CHECKPOINT_SIGNING_KEY;
   const note = signCheckpoint(checkpointOrigin(key), leaves.length, root, key);
   try {
-    const rows = await q('insert into audit_checkpoints (tree_size, root_hash, signed_note) values ($1, $2, $3) returning id, made_at',
-      [leaves.length, root.toString('base64'), note]);
+    const rows = await q(
+      'insert into audit_checkpoints (tree_size, root_hash, signed_note) values ($1, $2, $3) returning id, made_at',
+      [leaves.length, root.toString('base64'), note],
+    );
     return rows[0];
   } catch (err) {
     if (err && err.code === '23505') return null; // Another request signed today's checkpoint first.
@@ -136,28 +171,51 @@ export async function checkpointIfDue(q, env) {
 // someone with direct database access cannot change an entry and the stored root together.
 export async function checkAuditLog(q, env = {}) {
   const changed = await q(
-    `select id from audit_log where entry_hash is distinct from audit_log_entry_hash(id, at, actor, action, detail) order by id limit 20`);
+    'select id from audit_log where entry_hash is distinct from audit_log_entry_hash(id, at, actor, action, detail) order by id limit 20',
+  );
   const total = (await q('select count(*)::int as n from audit_log'))[0].n;
-  const checkpoint = (await q('select made_at, tree_size, root_hash, signed_note from audit_checkpoints order by id desc limit 1'))[0] || null;
+  const checkpoint =
+    (
+      await q(
+        'select made_at, tree_size, root_hash, signed_note from audit_checkpoints order by id desc limit 1',
+      )
+    )[0] || null;
   let checkpointMatches = null;
   if (checkpoint && env.AUDIT_CHECKPOINT_SIGNING_KEY) {
-    const signed = readCheckpoint(checkpoint.signed_note, env.AUDIT_CHECKPOINT_SIGNING_KEY);
+    const signed = readCheckpoint(
+      checkpoint.signed_note,
+      env.AUDIT_CHECKPOINT_SIGNING_KEY,
+    );
     if (!signed) checkpointMatches = false;
     else {
-      const leaves = (await q('select entry_hash from audit_log order by id limit $1', [signed.treeSize]))
-        .map((r) => Buffer.from(r.entry_hash, 'hex'));
-      checkpointMatches = leaves.length === signed.treeSize && merkleRoot(leaves).toString('base64') === signed.rootHash;
+      const leaves = (
+        await q('select entry_hash from audit_log order by id limit $1', [
+          signed.treeSize,
+        ])
+      ).map(r => Buffer.from(r.entry_hash, 'hex'));
+      checkpointMatches =
+        leaves.length === signed.treeSize &&
+        merkleRoot(leaves).toString('base64') === signed.rootHash;
     }
   }
   return {
     entriesChecked: total,
-    changedEntryIds: changed.map((r) => r.id),
-    checkpoint: checkpoint && { madeAt: checkpoint.made_at, treeSize: checkpoint.tree_size, rootHash: checkpoint.root_hash, signedNote: checkpoint.signed_note },
+    changedEntryIds: changed.map(r => r.id),
+    checkpoint: checkpoint && {
+      madeAt: checkpoint.made_at,
+      treeSize: checkpoint.tree_size,
+      rootHash: checkpoint.root_hash,
+      signedNote: checkpoint.signed_note,
+    },
     checkpointMatches,
   };
 }
 
 export async function latestCheckpointNote(q) {
-  const row = (await q('select signed_note from audit_checkpoints order by id desc limit 1'))[0];
+  const row = (
+    await q(
+      'select signed_note from audit_checkpoints order by id desc limit 1',
+    )
+  )[0];
   return row ? row.signed_note : null;
 }

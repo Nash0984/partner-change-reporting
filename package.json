@@ -12,8 +12,11 @@
     "start": "pnpm --filter @workspace/api-server run start",
     "test": "pnpm --filter @workspace/api-server run test && pnpm run test:videos",
     "test:videos": "node --test docs/videos/preflight.test.mjs docs/videos/recording-safety.test.mjs",
+    "lint": "pnpm run lint:ts && pnpm run lint:js",
     "lint:ts": "gts lint 'artifacts/**/*.ts' 'artifacts/**/*.tsx' 'lib/**/*.ts' 'scripts/**/*.ts'",
+    "lint:js": "eslint --max-warnings 0 'artifacts/api-server/src/**/*.js' 'artifacts/api-server/src/**/*.mjs'",
     "format:ts": "gts fix",
+    "format:js": "eslint --fix 'artifacts/api-server/src/**/*.js' 'artifacts/api-server/src/**/*.mjs'",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
   },
@@ -23,6 +26,7 @@
   },
   "devDependencies": {
     "eslint": "10.16.0",
+    "globals": "^15.15.0",
     "gts": "7.0.0",
     "prettier": "^3.9.10",
     "typescript": "~5.9.3"

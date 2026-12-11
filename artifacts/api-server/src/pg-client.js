@@ -1,4 +1,4 @@
-import { Pool } from 'pg';
+import {Pool} from 'pg';
 
 export function createPgQuery(connectionString) {
   if (!connectionString) {
@@ -12,13 +12,18 @@ export function createPgQuery(connectionString) {
     connectionTimeoutMillis: 10_000,
   });
 
-  pool.on('error', (error) => {
-    console.error(JSON.stringify({
-      level: 'error',
-      component: 'pg-pool',
-      errorType: error instanceof Error ? error.name : 'UnknownError',
-      message: error instanceof Error ? error.message : 'Idle PostgreSQL client error',
-    }));
+  pool.on('error', error => {
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        component: 'pg-pool',
+        errorType: error instanceof Error ? error.name : 'UnknownError',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Idle PostgreSQL client error',
+      }),
+    );
   });
 
   const query = async (text, params = []) => {
@@ -26,7 +31,7 @@ export function createPgQuery(connectionString) {
     return result.rows;
   };
 
-  query.tx = async (statements) => {
+  query.tx = async statements => {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');

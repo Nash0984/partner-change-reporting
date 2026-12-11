@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
-import pinnedRelease from './shared-rules-release.json' with { type: 'json' };
-import { createRuleRecordResolver, evaluateRuleRecord } from './rule-record-engine.js';
-import { SHARED_RULE_RELEASES_SCHEMA } from './shared-rule-schema.js';
-import { runZ3 } from './z3-engine.js';
+import pinnedRelease from './shared-rules-release.json' with {type: 'json'};
+import {
+  createRuleRecordResolver,
+  evaluateRuleRecord,
+} from './rule-record-engine.js';
+import {SHARED_RULE_RELEASES_SCHEMA} from './shared-rule-schema.js';
+import {runZ3} from './z3-engine.js';
 
-export { SHARED_RULE_RELEASES_SCHEMA };
+export {SHARED_RULE_RELEASES_SCHEMA};
 
 export const PINNED_SHARED_RULES_RELEASE = Object.freeze(pinnedRelease);
 
@@ -15,7 +18,8 @@ function collectReferencedIds(node, refs) {
   }
   if (!node || typeof node !== 'object') return;
   if (typeof node.ref === 'string') refs.add(node.ref);
-  if (node.op === 'lookup' && typeof node.table === 'string') refs.add(node.table);
+  if (node.op === 'lookup' && typeof node.table === 'string')
+    refs.add(node.table);
   if (node.op === 'lookupAddl') {
     if (typeof node.table === 'string') refs.add(node.table);
     if (typeof node.addl === 'string') refs.add(node.addl);
@@ -47,8 +51,9 @@ export async function getActiveSharedRuleRelease(q) {
       factCount: Number(row.fact_count),
       loadedAt: row.loaded_at,
       pinnedTag: PINNED_SHARED_RULES_RELEASE.releaseTag,
-      matchesPinned: row.release_tag === PINNED_SHARED_RULES_RELEASE.releaseTag
-        && row.commit_sha === PINNED_SHARED_RULES_RELEASE.commitSha,
+      matchesPinned:
+        row.release_tag === PINNED_SHARED_RULES_RELEASE.releaseTag &&
+        row.commit_sha === PINNED_SHARED_RULES_RELEASE.commitSha,
     };
   } catch {
     return null;
@@ -59,58 +64,65 @@ async function fetchRuleRow(q, releaseTag, ruleId, jurisdiction, agencyKey) {
   if (agencyKey) {
     const overrides = jurisdiction
       ? await q(
-        `select rule_id, jurisdiction, record, content_sha256
+          `select rule_id, jurisdiction, record, content_sha256
          from agency_rule_overrides
          where agency_key = $1 and rule_id = $2 and status = 'active'
            and (jurisdiction = $3 or jurisdiction = 'US')
          order by case when jurisdiction = $3 then 0 else 1 end
          limit 1`,
-        [agencyKey, ruleId, jurisdiction],
-      )
+          [agencyKey, ruleId, jurisdiction],
+        )
       : await q(
-        `select rule_id, jurisdiction, record, content_sha256
+          `select rule_id, jurisdiction, record, content_sha256
          from agency_rule_overrides
          where agency_key = $1 and rule_id = $2 and status = 'active'
          order by case when jurisdiction = 'US' then 0 else 1 end
          limit 1`,
-        [agencyKey, ruleId],
-      );
+          [agencyKey, ruleId],
+        );
     if (Array.isArray(overrides) && overrides[0]) {
-      return { ...overrides[0], source: 'agency_override' };
+      return {...overrides[0], source: 'agency_override'};
     }
   }
 
   const rows = jurisdiction
     ? await q(
-      `select rule_id, jurisdiction, record, content_sha256
+        `select rule_id, jurisdiction, record, content_sha256
        from shared_rule_records
        where release_tag = $1 and (rule_id = $2 or former_ids ? $2)
          and (jurisdiction = $3 or jurisdiction = 'US')
        order by case when rule_id = $2 then 0 else 1 end,
                 case when jurisdiction = $3 then 0 else 1 end
        limit 1`,
-      [releaseTag, ruleId, jurisdiction],
-    )
+        [releaseTag, ruleId, jurisdiction],
+      )
     : await q(
-      `select rule_id, jurisdiction, record, content_sha256
+        `select rule_id, jurisdiction, record, content_sha256
        from shared_rule_records
        where release_tag = $1 and (rule_id = $2 or former_ids ? $2)
        order by case when rule_id = $2 then 0 else 1 end,
                 case when jurisdiction = 'US' then 0 else 1 end
        limit 1`,
-      [releaseTag, ruleId],
-    );
+        [releaseTag, ruleId],
+      );
   if (!Array.isArray(rows) || !rows[0]) return null;
-  return { ...rows[0], source: 'shared_release' };
+  return {...rows[0], source: 'shared_release'};
 }
 
 export async function evaluateSharedRuleFromDb(
   q,
-  { ruleId, jurisdiction = null, effectiveOn, facts = {}, agencyKey = 'default', operation } = {},
+  {
+    ruleId,
+    jurisdiction = null,
+    effectiveOn,
+    facts = {},
+    agencyKey = 'default',
+    operation,
+  } = {},
   solver = runZ3,
 ) {
   if (typeof ruleId !== 'string' || !ruleId.trim()) {
-    return { errorStatus: 400, error: 'ruleId is required.' };
+    return {errorStatus: 400, error: 'ruleId is required.'};
   }
   const release = await getActiveSharedRuleRelease(q);
   if (!release) {
@@ -128,7 +140,13 @@ export async function evaluateSharedRuleFromDb(
   while (queue.length > 0 && loaded.size < MAX_DEPTH_RULES) {
     const currentId = queue.shift();
     if (loaded.has(currentId)) continue;
-    const row = await fetchRuleRow(q, release.releaseTag, currentId, jurisdiction, agencyKey);
+    const row = await fetchRuleRow(
+      q,
+      release.releaseTag,
+      currentId,
+      jurisdiction,
+      agencyKey,
+    );
     if (!row) continue;
     loaded.set(currentId, row.record);
     sources[currentId] = row.source;
@@ -152,7 +170,7 @@ export async function evaluateSharedRuleFromDb(
   const resolveRule = createRuleRecordResolver([...loaded.values()]);
   const evaluation = await evaluateRuleRecord(
     rootRecord,
-    { effectiveOn, facts, resolveRule, operation },
+    {effectiveOn, facts, resolveRule, operation},
     solver,
   );
 
@@ -169,14 +187,20 @@ export async function evaluateSharedRuleFromDb(
 
 export async function saveAgencyRuleOverride(
   q,
-  { agencyKey = 'default', ruleId, jurisdiction, record, updatedBy },
+  {agencyKey = 'default', ruleId, jurisdiction, record, updatedBy},
 ) {
   const release = await getActiveSharedRuleRelease(q);
   if (!release) {
-    return { errorStatus: 503, error: 'No active shared rules release is loaded.' };
+    return {
+      errorStatus: 503,
+      error: 'No active shared rules release is loaded.',
+    };
   }
   if (record?.format !== 'rule-record/1' || record.id !== ruleId) {
-    return { errorStatus: 400, error: 'Override record must be a valid rule-record/1 matching ruleId.' };
+    return {
+      errorStatus: 400,
+      error: 'Override record must be a valid rule-record/1 matching ruleId.',
+    };
   }
   const contentSha256 = crypto
     .createHash('sha256')
@@ -196,7 +220,15 @@ export async function saveAgencyRuleOverride(
        updated_by = excluded.updated_by,
        updated_at = now()
      returning id, agency_key, rule_id, jurisdiction, base_release_tag, content_sha256, status, updated_by, updated_at`,
-    [agencyKey, ruleId, jurisdiction, release.releaseTag, JSON.stringify(record), contentSha256, updatedBy],
+    [
+      agencyKey,
+      ruleId,
+      jurisdiction,
+      release.releaseTag,
+      JSON.stringify(record),
+      contentSha256,
+      updatedBy,
+    ],
   );
-  return { override: rows[0] };
+  return {override: rows[0]};
 }
