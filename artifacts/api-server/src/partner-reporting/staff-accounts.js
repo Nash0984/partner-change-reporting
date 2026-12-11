@@ -468,7 +468,10 @@ async function ownerSetup(q, req, env) {
       success: false,
       error: `Owner setup is not turned on. Set OWNER_SETUP_CODE to at least ${MINIMUM_OWNER_SETUP_CODE_LENGTH} random characters.`,
     });
-  if ((await q('select 1 from staff_users where is_owner and agency_key is null')).length)
+  if (
+    (await q('select 1 from staff_users where is_owner and agency_key is null'))
+      .length
+  )
     return json(409, {
       success: false,
       error: 'An owner is already set up. Sign in with that account.',

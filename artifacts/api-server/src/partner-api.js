@@ -12,7 +12,7 @@ import {
   createAgencyScopedQuery,
   isAgencyTenancySchemaReady,
   resolveAgencyForHost,
-} from "./eligibility/agency-tenancy.js";
+} from './eligibility/agency-tenancy.js';
 
 export {resolveDatabaseUrl} from './database-url.js';
 export {checkOwnerBootstrapState, MINIMUM_OWNER_SETUP_CODE_LENGTH};
@@ -124,27 +124,35 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     req.path.startsWith('/v1/platform-health/') ||
     req.path === '/v1/staff/owner-setup' ||
     req.path === '/v1/staff/owner-setup/status' ||
+    req.path === '/v1/staff/users' ||
+    req.path.startsWith('/v1/staff/users/') ||
     req.path === '/v1/staff/sign-in' ||
     req.path === '/v1/staff/sign-out' ||
     req.path === '/v1/staff/session' ||
     req.path === '/v1/staff/password' ||
-    (req.method === 'GET' && (req.path === '/openapi.json' || req.path === '/v1/health'));
-  if (!routeAllowsPlatformScope && query && !(await isAgencyTenancySchemaReady(query))) {
-    return res
-      .status(503)
-      .set("Cache-Control", "no-store")
-      .json({ success: false, error: "Agency tenancy migrations or database-role permissions are not ready." });
+    (req.method === 'GET' &&
+      (req.path === '/openapi.json' || req.path === '/v1/health'));
+  if (
+    !routeAllowsPlatformScope &&
+    query &&
+    !(await isAgencyTenancySchemaReady(query))
+  ) {
+    return res.status(503).set('Cache-Control', 'no-store').json({
+      success: false,
+      error:
+        'Agency tenancy migrations or database-role permissions are not ready.',
+    });
   }
-  const tenant = query
-    ? await resolveAgencyForHost(query, req.headers)
-    : null;
+  const tenant = query ? await resolveAgencyForHost(query, req.headers) : null;
   if (!routeAllowsPlatformScope && !tenant) {
-    return res
-      .status(421)
-      .set("Cache-Control", "no-store")
-      .json({ success: false, error: "Use a verified agency domain to access tenant data." });
+    return res.status(421).set('Cache-Control', 'no-store').json({
+      success: false,
+      error: 'Use a verified agency domain to access tenant data.',
+    });
   }
-  const tenantQuery = tenant ? createAgencyScopedQuery(query, tenant.agency_key) : query;
+  const tenantQuery = tenant
+    ? createAgencyScopedQuery(query, tenant.agency_key)
+    : query;
   const rawBody =
     req.method === 'GET' || !Buffer.isBuffer(req.body)
       ? Buffer.alloc(0)
