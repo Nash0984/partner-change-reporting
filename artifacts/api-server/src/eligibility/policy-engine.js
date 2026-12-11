@@ -609,6 +609,7 @@ export async function evaluatePolicyDecision(q, request, solver = runZ3) {
       jurisdictionCode: row.jurisdiction_code,
       effectiveFrom: dateValue(row.effective_from),
       effectiveTo: dateValue(row.effective_to),
+      outputSchema: row.definition.outputs.map(({ name, type, unit }) => ({ name, type, unit })),
       sources,
     },
     solver: {

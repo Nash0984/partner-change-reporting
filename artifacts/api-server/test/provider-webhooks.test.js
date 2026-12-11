@@ -22,6 +22,14 @@ let q;
 before(async () => {
   const db = new PGlite();
   q = (text, params = []) => db.query(text, params).then((result) => result.rows);
+  q.tx = (statements) =>
+    db.transaction(async (tx) => {
+      const out = [];
+      for (const [text, params = []] of statements) {
+        out.push((await tx.query(text, params)).rows);
+      }
+      return out;
+    });
   await resetDemo(q);
 });
 

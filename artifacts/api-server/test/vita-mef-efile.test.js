@@ -1,5 +1,5 @@
-// End-to-end tests for VITA IRS MeF Form 1040 & Maryland Form 502 XML generation,
-// XML schema validation, transmission batch tracking, IRS/state acknowledgements,
+// End-to-end tests for VITA Form 1040 and Maryland Form 502 generation,
+// local XML checks, transmission batch tracking, IRS/state acknowledgements,
 // rejection recovery, program-access isolation, and IRS Pub 1075 FTI audit redaction.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,12 @@ import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { resetDemo } from '../src/partner-reporting/store.js';
 import { checkAuditLog } from '../src/partner-reporting/audit-log.js';
-import { validateMefXml } from '../src/eligibility/mef-xml.js';
+import {
+  generateAndValidateMefPayloads,
+  MEF_OUTPUT_CONTRACT,
+  validateMefXml,
+} from '../src/eligibility/mef-xml.js';
+import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
 
 let pg;
 let q;
@@ -21,6 +26,127 @@ async function call(method, path, body, cookie, extraEnv = {}) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
   return handle({ method, path, body, headers, ip: '127.0.0.1' }, q, { ...env, ...extraEnv });
+}
+
+const TEST_RULE_OUTPUTS = {
+  'US-MD': {
+    total_income_cents: 2_400_049,
+    adjusted_gross_income_cents: 2_400_049,
+    standard_deduction_cents: 2_415_000,
+    taxable_income_cents: 0,
+    income_tax_cents: 0,
+    self_employment_tax_cents: 0,
+    total_tax_before_credits_cents: 0,
+    eitc_cents: 422_400,
+    child_tax_credit_cents: 0,
+    refundable_actc_cents: 0,
+    american_opportunity_credit_cents: 0,
+    aoc_refundable_cents: 0,
+    total_credits_cents: 422_400,
+    total_tax_cents: 0,
+    federal_refund_cents: 602_450,
+    federal_owed_cents: 0,
+    md_standard_deduction_cents: 255_000,
+    md_taxable_income_cents: 0,
+    md_state_tax_cents: 100_000,
+    md_county_tax_basis_points: 320,
+    md_county_tax_cents: 20_000,
+    maryland_eitc_cents: 190_080,
+    md_net_tax_cents: -70_080,
+  },
+  'US-PA-PHL': {
+    total_income_cents: 1_850_000,
+    adjusted_gross_income_cents: 1_850_000,
+    standard_deduction_cents: 2_000_000,
+    taxable_income_cents: 0,
+    income_tax_cents: 0,
+    self_employment_tax_cents: 0,
+    total_tax_before_credits_cents: 0,
+    eitc_cents: 0,
+    child_tax_credit_cents: 0,
+    refundable_actc_cents: 0,
+    american_opportunity_credit_cents: 0,
+    aoc_refundable_cents: 0,
+    total_credits_cents: 0,
+    total_tax_cents: 0,
+    federal_refund_cents: 120_000,
+    federal_owed_cents: 0,
+  },
+};
+
+async function publishTestMefPackage(jurisdictionCode) {
+  const values = TEST_RULE_OUTPUTS[jurisdictionCode];
+  const contract = [
+    ...MEF_OUTPUT_CONTRACT.federal,
+    ...(jurisdictionCode === 'US-MD' ? MEF_OUTPUT_CONTRACT.maryland : []),
+  ];
+  const outputs = contract.map(({ name, unit }) => ({
+    name,
+    type: 'integer',
+    unit,
+    description: `Test-only MeF output ${name}; not a tax rule.`,
+  }));
+  const expectedOutputs = Object.fromEntries(contract.map(({ name }) => [name, values[name]]));
+  const definition = {
+    name: `Test-only MeF output contract for ${jurisdictionCode}`,
+    packageKey: `test.mef.${jurisdictionCode.toLowerCase().replace(/-/g, '_')}`,
+    family: 'tax_calculation',
+    programCode: 'VITA',
+    jurisdictionCode,
+    version: '2026.1',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: '2026-12-31',
+    precedence: 10,
+    facts: [
+      { name: 'tax_year', type: 'integer', unit: 'YEAR', description: 'Tax year for the test return.' },
+      { name: 'filing_status', type: 'enum', unit: 'ENUM', values: ['single', 'married_joint', 'married_separate', 'head_of_household'], description: 'Filing status for the test return.' },
+      { name: 'wages_cents', type: 'integer', unit: 'USD_CENTS', description: 'Test return wages.' },
+      { name: 'federal_withholding_cents', type: 'integer', unit: 'USD_CENTS', description: 'Test return federal withholding.' },
+      { name: 'qualifying_children', type: 'integer', unit: 'COUNT', description: 'Qualifying children for the test return.' },
+    ],
+    outputs,
+    expressions: Object.fromEntries(contract.map(({ name, unit }) => [
+      name,
+      { op: 'const', type: 'integer', unit, value: values[name] },
+    ])),
+    examples: [{
+      name: `Test-only ${jurisdictionCode} MeF output contract`,
+      facts: {
+        tax_year: 2026,
+        filing_status: jurisdictionCode === 'US-MD' ? 'head_of_household' : 'single',
+        wages_cents: values.total_income_cents,
+        federal_withholding_cents: jurisdictionCode === 'US-MD' ? 180_000 : 120_000,
+        qualifying_children: jurisdictionCode === 'US-MD' ? 1 : 0,
+      },
+      expectedOutputs,
+    }],
+  };
+
+  const draft = await call('POST', '/v1/staff/vita/rule-packages', { definition }, adminCookie);
+  assert.equal(draft.status, 201, JSON.stringify(draft.body));
+  const packageId = draft.body.package.id;
+  const source = await call('POST', `/v1/staff/vita/rule-packages/${packageId}/sources`, {
+    sourceUrl: 'https://example.invalid/test-only/mef-output-contract',
+    issuer: 'Automated workflow test',
+    title: 'Test-only MeF output contract fixture',
+    citation: 'Non-authoritative fixture; no tax rule claim.',
+    exactExcerpt: 'Values exist only to test package-output mapping into MeF fields.',
+    effectiveFrom: '2026-01-01',
+    effectiveTo: '2026-12-31',
+  }, adminCookie);
+  assert.equal(source.status, 201, JSON.stringify(source.body));
+  const reviewed = await call('POST', `/v1/staff/vita/rule-packages/${packageId}/sources/${source.body.source.id}/review`, {
+    status: 'verified',
+    reason: 'Test fixture source; the package is isolated to this workflow test.',
+  }, adminCookie);
+  assert.equal(reviewed.status, 200, JSON.stringify(reviewed.body));
+  const validated = await call('POST', `/v1/staff/vita/rule-packages/${packageId}/validate`, {}, adminCookie);
+  assert.equal(validated.status, 200, JSON.stringify(validated.body));
+  assert.equal(validated.body.validation.allPassed, true, JSON.stringify(validated.body.validation));
+  const approved = await call('POST', `/v1/staff/vita/rule-packages/${packageId}/approve`, {}, adminCookie);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const published = await call('POST', `/v1/staff/vita/rule-packages/${packageId}/publish`, {}, adminCookie);
+  assert.equal(published.status, 200, JSON.stringify(published.body));
 }
 
 before(async () => {
@@ -88,13 +214,17 @@ before(async () => {
     certificationTier: 'advanced',
     expiresOn: '2027-04-15',
   }, adminCookie)).status, 201);
+
+  await publishTestMefPackage('US-MD');
+  await publishTestMefPackage('US-PA-PHL');
 });
 
 after(async () => {
   await pg.close();
+  await closeZ3Pool();
 });
 
-test('MeF XML schema validator rejects malformed XML and arithmetic or schema mismatches', () => {
+test('local MeF checks reject malformed XML and arithmetic mismatches', () => {
   const emptyRes = validateMefXml('', 'federal_1040');
   assert.equal(emptyRes.valid, false);
 
@@ -111,6 +241,17 @@ test('MeF XML schema validator rejects malformed XML and arithmetic or schema mi
 
   const unknownForm = validateMefXml('<?xml version="1.0" encoding="UTF-8"?><Return></Return>', 'form_9999');
   assert.equal(unknownForm.valid, false);
+
+  const missingOutputs = generateAndValidateMefPayloads({
+    caseId: 'C-TEST',
+    jurisdictionCode: 'US-PA-PHL',
+    taxYear: 2026,
+    filingStatus: 'single',
+    returnData: {},
+    calculation: { outputs: {}, rulePackage: { outputSchema: [] } },
+  }, { efin: '520123', softwareId: '26001234' });
+  assert.equal(missingOutputs.errorStatus, 422);
+  assert.equal(missingOutputs.code, 'MEF_CALCULATION_OUTPUTS_INVALID');
 });
 
 test('repeat transmission and acknowledgement requests require staff review', async () => {
@@ -176,14 +317,14 @@ test('repeat transmission and acknowledgement requests require staff review', as
   assert.equal(transmissions[0].ack_status, 'accepted');
 });
 
-test('queued US-MD VITA return generates schema-validated Form 1040 and MD 502 XML, tracks batches, handles rejection recovery, and redacts FTI', async () => {
+test('queued US-MD VITA return maps verified outputs into local Form 1040 and MD 502 checks', async () => {
   const created = await call('POST', '/v1/staff/vita/returns', {
     caseId: 'C-1001',
     jurisdictionCode: 'US-MD',
     taxYear: 2026,
     filingStatus: 'head_of_household',
     returnData: {
-      wages: 24000,
+      wages: 24000.49,
       federalWithholding: 1800,
       qualifyingChildren: 1,
       marylandCounty: 'baltimore_city',
@@ -209,6 +350,7 @@ test('queued US-MD VITA return generates schema-validated Form 1040 and MD 502 X
   }, adminCookie);
   assert.equal(queued.status, 200);
   assert.equal(queued.body.taxReturn.status, 'queued_efile');
+  assert.equal(queued.body.taxReturn.calculation.outputs.md_net_tax_cents, -70_080);
 
   // Cannot transmit before MeF XML is generated.
   const earlyTx = await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, {
@@ -226,14 +368,14 @@ test('queued US-MD VITA return generates schema-validated Form 1040 and MD 502 X
   assert.equal(badEfin.status, 422);
   assert.equal(badEfin.body.code, 'INVALID_EFIN');
 
-  // Generate schema-validated Federal Form 1040 and Maryland Form 502 XML payloads.
+  // Generate XML that passes the application's local MeF checks.
   const mefRes = await call('POST', `/v1/staff/vita/returns/${returnId}/mef-xml`, {
     efin: '520123',
     softwareId: '26001234',
     filerName: 'Jane Taxpayer',
     primarySsn: '123-45-6789',
   }, adminCookie);
-  assert.equal(mefRes.status, 201);
+  assert.equal(mefRes.status, 201, JSON.stringify(mefRes.body));
   assert.equal(mefRes.body.payloads.length, 2);
 
   const fed = mefRes.body.payloads.find((p) => p.formType === 'federal_1040');
@@ -246,6 +388,8 @@ test('queued US-MD VITA return generates schema-validated Form 1040 and MD 502 X
   assert.match(fed.xmlPayload, /<IndividualReturnFilingStatusCd>4<\/IndividualReturnFilingStatusCd>/);
   assert.match(fed.xmlPayload, /<IRS1040ScheduleEIC documentId="ScheduleEIC">/);
   assert.match(fed.xmlPayload, /<EFIN>520123<\/EFIN>/);
+  assert.match(fed.xmlPayload, /<TotalIncomeAmt>24000<\/TotalIncomeAmt>/);
+  assert.match(fed.xmlPayload, /<RefundAmt>6025<\/RefundAmt>/);
   assert.equal(fed.xmlSha256.length, 64);
 
   assert.equal(md.validationStatus, 'valid');

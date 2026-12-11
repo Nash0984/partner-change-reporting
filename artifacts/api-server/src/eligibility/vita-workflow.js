@@ -387,6 +387,7 @@ export async function calculateVitaReturn(q, idRaw, staff, solver = runZ3) {
       contentDigest: decision.package.contentDigest,
       effectiveFrom: decision.package.effectiveFrom,
       effectiveTo: decision.package.effectiveTo,
+      outputSchema: decision.package.outputSchema,
     },
     outputs: decision.outputs,
     citations: decision.package.sources.map((source) => source.citation),

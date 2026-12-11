@@ -1,7 +1,8 @@
 // IRS Modernized e-File (MeF) Federal Form 1040 and Maryland Form 502 XML
-// generation and schema validation for queued VITA returns.
+// generation and local structural/arithmetic checks for queued VITA returns.
 // References: IRS Pub 4164 (MeF Guide for Software Developers and Transmitters),
-// IRS Form 1040 XML Schema (Return1040), and Maryland Comptroller Form 502 MeF Schema.
+// IRS Form 1040 instructions, and Maryland Form 502 instructions. The validator
+// below is not a substitute for the official IRS or Maryland MeF schemas.
 import crypto from 'node:crypto';
 
 const IRS_NAMESPACE = 'http://www.irs.gov/efile';
@@ -41,6 +42,36 @@ const MD_COUNTY_CODES = {
   wicomico: '23',
   worcester: '24',
   default: '00',
+};
+
+export const MEF_OUTPUT_CONTRACT = {
+  federal: [
+    { name: 'total_income_cents', unit: 'USD_CENTS', field: 'totalIncome' },
+    { name: 'adjusted_gross_income_cents', unit: 'USD_CENTS', field: 'adjustedGrossIncome' },
+    { name: 'standard_deduction_cents', unit: 'USD_CENTS', field: 'standardDeduction' },
+    { name: 'taxable_income_cents', unit: 'USD_CENTS', field: 'taxableIncome' },
+    { name: 'income_tax_cents', unit: 'USD_CENTS', field: 'incomeTax' },
+    { name: 'self_employment_tax_cents', unit: 'USD_CENTS', field: 'selfEmploymentTax' },
+    { name: 'total_tax_before_credits_cents', unit: 'USD_CENTS', field: 'totalTaxBeforeCredits' },
+    { name: 'eitc_cents', unit: 'USD_CENTS', field: 'eitc' },
+    { name: 'child_tax_credit_cents', unit: 'USD_CENTS', field: 'childTaxCredit' },
+    { name: 'refundable_actc_cents', unit: 'USD_CENTS', field: 'refundableActc' },
+    { name: 'american_opportunity_credit_cents', unit: 'USD_CENTS', field: 'americanOpportunityCredit' },
+    { name: 'aoc_refundable_cents', unit: 'USD_CENTS', field: 'aocRefundable' },
+    { name: 'total_credits_cents', unit: 'USD_CENTS', field: 'totalCredits' },
+    { name: 'total_tax_cents', unit: 'USD_CENTS', field: 'totalTax' },
+    { name: 'federal_refund_cents', unit: 'USD_CENTS', field: 'federalRefund' },
+    { name: 'federal_owed_cents', unit: 'USD_CENTS', field: 'federalOwed' },
+  ],
+  maryland: [
+    { name: 'md_standard_deduction_cents', unit: 'USD_CENTS', field: 'marylandStandardDeduction' },
+    { name: 'md_taxable_income_cents', unit: 'USD_CENTS', field: 'marylandTaxableIncome' },
+    { name: 'md_state_tax_cents', unit: 'USD_CENTS', field: 'stateTax' },
+    { name: 'md_county_tax_basis_points', unit: 'BASIS_POINTS', field: 'countyRate' },
+    { name: 'md_county_tax_cents', unit: 'USD_CENTS', field: 'countyTax' },
+    { name: 'maryland_eitc_cents', unit: 'USD_CENTS', field: 'marylandEitc' },
+    { name: 'md_net_tax_cents', unit: 'USD_CENTS', field: 'netStateTax' },
+  ],
 };
 
 export function escapeXml(value) {
@@ -86,6 +117,88 @@ function xmlTag(name, value, attrs = '') {
   return `<${name}${attrStr}>${escapeXml(value)}</${name}>`;
 }
 
+function centsToWholeDollars(cents) {
+  return Math.sign(cents) * Math.floor((Math.abs(cents) + 50) / 100);
+}
+
+function mapMefCalculation(taxReturn) {
+  const calculation = taxReturn.calculation;
+  const outputs = calculation?.outputs;
+  const outputSchema = calculation?.rulePackage?.outputSchema;
+  if (!outputs || typeof outputs !== 'object' || !Array.isArray(outputSchema)) {
+    return {
+      error: 'The calculation does not include a verified rule-package output schema.',
+      details: ['Recalculate the return with a published package that declares the MeF output contract.'],
+    };
+  }
+
+  const schemaByName = new Map(outputSchema.map((output) => [output.name, output]));
+  const requiredOutputs = taxReturn.jurisdictionCode === 'US-MD'
+    ? [...MEF_OUTPUT_CONTRACT.federal, ...MEF_OUTPUT_CONTRACT.maryland]
+    : MEF_OUTPUT_CONTRACT.federal;
+  const mapped = {};
+  const errors = [];
+
+  for (const output of requiredOutputs) {
+    const declaration = schemaByName.get(output.name);
+    if (declaration?.type !== 'integer' || declaration.unit !== output.unit) {
+      errors.push(`${output.name} must be declared as an integer in ${output.unit}.`);
+      continue;
+    }
+    const value = outputs[output.name];
+    if (!Number.isSafeInteger(value)) {
+      errors.push(`${output.name} must resolve to a safe integer.`);
+      continue;
+    }
+    if (output.unit === 'BASIS_POINTS') {
+      if (value < 0 || value > 10_000) errors.push(`${output.name} must be from 0 to 10000 basis points.`);
+      else mapped[output.field] = value;
+    } else if (output.name !== 'md_net_tax_cents' && value < 0) {
+      errors.push(`${output.name} cannot be negative.`);
+    } else {
+      mapped[output.field] = centsToWholeDollars(value);
+    }
+  }
+
+  if (errors.length) {
+    return {
+      error: 'The verified rule package does not provide valid MeF calculation outputs.',
+      details: errors,
+    };
+  }
+
+  const returnData = taxReturn.returnData || {};
+  const withholding = Number(returnData.federalWithholding || 0);
+  if (!Number.isFinite(withholding) || withholding < 0 || withholding > 100_000_000) {
+    return {
+      error: 'Federal withholding is not a valid amount.',
+      details: ['returnData.federalWithholding must be a non-negative amount.'],
+    };
+  }
+  mapped.federalWithholding = Math.sign(withholding) * Math.floor((Math.abs(withholding) * 100 + 50) / 100);
+  mapped.credits = {
+    eitc: mapped.eitc,
+    childTaxCredit: mapped.childTaxCredit,
+    refundableActc: mapped.refundableActc,
+    americanOpportunityCredit: mapped.americanOpportunityCredit,
+    aocRefundable: mapped.aocRefundable,
+    totalCredits: mapped.totalCredits,
+  };
+  if (taxReturn.jurisdictionCode === 'US-MD') {
+    mapped.stateTax = {
+      jurisdictionCode: 'US-MD',
+      standardDeduction: mapped.marylandStandardDeduction,
+      taxableIncome: mapped.marylandTaxableIncome,
+      stateTax: mapped.stateTax,
+      countyRate: mapped.countyRate / 10_000,
+      countyTax: mapped.countyTax,
+      marylandEitc: mapped.marylandEitc,
+      netStateTax: mapped.netStateTax,
+    };
+  }
+  return { calculation: { ...calculation, ...mapped } };
+}
+
 export function buildFederal1040MefXml(taxReturn, options = {}) {
   const calc = taxReturn.calculation;
   if (!calc || typeof calc !== 'object') {
@@ -108,8 +221,8 @@ export function buildFederal1040MefXml(taxReturn, options = {}) {
   const investmentIncome = Math.max(0, Math.round(Number(d.investmentIncome) || 0));
   const qualifyingChildren = Math.max(0, Math.min(20, Math.trunc(Number(d.qualifyingChildren) || 0)));
   const seTax = Math.max(0, Math.round(Number(calc.selfEmploymentTax) || 0));
-  const incomeTaxBeforeCredits = Math.max(0, Math.round(Number(calc.incomeTaxBeforeCredits) || 0));
-  const regularIncomeTax = Math.max(0, incomeTaxBeforeCredits - seTax);
+  const incomeTaxBeforeCredits = Math.max(0, Math.round(Number(calc.totalTaxBeforeCredits) || 0));
+  const regularIncomeTax = Math.max(0, Math.round(Number(calc.incomeTax) || 0));
   const eitc = Math.max(0, Math.round(Number(calc.credits?.eitc) || 0));
   const ctcTotal = Math.max(0, Math.round(Number(calc.credits?.childTaxCredit) || 0));
   const actc = Math.max(0, Math.round(Number(calc.credits?.refundableActc) || 0));
@@ -118,9 +231,9 @@ export function buildFederal1040MefXml(taxReturn, options = {}) {
   const aocRefundable = Math.max(0, Math.round(Number(calc.credits?.aocRefundable) || 0));
   const totalCredits = Math.max(0, Math.round(Number(calc.credits?.totalCredits) || 0));
   const withholding = Math.max(0, Math.round(Number(calc.federalWithholding) || 0));
-  const netFederalTax = Math.round(Number(calc.netFederalTax) || 0);
+  const netFederalTax = Math.round(Number(calc.totalTax) || 0);
   const federalRefund = Math.max(0, Math.round(Number(calc.federalRefund) || 0));
-  const owedAmt = Math.max(0, netFederalTax - withholding);
+  const owedAmt = Math.max(0, Math.round(Number(calc.federalOwed) || 0));
 
   const primarySsn = normalizeSsnDigits(options.primarySsn || d.primarySsn);
   const filerName = String(options.filerName || d.taxpayerName || `Case ${taxReturn.caseId}`).trim().slice(0, 75);
@@ -238,7 +351,7 @@ export function buildMaryland502MefXml(taxReturn, options = {}) {
   const filerName = String(options.filerName || d.taxpayerName || `Case ${taxReturn.caseId}`).trim().slice(0, 75);
   const countyKey = normalizeCountyKey(d.marylandCounty);
   const countyCode = MD_COUNTY_CODES[countyKey] || MD_COUNTY_CODES.default;
-  const mdStdDed = taxReturn.filingStatus === 'married_joint' ? 5150 : 2550;
+  const mdStdDed = Math.round(Number(st.standardDeduction) || 0);
   const netStateTax = Math.round(Number(st.netStateTax) || 0);
   const mdRefund = Math.max(0, -netStateTax);
   const mdBalanceDue = Math.max(0, netStateTax);
@@ -561,13 +674,23 @@ export function generateAndValidateMefPayloads(taxReturn, options = {}) {
     }
   }
 
+  const mapped = mapMefCalculation(taxReturn);
+  if (mapped.error) {
+    return {
+      errorStatus: 422,
+      code: 'MEF_CALCULATION_OUTPUTS_INVALID',
+      error: mapped.error,
+      details: mapped.details,
+    };
+  }
+  const mappedReturn = { ...taxReturn, calculation: mapped.calculation };
   const payloads = [];
-  const fed = buildFederal1040MefXml(taxReturn, { ...options, efin, softwareId });
+  const fed = buildFederal1040MefXml(mappedReturn, { ...options, efin, softwareId });
   const fedValidation = validateMefXml(fed.xmlPayload, 'federal_1040');
   payloads.push({ ...fed, validation: fedValidation });
 
-  if (taxReturn.jurisdictionCode === 'US-MD' && taxReturn.calculation?.stateTax) {
-    const md = buildMaryland502MefXml(taxReturn, { ...options, efin, softwareId });
+  if (mappedReturn.jurisdictionCode === 'US-MD' && mappedReturn.calculation?.stateTax) {
+    const md = buildMaryland502MefXml(mappedReturn, { ...options, efin, softwareId });
     const mdValidation = validateMefXml(md.xmlPayload, 'state_md_502');
     payloads.push({ ...md, validation: mdValidation });
   }

@@ -933,7 +933,13 @@ async function solveJob(c, solver, solverVersion, job) {
   const model = solver.model();
   const decoded = Object.fromEntries(Object.entries(values).map(([name, expr]) => {
     const evaluated = model.eval(expr);
-    if (kind !== 'rule_record') return [name, Number(evaluated.toString())];
+    if (kind !== 'rule_record') {
+      const parsed = parseIntegerValue(evaluated.toString());
+      if (parsed === null || parsed > BigInt(Number.MAX_SAFE_INTEGER) || parsed < BigInt(Number.MIN_SAFE_INTEGER)) {
+        throw new Error('The Z3 worker returned an integer outside the safe range.');
+      }
+      return [name, Number(parsed)];
+    }
     if (job.resultKind === 'Bool') return [name, evaluated.toString() === 'true'];
     if (job.resultKind === 'Code') {
       const value = Number(evaluated.toString());
