@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { migrateSchema } from '../src/partner-reporting/schema-migrations.js';
-import { migratePlatformHealthSchema } from '../src/platform-health/schema.js';
 import { createAgencyScopedQuery, verifyAgencyDomain } from '../src/eligibility/agency-tenancy.js';
 import { getAgencyScopeOptions } from '../src/eligibility/shared-rule-store.js';
 import { dispatchPartnerApi } from '../src/partner-api.js';
@@ -156,7 +155,6 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
 
   try {
     await migrateSchema(q);
-    await migratePlatformHealthSchema(q);
 
     // Seed a legacy unassigned case to prove it stays invisible to all tenants.
     await q(`insert into tracked_cases (case_id, jurisdiction) values ('LEGACY-UNASSIGNED', 'US-PA')`);
