@@ -258,7 +258,7 @@ function sessionTokenFrom(headers) {
 const wantsBearerToken = headers =>
   String(headers['x-session-mode'] || '').toLowerCase() === 'bearer';
 const sessionCookie = (token, maxAge) =>
-  `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/v1/staff; Max-Age=${maxAge}`;
+  `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
 
 const publicUser = (row, programs) => ({
   username: row.username,

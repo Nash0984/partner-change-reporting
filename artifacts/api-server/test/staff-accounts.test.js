@@ -174,14 +174,13 @@ test('existing owner blocks duplicate setup, and agency admin sign-in sets a saf
     'HttpOnly',
     'Secure',
     'SameSite=Strict',
-    'Path=/v1/staff',
+    'Path=/',
     'Max-Age=86400',
   ])
     assert.ok(cookie.includes(part), part);
   assert.match(cookie, /^staff_session=[A-Za-z0-9_-]{43};/);
   owner = cookieOf(signedIn);
 });
-
 test('sign-in gives the same answer for every failure and a new token each time', async () => {
   const unknown = await signIn('nobody', OWNER_PASSWORD);
   const wrong = await signIn('owner', 'wrong password entirely');
