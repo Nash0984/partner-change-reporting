@@ -17,6 +17,9 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
+  Card,
 } from '../components';
 import {responseError, useRemote} from '../useRemote';
 import {formatOutcomeLabel, outcomeBadgeClass} from './EligibilityShared';
@@ -434,7 +437,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         actions={
           isSingleMode ? (
             <Link
-              className="button secondary compact"
+              className="usa-button usa-button--outline"
               href="/apply"
               data-testid="link-switch-multi-benefit"
             >
@@ -665,76 +668,66 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
             )}
 
             {showHouseholdCircumstances && (
-              <fieldset className="field wide">
-                <legend>Household circumstances</legend>
+              <fieldset className="usa-fieldset app-field wide">
+                <legend className="usa-legend">Household circumstances</legend>
                 <div className="form-grid" style={{marginTop: 6}}>
-                  <label className="checkline">
-                    <input
-                      type="checkbox"
-                      checked={answers.hasMinorChild}
-                      onChange={e =>
-                        setAnswers(a => ({
-                          ...a,
-                          hasMinorChild: e.target.checked,
-                        }))
-                      }
-                      data-testid="checkbox-public-minor-child"
-                    />
-                    <span>Minor child lives in the home</span>
-                  </label>
-                  <label className="checkline">
-                    <input
-                      type="checkbox"
-                      checked={answers.isPregnant}
-                      onChange={e =>
-                        setAnswers(a => ({...a, isPregnant: e.target.checked}))
-                      }
-                      data-testid="checkbox-public-pregnant"
-                    />
-                    <span>Someone in the household is pregnant</span>
-                  </label>
-                  <label className="checkline">
-                    <input
-                      type="checkbox"
-                      checked={answers.hasDisability}
-                      onChange={e =>
-                        setAnswers(a => ({
-                          ...a,
-                          hasDisability: e.target.checked,
-                        }))
-                      }
-                      data-testid="checkbox-public-disability"
-                    />
-                    <span>Disability</span>
-                  </label>
-                  <label className="checkline">
-                    <input
-                      type="checkbox"
-                      checked={answers.medicareEnrolled}
-                      onChange={e =>
-                        setAnswers(a => ({
-                          ...a,
-                          medicareEnrolled: e.target.checked,
-                        }))
-                      }
-                      data-testid="checkbox-public-medicare"
-                    />
-                    <span>Enrolled in Medicare</span>
-                  </label>
-                  <label className="checkline">
-                    <input
-                      type="checkbox"
-                      checked={answers.ssiRecipient}
-                      onChange={e =>
-                        setAnswers(a => ({
-                          ...a,
-                          ssiRecipient: e.target.checked,
-                        }))
-                      }
-                      data-testid="checkbox-public-ssi"
-                    />
-                    <span>Receives SSI</span>
-                  </label>
+                  <Check
+                    checked={answers.hasMinorChild}
+                    onChange={e =>
+                      setAnswers(a => ({
+                        ...a,
+                        hasMinorChild: e.target.checked,
+                      }))
+                    }
+                    data-testid="checkbox-public-minor-child"
+                  >
+                    Minor child lives in the home
+                  </Check>
+                  <Check
+                    checked={answers.isPregnant}
+                    onChange={e =>
+                      setAnswers(a => ({...a, isPregnant: e.target.checked}))
+                    }
+                    data-testid="checkbox-public-pregnant"
+                  >
+                    Someone in the household is pregnant
+                  </Check>
+                  <Check
+                    checked={answers.hasDisability}
+                    onChange={e =>
+                      setAnswers(a => ({
+                        ...a,
+                        hasDisability: e.target.checked,
+                      }))
+                    }
+                    data-testid="checkbox-public-disability"
+                  >
+                    Disability
+                  </Check>
+                  <Check
+                    checked={answers.medicareEnrolled}
+                    onChange={e =>
+                      setAnswers(a => ({
+                        ...a,
+                        medicareEnrolled: e.target.checked,
+                      }))
+                    }
+                    data-testid="checkbox-public-medicare"
+                  >
+                    Enrolled in Medicare
+                  </Check>
+                  <Check
+                    checked={answers.ssiRecipient}
+                    onChange={e =>
+                      setAnswers(a => ({
+                        ...a,
+                        ssiRecipient: e.target.checked,
+                      }))
+                    }
+                    data-testid="checkbox-public-ssi"
+                  >
+                    Receives SSI
+                  </Check>
                 </div>
               </fieldset>
             )}
@@ -813,7 +806,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
             <div className="wide">
               <button
                 type="submit"
-                className="button"
+                className="usa-button"
                 disabled={screeningBusy}
                 data-testid="button-public-screen-continue"
               >
@@ -834,7 +827,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
             action={
               <button
                 type="button"
-                className="button secondary compact"
+                className="usa-button usa-button--outline"
                 onClick={() => setStep('screen')}
                 data-testid="button-edit-screening-answers"
               >
@@ -890,25 +883,22 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                 {screenData.results.map(res => {
                   const checked = selectedPrograms.includes(res.programCode);
                   return (
-                    <article
-                      className="report-card"
+                    <Card
                       key={res.programCode}
                       data-testid={`card-public-program-${res.programCode}`}
                     >
                       <div className="report-top">
-                        <label className="checkline" style={{fontWeight: 600}}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleProgram(res.programCode)}
-                            data-testid={`checkbox-apply-${res.programCode}`}
-                          />
-                          <span>
+                        <Check
+                          checked={checked}
+                          onChange={() => toggleProgram(res.programCode)}
+                          data-testid={`checkbox-apply-${res.programCode}`}
+                        >
+                          <strong>
                             {res.label} — {res.fullName}
-                          </span>
-                        </label>
+                          </strong>
+                        </Check>
                         <span
-                          className={`badge ${outcomeBadgeClass(res.outcome)}`}
+                          className={tagClass(outcomeBadgeClass(res.outcome))}
                         >
                           {formatOutcomeLabel(res.outcome)}
                         </span>
@@ -932,7 +922,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                           </Link>
                         )}
                       </div>
-                    </article>
+                    </Card>
                   );
                 })}
               </div>
@@ -984,20 +974,16 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                 )}
 
                 <div className="wide">
-                  <label className="checkline">
-                    <input
-                      type="checkbox"
-                      checked={attestationAccepted}
-                      onChange={e => setAttestationAccepted(e.target.checked)}
-                      data-testid="checkbox-attestation"
-                    />
-                    <span>
-                      I declare that the information provided in this
-                      application is true and complete to the best of my
-                      knowledge, and I authorize the agency to check agency-held
-                      records first to verify eligibility.
-                    </span>
-                  </label>
+                  <Check
+                    checked={attestationAccepted}
+                    onChange={e => setAttestationAccepted(e.target.checked)}
+                    data-testid="checkbox-attestation"
+                  >
+                    I declare that the information provided in this application
+                    is true and complete to the best of my knowledge, and I
+                    authorize the agency to check agency-held records first to
+                    verify eligibility.
+                  </Check>
                 </div>
 
                 <Field label="Electronic signature (type your full name)" wide>
@@ -1013,7 +999,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                 <div className="wide">
                   <button
                     type="submit"
-                    className="button"
+                    className="usa-button"
                     disabled={submitting || selectedPrograms.length === 0}
                     data-testid="button-submit-public-application"
                   >
@@ -1057,27 +1043,27 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
 
           <div className="list-cards" style={{marginTop: 16}}>
             {submitted.screeningResults.map(res => (
-              <article className="report-card" key={res.programCode}>
+              <Card key={res.programCode}>
                 <div className="report-top">
                   <h3>
                     {res.label} — {res.fullName}
                   </h3>
-                  <span className={`badge ${outcomeBadgeClass(res.outcome)}`}>
+                  <span className={tagClass(outcomeBadgeClass(res.outcome))}>
                     {formatOutcomeLabel(res.outcome)}
                   </span>
                 </div>
                 <p>{res.summary}</p>
-                <p className="table-note">
+                <p className="text-base-dark font-sans-3xs">
                   {res.agency} · {res.authority}
                 </p>
-              </article>
+              </Card>
             ))}
           </div>
 
           <div className="decision-actions">
             <button
               type="button"
-              className="button secondary"
+              className="usa-button usa-button--outline"
               onClick={() => {
                 setStep('screen');
                 setSubmitted(null);
@@ -1101,8 +1087,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         testId="panel-individual-program-workflows"
       >
         <div className="toolbar">
-          <div className="field">
-            <label htmlFor="public-program-search">Find a program</label>
+          <Field label="Find a program">
             <input
               id="public-program-search"
               value={programSearch}
@@ -1110,8 +1095,8 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
               placeholder="Medicaid, SNAP, CHIP, VITA, Homestead…"
               data-testid="input-public-program-search"
             />
-          </div>
-          <span className="table-note">
+          </Field>
+          <span className="text-base-dark font-sans-3xs">
             {filteredDirectory.length}{' '}
             {filteredDirectory.length === 1 ? 'program' : 'programs'} available
           </span>
@@ -1124,8 +1109,11 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         ) : filteredDirectory.length === 0 ? (
           <Empty title="No matching programs" />
         ) : (
-          <div className="table-wrap">
-            <table data-testid="table-public-program-workflows">
+          <div className="usa-table-container--scrollable" tabIndex={0}>
+            <table
+              className="usa-table usa-table--borderless"
+              data-testid="table-public-program-workflows"
+            >
               <thead>
                 <tr>
                   <th>Program</th>
@@ -1140,14 +1128,16 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                   <tr key={p.code} data-testid={`row-public-program-${p.code}`}>
                     <td>
                       <strong>{p.label}</strong>
-                      <div className="table-note">{p.fullName}</div>
+                      <div className="text-base-dark font-sans-3xs">
+                        {p.fullName}
+                      </div>
                     </td>
                     <td>{p.agency}</td>
                     <td className="mono">{p.jurisdictionScope}</td>
                     <td>{p.authority}</td>
                     <td>
                       <Link
-                        className="button secondary compact"
+                        className="usa-button usa-button--outline"
                         href={`/apply/${encodeURIComponent(p.code)}`}
                         data-testid={`link-apply-program-${p.code}`}
                       >

@@ -20,6 +20,8 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
 } from '../components';
 import {caseIdValid, responseError, useRemote} from '../useRemote';
 import {DeterminationCard} from './EligibilityShared';
@@ -238,7 +240,7 @@ export function ExPartePage({user}: {user: StaffUser}) {
         actions={
           caseId ? (
             <Link
-              className="button secondary compact"
+              className="usa-button usa-button--outline"
               href={`/staff/eligibility?caseId=${encodeURIComponent(caseId)}`}
               data-testid="link-ex-parte-to-eligibility"
             >
@@ -273,8 +275,7 @@ export function ExPartePage({user}: {user: StaffUser}) {
           onSubmit={findCase}
           data-testid="form-ex-parte-case-search"
         >
-          <div className="field">
-            <label htmlFor="ex-parte-case">Case number</label>
+          <Field label="Case number">
             <input
               id="ex-parte-case"
               value={entry}
@@ -284,9 +285,9 @@ export function ExPartePage({user}: {user: StaffUser}) {
               required
               data-testid="input-ex-parte-case"
             />
-          </div>
+          </Field>
           <button
-            className="button"
+            className="usa-button"
             type="submit"
             data-testid="button-ex-parte-search"
           >
@@ -390,7 +391,7 @@ export function ExPartePage({user}: {user: StaffUser}) {
                 <div className="wide">
                   <button
                     type="submit"
-                    className="button"
+                    className="usa-button"
                     disabled={running || !programCode}
                     data-testid="button-run-ex-parte"
                   >
@@ -418,7 +419,7 @@ export function ExPartePage({user}: {user: StaffUser}) {
             action={
               <button
                 type="button"
-                className="button secondary compact"
+                className="usa-button usa-button--outline"
                 onClick={factsRemote.reload}
                 data-testid="button-refresh-facts"
               >
@@ -440,8 +441,11 @@ export function ExPartePage({user}: {user: StaffUser}) {
                 below when verified in agency systems.
               </Empty>
             ) : (
-              <div className="table-wrap">
-                <table data-testid="table-agency-facts">
+              <div className="usa-table-container--scrollable" tabIndex={0}>
+                <table
+                  className="usa-table usa-table--borderless"
+                  data-testid="table-agency-facts"
+                >
                   <caption>
                     Agency-held eligibility facts for {caseId}, newest first
                   </caption>
@@ -473,14 +477,14 @@ export function ExPartePage({user}: {user: StaffUser}) {
                         <td className="mono">{fact.factCode}</td>
                         <td>
                           <span
-                            className={`badge ${
+                            className={tagClass(
                               fact.verificationStatus === 'verified' &&
-                              fact.reliable
+                                fact.reliable
                                 ? 'approved'
                                 : fact.verificationStatus === 'conflicting'
                                   ? 'returned'
-                                  : 'pending'
-                            }`}
+                                  : 'pending',
+                            )}
                           >
                             {fact.verificationStatus}
                             {!fact.reliable ? ' · unreliable' : ''}
@@ -488,7 +492,9 @@ export function ExPartePage({user}: {user: StaffUser}) {
                         </td>
                         <td>
                           {fact.sourceName}
-                          <div className="table-note">{fact.recordedBy}</div>
+                          <div className="text-base-dark font-sans-3xs">
+                            {fact.recordedBy}
+                          </div>
                         </td>
                         <td>
                           <DateText value={fact.observedOn} />
@@ -634,22 +640,20 @@ export function ExPartePage({user}: {user: StaffUser}) {
                 />
               </Field>
 
-              <div className="field" style={{alignContent: 'end'}}>
-                <label className="checkline">
-                  <input
-                    type="checkbox"
-                    checked={reliable}
-                    onChange={e => setReliable(e.target.checked)}
-                    data-testid="checkbox-fact-reliable"
-                  />
-                  <span>Source is reliable for ex parte verification</span>
-                </label>
+              <div style={{alignSelf: 'end'}}>
+                <Check
+                  checked={reliable}
+                  onChange={e => setReliable(e.target.checked)}
+                  data-testid="checkbox-fact-reliable"
+                >
+                  Source is reliable for ex parte verification
+                </Check>
               </div>
 
               <div className="wide">
                 <button
                   type="submit"
-                  className="button"
+                  className="usa-button"
                   disabled={savingFact}
                   data-testid="button-add-agency-fact"
                 >
@@ -665,7 +669,7 @@ export function ExPartePage({user}: {user: StaffUser}) {
             action={
               <button
                 type="button"
-                className="button secondary compact"
+                className="usa-button usa-button--outline"
                 onClick={determinationsRemote.reload}
                 data-testid="button-refresh-determinations"
               >

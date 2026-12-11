@@ -1,5 +1,5 @@
 import type {ActiveAdminExclusion, EligibilityDetermination} from '../api';
-import {DateText, Notice} from '../components';
+import {DateText, Notice, tagClass, Card} from '../components';
 
 export function outcomeBadgeClass(outcome: string): string {
   if (
@@ -43,10 +43,7 @@ export function DeterminationCard({
   const proof = determination.z3Proof;
 
   return (
-    <article
-      className="report-card"
-      data-testid={`card-determination-${determination.id}`}
-    >
+    <Card data-testid={`card-determination-${determination.id}`}>
       <div className="report-top">
         <div>
           <h3>{determination.programCode}</h3>
@@ -58,7 +55,7 @@ export function DeterminationCard({
           </div>
         </div>
         <span
-          className={`badge ${outcomeBadgeClass(determination.outcome)}`}
+          className={tagClass(outcomeBadgeClass(determination.outcome))}
           data-testid={`status-determination-${determination.id}`}
         >
           {formatOutcomeLabel(determination.outcome)}
@@ -119,7 +116,9 @@ export function DeterminationCard({
             ))}
           </ol>
         ) : (
-          <p className="table-note">No source trail was returned.</p>
+          <p className="text-base-dark font-sans-3xs">
+            No source trail was returned.
+          </p>
         )}
       </div>
 
@@ -139,7 +138,10 @@ export function DeterminationCard({
           </div>
           {proof.model && (
             <>
-              <p className="table-note" style={{marginBottom: 6}}>
+              <p
+                className="text-base-dark font-sans-3xs"
+                style={{marginBottom: 6}}
+              >
                 Solver model values
               </p>
               <pre className="mono">{JSON.stringify(proof.model, null, 2)}</pre>
@@ -147,7 +149,10 @@ export function DeterminationCard({
           )}
           {proof.smtlibPreview && (
             <>
-              <p className="table-note" style={{marginBottom: 6}}>
+              <p
+                className="text-base-dark font-sans-3xs"
+                style={{marginBottom: 6}}
+              >
                 SMT-LIB assertion preview
               </p>
               <pre className="mono">{proof.smtlibPreview}</pre>
@@ -155,6 +160,6 @@ export function DeterminationCard({
           )}
         </details>
       )}
-    </article>
+    </Card>
   );
 }

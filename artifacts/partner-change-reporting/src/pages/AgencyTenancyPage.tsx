@@ -10,6 +10,8 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
 } from '../components';
 import {formatDate, useRemote} from '../useRemote';
 import {HealthNav} from './PlatformHealthPages';
@@ -51,15 +53,15 @@ function ProgramChoices({
     );
   }
   return (
-    <fieldset className="program-choices">
-      <legend>Enabled programs</legend>
+    <fieldset className="usa-fieldset program-choices">
+      <legend className="usa-legend">Enabled programs</legend>
       {!jurisdiction ? (
-        <p className="table-note">
+        <p className="text-base-dark font-sans-3xs">
           Choose a jurisdiction to see programs supported by the active rules
           release.
         </p>
       ) : allowed.length === 0 ? (
-        <p className="table-note">
+        <p className="text-base-dark font-sans-3xs">
           No programs are available for this jurisdiction in the active rules
           release.
         </p>
@@ -68,18 +70,15 @@ function ProgramChoices({
           {allowed.map(code => {
             const program = byCode.get(code);
             return (
-              <label className="checkline" key={code}>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(code)}
-                  disabled={disabled}
-                  onChange={() => toggle(code)}
-                />
-                <span>
-                  {program?.fullName || code}{' '}
-                  <span className="mono">({code})</span>
-                </span>
-              </label>
+              <Check
+                key={code}
+                checked={selected.includes(code)}
+                disabled={disabled}
+                onChange={() => toggle(code)}
+              >
+                {program?.fullName || code}{' '}
+                <span className="mono">({code})</span>
+              </Check>
             );
           })}
         </div>
@@ -229,7 +228,9 @@ function AgencyCard({
           <p className="tenant-key mono">{agency.agencyKey}</p>
         </div>
         <span
-          className={`badge ${agency.status === 'active' ? 'active' : 'inactive'}`}
+          className={tagClass(
+            agency.status === 'active' ? 'active' : 'inactive',
+          )}
         >
           {agency.status === 'active' ? 'Active' : 'Paused'}
         </span>
@@ -240,7 +241,7 @@ function AgencyCard({
         {options?.themes.find(theme => theme.id === agency.themeId)?.name ||
           agency.themeId}
       </p>
-      <p className="table-note">
+      <p className="text-base-dark font-sans-3xs">
         Created {formatDate(agency.createdAt)} · Updated{' '}
         {formatDate(agency.updatedAt)}
       </p>
@@ -309,7 +310,7 @@ function AgencyCard({
           />
           <div className="wide tenant-form-actions">
             <button
-              className="button"
+              className="usa-button"
               disabled={
                 !hasChanges ||
                 busy === 'save' ||
@@ -321,7 +322,7 @@ function AgencyCard({
             </button>
             {agency.status === 'active' ? (
               <button
-                className="button danger"
+                className="usa-button usa-button--secondary"
                 type="button"
                 disabled={busy === 'status'}
                 onClick={() => setConfirmPause(true)}
@@ -330,7 +331,7 @@ function AgencyCard({
               </button>
             ) : (
               <button
-                className="button secondary"
+                className="usa-button usa-button--outline"
                 type="button"
                 disabled={busy === 'status'}
                 onClick={() => setConfirmActivate(true)}
@@ -349,7 +350,7 @@ function AgencyCard({
         <div className="tenant-section-head">
           <h3 id={`domains-${agency.agencyKey}`}>Verified domains</h3>
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             type="button"
             onClick={() => setShowDomainForm(value => !value)}
           >
@@ -375,7 +376,7 @@ function AgencyCard({
               />
             </Field>
             <button
-              className="button"
+              className="usa-button"
               disabled={busy === 'domain' || !domainName.trim()}
             >
               {busy === 'domain' ? 'Adding…' : 'Add domain'}
@@ -394,13 +395,15 @@ function AgencyCard({
                 <div className="tenant-domain-heading">
                   <strong className="mono">{domain.hostname}</strong>
                   <span
-                    className={`badge ${domain.verifiedAt ? 'active' : 'pending'}`}
+                    className={tagClass(
+                      domain.verifiedAt ? 'active' : 'pending',
+                    )}
                   >
                     {domain.verifiedAt ? 'Verified' : 'Verification needed'}
                   </span>
                 </div>
                 {domain.verifiedAt ? (
-                  <p className="table-note">
+                  <p className="text-base-dark font-sans-3xs">
                     Verified {formatDate(domain.verifiedAt)}. Requests for this
                     hostname route to this agency.
                   </p>
@@ -428,7 +431,7 @@ function AgencyCard({
                       </div>
                     </dl>
                     <button
-                      className="button secondary compact"
+                      className="usa-button usa-button--outline"
                       type="button"
                       disabled={busy === `verify:${domain.hostname}`}
                       onClick={() => void verifyDomain(domain.hostname)}
@@ -533,7 +536,7 @@ export function AgencyTenancyPage() {
             {initialPassword}
           </div>
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             type="button"
             style={{marginTop: 12}}
             onClick={() => setInitialPassword('')}
@@ -681,7 +684,7 @@ export function AgencyTenancyPage() {
             </Field>
             <div className="wide">
               <button
-                className="button"
+                className="usa-button"
                 disabled={
                   busy ||
                   !form.themeId ||
@@ -700,7 +703,7 @@ export function AgencyTenancyPage() {
         subtitle="Existing records remain unassigned until they are explicitly created or assigned by a separate approved process."
         action={
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             type="button"
             onClick={() => agencies.reload()}
           >

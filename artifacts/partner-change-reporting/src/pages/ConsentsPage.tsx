@@ -8,6 +8,9 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
+  Field,
 } from '../components';
 import {caseIdValid, formatDate, safeText, useRemote} from '../useRemote';
 
@@ -101,8 +104,7 @@ export function ConsentsPage() {
       </PageIntro>
       <Panel title="Find a case">
         <form className="toolbar" onSubmit={search}>
-          <div className="field">
-            <label htmlFor="consent-case">Case number</label>
+          <Field label="Case number">
             <input
               id="consent-case"
               value={entry}
@@ -112,10 +114,10 @@ export function ConsentsPage() {
               required
               data-testid="input-consent-case"
             />
-          </div>
+          </Field>
           <button
             type="submit"
-            className="button"
+            className="usa-button"
             data-testid="button-consent-search"
           >
             Show consents
@@ -140,21 +142,17 @@ export function ConsentsPage() {
             subtitle="The code can be used once within 24 hours. It will not be shown again after leaving this page."
           >
             <form onSubmit={issueCode} className="stack">
-              <label className="checkline">
-                <input
-                  type="checkbox"
-                  checked={identityChecked}
-                  onChange={e => setIdentityChecked(e.target.checked)}
-                  data-testid="checkbox-identity-confirm"
-                />
-                <span>
-                  I checked the identity of the person on case {caseId} in
-                  person or by phone.
-                </span>
-              </label>
+              <Check
+                checked={identityChecked}
+                onChange={e => setIdentityChecked(e.target.checked)}
+                data-testid="checkbox-identity-confirm"
+              >
+                I checked the identity of the person on case {caseId} in person
+                or by phone.
+              </Check>
               <div>
                 <button
-                  className="button"
+                  className="usa-button"
                   type="submit"
                   data-testid="button-issue-code"
                 >
@@ -176,7 +174,7 @@ export function ConsentsPage() {
                 <div className="secret">{code}</div>
                 <p>{message}</p>
                 <button
-                  className="button secondary compact"
+                  className="usa-button usa-button--outline"
                   type="button"
                   onClick={async () => {
                     try {
@@ -205,7 +203,7 @@ export function ConsentsPage() {
             action={
               <button
                 type="button"
-                className="button secondary compact"
+                className="usa-button usa-button--outline"
                 onClick={() => remote.reload()}
                 data-testid="button-refresh-consents"
               >
@@ -223,8 +221,11 @@ export function ConsentsPage() {
                 appear here.
               </Empty>
             ) : (
-              <div className="table-wrap">
-                <table data-testid="table-consents">
+              <div className="usa-table-container--scrollable" tabIndex={0}>
+                <table
+                  className="usa-table usa-table--borderless"
+                  data-testid="table-consents"
+                >
                   <caption>Consent history, newest first</caption>
                   <thead>
                     <tr>
@@ -242,7 +243,9 @@ export function ConsentsPage() {
                         <td>{item.partner}</td>
                         <td>
                           <span
-                            className={`badge ${item.inEffect ? 'active' : 'inactive'}`}
+                            className={tagClass(
+                              item.inEffect ? 'active' : 'inactive',
+                            )}
                           >
                             {item.inEffect
                               ? 'In effect'
@@ -257,7 +260,7 @@ export function ConsentsPage() {
                         <td>
                           {item.inEffect ? (
                             <button
-                              className="button danger compact"
+                              className="usa-button usa-button--secondary"
                               type="button"
                               onClick={() => setPending(item)}
                               data-testid={`button-revoke-consent-${item.id}`}
