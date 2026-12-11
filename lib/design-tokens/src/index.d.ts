@@ -1,10 +1,5 @@
 export type DesignThemeId =
-  | 'uswds'
-  | 'cfa'
-  | 'govuk'
-  | 'benefitscal'
-  | 'editorial'
-  | 'timeline';
+  'uswds' | 'cfa' | 'govuk' | 'benefitscal' | 'editorial' | 'timeline';
 
 export interface DesignThemeColors {
   bg: string;

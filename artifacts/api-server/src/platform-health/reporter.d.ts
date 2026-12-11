@@ -1,4 +1,4 @@
-import type { PartnerApiEnv, QueryFn } from "../partner-api.js";
+import type {PartnerApiEnv, QueryFn} from '../partner-api.js';
 
 export function startPlatformHealthReporter(input: {
   query: QueryFn;

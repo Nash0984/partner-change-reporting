@@ -1,4 +1,4 @@
-import type { QueryFn } from "../partner-api.js";
+import type {QueryFn} from '../partner-api.js';
 
 export interface PlatformHealthOtlpExporter {
   forceFlush(): Promise<void>;

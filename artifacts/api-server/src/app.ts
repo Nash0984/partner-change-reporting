@@ -1,17 +1,17 @@
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import express, { type Express, type Request } from "express";
-import cors from "cors";
-import pinoHttp from "pino-http";
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import express, {type Express, type Request} from 'express';
+import cors from 'cors';
+import pinoHttp from 'pino-http';
 import {
   MAX_REQUEST_BYTES,
   checkDatabaseReadiness,
   type PartnerApiRuntimeOptions,
-} from "./partner-api.js";
-import { createPartnerApiMiddleware } from "./partner-api-middleware";
-import { logger } from "./lib/logger";
-import { getZ3PoolStats } from "./eligibility/z3-engine.js";
+} from './partner-api.js';
+import {createPartnerApiMiddleware} from './partner-api-middleware';
+import {logger} from './lib/logger';
+import {getZ3PoolStats} from './eligibility/z3-engine.js';
 
 export interface AppRuntimeOptions extends PartnerApiRuntimeOptions {
   /**
@@ -29,38 +29,38 @@ export interface AppRuntimeOptions extends PartnerApiRuntimeOptions {
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultStaticDir = path.resolve(
   moduleDir,
-  "../../partner-change-reporting/dist/public",
+  '../../partner-change-reporting/dist/public',
 );
 
 export function resolveClientIp(req: Request): string {
-  const cfIp = req.headers["cf-connecting-ip"];
-  if (typeof cfIp === "string" && cfIp.trim()) {
+  const cfIp = req.headers['cf-connecting-ip'];
+  if (typeof cfIp === 'string' && cfIp.trim()) {
     return cfIp.trim();
   }
 
-  const forwarded = req.headers["x-forwarded-for"];
+  const forwarded = req.headers['x-forwarded-for'];
   const rawForwarded = Array.isArray(forwarded)
     ? forwarded[forwarded.length - 1]
     : forwarded;
-  if (typeof rawForwarded === "string" && rawForwarded.trim()) {
+  if (typeof rawForwarded === 'string' && rawForwarded.trim()) {
     const addresses = rawForwarded
-      .split(",")
-      .map((entry) => entry.trim())
+      .split(',')
+      .map(entry => entry.trim())
       .filter(Boolean);
     if (addresses.length > 0) {
       return addresses[addresses.length - 1]!;
     }
   }
 
-  return req.socket.remoteAddress || "unknown";
+  return req.socket.remoteAddress || 'unknown';
 }
 
 export function createApp(options?: AppRuntimeOptions): Express {
   const app: Express = express();
-  app.disable("x-powered-by");
+  app.disable('x-powered-by');
 
   const isProduction =
-    options?.serveStatic ?? process.env["NODE_ENV"] === "production";
+    options?.serveStatic ?? process.env['NODE_ENV'] === 'production';
 
   app.use(
     pinoHttp({
@@ -83,24 +83,24 @@ export function createApp(options?: AppRuntimeOptions): Express {
   );
   app.use(
     cors({
-      origin: "*",
-      methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+      origin: '*',
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: [
-        "Content-Type",
-        "Content-Digest",
-        "Signature-Input",
-        "Signature",
-        "Authorization",
-        "X-Session-Mode",
+        'Content-Type',
+        'Content-Digest',
+        'Signature-Input',
+        'Signature',
+        'Authorization',
+        'X-Session-Mode',
       ],
     }),
   );
   app.use((_req, res, next) => {
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     if (isProduction) {
-      res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
-      res.setHeader("X-Frame-Options", "DENY");
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+      res.setHeader('X-Frame-Options', 'DENY');
     }
     next();
   });
@@ -112,12 +112,12 @@ export function createApp(options?: AppRuntimeOptions): Express {
     }),
   );
 
-  app.get("/api/healthz", async (_req, res) => {
+  app.get('/api/healthz', async (_req, res) => {
     const databaseReady = await checkDatabaseReadiness(options);
     const engineReady = getZ3PoolStats().readyWorkers > 0;
     const ready = databaseReady && engineReady;
     res.status(ready ? 200 : 503).json({
-      status: ready ? "ok" : "unavailable",
+      status: ready ? 'ok' : 'unavailable',
     });
   });
 
@@ -125,27 +125,27 @@ export function createApp(options?: AppRuntimeOptions): Express {
 
   if (isProduction && options?.staticDir !== false) {
     const resolvedStaticDir =
-      options?.staticDir || process.env["STATIC_DIR"] || defaultStaticDir;
-    if (fs.existsSync(path.join(resolvedStaticDir, "index.html"))) {
+      options?.staticDir || process.env['STATIC_DIR'] || defaultStaticDir;
+    if (fs.existsSync(path.join(resolvedStaticDir, 'index.html'))) {
       app.use(
         express.static(resolvedStaticDir, {
-          index: "index.html",
-          extensions: ["html"],
+          index: 'index.html',
+          extensions: ['html'],
         }),
       );
       app.use((req, res, next) => {
-        if (req.method !== "GET" && req.method !== "HEAD") return next();
+        if (req.method !== 'GET' && req.method !== 'HEAD') return next();
         if (
-          req.path === "/api" ||
-          req.path.startsWith("/api/") ||
-          req.path === "/v1" ||
-          req.path.startsWith("/v1/") ||
-          req.path === "/openapi.json" ||
-          path.extname(req.path) !== ""
+          req.path === '/api' ||
+          req.path.startsWith('/api/') ||
+          req.path === '/v1' ||
+          req.path.startsWith('/v1/') ||
+          req.path === '/openapi.json' ||
+          path.extname(req.path) !== ''
         ) {
           return next();
         }
-        return res.sendFile(path.join(resolvedStaticDir, "index.html"));
+        return res.sendFile(path.join(resolvedStaticDir, 'index.html'));
       });
     }
   }
@@ -159,30 +159,28 @@ export function createApp(options?: AppRuntimeOptions): Express {
     ) => {
       if (res.headersSent) return next(err);
 
-      const error = err as { type?: string };
-      if (error.type === "entity.too.large") {
+      const error = err as {type?: string};
+      if (error.type === 'entity.too.large') {
         return res
           .status(413)
-          .set("Connection", "close")
-          .json({ success: false, error: "Request body is over 1 MB." });
+          .set('Connection', 'close')
+          .json({success: false, error: 'Request body is over 1 MB.'});
       }
-      if (error.type === "encoding.unsupported") {
+      if (error.type === 'encoding.unsupported') {
         return res.status(415).json({
           success: false,
-          error: "Compressed request bodies are not supported.",
+          error: 'Compressed request bodies are not supported.',
         });
       }
 
       logger.error(
         {
           requestId: req.id,
-          errorType: err instanceof Error ? err.name : "UnknownError",
+          errorType: err instanceof Error ? err.name : 'UnknownError',
         },
-        "Request processing failed",
+        'Request processing failed',
       );
-      return res
-        .status(500)
-        .json({ success: false, error: "Internal error." });
+      return res.status(500).json({success: false, error: 'Internal error.'});
     },
   );
 
