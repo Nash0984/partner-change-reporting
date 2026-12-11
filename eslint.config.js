@@ -2,7 +2,9 @@ const gts = require('gts');
 const ignores = require('gts/eslint.ignores.js');
 
 module.exports = [
-  {ignores},
+  {
+    ignores: [...ignores, '**/dist/', '**/.expo/', '**/expo-env.d.ts'],
+  },
   ...gts,
   {
     files: [

@@ -6,7 +6,7 @@
   "main": "./src/index.js",
   "types": "./src/index.d.ts",
   "scripts": {
-    "lint:ts": "pnpm --dir ../.. run lint:ts -- lib/design-tokens/src/index.d.ts"
+    "lint:ts": "pnpm -w run lint:ts"
   },
   "exports": {
     ".": {

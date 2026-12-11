@@ -12,7 +12,7 @@
     "recording:setup": "node ./scripts/walkthrough-staging.mjs setup",
     "recording:cleanup": "node ./scripts/walkthrough-staging.mjs cleanup",
     "test": "tsx --test test/*.test.js",
-    "lint:ts": "pnpm --dir ../.. run lint:ts -- artifacts/api-server/src/app.ts artifacts/api-server/src/index.ts artifacts/api-server/src/lib/logger.ts artifacts/api-server/src/partner-api-middleware.ts artifacts/api-server/src/partner-api.d.ts artifacts/api-server/src/eligibility/z3-engine.d.ts artifacts/api-server/src/platform-health/otlp-exporter.d.ts artifacts/api-server/src/platform-health/reporter.d.ts",
+    "lint:ts": "pnpm -w run lint:ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

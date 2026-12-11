@@ -115,7 +115,7 @@ export function createApp(options?: AppRuntimeOptions): Express {
   app.get('/api/healthz', async (_req, res) => {
     const databaseReady = await checkDatabaseReadiness(options);
     const centralMode =
-      (options?.env || process.env).PLATFORM_HEALTH_MODE === "central";
+      (options?.env || process.env).PLATFORM_HEALTH_MODE === 'central';
     const engineReady = centralMode || getZ3PoolStats().readyWorkers > 0;
     const ready = databaseReady && engineReady;
     res.status(ready ? 200 : 503).json({
