@@ -500,7 +500,6 @@ export function staffHasVitaAccess(user: StaffUser): boolean {
 }
 export type ApiError = Error & {status?: number; code?: string};
 type JsonRecord = Record<string, unknown>;
-export type PlatformHealthMode = 'agency' | 'central';
 export type HealthWindow = '1h' | '24h' | '7d' | '30d';
 export type PlatformDeployment = {
   id: string;
@@ -659,9 +658,11 @@ export async function request<T = JsonRecord>(
 
 export const api = {
   health: () =>
-    request<{success: boolean; database?: string; mode?: PlatformHealthMode}>(
-      '/v1/health',
-    ),
+    request<{
+      success: boolean;
+      database?: string;
+      ownerConfigured?: boolean;
+    }>('/v1/health'),
   staffSession: () =>
     request<{success: true; user: StaffUser}>('/v1/staff/session'),
   signIn: (username: string, password: string) =>

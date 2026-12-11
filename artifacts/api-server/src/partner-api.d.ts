@@ -45,6 +45,16 @@ export interface PartnerApiRuntimeOptions {
 }
 
 export const MAX_REQUEST_BYTES: number;
+export const MINIMUM_OWNER_SETUP_CODE_LENGTH: number;
+export function checkOwnerBootstrapState(
+  q: QueryFn,
+  env?: PartnerApiEnv,
+): Promise<{
+  ownerExists: boolean;
+  setupCodeConfigured: boolean;
+  setupCodeLength: number;
+  setupAvailable: boolean;
+}>;
 export function resolveDatabaseUrl(env?: PartnerApiEnv): string;
 export function getPostgresQuery(connectionString: string): QueryFn;
 export function startPlatformHealthMaintenance(input: {

@@ -1,7 +1,9 @@
 import app from './app';
 import {logger} from './lib/logger';
 import {
+  checkOwnerBootstrapState,
   getPostgresQuery,
+  MINIMUM_OWNER_SETUP_CODE_LENGTH,
   resolveDatabaseUrl,
   startPlatformHealthMaintenance,
 } from './partner-api.js';
@@ -59,6 +61,22 @@ if (databaseUrl) {
     env: process.env,
     logger,
   });
+  checkOwnerBootstrapState(query, process.env)
+    .then(state => {
+      if (!state.ownerExists && !state.setupCodeConfigured) {
+        logger.warn(
+          {
+            ownerExists: false,
+            setupCodeLength: state.setupCodeLength,
+            minimumLength: MINIMUM_OWNER_SETUP_CODE_LENGTH,
+          },
+          'No owner account exists and OWNER_SETUP_CODE is missing or shorter than 32 characters; staff sign-in and first-owner setup are both blocked until OWNER_SETUP_CODE is updated.',
+        );
+      }
+    })
+    .catch(err => {
+      logger.warn({err}, 'Could not check owner bootstrap state at startup');
+    });
 } else if (process.env['OTEL_EXPORTER_OTLP_METRICS_ENDPOINT']) {
   throw new Error(
     'A database URL is required when OTLP health metrics are enabled.',

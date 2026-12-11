@@ -863,12 +863,17 @@ export async function handle(req, q, env) {
         : json(404, {success: false, error: 'No signed checkpoint yet.'});
     }
     if (method === 'GET' && path === '/v1/health') {
-      const r = await q('select count(*)::int as n from partners');
+      const [partnerRow, ownerRow] = await Promise.all([
+        q('select count(*)::int as n from partners'),
+        q(
+          'select exists(select 1 from staff_users where is_owner) as has_owner',
+        ),
+      ]);
       return json(200, {
         success: true,
-        mode: 'agency',
         database: 'connected',
-        partners: r[0].n,
+        partners: partnerRow[0].n,
+        ownerConfigured: Boolean(ownerRow[0]?.has_owner),
         recordingEnvironment:
           env.RECORDING_ENVIRONMENT === 'staging' ? 'staging' : null,
       });

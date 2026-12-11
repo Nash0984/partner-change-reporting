@@ -66,6 +66,15 @@ after(async () => {
 });
 
 test("unified owner setup creates a server-backed admin session with platform health access", async () => {
+  const statusBefore = await request("/v1/staff/owner-setup/status");
+  assert.equal(statusBefore.status, 200);
+  assert.deepEqual(await statusBefore.json(), {
+    success: true,
+    ownerExists: false,
+    setupCodeConfigured: true,
+    setupAvailable: true,
+  });
+
   const result = await request("/v1/staff/owner-setup", {
     method: "POST",
     body: {

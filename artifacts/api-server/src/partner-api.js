@@ -1,10 +1,15 @@
 import {handle} from './partner-reporting/routes.js';
+import {
+  checkOwnerBootstrapState,
+  MINIMUM_OWNER_SETUP_CODE_LENGTH,
+} from './partner-reporting/staff-accounts.js';
 import {resolveDatabaseUrl} from './database-url.js';
 import {startPlatformHealthMaintenance} from './platform-health/routes.js';
 
 import {createPgQuery} from './pg-client.js';
 
 export {resolveDatabaseUrl} from './database-url.js';
+export {checkOwnerBootstrapState, MINIMUM_OWNER_SETUP_CODE_LENGTH};
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
@@ -74,6 +79,12 @@ export async function checkDatabaseReadiness(options = {}) {
         to_regclass('public.person_access') as person_access,
         to_regclass('public.person_codes') as person_codes,
         to_regclass('public.person_sessions') as person_sessions,
+        to_regclass('public.platform_deployments') as platform_deployments,
+        to_regclass('public.platform_health_alerts') as platform_health_alerts,
+        to_regclass('public.platform_health_buckets') as platform_health_buckets,
+        to_regclass('public.platform_health_settings') as platform_health_settings,
+        to_regclass('public.platform_program_retention_schedules') as platform_program_retention_schedules,
+        to_regclass('public.platform_retention_periods') as platform_retention_periods,
         to_regclass('public.rate_hits') as rate_hits,
         to_regclass('public.seen_request_ids') as seen_request_ids,
         to_regclass('public.staff_program_assignments') as staff_program_assignments,

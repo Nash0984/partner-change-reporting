@@ -72,22 +72,20 @@ const sha256hex = text =>
   crypto.createHash('sha256').update(text).digest('hex');
 const json = (status, body, headers) =>
   headers ? {status, body, headers} : {status, body};
-const platformMode = req => req.platformHealthMode === true;
-const auditRequestDetails = (req, fields = {}) => ({
-  ...(platformMode(req) ? {} : {ip: req.ip}),
-  ...fields,
-});
-const auditActor = (req, user) =>
-  platformMode(req) ? `platform-user:${user.id}` : `staff:${user.username}`;
-const auditPath = req => (platformMode(req) ? '/v1/staff' : req.path);
+const ADMIN_ROLES = ['admin', 'platform_admin'];
+export const MINIMUM_OWNER_SETUP_CODE_LENGTH = 32;
 
-function accountPolicy(env = {}) {
+export async function checkOwnerBootstrapState(q, env = {}) {
+  const ownerExists =
+    (await q('select 1 from staff_users where is_owner limit 1')).length > 0;
+  const code =
+    typeof env.OWNER_SETUP_CODE === 'string' ? env.OWNER_SETUP_CODE : '';
+  const setupCodeConfigured = code.length >= MINIMUM_OWNER_SETUP_CODE_LENGTH;
   return {
-    roles: ROLES,
-    adminRoles: ['admin', 'platform_admin'],
-    ownerRole: 'admin',
-    ownerSetupCode: env.OWNER_SETUP_CODE,
-    defaultPrograms: DEFAULT_OWNER_PROGRAMS,
+    ownerExists,
+    setupCodeConfigured,
+    setupCodeLength: code.length,
+    setupAvailable: setupCodeConfigured && !ownerExists,
   };
 }
 
@@ -287,12 +285,7 @@ async function startSession(q, user, req) {
     sha256hex(token),
     user.id,
   ]);
-  await audit(
-    q,
-    auditActor(req, user),
-    'STAFF_SIGNED_IN',
-    auditRequestDetails(req),
-  );
+  await audit(q, `staff:${user.username}`, 'STAFF_SIGNED_IN', {ip: req.ip});
   return token;
 }
 
@@ -322,7 +315,7 @@ export async function currentStaff(q, req) {
   };
 }
 
-async function signIn(q, req, env) {
+async function signIn(q, req) {
   const b = req.body || {};
   const username =
     typeof b.username === 'string' ? b.username.trim().toLowerCase() : '';
@@ -330,7 +323,6 @@ async function signIn(q, req, env) {
   const row = USERNAME.test(username)
     ? (await q('select * from staff_users where username = $1', [username]))[0]
     : undefined;
-  const policy = accountPolicy(env);
   const passwordOk =
     (await checkPassword(password, row ? row.password_hash : DUMMY_HASH)) &&
     Boolean(row);
@@ -341,7 +333,7 @@ async function signIn(q, req, env) {
       TEMPORARY_PASSWORD_HOURS * 3600 * 1000;
   if (
     !row ||
-    !policy.roles.includes(row.role) ||
+    !ROLES.includes(row.role) ||
     !passwordOk ||
     row.disabled_at ||
     row.locked_at ||
@@ -353,16 +345,13 @@ async function signIn(q, req, env) {
     await countFailure(q, counted ? row : null, req);
     await audit(
       q,
-      row
-        ? auditActor(req, row)
-        : platformMode(req)
-          ? 'platform-user:unknown'
-          : 'staff:unknown',
+      row ? `staff:${row.username}` : 'staff:unknown',
       'STAFF_SIGN_IN_REFUSED',
-      auditRequestDetails(req, {
+      {
+        ip: req.ip,
         reason: !row
           ? 'unknown username'
-          : !policy.roles.includes(row.role)
+          : !ROLES.includes(row.role)
             ? 'role not enabled in this service'
             : !passwordOk
               ? 'wrong password'
@@ -371,7 +360,7 @@ async function signIn(q, req, env) {
                 : row.locked_at
                   ? 'locked'
                   : 'temporary password expired',
-      }),
+      },
     );
     return json(401, {success: false, error: GENERIC_FAILURE});
   }
@@ -398,12 +387,10 @@ async function countFailure(q, row, req) {
   );
   if (updated.length && updated[0].locked_at) {
     await q('delete from staff_sessions where user_id = $1', [row.id]);
-    await audit(
-      q,
-      auditActor(req, row),
-      'STAFF_LOCKED',
-      auditRequestDetails(req, {failedSignIns: updated[0].failed_sign_ins}),
-    );
+    await audit(q, `staff:${row.username}`, 'STAFF_LOCKED', {
+      ip: req.ip,
+      failedSignIns: updated[0].failed_sign_ins,
+    });
   }
 }
 
@@ -411,12 +398,7 @@ async function signOut(q, req, staff) {
   await q('delete from staff_sessions where token_hash = $1', [
     staff.tokenHash,
   ]);
-  await audit(
-    q,
-    auditActor(req, staff),
-    'STAFF_SIGNED_OUT',
-    auditRequestDetails(req),
-  );
+  await audit(q, `staff:${staff.username}`, 'STAFF_SIGNED_OUT', {ip: req.ip});
   return json(200, {success: true}, {'Set-Cookie': sessionCookie('', 0)});
 }
 
@@ -431,12 +413,9 @@ async function changePassword(q, req, staff) {
     ))
   ) {
     await countFailure(q, staff, req);
-    await audit(
-      q,
-      auditActor(req, staff),
-      'PASSWORD_CHANGE_REFUSED',
-      auditRequestDetails(req),
-    );
+    await audit(q, `staff:${staff.username}`, 'PASSWORD_CHANGE_REFUSED', {
+      ip: req.ip,
+    });
     return json(401, {
       success: false,
       error: 'Your current password is not right.',
@@ -461,12 +440,10 @@ async function changePassword(q, req, staff) {
     'delete from staff_sessions where user_id = $1 and token_hash <> $2',
     [staff.id, staff.tokenHash],
   );
-  await audit(
-    q,
-    auditActor(req, staff),
-    'PASSWORD_CHANGED',
-    auditRequestDetails(req, {breachedPasswordCheck: breachCheck}),
-  );
+  await audit(q, `staff:${staff.username}`, 'PASSWORD_CHANGED', {
+    ip: req.ip,
+    breachedPasswordCheck: breachCheck,
+  });
   return json(200, {success: true});
 }
 
@@ -479,15 +456,11 @@ function sameSecret(given, expected) {
 // First administrator, once, with the OWNER_SETUP_CODE setting. The code stops working once an owner exists.
 async function ownerSetup(q, req, env) {
   const b = req.body || {};
-  const policy = accountPolicy(env);
-  const code = policy.ownerSetupCode;
-  const codeName = platformMode(req)
-    ? 'PLATFORM_HEALTH_OWNER_SETUP_CODE'
-    : 'OWNER_SETUP_CODE';
-  if (!code || code.length < 32)
+  const code = env.OWNER_SETUP_CODE;
+  if (!code || code.length < MINIMUM_OWNER_SETUP_CODE_LENGTH)
     return json(503, {
       success: false,
-      error: `Owner setup is not turned on. Set ${codeName} to at least 32 random characters.`,
+      error: `Owner setup is not turned on. Set OWNER_SETUP_CODE to at least ${MINIMUM_OWNER_SETUP_CODE_LENGTH} random characters.`,
     });
   if ((await q('select 1 from staff_users where is_owner')).length)
     return json(409, {
@@ -495,12 +468,7 @@ async function ownerSetup(q, req, env) {
       error: 'An owner is already set up. Sign in with that account.',
     });
   if (typeof b.code !== 'string' || !sameSecret(b.code, code)) {
-    await audit(
-      q,
-      platformMode(req) ? 'platform-user:unknown' : 'staff:unknown',
-      'OWNER_SETUP_REFUSED',
-      auditRequestDetails(req),
-    );
+    await audit(q, 'staff:unknown', 'OWNER_SETUP_REFUSED', {ip: req.ip});
     return json(401, {success: false, error: 'The setup code is not right.'});
   }
   const fields = accountFields(b);
@@ -525,7 +493,7 @@ async function ownerSetup(q, req, env) {
         [
           fields.username,
           fields.displayName,
-          policy.ownerRole,
+          'admin',
           await hashPassword(b.password),
         ],
       )
@@ -538,21 +506,19 @@ async function ownerSetup(q, req, env) {
       });
     throw err;
   }
-  for (const program of policy.defaultPrograms)
+  for (const program of DEFAULT_OWNER_PROGRAMS)
     await q(
       'insert into staff_program_assignments (user_id, program) values ($1, $2)',
       [row.id, program],
     );
-  await audit(
-    q,
-    auditActor(req, row),
-    'OWNER_SET_UP',
-    auditRequestDetails(req, {breachedPasswordCheck: breachCheck}),
-  );
+  await audit(q, `staff:${row.username}`, 'OWNER_SET_UP', {
+    ip: req.ip,
+    breachedPasswordCheck: breachCheck,
+  });
   const token = await startSession(q, row, req);
   const payload = {
     success: true,
-    user: publicUser(row, [...policy.defaultPrograms].sort()),
+    user: publicUser(row, [...DEFAULT_OWNER_PROGRAMS].sort()),
   };
   if (wantsBearerToken(req.headers)) payload.sessionToken = token;
   return json(201, payload, {
@@ -605,12 +571,10 @@ async function listUsers(q) {
   return json(200, {success: true, users: out});
 }
 
-async function createUser(q, req, staff, env) {
+async function createUser(q, req, staff) {
   const b = req.body || {};
   const fields = accountFields(b);
-  const policy = accountPolicy(env);
-  const allowedRoles =
-    staff.role === 'platform_admin' ? PLATFORM_ROLES : policy.roles;
+  const allowedRoles = staff.role === 'platform_admin' ? PLATFORM_ROLES : ROLES;
   if (!allowedRoles.includes(b.role))
     fields.problems.push(`role is one of: ${allowedRoles.join(', ')}.`);
   const isPlatformRole = PLATFORM_ROLES.includes(b.role);
@@ -645,16 +609,12 @@ async function createUser(q, req, staff, env) {
     throw err;
   }
   await setPrograms(q, row.id, programs);
-  await audit(
-    q,
-    auditActor(req, staff),
-    'STAFF_CREATED',
-    auditRequestDetails(req, {
-      ...(platformMode(req) ? {accountId: row.id} : {username: row.username}),
-      role: row.role,
-      programs,
-    }),
-  );
+  await audit(q, `staff:${staff.username}`, 'STAFF_CREATED', {
+    ip: req.ip,
+    username: row.username,
+    role: row.role,
+    programs,
+  });
   return json(201, {
     success: true,
     user: publicUser(row, programs),
@@ -707,14 +667,10 @@ async function setStatus(q, req, staff, username) {
       row.id,
     ]);
     await q('delete from staff_sessions where user_id = $1', [row.id]);
-    await audit(
-      q,
-      auditActor(req, staff),
-      'STAFF_TURNED_OFF',
-      auditRequestDetails(req, {
-        ...(platformMode(req) ? {accountId: row.id} : {username: row.username}),
-      }),
-    );
+    await audit(q, `staff:${staff.username}`, 'STAFF_TURNED_OFF', {
+      ip: req.ip,
+      username: row.username,
+    });
     return json(200, {
       success: true,
       user: publicUser(
@@ -732,14 +688,10 @@ async function setStatus(q, req, staff, username) {
     )
   )[0];
   await q('delete from staff_sessions where user_id = $1', [row.id]);
-  await audit(
-    q,
-    auditActor(req, staff),
-    'STAFF_TURNED_ON',
-    auditRequestDetails(req, {
-      ...(platformMode(req) ? {accountId: row.id} : {username: row.username}),
-    }),
-  );
+  await audit(q, `staff:${staff.username}`, 'STAFF_TURNED_ON', {
+    ip: req.ip,
+    username: row.username,
+  });
   return json(200, {
     success: true,
     user: publicUser(updated, await programsOf(q, row.id)),
@@ -767,15 +719,11 @@ async function setProgramAccess(q, req, staff, username) {
       error: `Send programs as a list drawn from: ${PROGRAMS_STAFF_CAN_REVIEW.join(', ')}.`,
     });
   await setPrograms(q, row.id, programs);
-  await audit(
-    q,
-    auditActor(req, staff),
-    'PROGRAM_ACCESS_CHANGED',
-    auditRequestDetails(req, {
-      ...(platformMode(req) ? {accountId: row.id} : {username: row.username}),
-      programs,
-    }),
-  );
+  await audit(q, `staff:${staff.username}`, 'PROGRAM_ACCESS_CHANGED', {
+    ip: req.ip,
+    username: row.username,
+    programs,
+  });
   return json(200, {success: true, user: publicUser(row, programs)});
 }
 
@@ -784,18 +732,13 @@ async function setProgramAccess(q, req, staff, username) {
 export async function staffAccountRoutes(q, req, env, rateCheck) {
   const {method, path} = req;
   if (method === 'GET' && path === '/v1/staff/owner-setup/status') {
-    const policy = accountPolicy(env);
-    const ownerExists =
-      (await q('select 1 from staff_users where is_owner limit 1')).length > 0;
-    const setupCodeConfigured = Boolean(
-      policy.ownerSetupCode && policy.ownerSetupCode.length >= 32,
-    );
+    const state = await checkOwnerBootstrapState(q, env);
     return {
       response: json(200, {
         success: true,
-        ownerExists,
-        setupCodeConfigured,
-        setupAvailable: setupCodeConfigured && !ownerExists,
+        ownerExists: state.ownerExists,
+        setupCodeConfigured: state.setupCodeConfigured,
+        setupAvailable: state.setupAvailable,
       }),
     };
   }
@@ -814,7 +757,7 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
     return {
       response:
         path === '/v1/staff/sign-in'
-          ? await signIn(q, req, env)
+          ? await signIn(q, req)
           : await ownerSetup(q, req, env),
     };
   }
@@ -827,17 +770,15 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
       /^[A-Za-z0-9_-]{43}$/.test(sessionTokenFrom(req.headers)) &&
       (await rateCheck(q, 'staff-refused:' + req.ip)) <= 100
     )
-      await audit(
-        q,
-        platformMode(req) ? 'platform-user:unknown' : 'staff:unknown',
-        'STAFF_ACCESS_REFUSED',
-        auditRequestDetails(req, {path: auditPath(req).slice(0, 100)}),
-      );
+      await audit(q, 'staff:unknown', 'STAFF_ACCESS_REFUSED', {
+        ip: req.ip,
+        path: req.path.slice(0, 100),
+      });
     return {
       response: json(401, {success: false, error: 'Sign in to continue.'}),
     };
   }
-  if (!accountPolicy(env).roles.includes(staff.role)) {
+  if (!ROLES.includes(staff.role)) {
     await q('delete from staff_sessions where token_hash = $1', [
       staff.tokenHash,
     ]);
@@ -867,23 +808,18 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
         error: 'Choose a new password before you go on.',
       }),
     };
-  const policy = accountPolicy(env);
   const userManagement =
     path === '/v1/staff/users' || path.startsWith('/v1/staff/users/');
   const agencyAudit = path === '/v1/staff/audit';
   if (
-    (userManagement && !policy.adminRoles.includes(staff.role)) ||
+    (userManagement && !ADMIN_ROLES.includes(staff.role)) ||
     (agencyAudit && staff.role !== 'admin')
   ) {
-    await audit(
-      q,
-      auditActor(req, staff),
-      'ACCESS_REFUSED',
-      auditRequestDetails(req, {
-        path: auditPath(req),
-        reason: 'admin role needed',
-      }),
-    );
+    await audit(q, `staff:${staff.username}`, 'ACCESS_REFUSED', {
+      ip: req.ip,
+      path: req.path,
+      reason: 'admin role needed',
+    });
     return {
       response: json(403, {
         success: false,
@@ -894,7 +830,7 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
   if (path === '/v1/staff/users' && method === 'GET')
     return {response: await listUsers(q)};
   if (path === '/v1/staff/users' && method === 'POST')
-    return {response: await createUser(q, req, staff, env)};
+    return {response: await createUser(q, req, staff)};
   const m = path.match(
     /^\/v1\/staff\/users\/([^/]+)\/(status|program-access)$/,
   );
