@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { createApp } from '../src/app.ts';
+import { closeZ3Pool, prewarmZ3Pool } from '../src/eligibility/z3-engine.js';
 import { resolveDatabaseUrl } from '../src/partner-api.js';
 import { resetDemo, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { signRequest, signRecord } from '../src/partner-reporting/partner-signatures.js';
@@ -34,6 +35,7 @@ const report = {
 };
 
 before(async () => {
+  await prewarmZ3Pool();
   const pg = new PGlite();
   const q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = (statements) => pg.transaction(async (tx) => {
@@ -48,7 +50,10 @@ before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-after(() => new Promise((resolve) => server.close(resolve)));
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  await closeZ3Pool();
+});
 
 test('GET /api/healthz reports ok when the schema is ready', async () => {
   const res = await fetch(`${base}/api/healthz`);

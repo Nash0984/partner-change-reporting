@@ -8,6 +8,7 @@ import {
 } from '../eligibility/public-applications.js';
 import { VITA_EFILE_SCHEMA, VITA_SCHEMA } from '../eligibility/vita-workflow.js';
 import { POLICY_PACKAGE_SCHEMA } from '../eligibility/policy-rules.js';
+import { SHARED_RULE_RELEASES_SCHEMA } from '../eligibility/shared-rule-schema.js';
 import { NOTICE_WEBHOOK_SCHEMA } from './notice-webhooks.js';
 import { CASE_CORRESPONDENCE_SCHEMA } from './case-correspondence.js';
 
@@ -36,6 +37,7 @@ const MIGRATIONS = [
     ],
   },
   { id: '0009_vita_efile_payloads_and_transmissions', statements: VITA_EFILE_SCHEMA },
+  { id: '0010_shared_rule_releases', statements: SHARED_RULE_RELEASES_SCHEMA },
 ];
 
 const migrationChecksum = (statements) =>

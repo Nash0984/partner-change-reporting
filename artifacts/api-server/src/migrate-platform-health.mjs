@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { createPgQuery } from "./pg-client.js";
 import { migratePlatformHealthSchema } from "./platform-health/schema.js";
 
 if (process.env.PLATFORM_HEALTH_MODE !== "central") {
@@ -10,14 +10,14 @@ if (!connectionString) {
   throw new Error("PLATFORM_HEALTH_DATABASE_URL must point to the separate central operations database.");
 }
 
-const sql = neon(connectionString);
-const query = (text, params = []) => sql.query(text, params);
-query.tx = (statements) =>
-  sql.transaction(statements.map(([text, params]) => sql.query(text, params)));
-
-const result = await migratePlatformHealthSchema(query);
-process.stdout.write(
-  result.applied.length
-    ? `Applied platform health migration: ${result.applied.join(", ")}\n`
-    : `Platform health database is current at ${result.current}.\n`,
-);
+const query = createPgQuery(connectionString);
+try {
+  const result = await migratePlatformHealthSchema(query);
+  process.stdout.write(
+    result.applied.length
+      ? `Applied platform health migration: ${result.applied.join(", ")}\n`
+      : `Platform health database is current at ${result.current}.\n`,
+  );
+} finally {
+  await query.close();
+}

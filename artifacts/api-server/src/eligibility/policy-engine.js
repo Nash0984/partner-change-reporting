@@ -4,6 +4,7 @@ import {
   digestValue,
   policyPackageDigest,
   policyExampleOutputMap,
+  sha256Text,
   validatePolicyPackageDefinition,
   validatePolicySourceInput,
   validateRuleFacts,
@@ -39,6 +40,7 @@ function formatSource(row) {
     title: row.title,
     citation: row.citation,
     exactExcerpt: row.exact_excerpt,
+    quoteSha256: sha256Text(row.exact_excerpt),
     publishedOn: dateValue(row.published_on),
     effectiveFrom: dateValue(row.effective_from),
     effectiveTo: dateValue(row.effective_to),
@@ -111,6 +113,7 @@ function summarizePackage(row, sources, validation) {
       citation: source.citation,
       sourceUrl: source.source_url,
       excerptDigest: source.excerpt_digest,
+      quoteSha256: sha256Text(source.exact_excerpt),
       status: source.status,
       verifiedBy: source.verified_by,
       verifiedAt: source.verified_at,
@@ -507,6 +510,17 @@ export async function resolvePublishedPolicyPackage(q, { family, programCode, ju
     };
   }
   const sources = await getSources(q, row.id);
+  if (sources.some((source) => source.excerpt_digest !== digestValue({
+    sourceUrl: source.source_url,
+    citation: source.citation,
+    exactExcerpt: source.exact_excerpt,
+  }))) {
+    return {
+      status: 'unresolved',
+      reasonCode: 'RULE_SOURCE_INTEGRITY_FAILURE',
+      reason: 'A published rule package source excerpt no longer matches its integrity digest. The decision is paused for manual review.',
+    };
+  }
   if (!sources.some((source) => source.status === 'verified') || sources.some((source) => source.status === 'pending')) {
     return {
       status: 'unresolved',
@@ -536,6 +550,7 @@ export async function resolvePublishedPolicyPackage(q, { family, programCode, ju
       citation: source.citation,
       sourceUrl: source.source_url,
       excerptDigest: source.excerpt_digest,
+      quoteSha256: sha256Text(source.exact_excerpt),
       effectiveFrom: dateValue(source.effective_from),
       effectiveTo: dateValue(source.effective_to),
     })),
@@ -602,6 +617,8 @@ export async function evaluatePolicyDecision(q, request, solver = runZ3) {
       uniqueness: result.uniqueness,
       proofVerified: true,
       proofDigest,
+      denialExplanations: result.denialExplanations || [],
+      counterfactuals: result.counterfactuals || [],
     },
     outputs,
   };

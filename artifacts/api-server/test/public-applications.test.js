@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { resetDemo } from '../src/partner-reporting/store.js';
+import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
 
 let pg;
 let q;
@@ -63,6 +64,7 @@ before(async () => {
 
 after(async () => {
   if (pg) await pg.close();
+  await closeZ3Pool();
 });
 
 async function publishBenefitPackage(definition) {

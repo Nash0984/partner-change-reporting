@@ -47,6 +47,10 @@ import {
   validateJurisdictionAgainstScope,
   validateProgramAgainstScope,
 } from './instance-scope.js';
+import {
+  evaluateSharedRuleFromDb,
+  getActiveSharedRuleRelease,
+} from './shared-rule-store.js';
 
 const json = (status, body) => ({ status, body });
 
@@ -60,13 +64,22 @@ function decodeSegment(raw) {
 }
 
 export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
+  if (req.method === 'GET' && req.path === '/v1/eligibility/shared-rules/release') {
+    const release = await getActiveSharedRuleRelease(q);
+    if (!release) {
+      return json(503, { success: false, error: 'No pinned shared rules release is loaded.' });
+    }
+    return json(200, { success: true, release });
+  }
   if (req.method === 'GET' && req.path === '/v1/eligibility/programs') {
     const instanceScope = await resolveInstanceScope(q, env);
     const scopedPrograms = filterProgramsForScope(instanceScope);
     const scopedJurisdictions = filterJurisdictionsForScope(instanceScope);
+    const sharedRulesRelease = await getActiveSharedRuleRelease(q);
     return json(200, {
       success: true,
       rulePackageVersion: RULE_PACKAGE_VERSION,
+      sharedRulesRelease,
       instanceScope,
       programCount: scopedPrograms.length,
       programs: scopedPrograms.map((p) => ({
@@ -332,6 +345,26 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
       if (out.errorStatus) return json(out.errorStatus, { success: false, code: out.code, error: out.error });
       return json(200, { success: true, taxReturn: out.taxReturn, transmission: out.transmission });
     }
+  }
+
+  if (path === '/v1/staff/shared-rules/evaluate' && method === 'POST') {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const out = await evaluateSharedRuleFromDb(q, {
+      ruleId: body.ruleId,
+      jurisdiction: body.jurisdiction || null,
+      effectiveOn: body.effectiveOn,
+      facts: body.facts || {},
+      agencyKey: body.agencyKey || 'default',
+    });
+    if (out.errorStatus) {
+      return json(out.errorStatus, { success: false, error: out.error });
+    }
+    await audit(q, 'staff:' + staff.username, 'SHARED_RULE_EVALUATED', {
+      ruleId: body.ruleId,
+      releaseTag: out.release.releaseTag,
+      status: out.evaluation.status,
+    });
+    return json(200, { success: true, ...out });
   }
 
   return null;

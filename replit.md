@@ -19,9 +19,9 @@ A community partner verification and change reporting API and staff review conso
 ## Stack
 
 - pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5, `@neondatabase/serverless`, `canonicalize`, Pino
+- API: Express 5, `pg` (node-postgres), `canonicalize`, Pino
 - Frontend: React, TypeScript, and Vite 6 (`artifacts/partner-change-reporting/src/` and `public/consent.html`)
-- Database: Neon PostgreSQL (tested locally with `@electric-sql/pglite`)
+- Database: Standard PostgreSQL via `pg.Pool` (tested locally with `@electric-sql/pglite`)
 
 ## Where things live
 

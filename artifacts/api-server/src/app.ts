@@ -11,6 +11,7 @@ import {
 } from "./partner-api.js";
 import { createPartnerApiMiddleware } from "./partner-api-middleware";
 import { logger } from "./lib/logger";
+import { getZ3PoolStats } from "./eligibility/z3-engine.js";
 
 export interface AppRuntimeOptions extends PartnerApiRuntimeOptions {
   /**
@@ -112,7 +113,9 @@ export function createApp(options?: AppRuntimeOptions): Express {
   );
 
   app.get("/api/healthz", async (_req, res) => {
-    const ready = await checkDatabaseReadiness(options);
+    const databaseReady = await checkDatabaseReadiness(options);
+    const engineReady = getZ3PoolStats().readyWorkers > 0;
+    const ready = databaseReady && engineReady;
     res.status(ready ? 200 : 503).json({
       status: ready ? "ok" : "unavailable",
     });

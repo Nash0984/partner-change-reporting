@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { createPgQuery } from "../src/pg-client.js";
 import { existsSync, lstatSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -179,11 +179,7 @@ function makeQuery() {
     );
   }
 
-  const sql = neon(databaseUrl);
-  const query = (text, params = []) => sql.query(text, params);
-  query.tx = (statements) =>
-    sql.transaction(statements.map(([text, params]) => sql.query(text, params)));
-  return query;
+  return createPgQuery(databaseUrl);
 }
 
 async function requireSchema(q) {
@@ -453,10 +449,11 @@ async function main() {
     return;
   }
 
+  let q;
   try {
     const config = readConfiguration(action);
     await ensureStagingService(config.baseUrl);
-    const q = makeQuery();
+    q = makeQuery();
 
     if (action === "setup") {
       const result = await provisionWalkthrough(q, config);
@@ -470,6 +467,8 @@ async function main() {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`\n=== RECORDING GUARD BLOCKED ===\n${message}\n`);
     process.exitCode = 1;
+  } finally {
+    if (q?.close) await q.close();
   }
 }
 

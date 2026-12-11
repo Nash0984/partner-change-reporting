@@ -14,7 +14,7 @@ import {
   STATE_EITC_RULES_2025,
   monthlyFplDollars,
 } from '../src/eligibility/program-catalog.js';
-import { runZ3 } from '../src/eligibility/z3-engine.js';
+import { closeZ3Pool, runZ3 } from '../src/eligibility/z3-engine.js';
 
 let pg;
 let q;
@@ -106,6 +106,7 @@ before(async () => {
 
 after(async () => {
   await pg.close();
+  await closeZ3Pool();
 });
 
 test('public eligibility catalog exposes all 41 jawn_iee program codes, jurisdiction units, and admin exclusions', async () => {

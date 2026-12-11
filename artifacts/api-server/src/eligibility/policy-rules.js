@@ -5,13 +5,7 @@ export const POLICY_RULE_FAMILIES = [
   'benefit_amount',
   'tax_calculation',
   'cross_enrollment',
-  'monthly_compliance',
-  'partner_report',
   'document_sufficiency',
-  'consent',
-  'staff_access',
-  'deadline',
-  'workflow_gate',
 ];
 
 const IDENTIFIER = /^[a-z][a-z0-9_]{0,63}$/;
@@ -111,6 +105,18 @@ function stableValue(value) {
 
 export function digestValue(value) {
   return crypto.createHash('sha256').update(JSON.stringify(stableValue(value))).digest('hex');
+}
+
+export function sha256Text(value) {
+  if (typeof value !== 'string') throw new TypeError('Quote text must be a string.');
+  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+export function verifyQuoteHash(quote, expectedHash) {
+  if (typeof quote !== 'string' || typeof expectedHash !== 'string' || !/^[0-9a-f]{64}$/.test(expectedHash)) {
+    return false;
+  }
+  return crypto.timingSafeEqual(Buffer.from(sha256Text(quote), 'hex'), Buffer.from(expectedHash, 'hex'));
 }
 
 export function policyPackageDigest(definition) {

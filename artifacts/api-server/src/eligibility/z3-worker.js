@@ -2,8 +2,9 @@
 // Ported from jawn_the_younger's worker architecture (z3Worker.js) with proof production
 // and uniqueness verification for MAGI Medicaid, Non-MAGI Medicaid, SNAP, FPL benefit programs,
 // and federal/state tax credits.
-import { parentPort, workerData } from 'node:worker_threads';
+import { parentPort, threadId } from 'node:worker_threads';
 import { init, killThreads } from 'z3-solver';
+import { compilePolicyPackageToSmtLib } from './policy-smtlib.js';
 
 function lookupTable(table, size) {
   const s = Math.max(1, Math.trunc(Number(size) || 1));
@@ -19,26 +20,204 @@ function lookupStdDeduction(table, size) {
   return table[6] ?? 291;
 }
 
+if (!parentPort) throw new Error('The Z3 worker must run in a worker thread.');
+
 const api = await init();
-try {
-  api.setParam('proof', 'true');
-  const c = new api.Context('eligibility');
-  const solver = new c.Solver();
-  solver.set('timeout', 5000);
-  await solveJob(c, solver, api.getFullVersion(), workerData);
-} catch (err) {
-  parentPort.postMessage({
-    status: 'failed',
-    reasonCode: 'solver_execution_failed',
-    error: err instanceof Error ? err.message : 'Solver execution failed',
-  });
-} finally {
-  try {
-    await killThreads(api.em);
-  } catch {
-    // Ignore Emscripten worker teardown races
+api.setParam('proof', 'true');
+api.setParam('unsat_core', 'true');
+const c = new api.Context(`eligibility-${threadId}`);
+const solver = new c.Solver();
+const solverVersion = api.getFullVersion();
+let work = Promise.resolve();
+let closing = false;
+
+parentPort.postMessage({ type: 'ready', solver: solverVersion });
+parentPort.on('message', (message) => {
+  if (message?.type === 'shutdown') {
+    closing = true;
+    void work.then(async () => {
+      try {
+        await killThreads(api.em);
+      } catch {
+        // Z3 may already have stopped its Emscripten threads.
+      }
+      parentPort.close();
+    });
+    return;
   }
-  parentPort.close();
+  if (closing || !Number.isSafeInteger(message?.id) || !message.job) return;
+
+  work = work.then(async () => {
+    try {
+      solver.reset();
+      solver.set('timeout', 5000);
+      const result = await solveJob(c, solver, solverVersion, message.job);
+      parentPort.postMessage({ type: 'result', id: message.id, result });
+    } catch (err) {
+      parentPort.postMessage({
+        type: 'result',
+        id: message.id,
+        result: {
+          status: 'failed',
+          reasonCode: 'solver_execution_failed',
+          error: err instanceof Error ? err.message : 'Solver execution failed',
+        },
+      });
+    }
+  });
+});
+
+async function denialCores(c, solver, assertions, outputs, values, decoded, deadline) {
+  const denied = outputs.filter((output) => output.type === 'boolean'
+    && (decoded[output.name] === false || decoded[output.name] === 0));
+  if (!denied.length) return [];
+
+  const minimizer = new c.Solver();
+  const explanations = [];
+  for (const output of denied) {
+    if (Date.now() >= deadline) {
+      explanations.push({ output: output.name, status: 'analysis_incomplete', core: [], minimal: false });
+      continue;
+    }
+    const target = values[output.name];
+    const deniedValue = output.smtSort === 'Bool' ? true : 1;
+    solver.push();
+    solver.add(target.eq(deniedValue));
+    solver.set('timeout', Math.max(1, Math.min(1000, deadline - Date.now())));
+    const status = await solver.check();
+    const initialCore = status === 'unsat'
+      ? [...solver.unsatCore()].map((item) => item.toString())
+      : [];
+    solver.pop();
+    solver.set('timeout', 5000);
+
+    if (status !== 'unsat') {
+      explanations.push({ output: output.name, status: 'unproven', core: [], minimal: false });
+      continue;
+    }
+
+    let core = initialCore;
+    let minimal = true;
+    for (const label of initialCore) {
+      if (Date.now() >= deadline) {
+        minimal = false;
+        break;
+      }
+      const candidate = core.filter((item) => item !== label);
+      minimizer.reset();
+      minimizer.set('timeout', Math.max(1, Math.min(250, deadline - Date.now())));
+      for (const assertion of assertions) {
+        if (candidate.includes(assertion.label)) {
+          minimizer.addAndTrack(assertion.expression, assertion.label);
+        }
+      }
+      minimizer.add(target.eq(deniedValue));
+      const minimizedStatus = await minimizer.check();
+      if (minimizedStatus === 'unsat') {
+        core = candidate;
+      } else if (minimizedStatus === 'unknown') {
+        minimal = false;
+        break;
+      }
+    }
+    explanations.push({
+      output: output.name,
+      status: minimal ? 'minimal' : 'minimization_incomplete',
+      core,
+      minimal,
+    });
+  }
+  return explanations;
+}
+
+function parseIntegerValue(value) {
+  const text = String(value);
+  if (/^\d+$/.test(text)) return BigInt(text);
+  const negative = /^\(- (\d+)\)$/.exec(text);
+  return negative ? -BigInt(negative[1]) : null;
+}
+
+async function counterfactualThresholds(c, assertions, outputs, values, decoded, factSpecs, facts, deadline) {
+  const results = [];
+  const MAX_SAFE = Number.MAX_SAFE_INTEGER;
+  for (const output of outputs.filter((item) => item.type === 'boolean')) {
+    const targetValue = output.smtSort === 'Bool'
+      ? !decoded[output.name]
+      : decoded[output.name] === 0 ? 1 : 0;
+    for (const fact of factSpecs) {
+      if (fact.type !== 'integer' || !output.factNames.includes(fact.name)) continue;
+      if (Date.now() >= deadline) {
+        results.push({ output: output.name, fact: fact.name, unit: fact.unit, status: 'analysis_incomplete' });
+        continue;
+      }
+
+      const optimizer = new c.Optimize();
+      optimizer.set('timeout', Math.max(1, Math.min(750, deadline - Date.now())));
+      for (const assertion of assertions) {
+        if (assertion.label !== (fact.label || `fact_${fact.name}`)) optimizer.add(assertion.expression);
+      }
+
+      const factValue = c.Int.const(fact.symbol || `fact_${fact.name}`);
+      const safeFactSuffix = fact.symbol?.replace(/^fact_/, '') || fact.name;
+      const delta = c.Int.const(`counterfactual_delta_${output.name}_${safeFactSuffix}`);
+      const current = facts[fact.name];
+      optimizer.add(
+        factValue.ge(-MAX_SAFE),
+        factValue.le(MAX_SAFE),
+        delta.ge(0),
+        delta.ge(factValue.sub(current)),
+        delta.ge(c.Int.val(current).sub(factValue)),
+        values[output.name].eq(targetValue),
+      );
+      const objective = optimizer.minimize(delta);
+      const status = await optimizer.check();
+      if (status !== 'sat') {
+        results.push({
+          output: output.name,
+          fact: fact.name,
+          unit: fact.unit,
+          targetValue: Boolean(targetValue),
+          status: status === 'unsat' ? 'no_single_fact_flip' : 'unknown',
+          proofVerified: false,
+        });
+        continue;
+      }
+
+      const lower = parseIntegerValue(optimizer.getLower(objective).toString());
+      const upper = parseIntegerValue(optimizer.getUpper(objective).toString());
+      const model = optimizer.model();
+      const threshold = parseIntegerValue(model.eval(factValue).toString());
+      const outputAfterChange = model.eval(values[output.name]).toString();
+      const expectedOutput = output.smtSort === 'Bool' ? String(targetValue) : String(targetValue);
+      if (lower === null || upper === null || threshold === null || lower !== upper
+        || outputAfterChange !== expectedOutput) {
+        results.push({
+          output: output.name,
+          fact: fact.name,
+          unit: fact.unit,
+          targetValue: Boolean(targetValue),
+          status: 'unproven',
+          proofVerified: false,
+        });
+        continue;
+      }
+
+      const change = threshold - BigInt(current);
+      results.push({
+        output: output.name,
+        fact: fact.name,
+        unit: fact.unit,
+        from: current,
+        to: Number(threshold),
+        targetValue: Boolean(targetValue),
+        change: change.toString(),
+        absoluteChange: (change < 0n ? -change : change).toString(),
+        status: 'optimal',
+        proofVerified: true,
+      });
+    }
+  }
+  return results;
 }
 
 async function solveJob(c, solver, solverVersion, job) {
@@ -67,108 +246,62 @@ async function solveJob(c, solver, solverVersion, job) {
 
   const { kind, facts, rules } = job;
   let outputs = ['outcome_code'];
+  let compiledRule = null;
+  let ruleAssertions = [];
 
   if (kind === 'rule_package') {
-    const definition = job.definition;
-    if (!definition || !Array.isArray(definition.facts) || !Array.isArray(definition.outputs)
-      || !definition.expressions || !facts || typeof facts !== 'object' || Array.isArray(facts)) {
-      throw new Error('The compiled rule package is malformed.');
+    compiledRule = compilePolicyPackageToSmtLib(job.definition, facts);
+    solver.fromString(compiledRule.script);
+    ruleAssertions = [...solver.assertions()].map((expression, index) => ({
+      expression,
+      label: compiledRule.assertionLabels[index],
+    }));
+    if (ruleAssertions.length !== compiledRule.assertionLabels.length) {
+      throw new Error('The SMT-LIB compiler produced an invalid assertion map.');
     }
-    const factExpressions = new Map();
-    for (const fact of definition.facts) {
-      if (!Object.hasOwn(facts, fact.name)) throw new Error('The compiled rule package has missing facts.');
-      const value = facts[fact.name];
-      if (fact.type === 'boolean') {
-        if (typeof value !== 'boolean') throw new Error('The compiled rule package has invalid boolean facts.');
-        factExpressions.set(fact.name, c.Bool.val(value));
-      } else if (fact.type === 'enum') {
-        const valueIndex = fact.values.indexOf(value);
-        if (valueIndex < 0) throw new Error('The compiled rule package has invalid enum facts.');
-        factExpressions.set(fact.name, c.Int.val(valueIndex));
-      } else {
-        if (!Number.isSafeInteger(value)) throw new Error('The compiled rule package has invalid integer facts.');
-        factExpressions.set(fact.name, c.Int.val(value));
-      }
+    solver.reset();
+    for (const assertion of ruleAssertions) solver.addAndTrack(assertion.expression, assertion.label);
+    outputs = compiledRule.outputs.map((output) => output.name);
+    for (const name of outputs) values[name] = c.Int.const(`out_${name}`);
+    compiledRule.factSpecs = job.definition.facts.map((fact) => ({
+      ...fact,
+      label: `fact_${fact.name}`,
+    }));
+  } else if (kind === 'rule_record') {
+    if (typeof job.script !== 'string' || Buffer.byteLength(job.script) > 500_000
+      || !['Bool', 'Int', 'Real'].includes(job.resultSort)
+      || typeof job.resultSymbol !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(job.resultSymbol)
+      || !Array.isArray(job.assertionLabels)
+      || !Array.isArray(job.factSpecs)) {
+      throw new Error('The shared rule solver job is malformed.');
     }
-    const compile = (expression) => {
-      if (!expression || typeof expression !== 'object' || Array.isArray(expression)) {
-        throw new Error('The compiled rule package contains a malformed expression.');
-      }
-      const compilePair = () => [compile(expression.left), compile(expression.right)];
-      switch (expression.op) {
-        case 'fact':
-          if (!factExpressions.has(expression.name)) throw new Error('The compiled rule package references an unknown fact.');
-          return factExpressions.get(expression.name);
-        case 'const':
-          if (expression.type === 'boolean') return c.Bool.val(expression.value);
-          if (expression.type === 'enum') {
-            const valueIndex = expression.values.indexOf(expression.value);
-            if (valueIndex < 0) throw new Error('The compiled rule package has an invalid enum constant.');
-            return c.Int.val(valueIndex);
-          }
-          return c.Int.val(expression.value);
-        case 'not':
-          return c.Not(compile(expression.value));
-        case 'and':
-          return c.And(...expression.values.map(compile));
-        case 'or':
-          return c.Or(...expression.values.map(compile));
-        case 'add': {
-          const [left, right] = compilePair();
-          return left.add(right);
-        }
-        case 'sub': {
-          const [left, right] = compilePair();
-          return left.sub(right);
-        }
-        case 'min': {
-          const [left, right] = compilePair();
-          return c.If(left.le(right), left, right);
-        }
-        case 'max': {
-          const [left, right] = compilePair();
-          return c.If(left.ge(right), left, right);
-        }
-        case 'eq': {
-          const [left, right] = compilePair();
-          return left.eq(right);
-        }
-        case 'ne': {
-          const [left, right] = compilePair();
-          return left.neq(right);
-        }
-        case 'lt': {
-          const [left, right] = compilePair();
-          return left.lt(right);
-        }
-        case 'lte': {
-          const [left, right] = compilePair();
-          return left.le(right);
-        }
-        case 'gt': {
-          const [left, right] = compilePair();
-          return left.gt(right);
-        }
-        case 'gte': {
-          const [left, right] = compilePair();
-          return left.ge(right);
-        }
-        case 'scale':
-          return compile(expression.value).mul(expression.numerator).div(expression.denominator);
-        case 'floor_div':
-          return compile(expression.value).div(expression.divisor);
-        case 'if':
-          return c.If(compile(expression.condition), compile(expression.then), compile(expression.else));
-        default:
-          throw new Error('The compiled rule package uses an unsupported expression.');
-      }
+    solver.fromString(job.script);
+    ruleAssertions = [...solver.assertions()].map((expression, index) => ({
+      expression,
+      label: job.assertionLabels[index],
+    }));
+    if (ruleAssertions.length !== job.assertionLabels.length
+      || ruleAssertions.some((assertion) => typeof assertion.label !== 'string')) {
+      throw new Error('The shared rule compiler produced an invalid assertion map.');
+    }
+    solver.reset();
+    for (const assertion of ruleAssertions) solver.addAndTrack(assertion.expression, assertion.label);
+    const result = job.resultSort === 'Bool'
+      ? c.Bool.const(job.resultSymbol)
+      : job.resultSort === 'Real'
+        ? c.Real.const(job.resultSymbol)
+        : c.Int.const(job.resultSymbol);
+    outputs = ['rule_result'];
+    values.rule_result = result;
+    compiledRule = {
+      outputs: [{
+        name: 'rule_result',
+        type: job.resultKind === 'Bool' ? 'boolean' : 'other',
+        smtSort: job.resultSort,
+        factNames: job.factNames || [],
+      }],
+      factSpecs: job.factSpecs,
     };
-    outputs = definition.outputs.map((output) => {
-      const result = compile(definition.expressions[output.name]);
-      const integerResult = output.type === 'boolean' ? c.If(result, 1, 0) : result;
-      derived(output.name, integerResult);
-      return output.name;
-    });
   } else if (kind === 'medicaid_magi') {
     // 42 CFR 435.603 MAGI Medicaid: apply 5% FPL disregard (435.603(d)(4)) to base limit.
     const monthlyIncome = integer('monthly_magi_income', facts.monthlyIncome);
@@ -794,29 +927,62 @@ async function solveJob(c, solver, solverVersion, job) {
   const smtlib = solver.toString();
   const status = await solver.check();
   if (status !== 'sat') {
-    parentPort.postMessage({ status, solver: solverVersion, smtlib, model: null });
-    return;
+    return { status, solver: solverVersion, smtlib, model: null };
   }
 
   const model = solver.model();
-  const decoded = Object.fromEntries(
-    Object.entries(values).map(([name, expr]) => [name, Number(model.eval(expr).toString())]),
-  );
-  const alternate = c.Or(...outputs.map((name) => values[name].neq(decoded[name])));
+  const decoded = Object.fromEntries(Object.entries(values).map(([name, expr]) => {
+    const evaluated = model.eval(expr);
+    if (kind !== 'rule_record') return [name, Number(evaluated.toString())];
+    if (job.resultKind === 'Bool') return [name, evaluated.toString() === 'true'];
+    if (job.resultKind === 'Code') {
+      const value = Number(evaluated.toString());
+      const code = Object.entries(job.stringCodes || {}).find(([, item]) => item === value);
+      if (!code) throw new Error('The shared rule solver returned an unknown text code.');
+      return [name, code[0]];
+    }
+    if (job.resultKind === 'Real') return [name, evaluated.toString()];
+    const value = Number(evaluated.toString());
+    if (!Number.isSafeInteger(value)) {
+      throw new Error('The shared rule solver returned an integer outside the safe range.');
+    }
+    return [name, value];
+  }));
+  const alternate = c.Or(...outputs.map((name) => values[name].neq(model.eval(values[name]))));
+  solver.push();
   solver.add(alternate);
   const uniqueness = await solver.check();
   const proof = uniqueness === 'unsat' ? solver.proof()?.toString() ?? null : null;
+  solver.pop();
   if (proof && Buffer.byteLength(proof) > 1024 * 1024) {
     throw new Error('Proof exceeds the supported evidence limit.');
   }
+  const analysisDeadline = Date.now() + 3000;
+  const denialExplanations = compiledRule
+    ? await denialCores(c, solver, ruleAssertions, compiledRule.outputs, values, decoded, analysisDeadline)
+    : [];
+  const counterfactuals = compiledRule
+    ? await counterfactualThresholds(
+      c,
+      ruleAssertions,
+      compiledRule.outputs,
+      values,
+      decoded,
+      compiledRule.factSpecs,
+      facts,
+      analysisDeadline,
+    )
+    : [];
 
-  parentPort.postMessage({
+  return {
     status,
     solver: solverVersion,
     smtlib,
     uniqueness,
     uniquenessAssertion: alternate.toString(),
     proof,
+    denialExplanations,
+    counterfactuals,
     model: decoded,
-  });
+  };
 }

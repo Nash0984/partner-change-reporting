@@ -49,7 +49,7 @@ export interface PartnerApiRuntimeOptions {
 
 export const MAX_REQUEST_BYTES: number;
 export function resolveDatabaseUrl(env?: PartnerApiEnv): string;
-export function getNeonQuery(connectionString: string): QueryFn;
+export function getPostgresQuery(connectionString: string): QueryFn;
 export function startPlatformHealthMaintenance(input: {
   query: QueryFn;
   logger: {

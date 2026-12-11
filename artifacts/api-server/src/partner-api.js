@@ -1,4 +1,3 @@
-import { neon } from "@neondatabase/serverless";
 import { handle } from "./partner-reporting/routes.js";
 import { resolveDatabaseUrl } from "./database-url.js";
 import {
@@ -8,6 +7,8 @@ import {
 } from "./platform-health/routes.js";
 import { isPlatformHealthSchemaReady } from "./platform-health/schema.js";
 
+import { createPgQuery } from "./pg-client.js";
+
 export { resolveDatabaseUrl } from "./database-url.js";
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
@@ -16,26 +17,21 @@ let cachedConnectionString;
 let cachedQuery;
 const platformHealthRateCheck = createPlatformHealthRateCheck();
 
-export function getNeonQuery(connectionString) {
+export function getPostgresQuery(connectionString) {
   if (!connectionString) {
     throw new Error("Neither NEON_DATABASE_URL nor DATABASE_URL is configured");
   }
 
   if (!cachedQuery || cachedConnectionString !== connectionString) {
-    const sql = neon(connectionString);
-    const query = (text, params = []) => sql.query(text, params);
-    query.tx = (statements) =>
-      sql.transaction(
-        statements.map(([text, params]) => sql.query(text, params)),
-      );
     cachedConnectionString = connectionString;
-    cachedQuery = query;
+    cachedQuery = createPgQuery(connectionString);
   }
 
   return cachedQuery;
 }
 
 export { startPlatformHealthMaintenance };
+
 
 function firstHeaderValue(value) {
   if (Array.isArray(value)) return firstHeaderValue(value[0]);
@@ -56,12 +52,12 @@ export async function checkDatabaseReadiness(options = {}) {
   const runtimeEnv = options.env || process.env;
   if (runtimeEnv.PLATFORM_HEALTH_MODE === "central") {
     const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
-    const centralQuery = options.query || (centralUrl ? getNeonQuery(centralUrl) : null);
+    const centralQuery = options.query || (centralUrl ? getPostgresQuery(centralUrl) : null);
     if (!centralQuery) return false;
     return isPlatformHealthSchemaReady(centralQuery);
   }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
-  const query = options.query || (dbUrl ? getNeonQuery(dbUrl) : null);
+  const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
   if (!query) return false;
 
   try {
@@ -107,7 +103,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     return dispatchPlatformHealthApi(req, res, clientIp, options, runtimeEnv);
   }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
-  const query = options.query || (dbUrl ? getNeonQuery(dbUrl) : null);
+  const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
   const requiresDatabase =
     req.method !== "OPTIONS" &&
     !(req.method === "GET" && (req.path === "/openapi.json" || req.path === "/v1/eligibility/programs")) &&
@@ -187,7 +183,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
 
 async function dispatchPlatformHealthApi(req, res, clientIp, options, runtimeEnv) {
   const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
-  const query = options.query || (centralUrl ? getNeonQuery(centralUrl) : null);
+  const query = options.query || (centralUrl ? getPostgresQuery(centralUrl) : null);
   const requiresDatabase =
     req.method !== "OPTIONS" &&
     !(req.method === "GET" && (req.path === "/openapi.json" || req.path === "/v1/health"));

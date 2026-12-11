@@ -10,6 +10,12 @@ import { dispatchPartnerApi } from '../src/partner-api.js';
 import { resetDemo } from '../src/partner-reporting/store.js';
 import { calculateFederalAndStateTax, calculateVitaReturn } from '../src/eligibility/vita-workflow.js';
 import { evaluatePolicyDecision } from '../src/eligibility/policy-engine.js';
+import {
+  sha256Text,
+  validatePolicyPackageDefinition,
+  verifyQuoteHash,
+} from '../src/eligibility/policy-rules.js';
+import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
 
 let pg;
 let q;
@@ -188,6 +194,7 @@ before(async () => {
 
 after(async () => {
   await pg.close();
+  await closeZ3Pool();
 });
 
 test('JavaScript tax calculator cannot bypass the shared Z3 rule engine', () => {
@@ -195,6 +202,20 @@ test('JavaScript tax calculator cannot bypass the shared Z3 rule engine', () => 
     () => calculateFederalAndStateTax({ wages: 24000, filingStatus: 'single', taxYear: 2026 }),
     /verified, published rule package/i,
   );
+});
+
+test('live Z3 packages reject partner-reporting operational rule families', () => {
+  for (const family of [
+    'monthly_compliance',
+    'partner_report',
+    'consent',
+    'staff_access',
+    'deadline',
+    'workflow_gate',
+  ]) {
+    const errors = validatePolicyPackageDefinition(makeTaxPackage({ family }));
+    assert.ok(errors.some((error) => error.startsWith('family must be one of ')), family);
+  }
 });
 
 test('only admin and vita_site_coordinator can manage policy rule packages', async () => {
@@ -249,6 +270,9 @@ test('full lifecycle: draft -> source -> verify -> Z3 validate -> approve -> pub
   }, coordinatorCookie);
   assert.equal(src.status, 201);
   const srcId = src.body.source.id;
+  assert.equal(src.body.source.quoteSha256, sha256Text(src.body.source.exactExcerpt));
+  assert.equal(verifyQuoteHash(src.body.source.exactExcerpt, src.body.source.quoteSha256), true);
+  assert.equal(verifyQuoteHash(`${src.body.source.exactExcerpt} changed`, src.body.source.quoteSha256), false);
 
   // Pending source blocks approval.
   assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/approve`, {}, adminCookie)).status, 409);
@@ -305,6 +329,76 @@ test('full lifecycle: draft -> source -> verify -> Z3 validate -> approve -> pub
   assert.equal(calc.body.taxReturn.calculation.outputs.eitc_eligible, true);
   assert.equal(calc.body.taxReturn.calculation.outputs.estimated_refund_cents, 480000);
   assert.equal(calc.body.taxReturn.z3CreditVerification.proofVerified, true);
+
+  const denial = await evaluatePolicyDecision(q, {
+    family: 'tax_calculation',
+    programCode: 'VITA',
+    jurisdictionCode: 'US-MD',
+    effectiveOn: '2026-06-30',
+    facts: {
+      tax_year: 2026,
+      filing_status: 'single',
+      wages_cents: 2_000_000,
+      federal_withholding_cents: 100_000,
+      qualifying_children: 0,
+    },
+  });
+  assert.equal(denial.status, 'resolved');
+  assert.equal(denial.outputs.eitc_eligible, false);
+  assert.equal(denial.solver.denialExplanations[0].minimal, true);
+  assert.ok(denial.solver.denialExplanations[0].core.includes('fact_qualifying_children'));
+  assert.ok(denial.solver.denialExplanations[0].core.includes('rule_eitc_eligible'));
+  const childShift = denial.solver.counterfactuals.find((item) => item.fact === 'qualifying_children');
+  assert.equal(childShift.status, 'optimal');
+  assert.equal(childShift.to, 1);
+  assert.equal(childShift.absoluteChange, '1');
+
+  const benefitCliff = await evaluatePolicyDecision(q, {
+    family: 'tax_calculation',
+    programCode: 'VITA',
+    jurisdictionCode: 'US-MD',
+    effectiveOn: '2026-06-30',
+    facts: {
+      tax_year: 2026,
+      filing_status: 'head_of_household',
+      wages_cents: 6_000_000,
+      federal_withholding_cents: 180_000,
+      qualifying_children: 1,
+    },
+  });
+  assert.equal(benefitCliff.status, 'resolved');
+  const wageShift = benefitCliff.solver.counterfactuals.find((item) => item.fact === 'wages_cents');
+  assert.equal(benefitCliff.outputs.eitc_eligible, false);
+  assert.equal(wageShift.status, 'optimal');
+  assert.equal(wageShift.to, 5_043_400);
+  assert.equal(wageShift.change, '-956600');
+  assert.equal(wageShift.unit, 'USD_CENTS');
+  assert.equal(wageShift.proofVerified, true);
+
+  const sourceNumericId = Number(srcId.slice(3));
+  await q('update policy_rule_sources set exact_excerpt = $1 where id = $2', [
+    `${src.body.source.exactExcerpt} Altered after verification.`,
+    sourceNumericId,
+  ]);
+  const alteredEvidence = await evaluatePolicyDecision(q, {
+    family: 'tax_calculation',
+    programCode: 'VITA',
+    jurisdictionCode: 'US-MD',
+    effectiveOn: '2026-06-30',
+    facts: {
+      tax_year: 2026,
+      filing_status: 'head_of_household',
+      wages_cents: 2_400_000,
+      federal_withholding_cents: 180_000,
+      qualifying_children: 1,
+    },
+  });
+  assert.equal(alteredEvidence.status, 'unresolved');
+  assert.equal(alteredEvidence.reasonCode, 'RULE_SOURCE_INTEGRITY_FAILURE');
+  await q('update policy_rule_sources set exact_excerpt = $1 where id = $2', [
+    src.body.source.exactExcerpt,
+    sourceNumericId,
+  ]);
 
   // 8. Solver failure never falls back to JavaScript; returns 409 unresolved.
   const failedSolver = await calculateVitaReturn(

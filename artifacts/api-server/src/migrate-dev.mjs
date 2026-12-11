@@ -1,4 +1,4 @@
-import { neon } from '@neondatabase/serverless';
+import { createPgQuery } from './pg-client.js';
 import { migrateSchema } from './partner-reporting/schema-migrations.js';
 
 if (process.env.NODE_ENV === 'production') {
@@ -11,10 +11,7 @@ if (!process.env.DATABASE_URL?.trim()) {
   throw new Error('The development DATABASE_URL is not configured.');
 }
 
-const sql = neon(process.env.DATABASE_URL);
-const query = (text, params = []) => sql.query(text, params);
-query.tx = (statements) =>
-  sql.transaction(statements.map(([text, params]) => sql.query(text, params)));
+const query = createPgQuery(process.env.DATABASE_URL);
 
 try {
   const result = await migrateSchema(query);
@@ -26,4 +23,6 @@ try {
     message: error instanceof Error ? error.message : 'Schema migration failed.',
   }));
   process.exitCode = 1;
+} finally {
+  await query.close();
 }

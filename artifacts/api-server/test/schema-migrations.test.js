@@ -104,8 +104,9 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
         '0007_case_correspondence',
         '0008_remove_resend_delivery_records',
         '0009_vita_efile_payloads_and_transmissions',
+        '0010_shared_rule_releases',
       ],
-      current: '0009_vita_efile_payloads_and_transmissions',
+      current: '0010_shared_rule_releases',
     });
     assert.equal(seededLegacyResend, true);
     assert.deepEqual(await q('select provider from notice_deliveries'), [{ provider: 'telnyx' }]);
@@ -200,6 +201,7 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
         '0007_case_correspondence',
         '0008_remove_resend_delivery_records',
         '0009_vita_efile_payloads_and_transmissions',
+        '0010_shared_rule_releases',
       ],
     );
   } finally {
