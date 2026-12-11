@@ -170,8 +170,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0011_vita_mef_production_validation',
         '0012_platform_health_unified',
         '0013_agency_tenancy_and_isolation',
+        '0014_vita_returns_no_default_jurisdiction',
       ],
-      current: '0013_agency_tenancy_and_isolation',
+      current: '0014_vita_returns_no_default_jurisdiction',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -271,6 +272,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0011_vita_mef_production_validation',
         '0012_platform_health_unified',
         '0013_agency_tenancy_and_isolation',
+        '0014_vita_returns_no_default_jurisdiction',
       ],
     );
 
