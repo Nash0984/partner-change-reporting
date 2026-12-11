@@ -841,7 +841,6 @@ function segment(raw) {
     return null;
   }
 }
-const platformHealthRateCheck = createPlatformHealthRateCheck();
 
 const badPath = () =>
   json(400, {

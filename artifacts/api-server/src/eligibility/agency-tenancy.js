@@ -341,11 +341,20 @@ function safeAgency(row) {
   };
 }
 
+// True for a control character or a space (code units 0 to 0x20).
+function hasControlOrSpace(value) {
+  for (let i = 0; i < value.length; i++) {
+    if (value.charCodeAt(i) <= 0x20) return true;
+  }
+  return false;
+}
+
 export function normalizeAgencyHostname(value) {
   if (
     typeof value !== 'string' ||
     value.length > 253 ||
-    /[\u0000-\u0020/\\@?#:]/u.test(value)
+    hasControlOrSpace(value) ||
+    /[/\\@?#:]/u.test(value)
   )
     return null;
   let hostname;

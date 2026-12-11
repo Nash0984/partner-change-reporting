@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import pinnedRelease from './shared-rules-release.json' with {type: 'json'};
 import {
   createRuleRecordResolver,

@@ -351,12 +351,6 @@ export function validatePublicApplicationInput(body) {
   return problems;
 }
 
-async function ensureApplicationsTable(q) {
-  for (const stmt of PUBLIC_APPLICATIONS_SCHEMA) {
-    await q(stmt);
-  }
-}
-
 export async function submitPublicApplication(
   q,
   body,
