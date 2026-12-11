@@ -123,6 +123,13 @@ function buildTaxFacts(row) {
 export const VITA_EFILE_AUTHORITIES = ['irs', 'state_md'];
 export const VITA_ACK_STATUSES = ['accepted', 'rejected'];
 
+// Migration 0003 stores a checksum of VITA_SCHEMA, so this text must not change after install.
+// Migration 0014 removes the 'US-MD' jurisdiction default instead. It changes the column default
+// only and leaves every existing row as it is.
+export const VITA_JURISDICTION_DEFAULT_REMOVAL = [
+  'alter table vita_returns alter column jurisdiction_code drop default',
+];
+
 export const VITA_SCHEMA = [
   `create table if not exists vita_certifications (
      id serial primary key,
@@ -370,7 +377,11 @@ export async function createVitaReturn(q, body, staff) {
     typeof body.jurisdictionCode !== 'string' ||
     !body.jurisdictionCode.trim()
   ) {
-    return {errorStatus: 422, error: 'jurisdictionCode is required.'};
+    return {
+      errorStatus: 422,
+      error:
+        'Choose a jurisdiction for this return. No jurisdiction is assumed.',
+    };
   }
   const jurisdictionCode = normalizeJurisdictionCode(body.jurisdictionCode);
   if (!JURISDICTION_PACKAGES[jurisdictionCode]) {

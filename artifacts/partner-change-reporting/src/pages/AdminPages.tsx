@@ -952,7 +952,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                 disabled={Boolean(scopeRemote.data?.instanceScope.lockedByEnv)}
                 onChange={e => setScopeAgencyName(e.target.value)}
                 maxLength={120}
-                placeholder="e.g. Maryland Department of Human Services"
+                placeholder="e.g. Example State Department of Human Services"
                 data-testid="input-instance-agency-name"
               />
             </Field>

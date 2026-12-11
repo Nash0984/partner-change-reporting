@@ -6,7 +6,11 @@ import {
   PUBLIC_APPLICATIONS_SCHEMA,
   PUBLIC_APPLICATIONS_WORKFLOW_SCHEMA,
 } from '../eligibility/public-applications.js';
-import {VITA_EFILE_SCHEMA, VITA_SCHEMA} from '../eligibility/vita-workflow.js';
+import {
+  VITA_EFILE_SCHEMA,
+  VITA_JURISDICTION_DEFAULT_REMOVAL,
+  VITA_SCHEMA,
+} from '../eligibility/vita-workflow.js';
 import {POLICY_PACKAGE_SCHEMA} from '../eligibility/policy-rules.js';
 import {SHARED_RULE_RELEASES_SCHEMA} from '../eligibility/shared-rule-schema.js';
 import {NOTICE_WEBHOOK_SCHEMA} from './notice-webhooks.js';
@@ -114,6 +118,10 @@ const MIGRATIONS = [
   {
     id: '0013_agency_tenancy_and_isolation',
     statements: AGENCY_TENANCY_SCHEMA,
+  },
+  {
+    id: '0014_vita_returns_no_default_jurisdiction',
+    statements: VITA_JURISDICTION_DEFAULT_REMOVAL,
   },
 ];
 

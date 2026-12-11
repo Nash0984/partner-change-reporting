@@ -27,6 +27,16 @@ type AgencyRow = {
   addedBy?: string;
 };
 
+// The authority the API returns with a result: an exemption basis, the Medicaid income test, or the hours rule.
+function resultCitation(result: Record<string, unknown>): string {
+  for (const key of ['exemption', 'income'] as const) {
+    const part = result[key] as Record<string, unknown> | undefined;
+    if (part && typeof part.citation === 'string' && part.citation.trim())
+      return part.citation;
+  }
+  return typeof result.citation === 'string' ? result.citation : '';
+}
+
 export function MonthlyPage({user}: {user: StaffUser}) {
   const [entry, setEntry] = useState('');
   const [caseId, setCaseId] = useState('');
@@ -346,6 +356,14 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                                   : 'No additional explanation was returned.',
                               )}
                             </p>
+                            {resultCitation(result) && (
+                              <p
+                                className="table-note"
+                                data-testid={`citation-${period.month}-${safeText(result.program)}`}
+                              >
+                                Authority: {resultCitation(result)}
+                              </p>
+                            )}
                             {hours && (
                               <p className="table-note">
                                 Agency hours: {safeText(hours.agency, '0')} ·

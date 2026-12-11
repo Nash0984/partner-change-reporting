@@ -34,6 +34,8 @@ const CERTIFICATION_TIERS: Array<{
   {value: 'foreign_student', label: 'Foreign student'},
 ];
 
+const MARYLAND_JURISDICTION = 'US-MD';
+
 const FILING_STATUSES: Array<{value: VitaFilingStatus; label: string}> = [
   {value: 'single', label: 'Single'},
   {value: 'married_joint', label: 'Married filing jointly'},
@@ -472,8 +474,10 @@ function CalculationDetails({taxReturn}: {taxReturn: VitaTaxReturn}) {
 
 export function VitaReturnsPage({user}: {user: StaffUser}) {
   const remote = useRemote(() => api.vitaReturns(), []);
+  const catalog = useRemote(() => api.eligibilityPrograms(), []);
+  const jurisdictionOptions = catalog.data?.jurisdictions || [];
   const [caseId, setCaseId] = useState('');
-  const [jurisdictionCode, setJurisdictionCode] = useState('US-MD');
+  const [jurisdictionCode, setJurisdictionCode] = useState('');
   const [taxYear, setTaxYear] = useState('2026');
   const [filingStatus, setFilingStatus] = useState<VitaFilingStatus>('single');
   const [money, setMoney] = useState<
@@ -552,17 +556,18 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
       return;
     }
     const jurisdiction = jurisdictionCode.trim();
-    if (!/^[A-Za-z0-9-]{2,50}$/.test(jurisdiction)) {
+    if (!jurisdiction) {
       setError(
         new Error(
-          'Enter a jurisdiction code using 2 to 50 letters, numbers, or dashes.',
+          'Choose a jurisdiction before saving. The list shows the places this service covers.',
         ),
       );
       return;
     }
     setCreateBusy(true);
     try {
-      const trimmedCounty = marylandCounty.trim();
+      const trimmedCounty =
+        jurisdiction === MARYLAND_JURISDICTION ? marylandCounty.trim() : '';
       const returnData: VitaReturnData = {
         ...parsedMoney,
         qualifyingChildren: children,
@@ -703,18 +708,28 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
             </select>
           </Field>
           <Field
-            label="Jurisdiction code"
-            hint="The service returns jurisdiction results supported by its current calculation."
+            label="Jurisdiction"
+            hint={
+              jurisdictionOptions.length > 0
+                ? `Choose where the return is filed. Covered: ${jurisdictionOptions
+                    .map(option => option.name)
+                    .join(', ')}.`
+                : 'Choose where the return is filed. The list of covered places is loading.'
+            }
           >
-            <input
+            <select
               value={jurisdictionCode}
               onChange={event => setJurisdictionCode(event.target.value)}
-              pattern="[A-Za-z0-9-]{2,50}"
-              title="Use 2 to 50 letters, numbers, or dashes."
-              maxLength={50}
               required
               data-testid="input-vita-jurisdiction"
-            />
+            >
+              <option value="">Choose a jurisdiction</option>
+              {jurisdictionOptions.map(option => (
+                <option key={option.code} value={option.code}>
+                  {option.name} ({option.code})
+                </option>
+              ))}
+            </select>
           </Field>
           {MONEY_FIELDS.map(([key, label]) => (
             <Field key={key} label={`${label} (whole dollars)`}>
@@ -745,17 +760,19 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
               data-testid="input-vita-qualifying-children"
             />
           </Field>
-          <Field
-            label="Maryland county"
-            hint="Used only when the jurisdiction is Maryland."
-          >
-            <input
-              value={marylandCounty}
-              onChange={event => setMarylandCounty(event.target.value)}
-              maxLength={80}
-              data-testid="input-vita-maryland-county"
-            />
-          </Field>
+          {jurisdictionCode === MARYLAND_JURISDICTION && (
+            <Field
+              label="Maryland county"
+              hint="Needed for the Maryland Form 502 preview."
+            >
+              <input
+                value={marylandCounty}
+                onChange={event => setMarylandCounty(event.target.value)}
+                maxLength={80}
+                data-testid="input-vita-maryland-county"
+              />
+            </Field>
+          )}
           <div className="field wide">
             <label className="checkline">
               <input
