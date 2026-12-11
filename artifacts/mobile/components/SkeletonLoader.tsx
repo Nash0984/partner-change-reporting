@@ -1,5 +1,11 @@
-import React, { useEffect } from 'react';
-import { StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import {useEffect} from 'react';
+import {
+  StyleSheet,
+  View,
+  type DimensionValue,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -7,7 +13,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { useTheme } from '@/contexts/ThemeContext';
+import {useTheme} from '@/contexts/ThemeContext';
 
 interface SkeletonBoxProps {
   width?: DimensionValue;
@@ -22,12 +28,15 @@ export function SkeletonBox({
   borderRadius = 6,
   style,
 }: SkeletonBoxProps) {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   const opacity = useSharedValue(0.45);
 
   useEffect(() => {
     opacity.value = withRepeat(
-      withSequence(withTiming(0.85, { duration: 750 }), withTiming(0.4, { duration: 750 })),
+      withSequence(
+        withTiming(0.85, {duration: 750}),
+        withTiming(0.4, {duration: 750}),
+      ),
       -1,
       false,
     );
@@ -56,9 +65,13 @@ export function SkeletonBox({
 }
 
 export function StatusScreenSkeleton() {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   return (
-    <View style={styles.stack} accessibilityLabel="Loading monthly status" accessibilityRole="progressbar">
+    <View
+      style={styles.stack}
+      accessibilityLabel="Loading monthly status"
+      accessibilityRole="progressbar"
+    >
       <View
         style={[
           styles.card,
@@ -75,7 +88,7 @@ export function StatusScreenSkeleton() {
       </View>
 
       <View style={styles.row}>
-        {[0, 1, 2].map((idx) => (
+        {[0, 1, 2].map(idx => (
           <View
             key={idx}
             style={[
@@ -93,7 +106,7 @@ export function StatusScreenSkeleton() {
         ))}
       </View>
 
-      {[0, 1].map((idx) => (
+      {[0, 1].map(idx => (
         <View
           key={idx}
           style={[
@@ -107,8 +120,16 @@ export function StatusScreenSkeleton() {
         >
           <SkeletonBox width="50%" height={18} />
           <View style={styles.pillRow}>
-            <SkeletonBox width={96} height={24} borderRadius={theme.radii.tag} />
-            <SkeletonBox width={110} height={24} borderRadius={theme.radii.tag} />
+            <SkeletonBox
+              width={96}
+              height={24}
+              borderRadius={theme.radii.tag}
+            />
+            <SkeletonBox
+              width={110}
+              height={24}
+              borderRadius={theme.radii.tag}
+            />
           </View>
           <SkeletonBox width="90%" height={14} />
         </View>
@@ -117,11 +138,15 @@ export function StatusScreenSkeleton() {
   );
 }
 
-export function QueueCardSkeleton({ count = 3 }: { count?: number }) {
-  const { theme } = useTheme();
+export function QueueCardSkeleton({count = 3}: {count?: number}) {
+  const {theme} = useTheme();
   return (
-    <View style={styles.stack} accessibilityLabel="Loading review queue" accessibilityRole="progressbar">
-      {Array.from({ length: count }).map((_, idx) => (
+    <View
+      style={styles.stack}
+      accessibilityLabel="Loading review queue"
+      accessibilityRole="progressbar"
+    >
+      {Array.from({length: count}).map((_, idx) => (
         <View
           key={idx}
           style={[
@@ -134,9 +159,21 @@ export function QueueCardSkeleton({ count = 3 }: { count?: number }) {
           ]}
         >
           <View style={styles.pillRow}>
-            <SkeletonBox width={68} height={22} borderRadius={theme.radii.tag} />
-            <SkeletonBox width={58} height={22} borderRadius={theme.radii.tag} />
-            <SkeletonBox width={74} height={22} borderRadius={theme.radii.tag} />
+            <SkeletonBox
+              width={68}
+              height={22}
+              borderRadius={theme.radii.tag}
+            />
+            <SkeletonBox
+              width={58}
+              height={22}
+              borderRadius={theme.radii.tag}
+            />
+            <SkeletonBox
+              width={74}
+              height={22}
+              borderRadius={theme.radii.tag}
+            />
           </View>
           <SkeletonBox width="75%" height={17} />
           <SkeletonBox width="60%" height={13} />
@@ -147,8 +184,8 @@ export function QueueCardSkeleton({ count = 3 }: { count?: number }) {
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: 12 },
-  row: { flexDirection: 'row', gap: 10 },
+  stack: {gap: 12},
+  row: {flexDirection: 'row', gap: 10},
   tile: {
     flex: 1,
     borderWidth: 1,

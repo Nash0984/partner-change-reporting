@@ -1,7 +1,8 @@
-export type Program = "snap" | "medicaid";
+export type Program = 'snap' | 'medicaid';
 export type ProgramKey = string;
-export type ProgramStatusValue = "unknown" | "active" | "closed" | "not_enrolled";
-export type EditableProgramStatus = Exclude<ProgramStatusValue, "unknown">;
+export type ProgramStatusValue =
+  'unknown' | 'active' | 'closed' | 'not_enrolled';
+export type EditableProgramStatus = Exclude<ProgramStatusValue, 'unknown'>;
 export type CaseProgramStatus = {
   program: Program;
   status: ProgramStatusValue;
@@ -17,33 +18,30 @@ export type CaseCorrespondence = {
   subject: string;
   textBody: string;
   programs: Program[];
-  reviewStatus: "unreviewed" | "reviewed";
+  reviewStatus: 'unreviewed' | 'reviewed';
   reviewedAt: string | null;
   reviewedBy: string | null;
   retentionReviewAfter: string | null;
 };
 export type StaffRole =
-  | "admin"
-  | "platform_operator"
-  | "platform_admin"
-  | "caseworker"
-  | "eligibility_supervisor"
-  | "vita_preparer"
-  | "vita_quality_reviewer"
-  | "vita_site_coordinator";
+  | 'admin'
+  | 'platform_operator'
+  | 'platform_admin'
+  | 'caseworker'
+  | 'eligibility_supervisor'
+  | 'vita_preparer'
+  | 'vita_quality_reviewer'
+  | 'vita_site_coordinator';
 export type VitaCertificationTier =
-  | "basic"
-  | "advanced"
-  | "military"
-  | "international"
-  | "hsa"
-  | "puerto_rico"
-  | "foreign_student";
+  | 'basic'
+  | 'advanced'
+  | 'military'
+  | 'international'
+  | 'hsa'
+  | 'puerto_rico'
+  | 'foreign_student';
 export type VitaFilingStatus =
-  | "single"
-  | "married_joint"
-  | "married_separate"
-  | "head_of_household";
+  'single' | 'married_joint' | 'married_separate' | 'head_of_household';
 export type VitaReturnData = {
   wages?: number;
   selfEmploymentIncome?: number;
@@ -85,7 +83,7 @@ export type VitaTaxCalculation = {
   taxableIncome?: number;
   federalRefund?: number;
   netFederalTax?: number;
-  credits?: { totalCredits?: number };
+  credits?: {totalCredits?: number};
   stateTax?: Record<string, unknown> | null;
 };
 export type VitaCreditVerification = {
@@ -126,8 +124,12 @@ export type VitaTaxReturn = {
   updatedAt: string;
 };
 export type StaffUser = {
-  username: string; displayName: string; role: StaffRole;
-  programs: ProgramKey[]; mustChangePassword: boolean; isOwner?: boolean;
+  username: string;
+  displayName: string;
+  role: StaffRole;
+  programs: ProgramKey[];
+  mustChangePassword: boolean;
+  isOwner?: boolean;
 };
 
 export type EligibilityProgram = {
@@ -176,17 +178,17 @@ export type EligibilityCatalogResponse = {
   vitaCertificationTiers: Array<Record<string, unknown>>;
 };
 
-export type EligibilityPathway = "magi" | "non_magi";
+export type EligibilityPathway = 'magi' | 'non_magi';
 export type MedicaidCategory =
-  | "adult_expansion"
-  | "pregnant"
-  | "child"
-  | "parent_caretaker"
-  | "aged"
-  | "blind"
-  | "disabled"
-  | "ssi_linked"
-  | "mandatory_other";
+  | 'adult_expansion'
+  | 'pregnant'
+  | 'child'
+  | 'parent_caretaker'
+  | 'aged'
+  | 'blind'
+  | 'disabled'
+  | 'ssi_linked'
+  | 'mandatory_other';
 
 export type EligibilityProfile = {
   caseId: string;
@@ -221,18 +223,14 @@ export type EligibilityProfile = {
 };
 
 export type AgencyFactKind =
-  | "admin_exclusion"
-  | "income_verification"
-  | "resource_verification"
-  | "residency_verification"
-  | "household_verification";
+  | 'admin_exclusion'
+  | 'income_verification'
+  | 'resource_verification'
+  | 'residency_verification'
+  | 'household_verification';
 
 export type FactVerificationStatus =
-  | "verified"
-  | "unverified"
-  | "conflicting"
-  | "stale"
-  | "missing";
+  'verified' | 'unverified' | 'conflicting' | 'stale' | 'missing';
 
 export type AgencyEligibilityFact = {
   id: string;
@@ -318,11 +316,11 @@ export type PublicScreenResponse = {
 export type SubmittedBenefitApplication = {
   id: string;
   caseId: string;
-  applicationKind: "multi_benefit" | "single_program";
+  applicationKind: 'multi_benefit' | 'single_program';
   selectedPrograms: string[];
   jurisdictionCode: string;
   applicantName?: string;
-  preferredContactMethod: "email" | "phone" | "mail" | "none";
+  preferredContactMethod: 'email' | 'phone' | 'mail' | 'none';
   status: string;
   screeningResults: PublicScreenResult[];
   submittedAt: string;
@@ -346,7 +344,7 @@ export type PolicyRuleSource = {
   effectiveFrom?: string | null;
   effectiveTo?: string | null;
   excerptDigest: string;
-  status: "pending" | "verified" | "rejected";
+  status: 'pending' | 'verified' | 'rejected';
   verifiedBy?: string | null;
   verifiedAt?: string | null;
   verificationReason?: string | null;
@@ -386,7 +384,7 @@ export type PolicyRulePackage = {
   precedence: number;
   definition?: Record<string, unknown>;
   contentDigest: string;
-  status: "draft" | "approved" | "published" | "withdrawn";
+  status: 'draft' | 'approved' | 'published' | 'withdrawn';
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -402,25 +400,25 @@ export type PolicyRulePackage = {
 };
 
 export type VitaReturnStatus =
-  | "draft"
-  | "calculated"
-  | "quality_reviewed"
-  | "queued_efile"
-  | "transmitted"
-  | "accepted"
-  | "rejected";
+  | 'draft'
+  | 'calculated'
+  | 'quality_reviewed'
+  | 'queued_efile'
+  | 'transmitted'
+  | 'accepted'
+  | 'rejected';
 
 export type VitaMefPayload = {
   id: string;
   returnId: string;
-  formType: "federal_1040" | "state_md_502";
+  formType: 'federal_1040' | 'state_md_502';
   jurisdictionCode: string;
   taxYear: number;
   submissionId: string;
   schemaVersion: string;
   xmlPayload: string;
   xmlSha256: string;
-  validationStatus: "valid" | "invalid";
+  validationStatus: 'valid' | 'invalid';
   validationSummary: {
     valid: boolean;
     formType: string;
@@ -433,8 +431,8 @@ export type VitaMefPayload = {
   retentionTag: string;
 };
 
-export type VitaEfileAuthority = "irs" | "state_md";
-export type VitaAckStatus = "accepted" | "rejected";
+export type VitaEfileAuthority = 'irs' | 'state_md';
+export type VitaAckStatus = 'accepted' | 'rejected';
 
 export type VitaEfileTransmission = {
   id: string;
@@ -443,7 +441,7 @@ export type VitaEfileTransmission = {
   authority: VitaEfileAuthority;
   batchId: string;
   submissionId: string;
-  transmissionStatus: "transmitted" | "accepted" | "rejected";
+  transmissionStatus: 'transmitted' | 'accepted' | 'rejected';
   transmittedBy: string;
   transmittedAt: string;
   ackStatus: VitaAckStatus | null;
@@ -457,33 +455,42 @@ export type VitaEfileTransmission = {
 };
 
 export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
-  caseworker: "Caseworker",
-  eligibility_supervisor: "Eligibility supervisor",
-  vita_preparer: "VITA preparer",
-  vita_quality_reviewer: "VITA quality reviewer",
-  vita_site_coordinator: "VITA site coordinator",
-  admin: "Administrator",
-  platform_operator: "Platform operator",
-  platform_admin: "Platform administrator",
+  caseworker: 'Caseworker',
+  eligibility_supervisor: 'Eligibility supervisor',
+  vita_preparer: 'VITA preparer',
+  vita_quality_reviewer: 'VITA quality reviewer',
+  vita_site_coordinator: 'VITA site coordinator',
+  admin: 'Administrator',
+  platform_operator: 'Platform operator',
+  platform_admin: 'Platform administrator',
 };
 
 export function formatStaffRole(role: string): string {
   return STAFF_ROLE_LABELS[role as StaffRole] || role;
 }
 
-export function staffHasProgramAccess(user: StaffUser, programKey: string): boolean {
-  if (user.role === "admin") return true;
+export function staffHasProgramAccess(
+  user: StaffUser,
+  programKey: string,
+): boolean {
+  if (user.role === 'admin') return true;
   return user.programs.includes(programKey.toLowerCase());
 }
 export function staffHasVitaAccess(user: StaffUser): boolean {
-  return user.role === "admin"
-    || ["vita_preparer", "vita_quality_reviewer", "vita_site_coordinator"].includes(user.role)
-    || staffHasProgramAccess(user, "vita");
+  return (
+    user.role === 'admin' ||
+    [
+      'vita_preparer',
+      'vita_quality_reviewer',
+      'vita_site_coordinator',
+    ].includes(user.role) ||
+    staffHasProgramAccess(user, 'vita')
+  );
 }
-export type ApiError = Error & { status?: number; code?: string };
+export type ApiError = Error & {status?: number; code?: string};
 type JsonRecord = Record<string, unknown>;
-export type PlatformHealthMode = "agency" | "central";
-export type HealthWindow = "1h" | "24h" | "7d" | "30d";
+export type PlatformHealthMode = 'agency' | 'central';
+export type HealthWindow = '1h' | '24h' | '7d' | '30d';
 export type PlatformDeployment = {
   id: string;
   displayName: string;
@@ -493,16 +500,16 @@ export type PlatformDeployment = {
   updatedAt?: string;
 };
 export type RetentionAuthorityType =
-  | "binding_law"
-  | "agency_guidance"
-  | "agency_safeguard_guidance"
-  | "procurement_or_contract"
-  | "voluntary_standard"
-  | "unverified";
+  | 'binding_law'
+  | 'agency_guidance'
+  | 'agency_safeguard_guidance'
+  | 'procurement_or_contract'
+  | 'voluntary_standard'
+  | 'unverified';
 export type RetentionPolicy = {
   programCode: string;
   programName: string;
-  status: "verified" | "conditional" | "schedule_unverified";
+  status: 'verified' | 'conditional' | 'schedule_unverified';
   authorityType: RetentionAuthorityType;
   authority: string | null;
   sourceUrl: string | null;
@@ -511,7 +518,12 @@ export type RetentionPolicy = {
   periods: RetentionPeriod[];
   deploymentSchedules: DeploymentRetentionSchedule[];
 };
-export type RetentionClockType = "event_date" | "month_of_origin" | "calendar_year_end" | "period_end" | "manual_anchor";
+export type RetentionClockType =
+  | 'event_date'
+  | 'month_of_origin'
+  | 'calendar_year_end'
+  | 'period_end'
+  | 'manual_anchor';
 export type DeploymentRetentionSchedule = {
   deploymentId: string;
   programCode: string;
@@ -529,11 +541,12 @@ export type RetentionPeriod = {
   periodKey: string;
   periodStartDate: string;
   periodEndDate: string | null;
-  status: "active" | "final_reported" | "closed";
+  status: 'active' | 'final_reported' | 'closed';
   retentionAnchorDate: string | null;
   scopeConfirmed: boolean;
   holdActive: boolean;
-  holdReasonCode: "audit" | "litigation" | "claim" | "investigation" | "other" | null;
+  holdReasonCode:
+    'audit' | 'litigation' | 'claim' | 'investigation' | 'other' | null;
   updatedAt: string;
 };
 export type PlatformHealthOverview = {
@@ -566,11 +579,11 @@ export type PlatformHealthOverview = {
 };
 export type PlatformHealthAlert = {
   id: number;
-  severity: "warning" | "critical";
-  status: "open" | "acknowledged" | "resolved";
+  severity: 'warning' | 'critical';
+  status: 'open' | 'acknowledged' | 'resolved';
   deployment_id: string | null;
   program_code: string | null;
-  alert_type: "error_rate" | "data_stale" | "database_unavailable";
+  alert_type: 'error_rate' | 'data_stale' | 'database_unavailable';
   summary: string;
   first_seen: string;
   last_seen: string;
@@ -585,26 +598,48 @@ export type PlatformHealthSettings = {
   updatedAt: string;
 };
 
-export async function request<T = JsonRecord>(path: string, method = "GET", body?: unknown): Promise<T> {
+export async function request<T = JsonRecord>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+): Promise<T> {
   const response = await fetch(path, {
     method,
-    credentials: "same-origin",
-    headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+    credentials: 'same-origin',
+    headers:
+      body === undefined
+        ? {Accept: 'application/json'}
+        : {Accept: 'application/json', 'Content-Type': 'application/json'},
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  const contentType = response.headers.get("content-type") || "";
+  const contentType = response.headers.get('content-type') || '';
   let payload: unknown = null;
-  if (contentType.includes("application/json")) payload = await response.json().catch(() => null);
-  else payload = await response.text().catch(() => "");
+  if (contentType.includes('application/json'))
+    payload = await response.json().catch(() => null);
+  else payload = await response.text().catch(() => '');
   if (!response.ok) {
-    const data = payload && typeof payload === "object" ? payload as JsonRecord : {};
-    const error = new Error(typeof data.error === "string" ? data.error : "The request could not be completed. Try again.") as ApiError;
+    const data =
+      payload && typeof payload === 'object' ? (payload as JsonRecord) : {};
+    const error = new Error(
+      typeof data.error === 'string'
+        ? data.error
+        : 'The request could not be completed. Try again.',
+    ) as ApiError;
     error.status = response.status;
-    error.code = typeof data.code === "string" ? data.code : undefined;
-    const establishesOrEndsSession = ["/v1/staff/sign-in", "/v1/staff/session", "/v1/staff/sign-out"].includes(path);
-    const expiredDuringPasswordChange = path === "/v1/staff/password" && data.error === "Sign in to continue.";
-    if (response.status === 401 && path.startsWith("/v1/staff/") && (!establishesOrEndsSession || expiredDuringPasswordChange)) {
-      window.dispatchEvent(new CustomEvent("agency-session-expired"));
+    error.code = typeof data.code === 'string' ? data.code : undefined;
+    const establishesOrEndsSession = [
+      '/v1/staff/sign-in',
+      '/v1/staff/session',
+      '/v1/staff/sign-out',
+    ].includes(path);
+    const expiredDuringPasswordChange =
+      path === '/v1/staff/password' && data.error === 'Sign in to continue.';
+    if (
+      response.status === 401 &&
+      path.startsWith('/v1/staff/') &&
+      (!establishesOrEndsSession || expiredDuringPasswordChange)
+    ) {
+      window.dispatchEvent(new CustomEvent('agency-session-expired'));
     }
     throw error;
   }
@@ -612,54 +647,180 @@ export async function request<T = JsonRecord>(path: string, method = "GET", body
 }
 
 export const api = {
-  health: () => request<{ success: boolean; database?: string; mode?: PlatformHealthMode }>("/v1/health"),
-  staffSession: () => request<{ success: true; user: StaffUser }>("/v1/staff/session"),
-  signIn: (username: string, password: string) => request<{ success: true; user: StaffUser }>("/v1/staff/sign-in", "POST", { username, password }),
-  ownerSetupStatus: () => request<{ success: true; setupAvailable: boolean }>("/v1/staff/owner-setup/status"),
-  ownerSetup: (body: { code: string; username: string; displayName: string; password: string }) =>
-    request<{ success: true; user: StaffUser }>("/v1/staff/owner-setup", "POST", body),
-  changePassword: (currentPassword: string, newPassword: string) => request("/v1/staff/password", "POST", { currentPassword, newPassword }),
-  signOut: () => request("/v1/staff/sign-out", "POST"),
-  queue: () => request<{ success: true; items: QueueItem[] }>("/v1/staff/queue"),
-  decision: (id: string, decision: "approve" | "return", notes?: string) =>
-    request(`/v1/staff/submissions/${encodeURIComponent(id)}/decision`, "POST", { decision, ...(notes?.trim() ? { notes: notes.trim() } : {}) }),
-  ledger: (caseId: string) => request<JsonRecord>(`/v1/staff/ledger/${encodeURIComponent(caseId)}`),
-  months: (caseId: string) => request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/months`),
-  agencyRecords: (caseId: string) => request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`),
-  addAgencyRecord: (caseId: string, body: JsonRecord) => request(`/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`, "POST", body),
-  caseProgramStatus: (caseId: string) => request<{ success: true; statuses: CaseProgramStatus[] }>(`/v1/staff/cases/${encodeURIComponent(caseId)}/program-status`),
-  saveCaseProgramStatus: (caseId: string, body: { program: Program; status: EditableProgramStatus; closedAt?: string | null }) =>
-    request(`/v1/staff/cases/${encodeURIComponent(caseId)}/program-status`, "POST", body),
-  caseCorrespondence: (caseId: string) => request<{ success: true; messages: CaseCorrespondence[] }>(`/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence`),
-  assignCorrespondencePrograms: (caseId: string, id: number, programs: Program[]) =>
-    request(`/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}/programs`, "POST", { programs }),
+  health: () =>
+    request<{success: boolean; database?: string; mode?: PlatformHealthMode}>(
+      '/v1/health',
+    ),
+  staffSession: () =>
+    request<{success: true; user: StaffUser}>('/v1/staff/session'),
+  signIn: (username: string, password: string) =>
+    request<{success: true; user: StaffUser}>('/v1/staff/sign-in', 'POST', {
+      username,
+      password,
+    }),
+  ownerSetupStatus: () =>
+    request<{success: true; setupAvailable: boolean}>(
+      '/v1/staff/owner-setup/status',
+    ),
+  ownerSetup: (body: {
+    code: string;
+    username: string;
+    displayName: string;
+    password: string;
+  }) =>
+    request<{success: true; user: StaffUser}>(
+      '/v1/staff/owner-setup',
+      'POST',
+      body,
+    ),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request('/v1/staff/password', 'POST', {currentPassword, newPassword}),
+  signOut: () => request('/v1/staff/sign-out', 'POST'),
+  queue: () => request<{success: true; items: QueueItem[]}>('/v1/staff/queue'),
+  decision: (id: string, decision: 'approve' | 'return', notes?: string) =>
+    request(
+      `/v1/staff/submissions/${encodeURIComponent(id)}/decision`,
+      'POST',
+      {decision, ...(notes?.trim() ? {notes: notes.trim()} : {})},
+    ),
+  ledger: (caseId: string) =>
+    request<JsonRecord>(`/v1/staff/ledger/${encodeURIComponent(caseId)}`),
+  months: (caseId: string) =>
+    request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/months`),
+  agencyRecords: (caseId: string) =>
+    request<JsonRecord>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`,
+    ),
+  addAgencyRecord: (caseId: string, body: JsonRecord) =>
+    request(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`,
+      'POST',
+      body,
+    ),
+  caseProgramStatus: (caseId: string) =>
+    request<{success: true; statuses: CaseProgramStatus[]}>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/program-status`,
+    ),
+  saveCaseProgramStatus: (
+    caseId: string,
+    body: {
+      program: Program;
+      status: EditableProgramStatus;
+      closedAt?: string | null;
+    },
+  ) =>
+    request(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/program-status`,
+      'POST',
+      body,
+    ),
+  caseCorrespondence: (caseId: string) =>
+    request<{success: true; messages: CaseCorrespondence[]}>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence`,
+    ),
+  assignCorrespondencePrograms: (
+    caseId: string,
+    id: number,
+    programs: Program[],
+  ) =>
+    request(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}/programs`,
+      'POST',
+      {programs},
+    ),
   reviewCorrespondence: (caseId: string, id: number) =>
-    request(`/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}/review`, "POST", {}),
-  deleteCorrespondence: (caseId: string, id: number, retentionScheduleReviewed: true) =>
-    request(`/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}`, "DELETE", { retentionScheduleReviewed }),
-  caseRecord: (caseId: string, month: string) => request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/months/${encodeURIComponent(month)}/record`),
-  consents: (caseId: string) => request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/consents`),
-  revokeConsent: (caseId: string, partnerId: number) => request(`/v1/staff/cases/${encodeURIComponent(caseId)}/consents/revoke`, "POST", { partnerId }),
-  accessCode: (caseId: string) => request<JsonRecord>(`/v1/staff/people/${encodeURIComponent(caseId)}/access-code`, "POST"),
-  audit: () => request<JsonRecord>("/v1/staff/audit"),
-  partners: () => request<JsonRecord>("/v1/staff/partners"),
-  addPartner: (body: JsonRecord) => request("/v1/staff/partners", "POST", body),
-  addKey: (partnerId: number, publicKeyPem: string) => request(`/v1/staff/partners/${partnerId}/keys`, "POST", { publicKeyPem }),
-  revokeKey: (partnerId: number, keyId: number) => request(`/v1/staff/partners/${partnerId}/keys/${keyId}/revoke`, "POST"),
-  users: () => request<JsonRecord>("/v1/staff/users"),
-  addUser: (body: JsonRecord) => request<JsonRecord>("/v1/staff/users", "POST", body),
-  userStatus: (username: string, active: boolean) => request<JsonRecord>(`/v1/staff/users/${encodeURIComponent(username)}/status`, "POST", { active }),
-  userPrograms: (username: string, programs: ProgramKey[]) => request(`/v1/staff/users/${encodeURIComponent(username)}/program-access`, "POST", { programs }),
-  platformHealthOverview: (window: HealthWindow = "24h") =>
-    request<PlatformHealthOverview>(`/v1/platform-health/overview?window=${encodeURIComponent(window)}`),
+    request(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}/review`,
+      'POST',
+      {},
+    ),
+  deleteCorrespondence: (
+    caseId: string,
+    id: number,
+    retentionScheduleReviewed: true,
+  ) =>
+    request(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/correspondence/${id}`,
+      'DELETE',
+      {retentionScheduleReviewed},
+    ),
+  caseRecord: (caseId: string, month: string) =>
+    request<JsonRecord>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/months/${encodeURIComponent(month)}/record`,
+    ),
+  consents: (caseId: string) =>
+    request<JsonRecord>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/consents`,
+    ),
+  revokeConsent: (caseId: string, partnerId: number) =>
+    request(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/consents/revoke`,
+      'POST',
+      {partnerId},
+    ),
+  accessCode: (caseId: string) =>
+    request<JsonRecord>(
+      `/v1/staff/people/${encodeURIComponent(caseId)}/access-code`,
+      'POST',
+    ),
+  audit: () => request<JsonRecord>('/v1/staff/audit'),
+  partners: () => request<JsonRecord>('/v1/staff/partners'),
+  addPartner: (body: JsonRecord) => request('/v1/staff/partners', 'POST', body),
+  addKey: (partnerId: number, publicKeyPem: string) =>
+    request(`/v1/staff/partners/${partnerId}/keys`, 'POST', {publicKeyPem}),
+  revokeKey: (partnerId: number, keyId: number) =>
+    request(`/v1/staff/partners/${partnerId}/keys/${keyId}/revoke`, 'POST'),
+  users: () => request<JsonRecord>('/v1/staff/users'),
+  addUser: (body: JsonRecord) =>
+    request<JsonRecord>('/v1/staff/users', 'POST', body),
+  userStatus: (username: string, active: boolean) =>
+    request<JsonRecord>(
+      `/v1/staff/users/${encodeURIComponent(username)}/status`,
+      'POST',
+      {active},
+    ),
+  userPrograms: (username: string, programs: ProgramKey[]) =>
+    request(
+      `/v1/staff/users/${encodeURIComponent(username)}/program-access`,
+      'POST',
+      {programs},
+    ),
+  platformHealthOverview: (window: HealthWindow = '24h') =>
+    request<PlatformHealthOverview>(
+      `/v1/platform-health/overview?window=${encodeURIComponent(window)}`,
+    ),
   platformHealthRetention: () =>
-    request<{ success: true; coverage: { total: number; verified: number; conditional: number; scheduleUnverified: number }; programs: RetentionPolicy[] }>("/v1/platform-health/retention"),
+    request<{
+      success: true;
+      coverage: {
+        total: number;
+        verified: number;
+        conditional: number;
+        scheduleUnverified: number;
+      };
+      programs: RetentionPolicy[];
+    }>('/v1/platform-health/retention'),
   platformHealthDeployments: () =>
-    request<{ success: true; deployments: PlatformDeployment[] }>("/v1/platform-health/deployments"),
-  addPlatformHealthDeployment: (body: { id: string; displayName: string; programCodes: string[]; ingestToken: string }) =>
-    request<{ success: true; deployment: PlatformDeployment }>("/v1/platform-health/deployments", "POST", body),
+    request<{success: true; deployments: PlatformDeployment[]}>(
+      '/v1/platform-health/deployments',
+    ),
+  addPlatformHealthDeployment: (body: {
+    id: string;
+    displayName: string;
+    programCodes: string[];
+    ingestToken: string;
+  }) =>
+    request<{success: true; deployment: PlatformDeployment}>(
+      '/v1/platform-health/deployments',
+      'POST',
+      body,
+    ),
   setPlatformHealthDeploymentActive: (id: string, active: boolean) =>
-    request<{ success: true; deployment: PlatformDeployment }>(`/v1/platform-health/deployments/${encodeURIComponent(id)}/active`, "PUT", { active }),
+    request<{success: true; deployment: PlatformDeployment}>(
+      `/v1/platform-health/deployments/${encodeURIComponent(id)}/active`,
+      'PUT',
+      {active},
+    ),
   savePlatformRetentionPeriod: (
     deploymentId: string,
     programCode: string,
@@ -667,16 +828,16 @@ export const api = {
     body: {
       periodStartDate: string;
       periodEndDate: string | null;
-      status: RetentionPeriod["status"];
+      status: RetentionPeriod['status'];
       retentionAnchorDate: string | null;
       scopeConfirmed: boolean;
       holdActive: boolean;
-      holdReasonCode: RetentionPeriod["holdReasonCode"];
+      holdReasonCode: RetentionPeriod['holdReasonCode'];
     },
   ) =>
-    request<{ success: true; period: RetentionPeriod }>(
+    request<{success: true; period: RetentionPeriod}>(
       `/v1/platform-health/periods/${encodeURIComponent(deploymentId)}/${encodeURIComponent(programCode)}/${encodeURIComponent(periodKey)}`,
-      "PUT",
+      'PUT',
       body,
     ),
   savePlatformRetentionSchedule: (
@@ -684,50 +845,69 @@ export const api = {
     programCode: string,
     body: {
       recordScope: string;
-      authorityType: Exclude<RetentionAuthorityType, "unverified">;
+      authorityType: Exclude<RetentionAuthorityType, 'unverified'>;
       authorityReference: string;
       sourceUrl: string | null;
       clockType: RetentionClockType;
       retentionMonths: number;
       applyToExisting: boolean;
     },
-  ) => request<{
-    success: true;
-    schedule: DeploymentRetentionSchedule;
-    updatedExistingChecks: number;
-    requiresExistingDataConfirmation?: boolean;
-    existingCheckCount?: number;
-  }>(
-    `/v1/platform-health/deployments/${encodeURIComponent(deploymentId)}/programs/${encodeURIComponent(programCode)}/retention`,
-    "PUT",
-    body,
-  ),
+  ) =>
+    request<{
+      success: true;
+      schedule: DeploymentRetentionSchedule;
+      updatedExistingChecks: number;
+      requiresExistingDataConfirmation?: boolean;
+      existingCheckCount?: number;
+    }>(
+      `/v1/platform-health/deployments/${encodeURIComponent(deploymentId)}/programs/${encodeURIComponent(programCode)}/retention`,
+      'PUT',
+      body,
+    ),
   platformHealthAlerts: () =>
-    request<{ success: true; alerts: PlatformHealthAlert[] }>("/v1/platform-health/alerts"),
+    request<{success: true; alerts: PlatformHealthAlert[]}>(
+      '/v1/platform-health/alerts',
+    ),
   acknowledgePlatformHealthAlert: (id: number) =>
-    request(`/v1/platform-health/alerts/${id}/acknowledge`, "POST", {}),
+    request(`/v1/platform-health/alerts/${id}/acknowledge`, 'POST', {}),
   platformHealthSettings: () =>
-    request<{ success: true; settings: PlatformHealthSettings }>("/v1/platform-health/settings"),
-  savePlatformHealthSettings: (body: Omit<PlatformHealthSettings, "updatedAt">) =>
-    request<{ success: true; settings: PlatformHealthSettings }>("/v1/platform-health/settings", "PUT", body),
-  platformHealthAudit: () => request<{ success: true; entries: JsonRecord[] }>("/v1/platform-health/audit"),
-  reference: () => request<JsonRecord>("/v1/reference-data"),
-  eligibilityPrograms: () => request<EligibilityCatalogResponse>("/v1/eligibility/programs"),
+    request<{success: true; settings: PlatformHealthSettings}>(
+      '/v1/platform-health/settings',
+    ),
+  savePlatformHealthSettings: (
+    body: Omit<PlatformHealthSettings, 'updatedAt'>,
+  ) =>
+    request<{success: true; settings: PlatformHealthSettings}>(
+      '/v1/platform-health/settings',
+      'PUT',
+      body,
+    ),
+  platformHealthAudit: () =>
+    request<{success: true; entries: JsonRecord[]}>(
+      '/v1/platform-health/audit',
+    ),
+  reference: () => request<JsonRecord>('/v1/reference-data'),
+  eligibilityPrograms: () =>
+    request<EligibilityCatalogResponse>('/v1/eligibility/programs'),
   vitaCertifications: () =>
-    request<{ success: true; certifications: VitaCertification[] }>("/v1/staff/vita/certifications"),
+    request<{success: true; certifications: VitaCertification[]}>(
+      '/v1/staff/vita/certifications',
+    ),
   addVitaCertification: (body: {
     username: string;
     certificationTier: VitaCertificationTier;
     jurisdictionCode: string;
     expiresOn: string;
   }) =>
-    request<{ success: true; certification: VitaCertification }>(
-      "/v1/staff/vita/certifications",
-      "POST",
+    request<{success: true; certification: VitaCertification}>(
+      '/v1/staff/vita/certifications',
+      'POST',
       body,
     ),
   vitaReturns: () =>
-    request<{ success: true; returns: VitaTaxReturn[] }>("/v1/staff/vita/returns"),
+    request<{success: true; returns: VitaTaxReturn[]}>(
+      '/v1/staff/vita/returns',
+    ),
   createVitaReturn: (body: {
     caseId: string;
     jurisdictionCode: string;
@@ -735,105 +915,140 @@ export const api = {
     filingStatus: VitaFilingStatus;
     returnData: VitaReturnData;
   }) =>
-    request<{ success: true; taxReturn: VitaTaxReturn }>(
-      "/v1/staff/vita/returns",
-      "POST",
+    request<{success: true; taxReturn: VitaTaxReturn}>(
+      '/v1/staff/vita/returns',
+      'POST',
       body,
     ),
   calculateVitaReturn: (id: string) =>
-    request<{ success: true; taxReturn: VitaTaxReturn }>(
+    request<{success: true; taxReturn: VitaTaxReturn}>(
       `/v1/staff/vita/returns/${encodeURIComponent(id)}/calculate`,
-      "POST",
+      'POST',
       {},
     ),
   qualityReviewVitaReturn: (id: string, notes: string) =>
-    request<{ success: true; taxReturn: VitaTaxReturn }>(
+    request<{success: true; taxReturn: VitaTaxReturn}>(
       `/v1/staff/vita/returns/${encodeURIComponent(id)}/quality-review`,
-      "POST",
-      { notes },
+      'POST',
+      {notes},
     ),
   queueVitaReturnForEfile: (id: string, signerName: string) =>
-    request<{ success: true; taxReturn: VitaTaxReturn }>(
+    request<{success: true; taxReturn: VitaTaxReturn}>(
       `/v1/staff/vita/returns/${encodeURIComponent(id)}/queue-efile`,
-      "POST",
-      { consentAccepted: true, signerName },
+      'POST',
+      {consentAccepted: true, signerName},
     ),
   instanceScope: () =>
-    request<{ success: true; instanceScope: InstanceScope; allJurisdictions: JurisdictionOption[] }>(
-      "/v1/staff/instance-scope",
-    ),
+    request<{
+      success: true;
+      instanceScope: InstanceScope;
+      allJurisdictions: JurisdictionOption[];
+    }>('/v1/staff/instance-scope'),
   saveInstanceScope: (body: {
     jurisdictionCode: string | null;
     agencyName: string | null;
     enabledPrograms?: string[] | null;
   }) =>
-    request<{ success: true; instanceScope: InstanceScope }>(
-      "/v1/staff/instance-scope",
-      "PUT",
+    request<{success: true; instanceScope: InstanceScope}>(
+      '/v1/staff/instance-scope',
+      'PUT',
       body,
     ),
-  publicEligibilityScreen: (body: { profile: Partial<EligibilityProfile>; programCodes?: string[] }) =>
-    request<PublicScreenResponse>("/v1/public/eligibility-screen", "POST", body),
+  publicEligibilityScreen: (body: {
+    profile: Partial<EligibilityProfile>;
+    programCodes?: string[];
+  }) =>
+    request<PublicScreenResponse>(
+      '/v1/public/eligibility-screen',
+      'POST',
+      body,
+    ),
   submitPublicApplication: (body: {
-    applicationKind: "multi_benefit" | "single_program";
+    applicationKind: 'multi_benefit' | 'single_program';
     selectedPrograms: string[];
     profile: Partial<EligibilityProfile>;
     applicantName: string;
-    preferredContactMethod: "email" | "phone" | "mail" | "none";
+    preferredContactMethod: 'email' | 'phone' | 'mail' | 'none';
     contactValue?: string;
     attestationAccepted: boolean;
     attestationSignedBy: string;
-  }) => request<{ success: true; application: SubmittedBenefitApplication }>("/v1/public/applications", "POST", body),
-  staffApplications: () =>
-    request<{ success: true; applications: SubmittedBenefitApplication[] }>("/v1/staff/applications"),
-  eligibilityProfile: (caseId: string) =>
-    request<{ success: true; caseId: string; profile: EligibilityProfile | null }>(
-      `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
+  }) =>
+    request<{success: true; application: SubmittedBenefitApplication}>(
+      '/v1/public/applications',
+      'POST',
+      body,
     ),
+  staffApplications: () =>
+    request<{success: true; applications: SubmittedBenefitApplication[]}>(
+      '/v1/staff/applications',
+    ),
+  eligibilityProfile: (caseId: string) =>
+    request<{
+      success: true;
+      caseId: string;
+      profile: EligibilityProfile | null;
+    }>(`/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`),
   saveEligibilityProfile: (caseId: string, body: Partial<EligibilityProfile>) =>
-    request<{ success: true; profile: EligibilityProfile }>(
+    request<{success: true; profile: EligibilityProfile}>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
-      "PUT",
+      'PUT',
       body,
     ),
   agencyFacts: (caseId: string) =>
-    request<{ success: true; caseId: string; facts: AgencyEligibilityFact[] }>(
+    request<{success: true; caseId: string; facts: AgencyEligibilityFact[]}>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-facts`,
     ),
   addAgencyFact: (caseId: string, body: JsonRecord) =>
-    request<{ success: true; fact: AgencyEligibilityFact }>(
+    request<{success: true; fact: AgencyEligibilityFact}>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-facts`,
-      "POST",
+      'POST',
       body,
     ),
   runExParteRenewal: (
     caseId: string,
-    body: { programCode: string; pathway?: EligibilityPathway; jurisdictionCode?: string; effectiveOn?: string },
+    body: {
+      programCode: string;
+      pathway?: EligibilityPathway;
+      jurisdictionCode?: string;
+      effectiveOn?: string;
+    },
   ) =>
-    request<{ success: true; determination: EligibilityDetermination; adminExclusions: ActiveAdminExclusion[] }>(
+    request<{
+      success: true;
+      determination: EligibilityDetermination;
+      adminExclusions: ActiveAdminExclusion[];
+    }>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/ex-parte-renewal`,
-      "POST",
+      'POST',
       body,
     ),
   determinations: (caseId: string) =>
-    request<{ success: true; caseId: string; determinations: EligibilityDetermination[] }>(
-      `/v1/staff/cases/${encodeURIComponent(caseId)}/determinations`,
-    ),
+    request<{
+      success: true;
+      caseId: string;
+      determinations: EligibilityDetermination[];
+    }>(`/v1/staff/cases/${encodeURIComponent(caseId)}/determinations`),
   policyRulePackages: () =>
-    request<{ success: true; packages: PolicyRulePackage[]; decisionsPausedWithoutPublishedRules: boolean }>(
-      "/v1/staff/vita/rule-packages",
-    ),
+    request<{
+      success: true;
+      packages: PolicyRulePackage[];
+      decisionsPausedWithoutPublishedRules: boolean;
+    }>('/v1/staff/vita/rule-packages'),
   policyRulePackage: (id: string) =>
-    request<{ success: true; package: PolicyRulePackage }>(
+    request<{success: true; package: PolicyRulePackage}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}`,
     ),
   createPolicyRulePackage: (definition: Record<string, unknown>) =>
-    request<{ success: true; package: PolicyRulePackage }>("/v1/staff/vita/rule-packages", "POST", { definition }),
+    request<{success: true; package: PolicyRulePackage}>(
+      '/v1/staff/vita/rule-packages',
+      'POST',
+      {definition},
+    ),
   updatePolicyRulePackage: (id: string, definition: Record<string, unknown>) =>
-    request<{ success: true; package: PolicyRulePackage }>(
+    request<{success: true; package: PolicyRulePackage}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}`,
-      "PUT",
-      { definition },
+      'PUT',
+      {definition},
     ),
   addPolicyRuleSource: (
     id: string,
@@ -848,56 +1063,72 @@ export const api = {
       effectiveTo?: string | null;
     },
   ) =>
-    request<{ success: true; source: PolicyRuleSource }>(
+    request<{success: true; source: PolicyRuleSource}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/sources`,
-      "POST",
+      'POST',
       body,
     ),
-  reviewPolicyRuleSource: (id: string, sourceId: string, body: { status: "verified" | "rejected"; reason: string }) =>
-    request<{ success: true; source: PolicyRuleSource }>(
+  reviewPolicyRuleSource: (
+    id: string,
+    sourceId: string,
+    body: {status: 'verified' | 'rejected'; reason: string},
+  ) =>
+    request<{success: true; source: PolicyRuleSource}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}/review`,
-      "POST",
+      'POST',
       body,
     ),
   validatePolicyRulePackage: (id: string) =>
-    request<{ success: true; validation: PolicyRuleValidation }>(
+    request<{success: true; validation: PolicyRuleValidation}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/validate`,
-      "POST",
+      'POST',
     ),
   approvePolicyRulePackage: (id: string) =>
-    request<{ success: true; package: PolicyRulePackage }>(
+    request<{success: true; package: PolicyRulePackage}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/approve`,
-      "POST",
+      'POST',
     ),
   publishPolicyRulePackage: (id: string) =>
-    request<{ success: true; package: PolicyRulePackage }>(
+    request<{success: true; package: PolicyRulePackage}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/publish`,
-      "POST",
+      'POST',
     ),
   vitaMefPayloads: (returnId: string) =>
-    request<{ success: true; payloads: VitaMefPayload[] }>(
+    request<{success: true; payloads: VitaMefPayload[]}>(
       `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/mef-xml`,
     ),
   generateVitaMefXml: (
     returnId: string,
-    body: { efin?: string; softwareId?: string; filerName?: string },
+    body: {efin?: string; softwareId?: string; filerName?: string},
   ) =>
-    request<{ success: true; taxReturn: VitaTaxReturn; payloads: VitaMefPayload[] }>(
+    request<{
+      success: true;
+      taxReturn: VitaTaxReturn;
+      payloads: VitaMefPayload[];
+    }>(
       `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/mef-xml`,
-      "POST",
+      'POST',
       body,
     ),
   vitaTransmissions: (returnId: string) =>
-    request<{ success: true; transmissions: VitaEfileTransmission[] }>(
+    request<{success: true; transmissions: VitaEfileTransmission[]}>(
       `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/transmissions`,
     ),
   recordVitaTransmission: (
     returnId: string,
-    body: { authority: VitaEfileAuthority; batchId: string; submissionId?: string },
+    body: {
+      authority: VitaEfileAuthority;
+      batchId: string;
+      submissionId?: string;
+    },
   ) =>
-    request<{ success: true; taxReturn: VitaTaxReturn; transmission: VitaEfileTransmission }>(
+    request<{
+      success: true;
+      taxReturn: VitaTaxReturn;
+      transmission: VitaEfileTransmission;
+    }>(
       `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/transmissions`,
-      "POST",
+      'POST',
       body,
     ),
   recordVitaAcknowledgement: (
@@ -910,28 +1141,44 @@ export const api = {
       ackMessage?: string;
     },
   ) =>
-    request<{ success: true; taxReturn: VitaTaxReturn; transmission: VitaEfileTransmission }>(
+    request<{
+      success: true;
+      taxReturn: VitaTaxReturn;
+      transmission: VitaEfileTransmission;
+    }>(
       `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/acknowledgements`,
-      "POST",
+      'POST',
       body,
     ),
   withdrawPolicyRulePackage: (id: string, reason: string) =>
-    request<{ success: true; package: PolicyRulePackage }>(
+    request<{success: true; package: PolicyRulePackage}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/withdraw`,
-      "POST",
-      { reason },
+      'POST',
+      {reason},
     ),
-  openapi: () => request<JsonRecord>("/openapi.json"),
-  personSession: () => request<JsonRecord>("/v1/person/session"),
-  personSignIn: (caseId: string, code: string) => request<JsonRecord>("/v1/person/sign-in", "POST", { caseId, code }),
-  personConsents: () => request<JsonRecord>("/v1/person/consents"),
-  giveConsent: (partnerId: number, endsOn: string) => request<JsonRecord>("/v1/person/consents", "POST", { partnerId, endsOn }),
-  personRevoke: (partnerId: number) => request("/v1/person/consents/revoke", "POST", { partnerId }),
-  personSignOut: () => request("/v1/person/sign-out", "POST"),
+  openapi: () => request<JsonRecord>('/openapi.json'),
+  personSession: () => request<JsonRecord>('/v1/person/session'),
+  personSignIn: (caseId: string, code: string) =>
+    request<JsonRecord>('/v1/person/sign-in', 'POST', {caseId, code}),
+  personConsents: () => request<JsonRecord>('/v1/person/consents'),
+  giveConsent: (partnerId: number, endsOn: string) =>
+    request<JsonRecord>('/v1/person/consents', 'POST', {partnerId, endsOn}),
+  personRevoke: (partnerId: number) =>
+    request('/v1/person/consents/revoke', 'POST', {partnerId}),
+  personSignOut: () => request('/v1/person/sign-out', 'POST'),
 };
 
 export type QueueItem = {
-  id: string; organization: string; kind: string; program: Program; clientCaseId: string;
-  status: string; citation?: string; receivedAt?: string; reviewedAt?: string | null;
-  reviewNotes?: string | null; report?: Record<string, unknown>; responseDue: string | null;
+  id: string;
+  organization: string;
+  kind: string;
+  program: Program;
+  clientCaseId: string;
+  status: string;
+  citation?: string;
+  receivedAt?: string;
+  reviewedAt?: string | null;
+  reviewNotes?: string | null;
+  report?: Record<string, unknown>;
+  responseDue: string | null;
 };

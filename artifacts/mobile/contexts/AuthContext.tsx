@@ -1,4 +1,11 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   fetchPersonSession,
@@ -42,9 +49,11 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({children}: {children: React.ReactNode}) {
   const [hydrated, setHydrated] = useState<boolean>(false);
-  const [personSession, setPersonSession] = useState<PersonSession | null>(null);
+  const [personSession, setPersonSession] = useState<PersonSession | null>(
+    null,
+  );
   const [staffSession, setStaffSession] = useState<StaffSession | null>(null);
 
   useEffect(() => {
@@ -100,20 +109,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signInPerson = useCallback(async (caseId: string, code: string): Promise<PersonSession> => {
-    const res = await personSignIn(caseId.trim(), code.trim());
-    if (!res.sessionToken) {
-      throw new Error('The server did not return a mobile session token.');
-    }
-    const next: PersonSession = {
-      caseId: res.caseId,
-      token: res.sessionToken,
-      notice: res.notice,
-    };
-    setPersonSession(next);
-    await AsyncStorage.setItem(PERSON_STORAGE_KEY, JSON.stringify(next));
-    return next;
-  }, []);
+  const signInPerson = useCallback(
+    async (caseId: string, code: string): Promise<PersonSession> => {
+      const res = await personSignIn(caseId.trim(), code.trim());
+      if (!res.sessionToken) {
+        throw new Error('The server did not return a mobile session token.');
+      }
+      const next: PersonSession = {
+        caseId: res.caseId,
+        token: res.sessionToken,
+        notice: res.notice,
+      };
+      setPersonSession(next);
+      await AsyncStorage.setItem(PERSON_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    },
+    [],
+  );
 
   const signOutPerson = useCallback(async () => {
     const prevCaseId = personSession?.caseId;
@@ -130,19 +142,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [personSession]);
 
-  const signInStaff = useCallback(async (username: string, password: string): Promise<StaffSession> => {
-    const res = await staffSignIn(username.trim(), password);
-    if (!res.sessionToken) {
-      throw new Error('The server did not return a mobile staff session token.');
-    }
-    const next: StaffSession = {
-      user: res.user,
-      token: res.sessionToken,
-    };
-    setStaffSession(next);
-    await AsyncStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(next));
-    return next;
-  }, []);
+  const signInStaff = useCallback(
+    async (username: string, password: string): Promise<StaffSession> => {
+      const res = await staffSignIn(username.trim(), password);
+      if (!res.sessionToken) {
+        throw new Error(
+          'The server did not return a mobile staff session token.',
+        );
+      }
+      const next: StaffSession = {
+        user: res.user,
+        token: res.sessionToken,
+      };
+      setStaffSession(next);
+      await AsyncStorage.setItem(STAFF_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    },
+    [],
+  );
 
   const signOutStaff = useCallback(async () => {
     const prevUsername = staffSession?.user?.username;
@@ -166,7 +183,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signInStaff,
       signOutStaff,
     }),
-    [hydrated, personSession, staffSession, signInPerson, signOutPerson, signInStaff, signOutStaff],
+    [
+      hydrated,
+      personSession,
+      staffSession,
+      signInPerson,
+      signOutPerson,
+      signInStaff,
+      signOutStaff,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

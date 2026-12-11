@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '@/contexts/ThemeContext';
-import { useAuth } from '@/contexts/AuthContext';
-import { changeStaffPassword } from '@/lib/api';
-import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import {useState} from 'react';
+import {StyleSheet, Text, TextInput, View} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useTheme} from '@/contexts/ThemeContext';
+import {useAuth} from '@/contexts/AuthContext';
+import {changeStaffPassword} from '@/lib/api';
+import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
 import {
   ActionButton,
   AlertBanner,
@@ -14,8 +14,8 @@ import {
 } from '@/components/UiPrimitives';
 
 export default function StaffAccountScreen() {
-  const { theme } = useTheme();
-  const { staffSession, signOutStaff } = useAuth();
+  const {theme} = useTheme();
+  const {staffSession, signOutStaff} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
 
@@ -40,22 +40,31 @@ export default function StaffAccountScreen() {
     setError(null);
     setFeedback(null);
     try {
-      await changeStaffPassword(staffSession.token, currentPassword, newPassword);
+      await changeStaffPassword(
+        staffSession.token,
+        currentPassword,
+        newPassword,
+      );
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setFeedback('Password updated.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not change password.');
+      setError(
+        err instanceof Error ? err.message : 'Could not change password.',
+      );
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.bg }]}>
+    <View style={[styles.screen, {backgroundColor: theme.colors.bg}]}>
       <KeyboardAwareScrollViewCompat
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 36 }]}
+        contentContainerStyle={[
+          styles.content,
+          {paddingBottom: insets.bottom + 36},
+        ]}
       >
         {!staffSession ? (
           <AlertBanner
@@ -66,18 +75,31 @@ export default function StaffAccountScreen() {
         ) : (
           <>
             <SurfaceCard accentTop={theme.colors.accent}>
-              <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 {staffSession.user.displayName}
               </Text>
               <View style={styles.tagRow}>
                 <StatusTag label={staffSession.user.role} tone="info" />
-                {staffSession.user.isOwner ? <StatusTag label="Protected owner" tone="good" /> : null}
-                {staffSession.user.programs.map((p) => (
-                  <StatusTag key={p} label={p.toUpperCase()} tone="muted" showIcon={false} />
+                {staffSession.user.isOwner ? (
+                  <StatusTag label="Protected owner" tone="good" />
+                ) : null}
+                {staffSession.user.programs.map(p => (
+                  <StatusTag
+                    key={p}
+                    label={p.toUpperCase()}
+                    tone="muted"
+                    showIcon={false}
+                  />
                 ))}
               </View>
-              <Text style={[styles.smallMeta, { color: theme.colors.muted }]}>
-                Username: {staffSession.user.username} · Status: {staffSession.user.status}
+              <Text style={[styles.smallMeta, {color: theme.colors.muted}]}>
+                Username: {staffSession.user.username} · Status:{' '}
+                {staffSession.user.status}
               </Text>
             </SurfaceCard>
 
@@ -85,11 +107,18 @@ export default function StaffAccountScreen() {
             {error ? <AlertBanner tone="urgent" message={error} /> : null}
 
             <SurfaceCard>
-              <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 Change password
               </Text>
-              <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-                Use a long passphrase (12+ characters recommended). Passwords are checked against known breached lists following NIST SP 800-63B-4.
+              <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
+                Use a long passphrase (12+ characters recommended). Passwords
+                are checked against known breached lists following NIST SP
+                800-63B-4.
               </Text>
               <TextInput
                 accessibilityLabel="Current password"
@@ -164,12 +193,12 @@ export default function StaffAccountScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { padding: 16, gap: 14 },
-  sectionTitle: { fontSize: 17, fontWeight: '700' },
-  bodyText: { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular' },
-  smallMeta: { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular' },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  screen: {flex: 1},
+  content: {padding: 16, gap: 14},
+  sectionTitle: {fontSize: 17, fontWeight: '700'},
+  bodyText: {fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular'},
+  smallMeta: {fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular'},
+  tagRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 6},
   input: {
     minHeight: 46,
     borderWidth: 1,

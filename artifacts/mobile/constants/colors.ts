@@ -1,4 +1,4 @@
-import { DEFAULT_THEME_ID, getDesignTheme } from '@workspace/design-tokens';
+import {DEFAULT_THEME_ID, getDesignTheme} from '@workspace/design-tokens';
 
 const defaultTheme = getDesignTheme(DEFAULT_THEME_ID);
 

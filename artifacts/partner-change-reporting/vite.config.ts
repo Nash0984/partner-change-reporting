@@ -1,5 +1,5 @@
-import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import {resolve} from 'node:path';
+import {defineConfig} from 'vite';
 import react from '@vitejs/plugin-react';
 
 function requireServePort(): number {
@@ -20,14 +20,14 @@ function requireServePort(): number {
   return port;
 }
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({command}) => {
   const basePath = process.env.BASE_PATH || '/';
 
   const config = {
     base: basePath,
     plugins: [react()],
     optimizeDeps: {
-      esbuildOptions: { target: 'esnext' },
+      esbuildOptions: {target: 'esnext'},
     },
     build: {
       target: 'esnext',

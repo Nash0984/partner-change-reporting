@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import {useState} from 'react';
 import {
   Modal,
   Platform,
@@ -8,17 +8,17 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useColors } from '@/hooks/useColors';
-import { Feather } from '@expo/vector-icons';
-import { reloadAppAsync } from 'expo';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useColors} from '@/hooks/useColors';
+import {Feather} from '@expo/vector-icons';
+import {reloadAppAsync} from 'expo';
 
 export type ErrorFallbackProps = {
   error: Error;
   resetError: () => void;
 };
 
-export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
+export function ErrorFallback({error, resetError}: ErrorFallbackProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
 
@@ -48,13 +48,13 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
   });
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, {backgroundColor: colors.background}]}>
       {__DEV__ ? (
         <Pressable
           onPress={() => setIsModalVisible(true)}
           accessibilityLabel="View error details"
           accessibilityRole="button"
-          style={({ pressed }) => [
+          style={({pressed}) => [
             styles.topButton,
             {
               top: insets.top + 16,
@@ -68,28 +68,26 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
       ) : null}
 
       <View style={styles.content}>
-        <Text style={[styles.title, { color: colors.foreground }]}>
+        <Text style={[styles.title, {color: colors.foreground}]}>
           Something went wrong
         </Text>
 
-        <Text style={[styles.message, { color: colors.mutedForeground }]}>
+        <Text style={[styles.message, {color: colors.mutedForeground}]}>
           Please reload the app to continue.
         </Text>
 
         <Pressable
           onPress={handleRestart}
-          style={({ pressed }) => [
+          style={({pressed}) => [
             styles.button,
             {
               backgroundColor: colors.primary,
               opacity: pressed ? 0.9 : 1,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
+              transform: [{scale: pressed ? 0.98 : 1}],
             },
           ]}
         >
-          <Text
-            style={[styles.buttonText, { color: colors.primaryForeground }]}
-          >
+          <Text style={[styles.buttonText, {color: colors.primaryForeground}]}>
             Try Again
           </Text>
         </Pressable>
@@ -106,25 +104,22 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
             <View
               style={[
                 styles.modalContainer,
-                { backgroundColor: colors.background },
+                {backgroundColor: colors.background},
               ]}
             >
               <View
-                style={[
-                  styles.modalHeader,
-                  { borderBottomColor: colors.border },
-                ]}
+                style={[styles.modalHeader, {borderBottomColor: colors.border}]}
               >
-                <Text style={[styles.modalTitle, { color: colors.foreground }]}>
+                <Text style={[styles.modalTitle, {color: colors.foreground}]}>
                   Error Details
                 </Text>
                 <Pressable
                   onPress={() => setIsModalVisible(false)}
                   accessibilityLabel="Close error details"
                   accessibilityRole="button"
-                  style={({ pressed }) => [
+                  style={({pressed}) => [
                     styles.closeButton,
-                    { opacity: pressed ? 0.6 : 1 },
+                    {opacity: pressed ? 0.6 : 1},
                   ]}
                 >
                   <Feather name="x" size={24} color={colors.foreground} />
@@ -135,14 +130,14 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                 style={styles.modalScrollView}
                 contentContainerStyle={[
                   styles.modalScrollContent,
-                  { paddingBottom: insets.bottom + 16 },
+                  {paddingBottom: insets.bottom + 16},
                 ]}
                 showsVerticalScrollIndicator
               >
                 <View
                   style={[
                     styles.errorContainer,
-                    { backgroundColor: colors.card },
+                    {backgroundColor: colors.card},
                   ]}
                 >
                   <Text

@@ -1,7 +1,13 @@
-import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { useTheme } from '@/contexts/ThemeContext';
+import {useTheme} from '@/contexts/ThemeContext';
 
 export interface FilterChipOption<T extends string = string> {
   id: T;
@@ -22,7 +28,7 @@ export function FilterChips<T extends string>({
   onSelect,
   accessibilityLabel = 'Filter options',
 }: FilterChipsProps<T>) {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
 
   const handlePress = (id: T) => {
     if (Platform.OS !== 'web') {
@@ -39,9 +45,10 @@ export function FilterChips<T extends string>({
       accessibilityLabel={accessibilityLabel}
       contentContainerStyle={styles.container}
     >
-      {options.map((opt) => {
+      {options.map(opt => {
         const active = selected === opt.id;
-        const countLabel = typeof opt.count === 'number' ? `, ${opt.count} items` : '';
+        const countLabel =
+          typeof opt.count === 'number' ? `, ${opt.count} items` : '';
         return (
           <Pressable
             key={opt.id}
@@ -49,11 +56,13 @@ export function FilterChips<T extends string>({
             onPress={() => handlePress(opt.id)}
             accessibilityRole="tab"
             accessibilityLabel={`${opt.label}${countLabel}`}
-            accessibilityState={{ selected: active }}
-            style={({ pressed }) => [
+            accessibilityState={{selected: active}}
+            style={({pressed}) => [
               styles.chip,
               {
-                backgroundColor: active ? theme.colors.accent : theme.colors.surface,
+                backgroundColor: active
+                  ? theme.colors.accent
+                  : theme.colors.surface,
                 borderColor: active ? theme.colors.accent : theme.colors.line,
                 borderRadius: theme.radii.button,
                 opacity: pressed ? 0.85 : 1,
@@ -63,7 +72,7 @@ export function FilterChips<T extends string>({
             <Text
               style={[
                 styles.chipText,
-                { color: active ? theme.colors.accentInk : theme.colors.ink },
+                {color: active ? theme.colors.accentInk : theme.colors.ink},
               ]}
             >
               {opt.label}
@@ -73,14 +82,20 @@ export function FilterChips<T extends string>({
                 style={[
                   styles.countBadge,
                   {
-                    backgroundColor: active ? 'rgba(255,255,255,0.22)' : theme.colors.bg,
+                    backgroundColor: active
+                      ? 'rgba(255,255,255,0.22)'
+                      : theme.colors.bg,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.countText,
-                    { color: active ? theme.colors.accentInk : theme.colors.muted },
+                    {
+                      color: active
+                        ? theme.colors.accentInk
+                        : theme.colors.muted,
+                    },
                   ]}
                 >
                   {opt.count}

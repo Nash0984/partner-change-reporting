@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import {Platform} from 'react-native';
 import type {
   DesignThemeId,
   DesignThemeOption,
@@ -8,10 +8,17 @@ import type {
 function resolveApiBaseUrl(): string {
   const domain = process.env.EXPO_PUBLIC_DOMAIN;
   if (domain && domain.trim()) {
-    const clean = domain.trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const clean = domain
+      .trim()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/+$/, '');
     return `https://${clean}`;
   }
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+  if (
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    window.location?.origin
+  ) {
     return window.location.origin;
   }
   return 'http://localhost:8080';
@@ -24,7 +31,12 @@ export class ApiError extends Error {
   code?: string;
   details?: string[];
 
-  constructor(message: string, status: number, code?: string, details?: string[]) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    details?: string[],
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
@@ -40,7 +52,10 @@ interface RequestOptions {
   sessionMode?: 'bearer';
 }
 
-async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+async function apiRequest<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
@@ -66,7 +81,7 @@ async function apiRequest<T>(path: string, options: RequestOptions = {}): Promis
     try {
       data = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      data = { error: text };
+      data = {error: text};
     }
   }
 
@@ -99,10 +114,12 @@ export function fetchDesignTheme(): Promise<DesignThemeResponse> {
   return apiRequest<DesignThemeResponse>('/v1/design-theme');
 }
 
-export function updateDesignTheme(themeId: DesignThemeId): Promise<DesignThemeResponse> {
+export function updateDesignTheme(
+  themeId: DesignThemeId,
+): Promise<DesignThemeResponse> {
   return apiRequest<DesignThemeResponse>('/v1/design-theme', {
     method: 'POST',
-    body: { themeId },
+    body: {themeId},
   });
 }
 
@@ -128,13 +145,19 @@ export interface ProgramMonthResult {
   program: 'snap' | 'medicaid';
   status: 'met' | 'short' | 'exempt' | 'excluded' | 'unknown';
   hoursRequired?: number;
-  hours?: { agency: number; partners: number; total?: number };
+  hours?: {agency: number; partners: number; total?: number};
   pendingPartnerRecords?: number;
   decidedBy?: string;
   reason?: string;
   citation?: string;
   sourcesChecked: SourceCheck[];
-  exemption?: { status: string; code: string; label: string; source?: string; citation: string };
+  exemption?: {
+    status: string;
+    code: string;
+    label: string;
+    source?: string;
+    citation: string;
+  };
 }
 
 export interface PersonMonthSummary {
@@ -175,50 +198,64 @@ export interface PersonConsentsResponse {
   consents: ConsentRecord[];
 }
 
-export function personSignIn(caseId: string, code: string): Promise<PersonSignInResponse> {
+export function personSignIn(
+  caseId: string,
+  code: string,
+): Promise<PersonSignInResponse> {
   return apiRequest<PersonSignInResponse>('/v1/person/sign-in', {
     method: 'POST',
-    body: { caseId, code },
+    body: {caseId, code},
     sessionMode: 'bearer',
   });
 }
 
-export function fetchPersonSession(token: string): Promise<{ success: boolean; caseId: string; notice: string[] }> {
-  return apiRequest('/v1/person/session', { token });
+export function fetchPersonSession(
+  token: string,
+): Promise<{success: boolean; caseId: string; notice: string[]}> {
+  return apiRequest('/v1/person/session', {token});
 }
 
-export function personSignOut(token: string): Promise<{ success: boolean }> {
-  return apiRequest('/v1/person/sign-out', { method: 'POST', token });
+export function personSignOut(token: string): Promise<{success: boolean}> {
+  return apiRequest('/v1/person/sign-out', {method: 'POST', token});
 }
 
-export function fetchPersonStatus(token: string): Promise<PersonStatusResponse> {
-  return apiRequest<PersonStatusResponse>('/v1/person/status', { token });
+export function fetchPersonStatus(
+  token: string,
+): Promise<PersonStatusResponse> {
+  return apiRequest<PersonStatusResponse>('/v1/person/status', {token});
 }
 
-export function fetchPersonConsents(token: string): Promise<PersonConsentsResponse> {
-  return apiRequest<PersonConsentsResponse>('/v1/person/consents', { token });
+export function fetchPersonConsents(
+  token: string,
+): Promise<PersonConsentsResponse> {
+  return apiRequest<PersonConsentsResponse>('/v1/person/consents', {token});
 }
 
 export function grantPersonConsent(
   token: string,
   partnerId: number,
   endsOn: string,
-): Promise<{ success: boolean; consentId: number; partner: string; endsOn: string }> {
+): Promise<{
+  success: boolean;
+  consentId: number;
+  partner: string;
+  endsOn: string;
+}> {
   return apiRequest('/v1/person/consents', {
     method: 'POST',
     token,
-    body: { partnerId, endsOn },
+    body: {partnerId, endsOn},
   });
 }
 
 export function revokePersonConsent(
   token: string,
   partnerId: number,
-): Promise<{ success: boolean; stopped: boolean }> {
+): Promise<{success: boolean; stopped: boolean}> {
   return apiRequest('/v1/person/consents/revoke', {
     method: 'POST',
     token,
-    body: { partnerId },
+    body: {partnerId},
   });
 }
 
@@ -266,24 +303,29 @@ export interface IssuedCodeResponse {
   note: string;
 }
 
-export function staffSignIn(username: string, password: string): Promise<StaffSignInResponse> {
+export function staffSignIn(
+  username: string,
+  password: string,
+): Promise<StaffSignInResponse> {
   return apiRequest<StaffSignInResponse>('/v1/staff/sign-in', {
     method: 'POST',
-    body: { username, password },
+    body: {username, password},
     sessionMode: 'bearer',
   });
 }
 
-export function fetchStaffSession(token: string): Promise<{ success: boolean; user: StaffUser }> {
-  return apiRequest('/v1/staff/session', { token });
+export function fetchStaffSession(
+  token: string,
+): Promise<{success: boolean; user: StaffUser}> {
+  return apiRequest('/v1/staff/session', {token});
 }
 
-export function staffSignOut(token: string): Promise<{ success: boolean }> {
-  return apiRequest('/v1/staff/sign-out', { method: 'POST', token });
+export function staffSignOut(token: string): Promise<{success: boolean}> {
+  return apiRequest('/v1/staff/sign-out', {method: 'POST', token});
 }
 
 export function fetchStaffQueue(token: string): Promise<StaffQueueResponse> {
-  return apiRequest<StaffQueueResponse>('/v1/staff/queue', { token });
+  return apiRequest<StaffQueueResponse>('/v1/staff/queue', {token});
 }
 
 export function decideSubmission(
@@ -291,18 +333,25 @@ export function decideSubmission(
   id: string,
   decision: 'approve' | 'return',
   notes?: string,
-): Promise<{ success: boolean; id: string; status: 'approved' | 'returned' }> {
-  return apiRequest(`/v1/staff/submissions/${encodeURIComponent(id)}/decision`, {
-    method: 'POST',
-    token,
-    body: notes && notes.trim() ? { decision, notes: notes.trim() } : { decision },
-  });
+): Promise<{success: boolean; id: string; status: 'approved' | 'returned'}> {
+  return apiRequest(
+    `/v1/staff/submissions/${encodeURIComponent(id)}/decision`,
+    {
+      method: 'POST',
+      token,
+      body:
+        notes && notes.trim() ? {decision, notes: notes.trim()} : {decision},
+    },
+  );
 }
 
-export function issuePersonAccessCode(token: string, caseId: string): Promise<IssuedCodeResponse> {
+export function issuePersonAccessCode(
+  token: string,
+  caseId: string,
+): Promise<IssuedCodeResponse> {
   return apiRequest<IssuedCodeResponse>(
     `/v1/staff/people/${encodeURIComponent(caseId)}/access-code`,
-    { method: 'POST', token },
+    {method: 'POST', token},
   );
 }
 
@@ -380,17 +429,23 @@ export interface StaffLedgerResponse {
   [key: string]: unknown;
 }
 
-export function fetchStaffCaseMonths(token: string, caseId: string): Promise<StaffCaseMonthsResponse> {
+export function fetchStaffCaseMonths(
+  token: string,
+  caseId: string,
+): Promise<StaffCaseMonthsResponse> {
   return apiRequest<StaffCaseMonthsResponse>(
     `/v1/staff/cases/${encodeURIComponent(caseId)}/months`,
-    { token },
+    {token},
   );
 }
 
-export function fetchStaffAgencyRecords(token: string, caseId: string): Promise<StaffAgencyRecordsResponse> {
+export function fetchStaffAgencyRecords(
+  token: string,
+  caseId: string,
+): Promise<StaffAgencyRecordsResponse> {
   return apiRequest<StaffAgencyRecordsResponse>(
     `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`,
-    { token },
+    {token},
   );
 }
 
@@ -406,18 +461,24 @@ export function addStaffAgencyRecord(
     source: string;
     notes?: string;
   },
-): Promise<{ success: boolean; record?: AgencyRecordItem }> {
-  return apiRequest(`/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`, {
-    method: 'POST',
-    token,
-    body: payload,
-  });
+): Promise<{success: boolean; record?: AgencyRecordItem}> {
+  return apiRequest(
+    `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`,
+    {
+      method: 'POST',
+      token,
+      body: payload,
+    },
+  );
 }
 
-export function fetchStaffCaseConsents(token: string, caseId: string): Promise<StaffCaseConsentsResponse> {
+export function fetchStaffCaseConsents(
+  token: string,
+  caseId: string,
+): Promise<StaffCaseConsentsResponse> {
   return apiRequest<StaffCaseConsentsResponse>(
     `/v1/staff/cases/${encodeURIComponent(caseId)}/consents`,
-    { token },
+    {token},
   );
 }
 
@@ -425,29 +486,38 @@ export function staffRevokeCaseConsent(
   token: string,
   caseId: string,
   partnerId: number,
-): Promise<{ success: boolean }> {
-  return apiRequest(`/v1/staff/cases/${encodeURIComponent(caseId)}/consents/revoke`, {
-    method: 'POST',
-    token,
-    body: { partnerId },
-  });
+): Promise<{success: boolean}> {
+  return apiRequest(
+    `/v1/staff/cases/${encodeURIComponent(caseId)}/consents/revoke`,
+    {
+      method: 'POST',
+      token,
+      body: {partnerId},
+    },
+  );
 }
 
-export function fetchStaffLedger(token: string, caseId: string): Promise<StaffLedgerResponse> {
-  return apiRequest<StaffLedgerResponse>(`/v1/staff/ledger/${encodeURIComponent(caseId)}`, {
-    token,
-  });
+export function fetchStaffLedger(
+  token: string,
+  caseId: string,
+): Promise<StaffLedgerResponse> {
+  return apiRequest<StaffLedgerResponse>(
+    `/v1/staff/ledger/${encodeURIComponent(caseId)}`,
+    {
+      token,
+    },
+  );
 }
 
 export function changeStaffPassword(
   token: string,
   currentPassword: string,
   newPassword: string,
-): Promise<{ success: boolean }> {
+): Promise<{success: boolean}> {
   return apiRequest('/v1/staff/password', {
     method: 'POST',
     token,
-    body: { currentPassword, newPassword },
+    body: {currentPassword, newPassword},
   });
 }
 
@@ -498,7 +568,7 @@ export interface AdminAuditResponse {
 }
 
 export function fetchAdminUsers(token: string): Promise<AdminUsersResponse> {
-  return apiRequest<AdminUsersResponse>('/v1/staff/users', { token });
+  return apiRequest<AdminUsersResponse>('/v1/staff/users', {token});
 }
 
 export function createAdminUser(
@@ -509,19 +579,19 @@ export function createAdminUser(
     role: 'caseworker' | 'admin';
     programs: ('snap' | 'medicaid')[];
   },
-): Promise<{ success: boolean; temporaryPassword?: string; user?: StaffUser }> {
-  return apiRequest('/v1/staff/users', { method: 'POST', token, body: payload });
+): Promise<{success: boolean; temporaryPassword?: string; user?: StaffUser}> {
+  return apiRequest('/v1/staff/users', {method: 'POST', token, body: payload});
 }
 
 export function updateAdminUserStatus(
   token: string,
   username: string,
   status: 'active' | 'disabled',
-): Promise<{ success: boolean }> {
+): Promise<{success: boolean}> {
   return apiRequest(`/v1/staff/users/${encodeURIComponent(username)}/status`, {
     method: 'POST',
     token,
-    body: { status },
+    body: {status},
   });
 }
 
@@ -529,31 +599,40 @@ export function updateAdminUserPrograms(
   token: string,
   username: string,
   programs: ('snap' | 'medicaid')[],
-): Promise<{ success: boolean }> {
-  return apiRequest(`/v1/staff/users/${encodeURIComponent(username)}/program-access`, {
-    method: 'POST',
-    token,
-    body: { programs },
-  });
+): Promise<{success: boolean}> {
+  return apiRequest(
+    `/v1/staff/users/${encodeURIComponent(username)}/program-access`,
+    {
+      method: 'POST',
+      token,
+      body: {programs},
+    },
+  );
 }
 
-export function fetchAdminPartners(token: string): Promise<AdminPartnersResponse> {
-  return apiRequest<AdminPartnersResponse>('/v1/staff/partners', { token });
+export function fetchAdminPartners(
+  token: string,
+): Promise<AdminPartnersResponse> {
+  return apiRequest<AdminPartnersResponse>('/v1/staff/partners', {token});
 }
 
 export function createAdminPartner(
   token: string,
   name: string,
   dsaActive = true,
-): Promise<{ success: boolean; partner?: PartnerOrgItem }> {
-  return apiRequest('/v1/staff/partners', { method: 'POST', token, body: { name, dsaActive } });
+): Promise<{success: boolean; partner?: PartnerOrgItem}> {
+  return apiRequest('/v1/staff/partners', {
+    method: 'POST',
+    token,
+    body: {name, dsaActive},
+  });
 }
 
 export function revokeAdminPartnerKey(
   token: string,
   partnerId: number,
   keyId: number,
-): Promise<{ success: boolean }> {
+): Promise<{success: boolean}> {
   return apiRequest(`/v1/staff/partners/${partnerId}/keys/${keyId}/revoke`, {
     method: 'POST',
     token,
@@ -561,7 +640,7 @@ export function revokeAdminPartnerKey(
 }
 
 export function fetchAdminAudit(token: string): Promise<AdminAuditResponse> {
-  return apiRequest<AdminAuditResponse>('/v1/staff/audit', { token });
+  return apiRequest<AdminAuditResponse>('/v1/staff/audit', {token});
 }
 
 export function fetchPublicAuditCheckpoint(): Promise<{

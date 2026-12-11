@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,20 +8,20 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Feather } from '@expo/vector-icons';
-import { NO_ACTION_CONFIRMATION } from '@workspace/design-tokens';
-import { useTheme } from '@/contexts/ThemeContext';
-import { useAuth } from '@/contexts/AuthContext';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {Feather} from '@expo/vector-icons';
+import {NO_ACTION_CONFIRMATION} from '@workspace/design-tokens';
+import {useTheme} from '@/contexts/ThemeContext';
+import {useAuth} from '@/contexts/AuthContext';
 import {
   fetchPersonStatus,
   type PersonStatusResponse,
   type ProgramMonthResult,
 } from '@/lib/api';
-import { personStatusCacheKey, readCache, writeCache } from '@/lib/cache';
-import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
-import { OfflineBanner } from '@/components/OfflineBanner';
-import { StatusScreenSkeleton } from '@/components/SkeletonLoader';
+import {personStatusCacheKey, readCache, writeCache} from '@/lib/cache';
+import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
+import {OfflineBanner} from '@/components/OfflineBanner';
+import {StatusScreenSkeleton} from '@/components/SkeletonLoader';
 import {
   ActionButton,
   AlertBanner,
@@ -44,27 +44,27 @@ function formatMonth(month: string): string {
   });
 }
 
-function resultSummary(r: ProgramMonthResult): { label: string; tone: TagTone } {
+function resultSummary(r: ProgramMonthResult): {label: string; tone: TagTone} {
   if (r.pendingPartnerRecords && r.pendingPartnerRecords > 0) {
-    return { label: 'Waiting for caseworker review', tone: 'warn' };
+    return {label: 'Waiting for caseworker review', tone: 'warn'};
   }
   switch (r.status) {
     case 'met':
-      return { label: 'Complete — no action needed', tone: 'good' };
+      return {label: 'Complete — no action needed', tone: 'good'};
     case 'exempt':
-      return { label: 'Exempt — no action needed', tone: 'good' };
+      return {label: 'Exempt — no action needed', tone: 'good'};
     case 'excluded':
-      return { label: 'Excluded — no action needed', tone: 'good' };
+      return {label: 'Excluded — no action needed', tone: 'good'};
     case 'short':
-      return { label: 'Records need review', tone: 'urgent' };
+      return {label: 'Records need review', tone: 'urgent'};
     default:
-      return { label: 'Not in scope this month', tone: 'muted' };
+      return {label: 'Not in scope this month', tone: 'muted'};
   }
 }
 
 export default function ResidentStatusScreen() {
-  const { theme } = useTheme();
-  const { hydrated, personSession, signInPerson, signOutPerson } = useAuth();
+  const {theme} = useTheme();
+  const {hydrated, personSession, signInPerson, signOutPerson} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
 
@@ -73,7 +73,9 @@ export default function ResidentStatusScreen() {
   const [signingIn, setSigningIn] = useState<boolean>(false);
   const [signInError, setSignInError] = useState<string | null>(null);
 
-  const [statusData, setStatusData] = useState<PersonStatusResponse | null>(null);
+  const [statusData, setStatusData] = useState<PersonStatusResponse | null>(
+    null,
+  );
   const [showingCached, setShowingCached] = useState<boolean>(false);
   const [cachedAt, setCachedAt] = useState<string | null>(null);
   const [loadingStatus, setLoadingStatus] = useState<boolean>(false);
@@ -81,40 +83,47 @@ export default function ResidentStatusScreen() {
   const [statusError, setStatusError] = useState<string | null>(null);
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
 
-  const loadStatus = useCallback(async (isRefresh = false) => {
-    if (!personSession?.token) return;
-    const cacheKey = personStatusCacheKey(personSession.caseId);
+  const loadStatus = useCallback(
+    async (isRefresh = false) => {
+      if (!personSession?.token) return;
+      const cacheKey = personStatusCacheKey(personSession.caseId);
 
-    if (isRefresh) setRefreshing(true);
-    else setLoadingStatus(true);
-    setStatusError(null);
+      if (isRefresh) setRefreshing(true);
+      else setLoadingStatus(true);
+      setStatusError(null);
 
-    try {
-      const data = await fetchPersonStatus(personSession.token);
-      setStatusData(data);
-      setShowingCached(false);
-      const saved = await writeCache(cacheKey, data);
-      setCachedAt(saved.savedAt);
-      if (data.months.length > 0) {
-        setExpandedMonth((prev) => prev ?? data.months[0].month);
-      }
-    } catch (err) {
-      const cached = await readCache<PersonStatusResponse>(cacheKey);
-      if (cached) {
-        setStatusData(cached.data);
-        setShowingCached(true);
-        setCachedAt(cached.savedAt);
-        if (cached.data.months.length > 0) {
-          setExpandedMonth((prev) => prev ?? cached.data.months[0].month);
+      try {
+        const data = await fetchPersonStatus(personSession.token);
+        setStatusData(data);
+        setShowingCached(false);
+        const saved = await writeCache(cacheKey, data);
+        setCachedAt(saved.savedAt);
+        if (data.months.length > 0) {
+          setExpandedMonth(prev => prev ?? data.months[0].month);
         }
-      } else {
-        setStatusError(err instanceof Error ? err.message : 'Unable to load your monthly status.');
+      } catch (err) {
+        const cached = await readCache<PersonStatusResponse>(cacheKey);
+        if (cached) {
+          setStatusData(cached.data);
+          setShowingCached(true);
+          setCachedAt(cached.savedAt);
+          if (cached.data.months.length > 0) {
+            setExpandedMonth(prev => prev ?? cached.data.months[0].month);
+          }
+        } else {
+          setStatusError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load your monthly status.',
+          );
+        }
+      } finally {
+        setLoadingStatus(false);
+        setRefreshing(false);
       }
-    } finally {
-      setLoadingStatus(false);
-      setRefreshing(false);
-    }
-  }, [personSession?.token, personSession?.caseId]);
+    },
+    [personSession?.token, personSession?.caseId],
+  );
 
   useEffect(() => {
     if (personSession?.token) {
@@ -128,7 +137,9 @@ export default function ResidentStatusScreen() {
 
   const handleSignIn = async () => {
     if (!caseIdInput.trim() || !codeInput.trim()) {
-      setSignInError('Enter both your case number and the 12-character code from the agency.');
+      setSignInError(
+        'Enter both your case number and the 12-character code from the agency.',
+      );
       return;
     }
     setSigningIn(true);
@@ -137,7 +148,11 @@ export default function ResidentStatusScreen() {
       await signInPerson(caseIdInput, codeInput);
       setCodeInput('');
     } catch (err) {
-      setSignInError(err instanceof Error ? err.message : 'Could not sign in. Check your code and try again.');
+      setSignInError(
+        err instanceof Error
+          ? err.message
+          : 'Could not sign in. Check your code and try again.',
+      );
     } finally {
       setSigningIn(false);
     }
@@ -145,7 +160,10 @@ export default function ResidentStatusScreen() {
 
   const latestMonth = statusData?.months?.[0];
   const pendingCount = latestMonth
-    ? latestMonth.results.reduce((sum, r) => sum + (r.pendingPartnerRecords ?? 0), 0)
+    ? latestMonth.results.reduce(
+        (sum, r) => sum + (r.pendingPartnerRecords ?? 0),
+        0,
+      )
     : 0;
 
   const atAGlance = useMemo<{
@@ -155,7 +173,7 @@ export default function ResidentStatusScreen() {
   } | null>(() => {
     if (!latestMonth) return null;
     const monthLabel = formatMonth(latestMonth.month);
-    const hasShort = latestMonth.results.some((r) => r.status === 'short');
+    const hasShort = latestMonth.results.some(r => r.status === 'short');
     if (pendingCount > 0) {
       return {
         tone: 'warn',
@@ -167,21 +185,27 @@ export default function ResidentStatusScreen() {
       return {
         tone: 'urgent',
         title: `${monthLabel}: records need review`,
-        message: 'Check the details below or contact your agency if you have work, training, or exemption records to share.',
+        message:
+          'Check the details below or contact your agency if you have work, training, or exemption records to share.',
       };
     }
     return {
       tone: 'good',
       title: `${monthLabel}: no action needed`,
-      message: 'Your monthly check is complete based on agency records and approved reports.',
+      message:
+        'Your monthly check is complete based on agency records and approved reports.',
     };
   }, [latestMonth, pendingCount]);
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.bg }]}>
+    <View style={[styles.screen, {backgroundColor: theme.colors.bg}]}>
       <ScreenHeader
         kicker={theme.name}
-        title={personSession ? `Case ${personSession.caseId}` : 'Your benefits status'}
+        title={
+          personSession
+            ? `Case ${personSession.caseId}`
+            : 'Your benefits status'
+        }
         subtitle={
           personSession
             ? 'Monthly work updates and your health coverage notice'
@@ -194,10 +218,21 @@ export default function ResidentStatusScreen() {
               accessibilityRole="button"
               accessibilityLabel="Sign out of resident case"
               onPress={() => void signOutPerson()}
-              style={[styles.signOutPill, { borderColor: theme.colors.chromeSubtle }]}
+              style={[
+                styles.signOutPill,
+                {borderColor: theme.colors.chromeSubtle},
+              ]}
             >
-              <Feather name="log-out" size={14} color={theme.colors.chromeText} />
-              <Text style={[styles.signOutText, { color: theme.colors.chromeText }]}>Sign out</Text>
+              <Feather
+                name="log-out"
+                size={14}
+                color={theme.colors.chromeText}
+              />
+              <Text
+                style={[styles.signOutText, {color: theme.colors.chromeText}]}
+              >
+                Sign out
+              </Text>
             </Pressable>
           ) : null
         }
@@ -210,7 +245,10 @@ export default function ResidentStatusScreen() {
       />
 
       <KeyboardAwareScrollViewCompat
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 104 }]}
+        contentContainerStyle={[
+          styles.content,
+          {paddingBottom: insets.bottom + 104},
+        ]}
         refreshControl={
           personSession ? (
             <RefreshControl
@@ -228,15 +266,23 @@ export default function ResidentStatusScreen() {
         ) : !personSession ? (
           <>
             <SurfaceCard accentTop={theme.colors.accent}>
-              <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 Sign in with your agency code
               </Text>
-              <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-                An agency caseworker gives you a one-time 12-character code in the office or by phone. It works once for 24 hours.
+              <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
+                An agency caseworker gives you a one-time 12-character code in
+                the office or by phone. It works once for 24 hours.
               </Text>
 
               <View style={styles.fieldGroup}>
-                <Text style={[styles.label, { color: theme.colors.ink }]}>Case number</Text>
+                <Text style={[styles.label, {color: theme.colors.ink}]}>
+                  Case number
+                </Text>
                 <TextInput
                   testID="person-case-id-input"
                   accessibilityLabel="Case number"
@@ -259,7 +305,9 @@ export default function ResidentStatusScreen() {
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={[styles.label, { color: theme.colors.ink }]}>One-time access code</Text>
+                <Text style={[styles.label, {color: theme.colors.ink}]}>
+                  One-time access code
+                </Text>
                 <TextInput
                   testID="person-code-input"
                   accessibilityLabel="One-time access code"
@@ -295,11 +343,18 @@ export default function ResidentStatusScreen() {
             </SurfaceCard>
 
             <SurfaceCard>
-              <Text style={[styles.sectionSubTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionSubTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 Health coverage notice format
               </Text>
-              <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-                When your Medicaid renews automatically using agency records, you receive a plain-language five-part no-action notice separate from monthly work updates:
+              <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
+                When your Medicaid renews automatically using agency records,
+                you receive a plain-language five-part no-action notice separate
+                from monthly work updates:
               </Text>
               <NoActionNoticeCard notice={NO_ACTION_CONFIRMATION} />
             </SurfaceCard>
@@ -310,8 +365,16 @@ export default function ResidentStatusScreen() {
               <StatusScreenSkeleton />
             ) : statusError ? (
               <SurfaceCard accentTop={theme.colors.urgent}>
-                <AlertBanner tone="urgent" title="Could not load status" message={statusError} />
-                <ActionButton label="Try again" icon="refresh-cw" onPress={() => void loadStatus(false)} />
+                <AlertBanner
+                  tone="urgent"
+                  title="Could not load status"
+                  message={statusError}
+                />
+                <ActionButton
+                  label="Try again"
+                  icon="refresh-cw"
+                  onPress={() => void loadStatus(false)}
+                />
               </SurfaceCard>
             ) : statusData ? (
               <>
@@ -324,24 +387,44 @@ export default function ResidentStatusScreen() {
                 ) : null}
 
                 <View style={styles.snapshotRow}>
-                  <SurfaceCard style={styles.snapshotTile} accentTop={theme.colors.accent}>
-                    <Text style={[styles.snapLabel, { color: theme.colors.muted }]}>MONTHS</Text>
-                    <Text style={[styles.snapValue, { color: theme.colors.ink }]}>
+                  <SurfaceCard
+                    style={styles.snapshotTile}
+                    accentTop={theme.colors.accent}
+                  >
+                    <Text
+                      style={[styles.snapLabel, {color: theme.colors.muted}]}
+                    >
+                      MONTHS
+                    </Text>
+                    <Text style={[styles.snapValue, {color: theme.colors.ink}]}>
                       {statusData.months.length}
                     </Text>
                   </SurfaceCard>
-                  <SurfaceCard style={styles.snapshotTile} accentTop={theme.colors.good}>
-                    <Text style={[styles.snapLabel, { color: theme.colors.muted }]}>SHARING</Text>
-                    <Text style={[styles.snapValue, { color: theme.colors.ink }]}>
+                  <SurfaceCard
+                    style={styles.snapshotTile}
+                    accentTop={theme.colors.good}
+                  >
+                    <Text
+                      style={[styles.snapLabel, {color: theme.colors.muted}]}
+                    >
+                      SHARING
+                    </Text>
+                    <Text style={[styles.snapValue, {color: theme.colors.ink}]}>
                       {statusData.activeConsentsCount}
                     </Text>
                   </SurfaceCard>
                   <SurfaceCard
                     style={styles.snapshotTile}
-                    accentTop={pendingCount > 0 ? theme.colors.warm : theme.colors.good}
+                    accentTop={
+                      pendingCount > 0 ? theme.colors.warm : theme.colors.good
+                    }
                   >
-                    <Text style={[styles.snapLabel, { color: theme.colors.muted }]}>PENDING</Text>
-                    <Text style={[styles.snapValue, { color: theme.colors.ink }]}>
+                    <Text
+                      style={[styles.snapLabel, {color: theme.colors.muted}]}
+                    >
+                      PENDING
+                    </Text>
+                    <Text style={[styles.snapValue, {color: theme.colors.ink}]}>
                       {pendingCount}
                     </Text>
                   </SurfaceCard>
@@ -349,29 +432,42 @@ export default function ResidentStatusScreen() {
 
                 <Text
                   accessibilityRole="header"
-                  style={[styles.groupHeading, { color: theme.colors.ink, fontFamily: headingFont }]}
+                  style={[
+                    styles.groupHeading,
+                    {color: theme.colors.ink, fontFamily: headingFont},
+                  ]}
                 >
                   Monthly work updates
                 </Text>
 
-                {statusData.months.map((period) => {
+                {statusData.months.map(period => {
                   const isOpen = expandedMonth === period.month;
                   const formatted = formatMonth(period.month);
                   return (
                     <SurfaceCard key={period.month}>
                       <Pressable
-                        onPress={() => setExpandedMonth(isOpen ? null : period.month)}
+                        onPress={() =>
+                          setExpandedMonth(isOpen ? null : period.month)
+                        }
                         accessibilityRole="button"
                         accessibilityLabel={`${formatted} monthly work update`}
-                        accessibilityState={{ expanded: isOpen }}
+                        accessibilityState={{expanded: isOpen}}
                         style={styles.periodHeader}
                       >
-                        <View style={{ flex: 1, gap: 6 }}>
-                          <Text style={[styles.periodTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+                        <View style={{flex: 1, gap: 6}}>
+                          <Text
+                            style={[
+                              styles.periodTitle,
+                              {
+                                color: theme.colors.ink,
+                                fontFamily: headingFont,
+                              },
+                            ]}
+                          >
                             {formatted}
                           </Text>
                           <View style={styles.tagRow}>
-                            {period.results.map((r) => {
+                            {period.results.map(r => {
                               const s = resultSummary(r);
                               return (
                                 <StatusTag
@@ -391,11 +487,17 @@ export default function ResidentStatusScreen() {
                       </Pressable>
 
                       {isOpen ? (
-                        <View style={[styles.periodDetails, { borderTopColor: theme.colors.line }]}>
-                          {period.results.map((r) => {
+                        <View
+                          style={[
+                            styles.periodDetails,
+                            {borderTopColor: theme.colors.line},
+                          ]}
+                        >
+                          {period.results.map(r => {
                             const s = resultSummary(r);
                             const totalHours = r.hours
-                              ? (r.hours.total ?? r.hours.agency + r.hours.partners)
+                              ? (r.hours.total ??
+                                r.hours.agency + r.hours.partners)
                               : null;
                             const barTone: 'good' | 'warn' | 'urgent' | 'info' =
                               s.tone === 'muted' ? 'info' : s.tone;
@@ -412,7 +514,12 @@ export default function ResidentStatusScreen() {
                                 ]}
                               >
                                 <View style={styles.programHeaderRow}>
-                                  <Text style={[styles.programName, { color: theme.colors.ink }]}>
+                                  <Text
+                                    style={[
+                                      styles.programName,
+                                      {color: theme.colors.ink},
+                                    ]}
+                                  >
                                     {r.program === 'snap' ? 'SNAP' : 'Medicaid'}
                                   </Text>
                                   <StatusTag label={s.label} tone={s.tone} />
@@ -427,23 +534,49 @@ export default function ResidentStatusScreen() {
                                     detail={`Agency records: ${r.hours?.agency ?? 0} hrs · Partner reports: ${r.hours?.partners ?? 0} hrs`}
                                   />
                                 ) : totalHours !== null ? (
-                                  <Text style={[styles.smallMeta, { color: theme.colors.muted }]}>
-                                    Hours counted: {totalHours} (Agency: {r.hours?.agency ?? 0}, Partners: {r.hours?.partners ?? 0})
+                                  <Text
+                                    style={[
+                                      styles.smallMeta,
+                                      {color: theme.colors.muted},
+                                    ]}
+                                  >
+                                    Hours counted: {totalHours} (Agency:{' '}
+                                    {r.hours?.agency ?? 0}, Partners:{' '}
+                                    {r.hours?.partners ?? 0})
                                   </Text>
                                 ) : null}
 
                                 {r.reason ? (
-                                  <Text style={[styles.smallMeta, { color: theme.colors.ink }]}>{r.reason}</Text>
+                                  <Text
+                                    style={[
+                                      styles.smallMeta,
+                                      {color: theme.colors.ink},
+                                    ]}
+                                  >
+                                    {r.reason}
+                                  </Text>
                                 ) : null}
 
                                 {r.sourcesChecked.length > 0 ? (
                                   <View style={styles.sourcesBox}>
-                                    <Text style={[styles.sourcesTitle, { color: theme.colors.accent }]}>
+                                    <Text
+                                      style={[
+                                        styles.sourcesTitle,
+                                        {color: theme.colors.accent},
+                                      ]}
+                                    >
                                       Sources checked in order
                                     </Text>
-                                    {r.sourcesChecked.map((src) => (
-                                      <Text key={src.order} style={[styles.sourceLine, { color: theme.colors.muted }]}>
-                                        {src.order}. {src.source} — {src.found} record{src.found === 1 ? '' : 's'} found
+                                    {r.sourcesChecked.map(src => (
+                                      <Text
+                                        key={src.order}
+                                        style={[
+                                          styles.sourceLine,
+                                          {color: theme.colors.muted},
+                                        ]}
+                                      >
+                                        {src.order}. {src.source} — {src.found}{' '}
+                                        record{src.found === 1 ? '' : 's'} found
                                       </Text>
                                     ))}
                                   </View>
@@ -459,7 +592,10 @@ export default function ResidentStatusScreen() {
 
                 <Text
                   accessibilityRole="header"
-                  style={[styles.groupHeading, { color: theme.colors.ink, fontFamily: headingFont }]}
+                  style={[
+                    styles.groupHeading,
+                    {color: theme.colors.ink, fontFamily: headingFont},
+                  ]}
                 >
                   Health coverage renewal notice
                 </Text>
@@ -474,9 +610,9 @@ export default function ResidentStatusScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { padding: 16, gap: 14 },
-  centerBox: { paddingVertical: 48, alignItems: 'center', gap: 12 },
+  screen: {flex: 1},
+  content: {padding: 16, gap: 14},
+  centerBox: {paddingVertical: 48, alignItems: 'center', gap: 12},
   signOutPill: {
     minHeight: 40,
     flexDirection: 'row',
@@ -487,13 +623,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  signOutText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
-  sectionTitle: { fontSize: 18, fontWeight: '700' },
-  sectionSubTitle: { fontSize: 16, fontWeight: '700' },
-  groupHeading: { fontSize: 17, fontWeight: '700', marginTop: 4 },
-  bodyText: { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular' },
-  fieldGroup: { gap: 6 },
-  label: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
+  signOutText: {fontSize: 12, fontFamily: 'Inter_600SemiBold'},
+  sectionTitle: {fontSize: 18, fontWeight: '700'},
+  sectionSubTitle: {fontSize: 16, fontWeight: '700'},
+  groupHeading: {fontSize: 17, fontWeight: '700', marginTop: 4},
+  bodyText: {fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular'},
+  fieldGroup: {gap: 6},
+  label: {fontSize: 13, fontFamily: 'Inter_600SemiBold'},
   input: {
     minHeight: 46,
     borderWidth: 1,
@@ -501,15 +637,20 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: 'Inter_500Medium',
   },
-  snapshotRow: { flexDirection: 'row', gap: 10 },
-  snapshotTile: { flex: 1, padding: 12, gap: 4 },
-  snapLabel: { fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.6 },
-  snapValue: { fontSize: 22, fontFamily: 'Inter_700Bold' },
-  periodHeader: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  periodTitle: { fontSize: 16, fontWeight: '700' },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  periodDetails: { borderTopWidth: 1, paddingTop: 12, marginTop: 4, gap: 10 },
-  programBlock: { borderWidth: 1, padding: 12, gap: 8 },
+  snapshotRow: {flexDirection: 'row', gap: 10},
+  snapshotTile: {flex: 1, padding: 12, gap: 4},
+  snapLabel: {fontSize: 10, fontFamily: 'Inter_700Bold', letterSpacing: 0.6},
+  snapValue: {fontSize: 22, fontFamily: 'Inter_700Bold'},
+  periodHeader: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  periodTitle: {fontSize: 16, fontWeight: '700'},
+  tagRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 6},
+  periodDetails: {borderTopWidth: 1, paddingTop: 12, marginTop: 4, gap: 10},
+  programBlock: {borderWidth: 1, padding: 12, gap: 8},
   programHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -517,9 +658,9 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
   },
-  programName: { fontSize: 15, fontFamily: 'Inter_700Bold' },
-  smallMeta: { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular' },
-  sourcesBox: { marginTop: 4, gap: 3 },
-  sourcesTitle: { fontSize: 12, fontFamily: 'Inter_700Bold' },
-  sourceLine: { fontSize: 12, lineHeight: 17, fontFamily: 'Inter_400Regular' },
+  programName: {fontSize: 15, fontFamily: 'Inter_700Bold'},
+  smallMeta: {fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular'},
+  sourcesBox: {marginTop: 4, gap: 3},
+  sourcesTitle: {fontSize: 12, fontFamily: 'Inter_700Bold'},
+  sourceLine: {fontSize: 12, lineHeight: 17, fontFamily: 'Inter_400Regular'},
 });

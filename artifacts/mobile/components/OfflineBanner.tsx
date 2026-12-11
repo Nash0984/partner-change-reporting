@@ -1,8 +1,7 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Feather } from '@expo/vector-icons';
-import { useTheme } from '@/contexts/ThemeContext';
-import { useOffline } from '@/hooks/useOffline';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {Feather} from '@expo/vector-icons';
+import {useTheme} from '@/contexts/ThemeContext';
+import {useOffline} from '@/hooks/useOffline';
 
 interface OfflineBannerProps {
   showingCached?: boolean;
@@ -10,14 +9,21 @@ interface OfflineBannerProps {
   onRetry?: () => void;
 }
 
-export function OfflineBanner({ showingCached = false, savedAt, onRetry }: OfflineBannerProps) {
-  const { isOffline, recheck } = useOffline();
-  const { theme } = useTheme();
+export function OfflineBanner({
+  showingCached = false,
+  savedAt,
+  onRetry,
+}: OfflineBannerProps) {
+  const {isOffline, recheck} = useOffline();
+  const {theme} = useTheme();
 
   if (!isOffline && !showingCached) return null;
 
   const formattedTime = savedAt
-    ? new Date(savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    ? new Date(savedAt).toLocaleTimeString([], {
+        hour: 'numeric',
+        minute: '2-digit',
+      })
     : null;
 
   const message = isOffline
@@ -46,15 +52,19 @@ export function OfflineBanner({ showingCached = false, savedAt, onRetry }: Offli
       ]}
     >
       <Feather name="wifi-off" size={15} color={theme.colors.warmInk} />
-      <Text style={[styles.text, { color: theme.colors.warmInk }]}>{message}</Text>
+      <Text style={[styles.text, {color: theme.colors.warmInk}]}>
+        {message}
+      </Text>
       {onRetry ? (
         <Pressable
           onPress={handleRetry}
           accessibilityRole="button"
           accessibilityLabel="Retry connection"
-          style={[styles.retryBtn, { borderColor: theme.colors.warmInk }]}
+          style={[styles.retryBtn, {borderColor: theme.colors.warmInk}]}
         >
-          <Text style={[styles.retryText, { color: theme.colors.warmInk }]}>Retry</Text>
+          <Text style={[styles.retryText, {color: theme.colors.warmInk}]}>
+            Retry
+          </Text>
         </Pressable>
       ) : null}
     </View>

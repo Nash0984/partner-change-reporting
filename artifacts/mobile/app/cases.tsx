@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '@/contexts/ThemeContext';
-import { useAuth } from '@/contexts/AuthContext';
+import {useMemo, useState} from 'react';
+import {Alert, Platform, StyleSheet, Text, TextInput, View} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useTheme} from '@/contexts/ThemeContext';
+import {useAuth} from '@/contexts/AuthContext';
 import {
   addStaffAgencyRecord,
   fetchStaffAgencyRecords,
@@ -15,10 +15,10 @@ import {
   type PersonMonthSummary,
   type StaffLedgerResponse,
 } from '@/lib/api';
-import { FilterChips, type FilterChipOption } from '@/components/FilterChips';
-import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
-import { OfflineBanner } from '@/components/OfflineBanner';
-import { QueueCardSkeleton } from '@/components/SkeletonLoader';
+import {FilterChips, type FilterChipOption} from '@/components/FilterChips';
+import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
+import {OfflineBanner} from '@/components/OfflineBanner';
+import {QueueCardSkeleton} from '@/components/SkeletonLoader';
 import {
   ActionButton,
   AlertBanner,
@@ -30,8 +30,8 @@ import {
 type CaseTab = 'months' | 'records' | 'consents' | 'ledger';
 
 export default function CaseLookupScreen() {
-  const { theme } = useTheme();
-  const { staffSession } = useAuth();
+  const {theme} = useTheme();
+  const {staffSession} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
 
@@ -49,7 +49,9 @@ export default function CaseLookupScreen() {
 
   // Add agency record form
   const [recProgram, setRecProgram] = useState<'snap' | 'medicaid'>('snap');
-  const [recMonth, setRecMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [recMonth, setRecMonth] = useState(() =>
+    new Date().toISOString().slice(0, 7),
+  );
   const [recHours, setRecHours] = useState('');
   const [recSource, setRecSource] = useState('State wage database');
   const [savingRecord, setSavingRecord] = useState(false);
@@ -77,7 +79,9 @@ export default function CaseLookupScreen() {
       setConsents(cRes.consents ?? []);
       setLedger(lRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load case details.');
+      setError(
+        err instanceof Error ? err.message : 'Unable to load case details.',
+      );
     } finally {
       setLoading(false);
     }
@@ -86,8 +90,15 @@ export default function CaseLookupScreen() {
   const handleAddRecord = async () => {
     if (!staffSession?.token || !loadedCaseId) return;
     const parsedHours = Number(recHours);
-    if (!recMonth.trim() || !recSource.trim() || Number.isNaN(parsedHours) || parsedHours < 0) {
-      setError('Enter a valid month (YYYY-MM), non-negative hours, and record source.');
+    if (
+      !recMonth.trim() ||
+      !recSource.trim() ||
+      Number.isNaN(parsedHours) ||
+      parsedHours < 0
+    ) {
+      setError(
+        'Enter a valid month (YYYY-MM), non-negative hours, and record source.',
+      );
       return;
     }
     setSavingRecord(true);
@@ -102,10 +113,14 @@ export default function CaseLookupScreen() {
         source: recSource.trim(),
       });
       setRecHours('');
-      setFeedback(`Recorded ${parsedHours} agency hours for ${recProgram.toUpperCase()} (${recMonth.trim()}).`);
+      setFeedback(
+        `Recorded ${parsedHours} agency hours for ${recProgram.toUpperCase()} (${recMonth.trim()}).`,
+      );
       await loadCase(loadedCaseId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save agency record.');
+      setError(
+        err instanceof Error ? err.message : 'Could not save agency record.',
+      );
     } finally {
       setSavingRecord(false);
     }
@@ -117,7 +132,9 @@ export default function CaseLookupScreen() {
     setFeedback(null);
     try {
       await staffRevokeCaseConsent(staffSession.token, loadedCaseId, partnerId);
-      setFeedback(`Stopped sharing with ${partnerName} for Case ${loadedCaseId}.`);
+      setFeedback(
+        `Stopped sharing with ${partnerName} for Case ${loadedCaseId}.`,
+      );
       await loadCase(loadedCaseId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not stop consent.');
@@ -133,27 +150,34 @@ export default function CaseLookupScreen() {
       'Stop sharing on resident request?',
       `Stop ${partnerName} from sending reports for Case ${loadedCaseId}?`,
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Stop sharing', style: 'destructive', onPress: () => void performRevoke(partnerId, partnerName) },
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Stop sharing',
+          style: 'destructive',
+          onPress: () => void performRevoke(partnerId, partnerName),
+        },
       ],
     );
   };
 
   const tabOptions = useMemo<FilterChipOption<CaseTab>[]>(
     () => [
-      { id: 'months', label: 'Months', count: months.length },
-      { id: 'records', label: 'Agency records', count: records.length },
-      { id: 'consents', label: 'Consents', count: consents.length },
-      { id: 'ledger', label: 'Ledger', count: ledger?.rows?.length },
+      {id: 'months', label: 'Months', count: months.length},
+      {id: 'records', label: 'Agency records', count: records.length},
+      {id: 'consents', label: 'Consents', count: consents.length},
+      {id: 'ledger', label: 'Ledger', count: ledger?.rows?.length},
     ],
     [months.length, records.length, consents.length, ledger?.rows?.length],
   );
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.bg }]}>
+    <View style={[styles.screen, {backgroundColor: theme.colors.bg}]}>
       <OfflineBanner />
       <KeyboardAwareScrollViewCompat
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 36 }]}
+        contentContainerStyle={[
+          styles.content,
+          {paddingBottom: insets.bottom + 36},
+        ]}
       >
         {!staffSession ? (
           <AlertBanner
@@ -164,11 +188,18 @@ export default function CaseLookupScreen() {
         ) : (
           <>
             <SurfaceCard accentTop={theme.colors.accent}>
-              <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 Look up a resident case
               </Text>
-              <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-                Inspect monthly compliance across SNAP and Medicaid, record agency wage/work data, stop partner sharing on phone request, or review the benefit ledger.
+              <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
+                Inspect monthly compliance across SNAP and Medicaid, record
+                agency wage/work data, stop partner sharing on phone request, or
+                review the benefit ledger.
               </Text>
               <TextInput
                 testID="case-lookup-input"
@@ -206,11 +237,20 @@ export default function CaseLookupScreen() {
             ) : loadedCaseId ? (
               <>
                 <View style={styles.caseHeaderRow}>
-                  <Text style={[styles.groupHeading, { color: theme.colors.ink, fontFamily: headingFont }]}>
+                  <Text
+                    style={[
+                      styles.groupHeading,
+                      {color: theme.colors.ink, fontFamily: headingFont},
+                    ]}
+                  >
                     Case {loadedCaseId}
                   </Text>
-                  {typeof ledger?.dollarsToReview === 'number' && ledger.dollarsToReview > 0 ? (
-                    <StatusTag label={`$${ledger.dollarsToReview} to review`} tone="warn" />
+                  {typeof ledger?.dollarsToReview === 'number' &&
+                  ledger.dollarsToReview > 0 ? (
+                    <StatusTag
+                      label={`$${ledger.dollarsToReview} to review`}
+                      tone="warn"
+                    />
                   ) : null}
                 </View>
 
@@ -224,24 +264,37 @@ export default function CaseLookupScreen() {
                 {tab === 'months' ? (
                   months.length === 0 ? (
                     <SurfaceCard>
-                      <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
+                      <Text
+                        style={[styles.bodyText, {color: theme.colors.muted}]}
+                      >
                         No monthly results found for Case {loadedCaseId}.
                       </Text>
                     </SurfaceCard>
                   ) : (
-                    months.map((m) => (
+                    months.map(m => (
                       <SurfaceCard key={m.month}>
-                        <Text style={[styles.itemTitle, { color: theme.colors.ink }]}>{m.month}</Text>
-                        {m.results.map((r) => (
+                        <Text
+                          style={[styles.itemTitle, {color: theme.colors.ink}]}
+                        >
+                          {m.month}
+                        </Text>
+                        {m.results.map(r => (
                           <View key={r.program} style={styles.subBlock}>
                             <View style={styles.rowBetween}>
-                              <Text style={[styles.boldMeta, { color: theme.colors.ink }]}>
+                              <Text
+                                style={[
+                                  styles.boldMeta,
+                                  {color: theme.colors.ink},
+                                ]}
+                              >
                                 {r.program.toUpperCase()}
                               </Text>
                               <StatusTag
                                 label={r.status}
                                 tone={
-                                  r.status === 'met' || r.status === 'exempt' || r.status === 'excluded'
+                                  r.status === 'met' ||
+                                  r.status === 'exempt' ||
+                                  r.status === 'excluded'
                                     ? 'good'
                                     : r.status === 'short'
                                       ? 'urgent'
@@ -250,7 +303,14 @@ export default function CaseLookupScreen() {
                               />
                             </View>
                             {r.reason ? (
-                              <Text style={[styles.smallMeta, { color: theme.colors.muted }]}>{r.reason}</Text>
+                              <Text
+                                style={[
+                                  styles.smallMeta,
+                                  {color: theme.colors.muted},
+                                ]}
+                              >
+                                {r.reason}
+                              </Text>
                             ) : null}
                           </View>
                         ))}
@@ -260,13 +320,15 @@ export default function CaseLookupScreen() {
                 ) : tab === 'records' ? (
                   <>
                     <SurfaceCard accentTop={theme.colors.accent}>
-                      <Text style={[styles.itemTitle, { color: theme.colors.ink }]}>
+                      <Text
+                        style={[styles.itemTitle, {color: theme.colors.ink}]}
+                      >
                         Add agency hours record
                       </Text>
                       <FilterChips
                         options={[
-                          { id: 'snap', label: 'SNAP' },
-                          { id: 'medicaid', label: 'Medicaid' },
+                          {id: 'snap', label: 'SNAP'},
+                          {id: 'medicaid', label: 'Medicaid'},
                         ]}
                         selected={recProgram}
                         onSelect={setRecProgram}
@@ -330,22 +392,36 @@ export default function CaseLookupScreen() {
 
                     {records.length === 0 ? (
                       <SurfaceCard>
-                        <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
+                        <Text
+                          style={[styles.bodyText, {color: theme.colors.muted}]}
+                        >
                           No agency records on file for Case {loadedCaseId}.
                         </Text>
                       </SurfaceCard>
                     ) : (
-                      records.map((rec) => (
+                      records.map(rec => (
                         <SurfaceCard key={rec.id}>
                           <View style={styles.rowBetween}>
-                            <Text style={[styles.itemTitle, { color: theme.colors.ink }]}>
+                            <Text
+                              style={[
+                                styles.itemTitle,
+                                {color: theme.colors.ink},
+                              ]}
+                            >
                               {rec.program.toUpperCase()} · {rec.month}
                             </Text>
                             <StatusTag label={rec.kind} tone="info" />
                           </View>
-                          <Text style={[styles.smallMeta, { color: theme.colors.ink }]}>
+                          <Text
+                            style={[
+                              styles.smallMeta,
+                              {color: theme.colors.ink},
+                            ]}
+                          >
                             Source: {rec.source}
-                            {rec.hours !== null && rec.hours !== undefined ? ` · ${rec.hours} hrs` : ''}
+                            {rec.hours !== null && rec.hours !== undefined
+                              ? ` · ${rec.hours} hrs`
+                              : ''}
                           </Text>
                         </SurfaceCard>
                       ))
@@ -354,20 +430,43 @@ export default function CaseLookupScreen() {
                 ) : tab === 'consents' ? (
                   consents.length === 0 ? (
                     <SurfaceCard>
-                      <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-                        No partner sharing consents recorded for Case {loadedCaseId}.
+                      <Text
+                        style={[styles.bodyText, {color: theme.colors.muted}]}
+                      >
+                        No partner sharing consents recorded for Case{' '}
+                        {loadedCaseId}.
                       </Text>
                     </SurfaceCard>
                   ) : (
-                    consents.map((c) => {
+                    consents.map(c => {
                       const active = c.status === 'active';
                       return (
-                        <SurfaceCard key={c.id} accentTop={active ? theme.colors.good : theme.colors.line}>
+                        <SurfaceCard
+                          key={c.id}
+                          accentTop={
+                            active ? theme.colors.good : theme.colors.line
+                          }
+                        >
                           <View style={styles.rowBetween}>
-                            <Text style={[styles.itemTitle, { color: theme.colors.ink }]}>{c.partner}</Text>
-                            <StatusTag label={active ? 'Active' : 'Stopped'} tone={active ? 'good' : 'muted'} />
+                            <Text
+                              style={[
+                                styles.itemTitle,
+                                {color: theme.colors.ink},
+                              ]}
+                            >
+                              {c.partner}
+                            </Text>
+                            <StatusTag
+                              label={active ? 'Active' : 'Stopped'}
+                              tone={active ? 'good' : 'muted'}
+                            />
                           </View>
-                          <Text style={[styles.smallMeta, { color: theme.colors.muted }]}>
+                          <Text
+                            style={[
+                              styles.smallMeta,
+                              {color: theme.colors.muted},
+                            ]}
+                          >
                             {c.startsOn} to {c.endsOn}
                           </Text>
                           {active ? (
@@ -375,45 +474,63 @@ export default function CaseLookupScreen() {
                               label="Stop sharing (phone/office request)"
                               variant="danger"
                               icon="slash"
-                              onPress={() => confirmStaffRevoke(c.partnerId, c.partner)}
+                              onPress={() =>
+                                confirmStaffRevoke(c.partnerId, c.partner)
+                              }
                             />
                           ) : null}
                         </SurfaceCard>
                       );
                     })
                   )
+                ) : !ledger?.rows?.length ? (
+                  <SurfaceCard>
+                    <Text
+                      style={[styles.bodyText, {color: theme.colors.muted}]}
+                    >
+                      No benefit ledger rows recorded for Case {loadedCaseId}.
+                    </Text>
+                  </SurfaceCard>
                 ) : (
-                  !ledger?.rows?.length ? (
-                    <SurfaceCard>
-                      <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-                        No benefit ledger rows recorded for Case {loadedCaseId}.
-                      </Text>
+                  ledger.rows.map((row, idx) => (
+                    <SurfaceCard key={row.id ?? idx}>
+                      <View style={styles.rowBetween}>
+                        <Text
+                          style={[styles.itemTitle, {color: theme.colors.ink}]}
+                        >
+                          {row.month ?? 'Entry'}{' '}
+                          {row.program ? `· ${row.program.toUpperCase()}` : ''}
+                        </Text>
+                        {row.status ? (
+                          <StatusTag
+                            label={row.status}
+                            tone={
+                              row.status === 'ok' || row.status === 'explained'
+                                ? 'good'
+                                : 'warn'
+                            }
+                          />
+                        ) : null}
+                      </View>
+                      {row.unexplainedDollars !== undefined ? (
+                        <Text
+                          style={[styles.smallMeta, {color: theme.colors.ink}]}
+                        >
+                          Unexplained change: ${row.unexplainedDollars}
+                        </Text>
+                      ) : null}
+                      {row.note ? (
+                        <Text
+                          style={[
+                            styles.smallMeta,
+                            {color: theme.colors.muted},
+                          ]}
+                        >
+                          {row.note}
+                        </Text>
+                      ) : null}
                     </SurfaceCard>
-                  ) : (
-                    ledger.rows.map((row, idx) => (
-                      <SurfaceCard key={row.id ?? idx}>
-                        <View style={styles.rowBetween}>
-                          <Text style={[styles.itemTitle, { color: theme.colors.ink }]}>
-                            {row.month ?? 'Entry'} {row.program ? `· ${row.program.toUpperCase()}` : ''}
-                          </Text>
-                          {row.status ? (
-                            <StatusTag
-                              label={row.status}
-                              tone={row.status === 'ok' || row.status === 'explained' ? 'good' : 'warn'}
-                            />
-                          ) : null}
-                        </View>
-                        {row.unexplainedDollars !== undefined ? (
-                          <Text style={[styles.smallMeta, { color: theme.colors.ink }]}>
-                            Unexplained change: ${row.unexplainedDollars}
-                          </Text>
-                        ) : null}
-                        {row.note ? (
-                          <Text style={[styles.smallMeta, { color: theme.colors.muted }]}>{row.note}</Text>
-                        ) : null}
-                      </SurfaceCard>
-                    ))
-                  )
+                  ))
                 )}
               </>
             ) : null}
@@ -425,11 +542,11 @@ export default function CaseLookupScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { padding: 16, gap: 12 },
-  sectionTitle: { fontSize: 17, fontWeight: '700' },
-  groupHeading: { fontSize: 17, fontWeight: '700' },
-  bodyText: { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular' },
+  screen: {flex: 1},
+  content: {padding: 16, gap: 12},
+  sectionTitle: {fontSize: 17, fontWeight: '700'},
+  groupHeading: {fontSize: 17, fontWeight: '700'},
+  bodyText: {fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular'},
   input: {
     minHeight: 46,
     borderWidth: 1,
@@ -449,8 +566,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  itemTitle: { fontSize: 15, fontFamily: 'Inter_700Bold' },
-  boldMeta: { fontSize: 13, fontFamily: 'Inter_700Bold' },
-  smallMeta: { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular' },
-  subBlock: { gap: 4, paddingTop: 6 },
+  itemTitle: {fontSize: 15, fontFamily: 'Inter_700Bold'},
+  boldMeta: {fontSize: 13, fontFamily: 'Inter_700Bold'},
+  smallMeta: {fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular'},
+  subBlock: {gap: 4, paddingTop: 6},
 });

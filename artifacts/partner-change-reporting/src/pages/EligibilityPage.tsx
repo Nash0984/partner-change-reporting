@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "wouter";
+import {useEffect, useMemo, useState} from 'react';
+import {Link} from 'wouter';
 import {
   api,
   formatStaffRole,
@@ -10,24 +10,33 @@ import {
   type EligibilityProfile,
   type MedicaidCategory,
   type StaffUser,
-} from "../api";
-import { DateText, Empty, ErrorState, Field, Loading, Notice, PageIntro, Panel } from "../components";
-import { caseIdValid, responseError, useRemote } from "../useRemote";
-import { DeterminationCard } from "./EligibilityShared";
+} from '../api';
+import {
+  DateText,
+  Empty,
+  ErrorState,
+  Field,
+  Loading,
+  Notice,
+  PageIntro,
+  Panel,
+} from '../components';
+import {caseIdValid, responseError, useRemote} from '../useRemote';
+import {DeterminationCard} from './EligibilityShared';
 
-const MEDICAID_CATEGORIES: Array<{ value: MedicaidCategory; label: string }> = [
-  { value: "adult_expansion", label: "Adult expansion (MAGI)" },
-  { value: "pregnant", label: "Pregnant individual" },
-  { value: "child", label: "Child under 19" },
-  { value: "parent_caretaker", label: "Parent or caretaker relative" },
-  { value: "aged", label: "Aged (65 or older, Non-MAGI)" },
-  { value: "blind", label: "Blind (Non-MAGI)" },
-  { value: "disabled", label: "Disabled (Non-MAGI)" },
-  { value: "ssi_linked", label: "SSI-linked Medicaid" },
-  { value: "mandatory_other", label: "Other mandatory Medicaid group" },
+const MEDICAID_CATEGORIES: Array<{value: MedicaidCategory; label: string}> = [
+  {value: 'adult_expansion', label: 'Adult expansion (MAGI)'},
+  {value: 'pregnant', label: 'Pregnant individual'},
+  {value: 'child', label: 'Child under 19'},
+  {value: 'parent_caretaker', label: 'Parent or caretaker relative'},
+  {value: 'aged', label: 'Aged (65 or older, Non-MAGI)'},
+  {value: 'blind', label: 'Blind (Non-MAGI)'},
+  {value: 'disabled', label: 'Disabled (Non-MAGI)'},
+  {value: 'ssi_linked', label: 'SSI-linked Medicaid'},
+  {value: 'mandatory_other', label: 'Other mandatory Medicaid group'},
 ];
 
-type TriState = "unset" | "yes" | "no";
+type TriState = 'unset' | 'yes' | 'no';
 
 type ProfileFormState = {
   jurisdictionCode: string;
@@ -59,32 +68,32 @@ type ProfileFormState = {
 };
 
 function toTriState(val: boolean | null | undefined): TriState {
-  if (val === true) return "yes";
-  if (val === false) return "no";
-  return "unset";
+  if (val === true) return 'yes';
+  if (val === false) return 'no';
+  return 'unset';
 }
 
 function fromTriState(val: TriState): boolean | null {
-  if (val === "yes") return true;
-  if (val === "no") return false;
+  if (val === 'yes') return true;
+  if (val === 'no') return false;
   return null;
 }
 
 function emptyFormState(): ProfileFormState {
   return {
-    jurisdictionCode: "US",
-    pathway: "magi",
-    medicaidCategory: "adult_expansion",
-    householdSize: "1",
-    applicantAge: "30",
-    qualifyingChildren: "0",
-    monthlyEarnedIncome: "0",
-    monthlyUnearnedIncome: "0",
-    countableResources: "0",
-    dependentCareExpenses: "0",
-    medicalExpenses: "0",
-    shelterCosts: "0",
-    investmentIncomeAnnual: "0",
+    jurisdictionCode: 'US',
+    pathway: 'magi',
+    medicaidCategory: 'adult_expansion',
+    householdSize: '1',
+    applicantAge: '30',
+    qualifyingChildren: '0',
+    monthlyEarnedIncome: '0',
+    monthlyUnearnedIncome: '0',
+    countableResources: '0',
+    dependentCareExpenses: '0',
+    medicalExpenses: '0',
+    shelterCosts: '0',
+    investmentIncomeAnnual: '0',
     hasMinorChild: false,
     isPregnant: false,
     hasDisability: false,
@@ -94,10 +103,10 @@ function emptyFormState(): ProfileFormState {
     categoricallyEligible: false,
     ssnVerified: true,
     guardianConsentPresent: false,
-    isPhiladelphiaResident: "unset",
-    isOwnerOccupied: "unset",
-    isPhiladelphiaBusiness: "unset",
-    businessGrossReceiptsAnnual: "",
+    isPhiladelphiaResident: 'unset',
+    isOwnerOccupied: 'unset',
+    isPhiladelphiaBusiness: 'unset',
+    businessGrossReceiptsAnnual: '',
   };
 }
 
@@ -129,32 +138,34 @@ function profileToForm(profile: EligibilityProfile): ProfileFormState {
     isOwnerOccupied: toTriState(profile.isOwnerOccupied),
     isPhiladelphiaBusiness: toTriState(profile.isPhiladelphiaBusiness),
     businessGrossReceiptsAnnual:
-      profile.businessGrossReceiptsAnnual === null || profile.businessGrossReceiptsAnnual === undefined
-        ? ""
+      profile.businessGrossReceiptsAnnual === null ||
+      profile.businessGrossReceiptsAnnual === undefined
+        ? ''
         : String(profile.businessGrossReceiptsAnnual),
   };
 }
 
 function initialCaseFromSearch(): string {
-  const raw = new URLSearchParams(window.location.search).get("caseId")?.trim() || "";
-  return caseIdValid(raw) ? raw : "";
+  const raw =
+    new URLSearchParams(window.location.search).get('caseId')?.trim() || '';
+  return caseIdValid(raw) ? raw : '';
 }
 
-export function EligibilityPage({ user }: { user: StaffUser }) {
+export function EligibilityPage({user}: {user: StaffUser}) {
   const catalog = useRemote(() => api.eligibilityPrograms(), []);
   const initialCase = useMemo(() => initialCaseFromSearch(), []);
   const [entry, setEntry] = useState(initialCase);
   const [caseId, setCaseId] = useState(initialCase);
-  const [validation, setValidation] = useState("");
+  const [validation, setValidation] = useState('');
   const [form, setForm] = useState<ProfileFormState>(emptyFormState);
   const [saving, setSaving] = useState(false);
   const [screening, setScreening] = useState(false);
-  const [selectedProgram, setSelectedProgram] = useState("");
-  const [catalogFilter, setCatalogFilter] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [assignedOnly, setAssignedOnly] = useState(user.role !== "admin");
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [selectedProgram, setSelectedProgram] = useState('');
+  const [catalogFilter, setCatalogFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [assignedOnly, setAssignedOnly] = useState(user.role !== 'admin');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
   const [latestScreen, setLatestScreen] = useState<{
     determination: EligibilityDetermination;
     adminExclusions: ActiveAdminExclusion[];
@@ -170,27 +181,27 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
   const jurisdictions = catalog.data?.jurisdictions || [];
 
   const accessiblePrograms = useMemo(
-    () => programs.filter((p) => staffHasProgramAccess(user, p.key)),
+    () => programs.filter(p => staffHasProgramAccess(user, p.key)),
     [programs, user],
   );
 
   const categories = useMemo(
-    () => Array.from(new Set(programs.map((p) => p.category))).sort(),
+    () => Array.from(new Set(programs.map(p => p.category))).sort(),
     [programs],
   );
 
   const filteredCatalog = useMemo(() => {
     const query = catalogFilter.trim().toLowerCase();
-    return programs.filter((p) => {
+    return programs.filter(p => {
       if (assignedOnly && !staffHasProgramAccess(user, p.key)) return false;
       if (categoryFilter && p.category !== categoryFilter) return false;
       if (!query) return true;
       return (
-        p.code.toLowerCase().includes(query)
-        || p.label.toLowerCase().includes(query)
-        || p.fullName.toLowerCase().includes(query)
-        || p.agency.toLowerCase().includes(query)
-        || p.jurisdictionScope.toLowerCase().includes(query)
+        p.code.toLowerCase().includes(query) ||
+        p.label.toLowerCase().includes(query) ||
+        p.fullName.toLowerCase().includes(query) ||
+        p.agency.toLowerCase().includes(query) ||
+        p.jurisdictionScope.toLowerCase().includes(query)
       );
     });
   }, [programs, assignedOnly, categoryFilter, catalogFilter, user]);
@@ -198,14 +209,14 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
   useEffect(() => {
     if (!selectedProgram && accessiblePrograms.length > 0) {
       const preferred =
-        accessiblePrograms.find((p) => p.code === "MEDICAID")
-        || accessiblePrograms.find((p) => p.code === "SNAP")
-        || accessiblePrograms[0];
+        accessiblePrograms.find(p => p.code === 'MEDICAID') ||
+        accessiblePrograms.find(p => p.code === 'SNAP') ||
+        accessiblePrograms[0];
       setSelectedProgram(preferred.code);
     } else if (
-      selectedProgram
-      && accessiblePrograms.length > 0
-      && !accessiblePrograms.some((p) => p.code === selectedProgram)
+      selectedProgram &&
+      accessiblePrograms.length > 0 &&
+      !accessiblePrograms.some(p => p.code === selectedProgram)
     ) {
       setSelectedProgram(accessiblePrograms[0].code);
     }
@@ -227,20 +238,28 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
     e.preventDefault();
     const value = entry.trim();
     if (!caseIdValid(value)) {
-      setValidation("Enter a case number using 3 to 64 letters, numbers or dashes.");
+      setValidation(
+        'Enter a case number using 3 to 64 letters, numbers or dashes.',
+      );
       return;
     }
-    setValidation("");
-    setMessage("");
-    setError("");
+    setValidation('');
+    setMessage('');
+    setError('');
     setLatestScreen(null);
     setCaseId(value);
   }
 
-  function parseNonNegative(raw: string, label: string, integer = false): number | null {
+  function parseNonNegative(
+    raw: string,
+    label: string,
+    integer = false,
+  ): number | null {
     const n = Number(raw);
     if (!Number.isFinite(n) || n < 0 || (integer && !Number.isInteger(n))) {
-      setError(`${label} must be a valid non-negative ${integer ? "whole number" : "amount"}.`);
+      setError(
+        `${label} must be a valid non-negative ${integer ? 'whole number' : 'amount'}.`,
+      );
       return null;
     }
     return n;
@@ -249,44 +268,83 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
     if (!caseId) return;
-    setMessage("");
-    setError("");
+    setMessage('');
+    setError('');
 
-    const householdSize = parseNonNegative(form.householdSize, "Household size", true);
-    const applicantAge = parseNonNegative(form.applicantAge, "Applicant age", true);
-    const qualifyingChildren = parseNonNegative(form.qualifyingChildren, "Qualifying children", true);
-    const monthlyEarnedIncome = parseNonNegative(form.monthlyEarnedIncome, "Monthly earned income");
-    const monthlyUnearnedIncome = parseNonNegative(form.monthlyUnearnedIncome, "Monthly unearned income");
-    const countableResources = parseNonNegative(form.countableResources, "Countable resources");
-    const dependentCareExpenses = parseNonNegative(form.dependentCareExpenses, "Dependent care expenses");
-    const medicalExpenses = parseNonNegative(form.medicalExpenses, "Medical expenses");
-    const shelterCosts = parseNonNegative(form.shelterCosts, "Shelter costs");
-    const investmentIncomeAnnual = parseNonNegative(form.investmentIncomeAnnual, "Annual investment income");
+    const householdSize = parseNonNegative(
+      form.householdSize,
+      'Household size',
+      true,
+    );
+    const applicantAge = parseNonNegative(
+      form.applicantAge,
+      'Applicant age',
+      true,
+    );
+    const qualifyingChildren = parseNonNegative(
+      form.qualifyingChildren,
+      'Qualifying children',
+      true,
+    );
+    const monthlyEarnedIncome = parseNonNegative(
+      form.monthlyEarnedIncome,
+      'Monthly earned income',
+    );
+    const monthlyUnearnedIncome = parseNonNegative(
+      form.monthlyUnearnedIncome,
+      'Monthly unearned income',
+    );
+    const countableResources = parseNonNegative(
+      form.countableResources,
+      'Countable resources',
+    );
+    const dependentCareExpenses = parseNonNegative(
+      form.dependentCareExpenses,
+      'Dependent care expenses',
+    );
+    const medicalExpenses = parseNonNegative(
+      form.medicalExpenses,
+      'Medical expenses',
+    );
+    const shelterCosts = parseNonNegative(form.shelterCosts, 'Shelter costs');
+    const investmentIncomeAnnual = parseNonNegative(
+      form.investmentIncomeAnnual,
+      'Annual investment income',
+    );
 
     if (
-      householdSize === null || applicantAge === null || qualifyingChildren === null
-      || monthlyEarnedIncome === null || monthlyUnearnedIncome === null || countableResources === null
-      || dependentCareExpenses === null || medicalExpenses === null || shelterCosts === null
-      || investmentIncomeAnnual === null
+      householdSize === null ||
+      applicantAge === null ||
+      qualifyingChildren === null ||
+      monthlyEarnedIncome === null ||
+      monthlyUnearnedIncome === null ||
+      countableResources === null ||
+      dependentCareExpenses === null ||
+      medicalExpenses === null ||
+      shelterCosts === null ||
+      investmentIncomeAnnual === null
     ) {
       return;
     }
     if (householdSize < 1 || householdSize > 20) {
-      setError("Household size must be between 1 and 20.");
+      setError('Household size must be between 1 and 20.');
       return;
     }
     if (applicantAge > 130) {
-      setError("Applicant age must be 130 or under.");
+      setError('Applicant age must be 130 or under.');
       return;
     }
     if (qualifyingChildren > 20) {
-      setError("Qualifying children must be 20 or fewer.");
+      setError('Qualifying children must be 20 or fewer.');
       return;
     }
 
     let businessGrossReceiptsAnnual: number | null = null;
-    if (form.businessGrossReceiptsAnnual.trim() !== "") {
-      const parsed = parseNonNegative(form.businessGrossReceiptsAnnual, "Annual business gross receipts");
+    if (form.businessGrossReceiptsAnnual.trim() !== '') {
+      const parsed = parseNonNegative(
+        form.businessGrossReceiptsAnnual,
+        'Annual business gross receipts',
+      );
       if (parsed === null) return;
       businessGrossReceiptsAnnual = parsed;
     }
@@ -333,8 +391,8 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
 
   async function runScreenForProgram(programCodeToRun: string) {
     if (!caseId || !programCodeToRun) return;
-    setError("");
-    setMessage("");
+    setError('');
+    setMessage('');
     setSelectedProgram(programCodeToRun);
     setScreening(true);
     try {
@@ -347,7 +405,9 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
         determination: res.determination,
         adminExclusions: res.adminExclusions || [],
       });
-      setMessage(`Z3 eligibility screening completed for ${res.determination.programCode} (${res.determination.id}).`);
+      setMessage(
+        `Z3 eligibility screening completed for ${res.determination.programCode} (${res.determination.id}).`,
+      );
     } catch (err) {
       setError(responseError(err));
     } finally {
@@ -380,34 +440,51 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
           ) : undefined
         }
       >
-        Maintain agency-held case eligibility profiles and run Z3-proved program screenings. Your{" "}
-        {formatStaffRole(user.role).toLowerCase()} account can run screenings for{" "}
-        {user.role === "admin"
-          ? "all catalog programs."
-          : `${accessiblePrograms.length} assigned ${accessiblePrograms.length === 1 ? "program" : "programs"}.`}
+        Maintain agency-held case eligibility profiles and run Z3-proved program
+        screenings. Your {formatStaffRole(user.role).toLowerCase()} account can
+        run screenings for{' '}
+        {user.role === 'admin'
+          ? 'all catalog programs.'
+          : `${accessiblePrograms.length} assigned ${accessiblePrograms.length === 1 ? 'program' : 'programs'}.`}
       </PageIntro>
 
-      {message && <Notice tone="success" testId="status-eligibility-success">{message}</Notice>}
-      {error && <Notice tone="error" testId="status-eligibility-error">{error}</Notice>}
+      {message && (
+        <Notice tone="success" testId="status-eligibility-success">
+          {message}
+        </Notice>
+      )}
+      {error && (
+        <Notice tone="error" testId="status-eligibility-error">
+          {error}
+        </Notice>
+      )}
 
       <Panel
         title="Find a case"
         subtitle="Enter the case number to load or record its agency eligibility profile."
       >
-        <form className="toolbar" onSubmit={findCase} data-testid="form-eligibility-case-search">
+        <form
+          className="toolbar"
+          onSubmit={findCase}
+          data-testid="form-eligibility-case-search"
+        >
           <div className="field">
             <label htmlFor="eligibility-case">Case number</label>
             <input
               id="eligibility-case"
               value={entry}
-              onChange={(e) => setEntry(e.target.value)}
+              onChange={e => setEntry(e.target.value)}
               autoComplete="off"
               maxLength={64}
               required
               data-testid="input-eligibility-case"
             />
           </div>
-          <button className="button" type="submit" data-testid="button-eligibility-search">
+          <button
+            className="button"
+            type="submit"
+            data-testid="button-eligibility-search"
+          >
             Load case
           </button>
         </form>
@@ -415,13 +492,13 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
       </Panel>
 
       {caseId && (
-        <div className="stack" style={{ marginTop: 18 }}>
+        <div className="stack" style={{marginTop: 18}}>
           <Panel
             title={`Case eligibility profile · ${caseId}`}
             subtitle={
               savedProfile
-                ? `Last updated by ${savedProfile.updatedBy || "staff"}`
-                : "No saved profile was returned for this case yet. Enter verified agency facts below."
+                ? `Last updated by ${savedProfile.updatedBy || 'staff'}`
+                : 'No saved profile was returned for this case yet. Enter verified agency facts below.'
             }
             action={
               <button
@@ -438,41 +515,54 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
             {profileRemote.loading ? (
               <Loading label="Loading eligibility profile" />
             ) : profileRemote.error ? (
-              <ErrorState message={profileRemote.error} retry={profileRemote.reload} />
+              <ErrorState
+                message={profileRemote.error}
+                retry={profileRemote.reload}
+              />
             ) : (
               <>
                 {savedProfile ? (
-                  <p className="table-note" style={{ marginBottom: 14 }}>
-                    Updated <DateText value={savedProfile.updatedAt} /> · Jurisdiction{" "}
-                    <strong>{savedProfile.jurisdictionCode}</strong> · Pathway{" "}
+                  <p className="table-note" style={{marginBottom: 14}}>
+                    Updated <DateText value={savedProfile.updatedAt} /> ·
+                    Jurisdiction{' '}
+                    <strong>{savedProfile.jurisdictionCode}</strong> · Pathway{' '}
                     <strong>{savedProfile.pathway}</strong>
                   </p>
                 ) : (
-                  <div style={{ marginBottom: 14 }}>
+                  <div style={{marginBottom: 14}}>
                     <Notice tone="info" testId="status-profile-missing">
-                      No eligibility profile exists yet for case {caseId}. Save verified household facts before running a determination.
+                      No eligibility profile exists yet for case {caseId}. Save
+                      verified household facts before running a determination.
                     </Notice>
                   </div>
                 )}
 
-                <form onSubmit={saveProfile} className="form-grid" data-testid="form-eligibility-profile">
+                <form
+                  onSubmit={saveProfile}
+                  className="form-grid"
+                  data-testid="form-eligibility-profile"
+                >
                   <Field
                     label="Jurisdiction"
                     hint="Government unit (federal baseline, state, district, or municipality)."
                   >
                     <select
                       value={form.jurisdictionCode}
-                      onChange={(e) => setForm((f) => ({ ...f, jurisdictionCode: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({...f, jurisdictionCode: e.target.value}))
+                      }
                       data-testid="select-profile-jurisdiction"
                     >
                       {jurisdictions.length > 0 ? (
-                        jurisdictions.map((j) => (
+                        jurisdictions.map(j => (
                           <option key={j.code} value={j.code}>
                             {j.name} ({j.code} · {j.unitType})
                           </option>
                         ))
                       ) : (
-                        <option value={form.jurisdictionCode}>{form.jurisdictionCode}</option>
+                        <option value={form.jurisdictionCode}>
+                          {form.jurisdictionCode}
+                        </option>
                       )}
                     </select>
                   </Field>
@@ -480,23 +570,35 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                   <Field label="Medicaid eligibility pathway">
                     <select
                       value={form.pathway}
-                      onChange={(e) => setForm((f) => ({ ...f, pathway: e.target.value as EligibilityPathway }))}
+                      onChange={e =>
+                        setForm(f => ({
+                          ...f,
+                          pathway: e.target.value as EligibilityPathway,
+                        }))
+                      }
                       data-testid="select-profile-pathway"
                     >
-                      <option value="magi">MAGI (Modified Adjusted Gross Income)</option>
-                      <option value="non_magi">Non-MAGI (Aged, Blind, or Disabled)</option>
+                      <option value="magi">
+                        MAGI (Modified Adjusted Gross Income)
+                      </option>
+                      <option value="non_magi">
+                        Non-MAGI (Aged, Blind, or Disabled)
+                      </option>
                     </select>
                   </Field>
 
                   <Field label="Medicaid category">
                     <select
                       value={form.medicaidCategory}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, medicaidCategory: e.target.value as MedicaidCategory }))
+                      onChange={e =>
+                        setForm(f => ({
+                          ...f,
+                          medicaidCategory: e.target.value as MedicaidCategory,
+                        }))
                       }
                       data-testid="select-profile-category"
                     >
-                      {MEDICAID_CATEGORIES.map((cat) => (
+                      {MEDICAID_CATEGORIES.map(cat => (
                         <option key={cat.value} value={cat.value}>
                           {cat.label}
                         </option>
@@ -504,40 +606,58 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                     </select>
                   </Field>
 
-                  <Field label="Household size" hint="Whole number from 1 to 20.">
+                  <Field
+                    label="Household size"
+                    hint="Whole number from 1 to 20."
+                  >
                     <input
                       type="number"
                       min="1"
                       max="20"
                       step="1"
                       value={form.householdSize}
-                      onChange={(e) => setForm((f) => ({ ...f, householdSize: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({...f, householdSize: e.target.value}))
+                      }
                       required
                       data-testid="input-profile-household-size"
                     />
                   </Field>
 
-                  <Field label="Applicant age" hint="Whole number from 0 to 130.">
+                  <Field
+                    label="Applicant age"
+                    hint="Whole number from 0 to 130."
+                  >
                     <input
                       type="number"
                       min="0"
                       max="130"
                       step="1"
                       value={form.applicantAge}
-                      onChange={(e) => setForm((f) => ({ ...f, applicantAge: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({...f, applicantAge: e.target.value}))
+                      }
                       required
                       data-testid="input-profile-age"
                     />
                   </Field>
 
-                  <Field label="Qualifying children" hint="Whole number from 0 to 20.">
+                  <Field
+                    label="Qualifying children"
+                    hint="Whole number from 0 to 20."
+                  >
                     <input
                       type="number"
                       min="0"
                       max="20"
                       step="1"
                       value={form.qualifyingChildren}
-                      onChange={(e) => setForm((f) => ({ ...f, qualifyingChildren: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({
+                          ...f,
+                          qualifyingChildren: e.target.value,
+                        }))
+                      }
                       required
                       data-testid="input-profile-children"
                     />
@@ -549,7 +669,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       min="0"
                       step="0.01"
                       value={form.monthlyEarnedIncome}
-                      onChange={(e) => setForm((f) => ({ ...f, monthlyEarnedIncome: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({
+                          ...f,
+                          monthlyEarnedIncome: e.target.value,
+                        }))
+                      }
                       required
                       data-testid="input-profile-earned-income"
                     />
@@ -561,7 +686,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       min="0"
                       step="0.01"
                       value={form.monthlyUnearnedIncome}
-                      onChange={(e) => setForm((f) => ({ ...f, monthlyUnearnedIncome: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({
+                          ...f,
+                          monthlyUnearnedIncome: e.target.value,
+                        }))
+                      }
                       required
                       data-testid="input-profile-unearned-income"
                     />
@@ -573,7 +703,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       min="0"
                       step="0.01"
                       value={form.countableResources}
-                      onChange={(e) => setForm((f) => ({ ...f, countableResources: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({
+                          ...f,
+                          countableResources: e.target.value,
+                        }))
+                      }
                       required
                       data-testid="input-profile-resources"
                     />
@@ -585,7 +720,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       min="0"
                       step="0.01"
                       value={form.dependentCareExpenses}
-                      onChange={(e) => setForm((f) => ({ ...f, dependentCareExpenses: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({
+                          ...f,
+                          dependentCareExpenses: e.target.value,
+                        }))
+                      }
                       required
                       data-testid="input-profile-dependent-care"
                     />
@@ -597,7 +737,9 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       min="0"
                       step="0.01"
                       value={form.medicalExpenses}
-                      onChange={(e) => setForm((f) => ({ ...f, medicalExpenses: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({...f, medicalExpenses: e.target.value}))
+                      }
                       required
                       data-testid="input-profile-medical"
                     />
@@ -609,7 +751,9 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       min="0"
                       step="0.01"
                       value={form.shelterCosts}
-                      onChange={(e) => setForm((f) => ({ ...f, shelterCosts: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({...f, shelterCosts: e.target.value}))
+                      }
                       required
                       data-testid="input-profile-shelter"
                     />
@@ -621,7 +765,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       min="0"
                       step="0.01"
                       value={form.investmentIncomeAnnual}
-                      onChange={(e) => setForm((f) => ({ ...f, investmentIncomeAnnual: e.target.value }))}
+                      onChange={e =>
+                        setForm(f => ({
+                          ...f,
+                          investmentIncomeAnnual: e.target.value,
+                        }))
+                      }
                       required
                       data-testid="input-profile-investment"
                     />
@@ -629,12 +778,17 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
 
                   <fieldset className="field wide">
                     <legend>Household and statutory status flags</legend>
-                    <div className="form-grid" style={{ marginTop: 6 }}>
+                    <div className="form-grid" style={{marginTop: 6}}>
                       <label className="checkline">
                         <input
                           type="checkbox"
                           checked={form.hasMinorChild}
-                          onChange={(e) => setForm((f) => ({ ...f, hasMinorChild: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              hasMinorChild: e.target.checked,
+                            }))
+                          }
                           data-testid="checkbox-profile-minor-child"
                         />
                         <span>Minor child in household</span>
@@ -643,7 +797,9 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                         <input
                           type="checkbox"
                           checked={form.isPregnant}
-                          onChange={(e) => setForm((f) => ({ ...f, isPregnant: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({...f, isPregnant: e.target.checked}))
+                          }
                           data-testid="checkbox-profile-pregnant"
                         />
                         <span>Pregnant</span>
@@ -652,7 +808,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                         <input
                           type="checkbox"
                           checked={form.hasDisability}
-                          onChange={(e) => setForm((f) => ({ ...f, hasDisability: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              hasDisability: e.target.checked,
+                            }))
+                          }
                           data-testid="checkbox-profile-disability"
                         />
                         <span>Verified disability</span>
@@ -661,7 +822,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                         <input
                           type="checkbox"
                           checked={form.medicareEnrolled}
-                          onChange={(e) => setForm((f) => ({ ...f, medicareEnrolled: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              medicareEnrolled: e.target.checked,
+                            }))
+                          }
                           data-testid="checkbox-profile-medicare"
                         />
                         <span>Medicare Part A or B enrolled</span>
@@ -670,7 +836,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                         <input
                           type="checkbox"
                           checked={form.ssiRecipient}
-                          onChange={(e) => setForm((f) => ({ ...f, ssiRecipient: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              ssiRecipient: e.target.checked,
+                            }))
+                          }
                           data-testid="checkbox-profile-ssi"
                         />
                         <span>SSI recipient</span>
@@ -679,7 +850,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                         <input
                           type="checkbox"
                           checked={form.mandatoryGroup}
-                          onChange={(e) => setForm((f) => ({ ...f, mandatoryGroup: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              mandatoryGroup: e.target.checked,
+                            }))
+                          }
                           data-testid="checkbox-profile-mandatory"
                         />
                         <span>Mandatory Medicaid eligibility group</span>
@@ -688,7 +864,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                         <input
                           type="checkbox"
                           checked={form.categoricallyEligible}
-                          onChange={(e) => setForm((f) => ({ ...f, categoricallyEligible: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              categoricallyEligible: e.target.checked,
+                            }))
+                          }
                           data-testid="checkbox-profile-categorical"
                         />
                         <span>Categorically eligible (SNAP BBCE)</span>
@@ -697,7 +878,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                         <input
                           type="checkbox"
                           checked={form.ssnVerified}
-                          onChange={(e) => setForm((f) => ({ ...f, ssnVerified: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              ssnVerified: e.target.checked,
+                            }))
+                          }
                           data-testid="checkbox-profile-ssn"
                         />
                         <span>SSN verified</span>
@@ -706,7 +892,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                         <input
                           type="checkbox"
                           checked={form.guardianConsentPresent}
-                          onChange={(e) => setForm((f) => ({ ...f, guardianConsentPresent: e.target.checked }))}
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              guardianConsentPresent: e.target.checked,
+                            }))
+                          }
                           data-testid="checkbox-profile-guardian"
                         />
                         <span>Guardian consent present (under-14 City ID)</span>
@@ -715,13 +906,19 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                   </fieldset>
 
                   <details className="wide report-detail">
-                    <summary>Municipal / Philadelphia local program fields (optional)</summary>
-                    <div className="form-grid" style={{ marginTop: 12 }}>
+                    <summary>
+                      Municipal / Philadelphia local program fields (optional)
+                    </summary>
+                    <div className="form-grid" style={{marginTop: 12}}>
                       <Field label="Philadelphia resident">
                         <select
                           value={form.isPhiladelphiaResident}
-                          onChange={(e) =>
-                            setForm((f) => ({ ...f, isPhiladelphiaResident: e.target.value as TriState }))
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              isPhiladelphiaResident: e.target
+                                .value as TriState,
+                            }))
                           }
                           data-testid="select-profile-phl-resident"
                         >
@@ -733,8 +930,11 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       <Field label="Owner-occupied residence (Homestead)">
                         <select
                           value={form.isOwnerOccupied}
-                          onChange={(e) =>
-                            setForm((f) => ({ ...f, isOwnerOccupied: e.target.value as TriState }))
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              isOwnerOccupied: e.target.value as TriState,
+                            }))
                           }
                           data-testid="select-profile-owner-occupied"
                         >
@@ -746,8 +946,12 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       <Field label="Philadelphia business (BIRT)">
                         <select
                           value={form.isPhiladelphiaBusiness}
-                          onChange={(e) =>
-                            setForm((f) => ({ ...f, isPhiladelphiaBusiness: e.target.value as TriState }))
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              isPhiladelphiaBusiness: e.target
+                                .value as TriState,
+                            }))
                           }
                           data-testid="select-profile-phl-business"
                         >
@@ -756,14 +960,20 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                           <option value="no">No</option>
                         </select>
                       </Field>
-                      <Field label="Annual business gross receipts ($)" hint="Leave blank if not applicable.">
+                      <Field
+                        label="Annual business gross receipts ($)"
+                        hint="Leave blank if not applicable."
+                      >
                         <input
                           type="number"
                           min="0"
                           step="1"
                           value={form.businessGrossReceiptsAnnual}
-                          onChange={(e) =>
-                            setForm((f) => ({ ...f, businessGrossReceiptsAnnual: e.target.value }))
+                          onChange={e =>
+                            setForm(f => ({
+                              ...f,
+                              businessGrossReceiptsAnnual: e.target.value,
+                            }))
                           }
                           data-testid="input-profile-business-receipts"
                         />
@@ -778,7 +988,7 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       disabled={saving}
                       data-testid="button-save-profile"
                     >
-                      {saving ? "Saving…" : "Save eligibility profile"}
+                      {saving ? 'Saving…' : 'Save eligibility profile'}
                     </button>
                   </div>
                 </form>
@@ -797,19 +1007,27 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
               <ErrorState message={catalog.error} retry={catalog.reload} />
             ) : accessiblePrograms.length === 0 ? (
               <Notice tone="warning" testId="status-no-program-access">
-                Your account has no assigned programs in the eligibility catalog. Ask an administrator to assign program access before running a screening.
+                Your account has no assigned programs in the eligibility
+                catalog. Ask an administrator to assign program access before
+                running a screening.
               </Notice>
             ) : (
-              <form onSubmit={runScreen} className="toolbar" data-testid="form-run-eligibility-screen">
+              <form
+                onSubmit={runScreen}
+                className="toolbar"
+                data-testid="form-run-eligibility-screen"
+              >
                 <div className="field">
-                  <label htmlFor="screen-program">Program (assigned scope)</label>
+                  <label htmlFor="screen-program">
+                    Program (assigned scope)
+                  </label>
                   <select
                     id="screen-program"
                     value={selectedProgram}
-                    onChange={(e) => setSelectedProgram(e.target.value)}
+                    onChange={e => setSelectedProgram(e.target.value)}
                     data-testid="select-screen-program"
                   >
-                    {accessiblePrograms.map((p) => (
+                    {accessiblePrograms.map(p => (
                       <option key={p.code} value={p.code}>
                         {p.code} — {p.fullName}
                       </option>
@@ -822,13 +1040,13 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                   disabled={screening || !selectedProgram}
                   data-testid="button-run-screen"
                 >
-                  {screening ? "Running Z3 check…" : "Run screening"}
+                  {screening ? 'Running Z3 check…' : 'Run screening'}
                 </button>
               </form>
             )}
 
             {latestScreen && (
-              <div style={{ marginTop: 14 }}>
+              <div style={{marginTop: 14}}>
                 <DeterminationCard
                   determination={latestScreen.determination}
                   adminExclusions={latestScreen.adminExclusions}
@@ -857,10 +1075,14 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
         {applicationsRemote.loading ? (
           <Loading label="Loading submitted applications" />
         ) : applicationsRemote.error ? (
-          <ErrorState message={applicationsRemote.error} retry={applicationsRemote.reload} />
+          <ErrorState
+            message={applicationsRemote.error}
+            retry={applicationsRemote.reload}
+          />
         ) : incomingApplications.length === 0 ? (
           <Empty title="No submitted public applications in your program scope">
-            When residents submit direct applications from /apply, their case profile and Z3 screening findings appear here automatically.
+            When residents submit direct applications from /apply, their case
+            profile and Z3 screening findings appear here automatically.
           </Empty>
         ) : (
           <div className="table-wrap">
@@ -877,14 +1099,16 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                 </tr>
               </thead>
               <tbody>
-                {incomingApplications.map((app) => (
+                {incomingApplications.map(app => (
                   <tr key={app.id} data-testid={`row-application-${app.id}`}>
                     <td className="mono">{app.id}</td>
                     <td className="mono">{app.caseId}</td>
-                    <td>{app.applicantName || "Not recorded"}</td>
-                    <td>{app.selectedPrograms.join(", ")}</td>
+                    <td>{app.applicantName || 'Not recorded'}</td>
+                    <td>{app.selectedPrograms.join(', ')}</td>
                     <td className="mono">{app.jurisdictionCode}</td>
-                    <td><DateText value={app.submittedAt} /></td>
+                    <td>
+                      <DateText value={app.submittedAt} />
+                    </td>
                     <td>
                       <div className="page-actions">
                         <button
@@ -894,8 +1118,8 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                             setEntry(app.caseId);
                             setCaseId(app.caseId);
                             setLatestScreen(null);
-                            setMessage("");
-                            setError("");
+                            setMessage('');
+                            setError('');
                           }}
                           data-testid={`button-load-app-${app.id}`}
                         >
@@ -923,7 +1147,7 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
         subtitle={
           catalog.data
             ? `${catalog.data.programCount} programs · rule package ${catalog.data.rulePackageVersion}`
-            : "Loaded directly from /v1/eligibility/programs."
+            : 'Loaded directly from /v1/eligibility/programs.'
         }
         action={
           <button
@@ -943,7 +1167,7 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
             <input
               id="catalog-search"
               value={catalogFilter}
-              onChange={(e) => setCatalogFilter(e.target.value)}
+              onChange={e => setCatalogFilter(e.target.value)}
               placeholder="Code, name, agency, or jurisdiction"
               data-testid="input-catalog-filter"
             />
@@ -953,30 +1177,31 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
             <select
               id="catalog-category"
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={e => setCategoryFilter(e.target.value)}
               data-testid="select-catalog-category"
             >
               <option value="">All categories</option>
-              {categories.map((cat) => (
+              {categories.map(cat => (
                 <option key={cat} value={cat}>
-                  {cat.replace(/_/g, " ")}
+                  {cat.replace(/_/g, ' ')}
                 </option>
               ))}
             </select>
           </div>
-          {user.role !== "admin" && (
-            <label className="checkline" style={{ paddingBottom: 10 }}>
+          {user.role !== 'admin' && (
+            <label className="checkline" style={{paddingBottom: 10}}>
               <input
                 type="checkbox"
                 checked={assignedOnly}
-                onChange={(e) => setAssignedOnly(e.target.checked)}
+                onChange={e => setAssignedOnly(e.target.checked)}
                 data-testid="checkbox-catalog-assigned-only"
               />
               <span>Show assigned programs only</span>
             </label>
           )}
           <span className="table-note" data-testid="text-catalog-count">
-            {filteredCatalog.length} {filteredCatalog.length === 1 ? "program" : "programs"} shown
+            {filteredCatalog.length}{' '}
+            {filteredCatalog.length === 1 ? 'program' : 'programs'} shown
           </span>
         </div>
 
@@ -986,12 +1211,15 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
           <ErrorState message={catalog.error} retry={catalog.reload} />
         ) : filteredCatalog.length === 0 ? (
           <Empty title="No matching programs">
-            Adjust the filter or clear "Show assigned programs only" to browse the full catalog.
+            Adjust the filter or clear "Show assigned programs only" to browse
+            the full catalog.
           </Empty>
         ) : (
           <div className="table-wrap">
             <table data-testid="table-program-catalog">
-              <caption>Live programs returned by the eligibility engine</caption>
+              <caption>
+                Live programs returned by the eligibility engine
+              </caption>
               <thead>
                 <tr>
                   <th>Code</th>
@@ -1004,7 +1232,7 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                 </tr>
               </thead>
               <tbody>
-                {filteredCatalog.map((p) => {
+                {filteredCatalog.map(p => {
                   const allowed = staffHasProgramAccess(user, p.key);
                   return (
                     <tr key={p.code} data-testid={`row-program-${p.code}`}>
@@ -1017,8 +1245,10 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                       <td className="mono">{p.jurisdictionScope}</td>
                       <td>{p.authority}</td>
                       <td>
-                        <span className={`badge ${allowed ? "active" : "inactive"}`}>
-                          {allowed ? "Assigned" : "Restricted"}
+                        <span
+                          className={`badge ${allowed ? 'active' : 'inactive'}`}
+                        >
+                          {allowed ? 'Assigned' : 'Restricted'}
                         </span>
                       </td>
                       {caseId && (
@@ -1031,10 +1261,14 @@ export function EligibilityPage({ user }: { user: StaffUser }) {
                               onClick={() => void runScreenForProgram(p.code)}
                               data-testid={`button-screen-program-${p.code}`}
                             >
-                              {screening && selectedProgram === p.code ? "Running…" : "Screen case"}
+                              {screening && selectedProgram === p.code
+                                ? 'Running…'
+                                : 'Screen case'}
                             </button>
                           ) : (
-                            <span className="table-note">Program access required</span>
+                            <span className="table-note">
+                              Program access required
+                            </span>
                           )}
                         </td>
                       )}

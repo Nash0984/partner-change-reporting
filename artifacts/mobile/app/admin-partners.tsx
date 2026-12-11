@@ -1,16 +1,24 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Platform, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '@/contexts/ThemeContext';
-import { useAuth } from '@/contexts/AuthContext';
+import {useCallback, useEffect, useState} from 'react';
+import {
+  Alert,
+  Platform,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useTheme} from '@/contexts/ThemeContext';
+import {useAuth} from '@/contexts/AuthContext';
 import {
   createAdminPartner,
   fetchAdminPartners,
   revokeAdminPartnerKey,
   type PartnerOrgItem,
 } from '@/lib/api';
-import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
-import { QueueCardSkeleton } from '@/components/SkeletonLoader';
+import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
+import {QueueCardSkeleton} from '@/components/SkeletonLoader';
 import {
   ActionButton,
   AlertBanner,
@@ -20,8 +28,8 @@ import {
 } from '@/components/UiPrimitives';
 
 export default function AdminPartnersScreen() {
-  const { theme } = useTheme();
-  const { staffSession } = useAuth();
+  const {theme} = useTheme();
+  const {staffSession} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
 
@@ -35,21 +43,28 @@ export default function AdminPartnersScreen() {
 
   const isAdmin = staffSession?.user.role === 'admin';
 
-  const loadPartners = useCallback(async (isRefresh = false) => {
-    if (!staffSession?.token || !isAdmin) return;
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAdminPartners(staffSession.token);
-      setPartners(res.partners ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load community partners.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [staffSession?.token, isAdmin]);
+  const loadPartners = useCallback(
+    async (isRefresh = false) => {
+      if (!staffSession?.token || !isAdmin) return;
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchAdminPartners(staffSession.token);
+        setPartners(res.partners ?? []);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Could not load community partners.',
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [staffSession?.token, isAdmin],
+  );
 
   useEffect(() => {
     if (isAdmin) void loadPartners(false);
@@ -70,13 +85,21 @@ export default function AdminPartnersScreen() {
       setPartnerName('');
       await loadPartners(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not register partner organization.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not register partner organization.',
+      );
     } finally {
       setAdding(false);
     }
   };
 
-  const performRevokeKey = async (partnerId: number, keyId: number, orgName: string) => {
+  const performRevokeKey = async (
+    partnerId: number,
+    keyId: number,
+    orgName: string,
+  ) => {
     if (!staffSession?.token) return;
     setError(null);
     setFeedback(null);
@@ -85,11 +108,17 @@ export default function AdminPartnersScreen() {
       setFeedback(`Revoked signing key #${keyId} for ${orgName}.`);
       await loadPartners(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not revoke signing key.');
+      setError(
+        err instanceof Error ? err.message : 'Could not revoke signing key.',
+      );
     }
   };
 
-  const confirmRevokeKey = (partnerId: number, keyId: number, orgName: string) => {
+  const confirmRevokeKey = (
+    partnerId: number,
+    keyId: number,
+    orgName: string,
+  ) => {
     if (Platform.OS === 'web') {
       void performRevokeKey(partnerId, keyId, orgName);
       return;
@@ -98,7 +127,7 @@ export default function AdminPartnersScreen() {
       'Revoke partner signing key?',
       `Key #${keyId} for ${orgName} will stop working immediately for RFC 9421 signed submissions.`,
       [
-        { text: 'Cancel', style: 'cancel' },
+        {text: 'Cancel', style: 'cancel'},
         {
           text: 'Revoke key',
           style: 'destructive',
@@ -109,9 +138,12 @@ export default function AdminPartnersScreen() {
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.bg }]}>
+    <View style={[styles.screen, {backgroundColor: theme.colors.bg}]}>
       <KeyboardAwareScrollViewCompat
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 36 }]}
+        contentContainerStyle={[
+          styles.content,
+          {paddingBottom: insets.bottom + 36},
+        ]}
         refreshControl={
           isAdmin ? (
             <RefreshControl
@@ -134,7 +166,12 @@ export default function AdminPartnersScreen() {
             {error ? <AlertBanner tone="urgent" message={error} /> : null}
 
             <SurfaceCard accentTop={theme.colors.accent}>
-              <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 Register community partner
               </Text>
               <TextInput
@@ -164,21 +201,28 @@ export default function AdminPartnersScreen() {
             {loading && partners.length === 0 ? (
               <QueueCardSkeleton count={3} />
             ) : (
-              partners.map((p) => {
-                const activeKeys = (p.keys ?? []).filter((k) => k.active);
+              partners.map(p => {
+                const activeKeys = (p.keys ?? []).filter(k => k.active);
                 return (
                   <SurfaceCard key={p.id}>
                     <View style={styles.rowBetween}>
-                      <Text style={[styles.itemTitle, { color: theme.colors.ink }]}>{p.name}</Text>
+                      <Text
+                        style={[styles.itemTitle, {color: theme.colors.ink}]}
+                      >
+                        {p.name}
+                      </Text>
                       <StatusTag
                         label={p.dsaActive ? 'DSA active' : 'DSA inactive'}
                         tone={p.dsaActive ? 'good' : 'warn'}
                       />
                     </View>
-                    <Text style={[styles.smallMeta, { color: theme.colors.muted }]}>
-                      Partner #{p.id} · {activeKeys.length} active signing key{activeKeys.length === 1 ? '' : 's'}
+                    <Text
+                      style={[styles.smallMeta, {color: theme.colors.muted}]}
+                    >
+                      Partner #{p.id} · {activeKeys.length} active signing key
+                      {activeKeys.length === 1 ? '' : 's'}
                     </Text>
-                    {(p.keys ?? []).map((k) => (
+                    {(p.keys ?? []).map(k => (
                       <View
                         key={k.id}
                         style={[
@@ -190,11 +234,16 @@ export default function AdminPartnersScreen() {
                           },
                         ]}
                       >
-                        <View style={{ flex: 1, gap: 2 }}>
-                          <Text style={[styles.keyTitle, { color: theme.colors.ink }]}>
+                        <View style={{flex: 1, gap: 2}}>
+                          <Text
+                            style={[styles.keyTitle, {color: theme.colors.ink}]}
+                          >
                             Key #{k.id} · {k.fingerprint.slice(0, 16)}…
                           </Text>
-                          <StatusTag label={k.active ? 'Active' : 'Revoked'} tone={k.active ? 'good' : 'muted'} />
+                          <StatusTag
+                            label={k.active ? 'Active' : 'Revoked'}
+                            tone={k.active ? 'good' : 'muted'}
+                          />
                         </View>
                         {k.active ? (
                           <ActionButton
@@ -217,9 +266,9 @@ export default function AdminPartnersScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { padding: 16, gap: 12 },
-  sectionTitle: { fontSize: 17, fontWeight: '700' },
+  screen: {flex: 1},
+  content: {padding: 16, gap: 12},
+  sectionTitle: {fontSize: 17, fontWeight: '700'},
   input: {
     minHeight: 46,
     borderWidth: 1,
@@ -227,9 +276,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: 'Inter_500Medium',
   },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  itemTitle: { fontSize: 15, fontFamily: 'Inter_700Bold', flex: 1 },
-  smallMeta: { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular' },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  itemTitle: {fontSize: 15, fontFamily: 'Inter_700Bold', flex: 1},
+  smallMeta: {fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular'},
   keyRow: {
     borderWidth: 1,
     padding: 10,
@@ -237,5 +291,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  keyTitle: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
+  keyTitle: {fontSize: 12, fontFamily: 'Inter_600SemiBold'},
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,11 +8,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { Feather } from '@expo/vector-icons';
-import { useTheme } from '@/contexts/ThemeContext';
-import { useAuth } from '@/contexts/AuthContext';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useRouter} from 'expo-router';
+import {Feather} from '@expo/vector-icons';
+import {useTheme} from '@/contexts/ThemeContext';
+import {useAuth} from '@/contexts/AuthContext';
 import {
   decideSubmission,
   fetchStaffQueue,
@@ -20,11 +20,11 @@ import {
   type IssuedCodeResponse,
   type StaffQueueItem,
 } from '@/lib/api';
-import { readCache, staffQueueCacheKey, writeCache } from '@/lib/cache';
-import { FilterChips, type FilterChipOption } from '@/components/FilterChips';
-import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
-import { OfflineBanner } from '@/components/OfflineBanner';
-import { QueueCardSkeleton } from '@/components/SkeletonLoader';
+import {readCache, staffQueueCacheKey, writeCache} from '@/lib/cache';
+import {FilterChips, type FilterChipOption} from '@/components/FilterChips';
+import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
+import {OfflineBanner} from '@/components/OfflineBanner';
+import {QueueCardSkeleton} from '@/components/SkeletonLoader';
 import {
   ActionButton,
   AlertBanner,
@@ -38,8 +38,8 @@ import {
 type QueueFilter = 'pending' | 'snap' | 'medicaid' | 'decided';
 
 export default function StaffTriageScreen() {
-  const { theme } = useTheme();
-  const { hydrated, staffSession, signInStaff, signOutStaff } = useAuth();
+  const {theme} = useTheme();
+  const {hydrated, staffSession, signInStaff, signOutStaff} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
   const router = useRouter();
@@ -67,34 +67,39 @@ export default function StaffTriageScreen() {
   const [issuedCode, setIssuedCode] = useState<IssuedCodeResponse | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
 
-  const loadQueue = useCallback(async (isRefresh = false) => {
-    if (!staffSession?.token) return;
-    const cacheKey = staffQueueCacheKey(staffSession.user.username);
+  const loadQueue = useCallback(
+    async (isRefresh = false) => {
+      if (!staffSession?.token) return;
+      const cacheKey = staffQueueCacheKey(staffSession.user.username);
 
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setQueueError(null);
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setQueueError(null);
 
-    try {
-      const res = await fetchStaffQueue(staffSession.token);
-      setItems(res.items);
-      setShowingCached(false);
-      const saved = await writeCache(cacheKey, res.items);
-      setCachedAt(saved.savedAt);
-    } catch (err) {
-      const cached = await readCache<StaffQueueItem[]>(cacheKey);
-      if (cached) {
-        setItems(cached.data);
-        setShowingCached(true);
-        setCachedAt(cached.savedAt);
-      } else {
-        setQueueError(err instanceof Error ? err.message : 'Unable to load review queue.');
+      try {
+        const res = await fetchStaffQueue(staffSession.token);
+        setItems(res.items);
+        setShowingCached(false);
+        const saved = await writeCache(cacheKey, res.items);
+        setCachedAt(saved.savedAt);
+      } catch (err) {
+        const cached = await readCache<StaffQueueItem[]>(cacheKey);
+        if (cached) {
+          setItems(cached.data);
+          setShowingCached(true);
+          setCachedAt(cached.savedAt);
+        } else {
+          setQueueError(
+            err instanceof Error ? err.message : 'Unable to load review queue.',
+          );
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [staffSession?.token, staffSession?.user?.username]);
+    },
+    [staffSession?.token, staffSession?.user?.username],
+  );
 
   useEffect(() => {
     if (staffSession?.token) {
@@ -122,22 +127,22 @@ export default function StaffTriageScreen() {
         decided += 1;
       }
     }
-    return { pending, snap, medicaid, decided };
+    return {pending, snap, medicaid, decided};
   }, [items]);
 
   const filterOptions = useMemo<FilterChipOption<QueueFilter>[]>(
     () => [
-      { id: 'pending', label: 'Pending', count: counts.pending },
-      { id: 'snap', label: 'SNAP', count: counts.snap },
-      { id: 'medicaid', label: 'Medicaid', count: counts.medicaid },
-      { id: 'decided', label: 'Recent', count: counts.decided },
+      {id: 'pending', label: 'Pending', count: counts.pending},
+      {id: 'snap', label: 'SNAP', count: counts.snap},
+      {id: 'medicaid', label: 'Medicaid', count: counts.medicaid},
+      {id: 'decided', label: 'Recent', count: counts.decided},
     ],
     [counts],
   );
 
   const filteredItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
+    return items.filter(item => {
       const matchesTab =
         filter === 'pending'
           ? item.status === 'pending'
@@ -171,19 +176,29 @@ export default function StaffTriageScreen() {
     }
   };
 
-  const handleDecision = async (item: StaffQueueItem, decision: 'approve' | 'return') => {
+  const handleDecision = async (
+    item: StaffQueueItem,
+    decision: 'approve' | 'return',
+  ) => {
     if (!staffSession?.token) return;
     setDeciding(true);
     setQueueError(null);
     setActionBanner(null);
     try {
-      const res = await decideSubmission(staffSession.token, item.id, decision, decisionNotes);
+      const res = await decideSubmission(
+        staffSession.token,
+        item.id,
+        decision,
+        decisionNotes,
+      );
       setActionBanner(`${res.id} marked ${res.status}.`);
       setDecisionNotes('');
       setSelectedId(null);
       await loadQueue(true);
     } catch (err) {
-      setQueueError(err instanceof Error ? err.message : 'Decision could not be recorded.');
+      setQueueError(
+        err instanceof Error ? err.message : 'Decision could not be recorded.',
+      );
     } finally {
       setDeciding(false);
     }
@@ -199,24 +214,31 @@ export default function StaffTriageScreen() {
     setCodeError(null);
     setIssuedCode(null);
     try {
-      const res = await issuePersonAccessCode(staffSession.token, codeCaseId.trim());
+      const res = await issuePersonAccessCode(
+        staffSession.token,
+        codeCaseId.trim(),
+      );
       setIssuedCode(res);
     } catch (err) {
-      setCodeError(err instanceof Error ? err.message : 'Could not issue an access code.');
+      setCodeError(
+        err instanceof Error ? err.message : 'Could not issue an access code.',
+      );
     } finally {
       setIssuingCode(false);
     }
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.bg }]}>
+    <View style={[styles.screen, {backgroundColor: theme.colors.bg}]}>
       <ScreenHeader
         kicker={
           staffSession
             ? `${staffSession.user.role} · ${staffSession.user.programs.join(', ').toUpperCase()}`
             : 'Agency Staff'
         }
-        title={staffSession ? `Staff triage (${counts.pending})` : 'Staff sign-in'}
+        title={
+          staffSession ? `Staff triage (${counts.pending})` : 'Staff sign-in'
+        }
         subtitle={
           staffSession
             ? `Signed in as ${staffSession.user.displayName}`
@@ -229,10 +251,21 @@ export default function StaffTriageScreen() {
               accessibilityRole="button"
               accessibilityLabel="Sign out of staff workspace"
               onPress={() => void signOutStaff()}
-              style={[styles.signOutPill, { borderColor: theme.colors.chromeSubtle }]}
+              style={[
+                styles.signOutPill,
+                {borderColor: theme.colors.chromeSubtle},
+              ]}
             >
-              <Feather name="log-out" size={14} color={theme.colors.chromeText} />
-              <Text style={[styles.signOutText, { color: theme.colors.chromeText }]}>Sign out</Text>
+              <Feather
+                name="log-out"
+                size={14}
+                color={theme.colors.chromeText}
+              />
+              <Text
+                style={[styles.signOutText, {color: theme.colors.chromeText}]}
+              >
+                Sign out
+              </Text>
             </Pressable>
           ) : null
         }
@@ -245,7 +278,10 @@ export default function StaffTriageScreen() {
       />
 
       <KeyboardAwareScrollViewCompat
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 104 }]}
+        contentContainerStyle={[
+          styles.content,
+          {paddingBottom: insets.bottom + 104},
+        ]}
         refreshControl={
           staffSession ? (
             <RefreshControl
@@ -262,15 +298,24 @@ export default function StaffTriageScreen() {
           </View>
         ) : !staffSession ? (
           <SurfaceCard accentTop={theme.colors.chrome}>
-            <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                {color: theme.colors.ink, fontFamily: headingFont},
+              ]}
+            >
               Agency staff workspace
             </Text>
-            <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-              Sign in with your agency account to review incoming partner reports for your assigned programs and issue resident one-time codes.
+            <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
+              Sign in with your agency account to review incoming partner
+              reports for your assigned programs and issue resident one-time
+              codes.
             </Text>
 
             <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.colors.ink }]}>Username</Text>
+              <Text style={[styles.label, {color: theme.colors.ink}]}>
+                Username
+              </Text>
               <TextInput
                 testID="staff-username-input"
                 accessibilityLabel="Staff username"
@@ -293,7 +338,9 @@ export default function StaffTriageScreen() {
             </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: theme.colors.ink }]}>Password</Text>
+              <Text style={[styles.label, {color: theme.colors.ink}]}>
+                Password
+              </Text>
               <TextInput
                 testID="staff-password-input"
                 accessibilityLabel="Staff password"
@@ -315,7 +362,9 @@ export default function StaffTriageScreen() {
               />
             </View>
 
-            {signInError ? <AlertBanner tone="urgent" message={signInError} /> : null}
+            {signInError ? (
+              <AlertBanner tone="urgent" message={signInError} />
+            ) : null}
 
             <ActionButton
               testID="staff-sign-in-btn"
@@ -327,8 +376,12 @@ export default function StaffTriageScreen() {
           </SurfaceCard>
         ) : (
           <>
-            {actionBanner ? <AlertBanner tone="good" message={actionBanner} /> : null}
-            {queueError ? <AlertBanner tone="urgent" message={queueError} /> : null}
+            {actionBanner ? (
+              <AlertBanner tone="good" message={actionBanner} />
+            ) : null}
+            {queueError ? (
+              <AlertBanner tone="urgent" message={queueError} />
+            ) : null}
 
             <View
               style={[
@@ -350,7 +403,7 @@ export default function StaffTriageScreen() {
                 placeholderTextColor={theme.colors.muted}
                 autoCapitalize="none"
                 autoCorrect={false}
-                style={[styles.searchInput, { color: theme.colors.ink }]}
+                style={[styles.searchInput, {color: theme.colors.ink}]}
               />
               {searchQuery.length > 0 ? (
                 <Pressable
@@ -376,8 +429,17 @@ export default function StaffTriageScreen() {
             ) : filteredItems.length === 0 ? (
               <SurfaceCard>
                 <View style={styles.emptyBox}>
-                  <Feather name="check-square" size={24} color={theme.colors.good} />
-                  <Text style={[styles.bodyText, { color: theme.colors.muted, textAlign: 'center' }]}>
+                  <Feather
+                    name="check-square"
+                    size={24}
+                    color={theme.colors.good}
+                  />
+                  <Text
+                    style={[
+                      styles.bodyText,
+                      {color: theme.colors.muted, textAlign: 'center'},
+                    ]}
+                  >
                     {searchQuery.trim()
                       ? 'No reports match your search in this view.'
                       : 'No reports in this view. Pull down to refresh.'}
@@ -385,13 +447,15 @@ export default function StaffTriageScreen() {
                 </View>
               </SurfaceCard>
             ) : (
-              filteredItems.map((item) => {
+              filteredItems.map(item => {
                 const expanded = selectedId === item.id;
                 const isPending = item.status === 'pending';
                 return (
                   <SurfaceCard
                     key={item.id}
-                    accentTop={isPending ? theme.colors.warm : theme.colors.good}
+                    accentTop={
+                      isPending ? theme.colors.warm : theme.colors.good
+                    }
                   >
                     <Pressable
                       onPress={() => {
@@ -400,23 +464,47 @@ export default function StaffTriageScreen() {
                       }}
                       accessibilityRole="button"
                       accessibilityLabel={`Report ${item.id} for Case ${item.clientCaseId} from ${item.organization}, status ${item.status}`}
-                      accessibilityState={{ expanded }}
+                      accessibilityState={{expanded}}
                       style={styles.queueHead}
                     >
-                      <View style={{ flex: 1, gap: 5 }}>
+                      <View style={{flex: 1, gap: 5}}>
                         <View style={styles.tagRow}>
-                          <StatusTag label={item.id} tone="info" showIcon={false} />
-                          <StatusTag label={item.program.toUpperCase()} tone="muted" showIcon={false} />
+                          <StatusTag
+                            label={item.id}
+                            tone="info"
+                            showIcon={false}
+                          />
+                          <StatusTag
+                            label={item.program.toUpperCase()}
+                            tone="muted"
+                            showIcon={false}
+                          />
                           <StatusTag
                             label={item.status}
-                            tone={isPending ? 'warn' : item.status === 'approved' ? 'good' : 'urgent'}
+                            tone={
+                              isPending
+                                ? 'warn'
+                                : item.status === 'approved'
+                                  ? 'good'
+                                  : 'urgent'
+                            }
                           />
                         </View>
-                        <Text style={[styles.itemTitle, { color: theme.colors.ink }]}>
+                        <Text
+                          style={[styles.itemTitle, {color: theme.colors.ink}]}
+                        >
                           Case {item.clientCaseId} · {item.organization}
                         </Text>
-                        <Text style={[styles.smallMeta, { color: theme.colors.muted }]}>
-                          {item.kind === 'activity' ? 'Activity hours report' : 'Exemption claim'} · {item.citation}
+                        <Text
+                          style={[
+                            styles.smallMeta,
+                            {color: theme.colors.muted},
+                          ]}
+                        >
+                          {item.kind === 'activity'
+                            ? 'Activity hours report'
+                            : 'Exemption claim'}{' '}
+                          · {item.citation}
                         </Text>
                       </View>
                       <Feather
@@ -427,18 +515,39 @@ export default function StaffTriageScreen() {
                     </Pressable>
 
                     {expanded ? (
-                      <View style={[styles.detailBox, { borderTopColor: theme.colors.line }]}>
-                        <Text style={[styles.smallMeta, { color: theme.colors.ink }]}>
+                      <View
+                        style={[
+                          styles.detailBox,
+                          {borderTopColor: theme.colors.line},
+                        ]}
+                      >
+                        <Text
+                          style={[styles.smallMeta, {color: theme.colors.ink}]}
+                        >
                           Received: {new Date(item.receivedAt).toLocaleString()}
                         </Text>
-                        {item.kind === 'activity' && item.report.hoursCertified !== undefined ? (
-                          <Text style={[styles.smallMeta, { color: theme.colors.ink }]}>
-                            Certified: {String(item.report.hoursCertified)} hours ({String(item.report.activityTypeCode ?? '')})
+                        {item.kind === 'activity' &&
+                        item.report.hoursCertified !== undefined ? (
+                          <Text
+                            style={[
+                              styles.smallMeta,
+                              {color: theme.colors.ink},
+                            ]}
+                          >
+                            Certified: {String(item.report.hoursCertified)}{' '}
+                            hours ({String(item.report.activityTypeCode ?? '')})
                           </Text>
                         ) : null}
-                        {item.kind === 'exemption' && item.report.exemptionBasis ? (
-                          <Text style={[styles.smallMeta, { color: theme.colors.ink }]}>
-                            Exemption basis: {String(item.report.exemptionBasis)}
+                        {item.kind === 'exemption' &&
+                        item.report.exemptionBasis ? (
+                          <Text
+                            style={[
+                              styles.smallMeta,
+                              {color: theme.colors.ink},
+                            ]}
+                          >
+                            Exemption basis:{' '}
+                            {String(item.report.exemptionBasis)}
                           </Text>
                         ) : null}
 
@@ -488,8 +597,10 @@ export default function StaffTriageScreen() {
                                 label="Approve"
                                 icon="check"
                                 loading={deciding}
-                                style={{ flex: 1 }}
-                                onPress={() => void handleDecision(item, 'approve')}
+                                style={{flex: 1}}
+                                onPress={() =>
+                                  void handleDecision(item, 'approve')
+                                }
                               />
                               <ActionButton
                                 testID={`return-${item.id}`}
@@ -497,13 +608,20 @@ export default function StaffTriageScreen() {
                                 variant="danger"
                                 icon="corner-up-left"
                                 loading={deciding}
-                                style={{ flex: 1 }}
-                                onPress={() => void handleDecision(item, 'return')}
+                                style={{flex: 1}}
+                                onPress={() =>
+                                  void handleDecision(item, 'return')
+                                }
                               />
                             </View>
                           </>
                         ) : item.reviewNotes ? (
-                          <Text style={[styles.smallMeta, { color: theme.colors.muted }]}>
+                          <Text
+                            style={[
+                              styles.smallMeta,
+                              {color: theme.colors.muted},
+                            ]}
+                          >
                             Notes: {item.reviewNotes}
                           </Text>
                         ) : null}
@@ -515,11 +633,17 @@ export default function StaffTriageScreen() {
             )}
 
             <SurfaceCard accentTop={theme.colors.accent}>
-              <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 Issue resident access code
               </Text>
-              <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-                After verifying the resident’s identity, generate a one-time 24-hour code for their mobile or web sign-in.
+              <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
+                After verifying the resident’s identity, generate a one-time
+                24-hour code for their mobile or web sign-in.
               </Text>
               <TextInput
                 testID="issue-code-case-input"
@@ -539,7 +663,9 @@ export default function StaffTriageScreen() {
                   },
                 ]}
               />
-              {codeError ? <AlertBanner tone="urgent" message={codeError} /> : null}
+              {codeError ? (
+                <AlertBanner tone="urgent" message={codeError} />
+              ) : null}
               <ActionButton
                 testID="issue-code-btn"
                 label="Generate one-time code"
@@ -560,21 +686,30 @@ export default function StaffTriageScreen() {
                     },
                   ]}
                 >
-                  <Text selectable style={[styles.codeValue, { color: theme.colors.accent }]}>
+                  <Text
+                    selectable
+                    style={[styles.codeValue, {color: theme.colors.accent}]}
+                  >
                     {issuedCode.code}
                   </Text>
-                  <Text style={[styles.smallMeta, { color: theme.colors.ink }]}>
+                  <Text style={[styles.smallMeta, {color: theme.colors.ink}]}>
                     {issuedCode.note}
                   </Text>
                 </View>
               ) : null}
             </SurfaceCard>
             <SurfaceCard accentTop={theme.colors.chrome}>
-              <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 Staff & agency tools
               </Text>
-              <Text style={[styles.bodyText, { color: theme.colors.muted }]}>
-                Open case records, program rules, your account settings, or administrator tools.
+              <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
+                Open case records, program rules, your account settings, or
+                administrator tools.
               </Text>
               <ActionButton
                 testID="open-case-lookup-btn"
@@ -631,10 +766,10 @@ export default function StaffTriageScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { padding: 16, gap: 14 },
-  centerBox: { paddingVertical: 40, alignItems: 'center' },
-  emptyBox: { alignItems: 'center', paddingVertical: 16, gap: 8 },
+  screen: {flex: 1},
+  content: {padding: 16, gap: 14},
+  centerBox: {paddingVertical: 40, alignItems: 'center'},
+  emptyBox: {alignItems: 'center', paddingVertical: 16, gap: 8},
   signOutPill: {
     minHeight: 40,
     flexDirection: 'row',
@@ -645,11 +780,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  signOutText: { fontSize: 12, fontFamily: 'Inter_600SemiBold' },
-  sectionTitle: { fontSize: 17, fontWeight: '700' },
-  bodyText: { fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular' },
-  fieldGroup: { gap: 6 },
-  label: { fontSize: 13, fontFamily: 'Inter_600SemiBold' },
+  signOutText: {fontSize: 12, fontFamily: 'Inter_600SemiBold'},
+  sectionTitle: {fontSize: 17, fontWeight: '700'},
+  bodyText: {fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular'},
+  fieldGroup: {gap: 6},
+  label: {fontSize: 13, fontFamily: 'Inter_600SemiBold'},
   input: {
     minHeight: 46,
     borderWidth: 1,
@@ -677,12 +812,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  queueHead: { minHeight: 44, flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  itemTitle: { fontSize: 15, fontFamily: 'Inter_700Bold' },
-  smallMeta: { fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular' },
-  detailBox: { borderTopWidth: 1, paddingTop: 12, marginTop: 4, gap: 10 },
-  decisionRow: { flexDirection: 'row', gap: 10 },
-  codeBox: { borderWidth: 1.5, padding: 12, gap: 6 },
-  codeValue: { fontSize: 20, fontFamily: 'Inter_700Bold', letterSpacing: 1.2 },
+  queueHead: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  tagRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 6},
+  itemTitle: {fontSize: 15, fontFamily: 'Inter_700Bold'},
+  smallMeta: {fontSize: 13, lineHeight: 18, fontFamily: 'Inter_400Regular'},
+  detailBox: {borderTopWidth: 1, paddingTop: 12, marginTop: 4, gap: 10},
+  decisionRow: {flexDirection: 'row', gap: 10},
+  codeBox: {borderWidth: 1.5, padding: 12, gap: 6},
+  codeValue: {fontSize: 20, fontFamily: 'Inter_700Bold', letterSpacing: 1.2},
 });

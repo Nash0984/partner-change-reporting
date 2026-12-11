@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AppState, Platform } from 'react-native';
-import { API_BASE_URL } from '@/lib/api';
+import {useCallback, useEffect, useState} from 'react';
+import {AppState, Platform} from 'react-native';
+import {API_BASE_URL} from '@/lib/api';
 
 interface OfflineState {
   isOffline: boolean;
@@ -16,7 +16,11 @@ interface OfflineState {
  */
 export function useOffline(): OfflineState {
   const [isOffline, setIsOffline] = useState<boolean>(() => {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
+    if (
+      Platform.OS === 'web' &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.onLine === 'boolean'
+    ) {
       return !navigator.onLine;
     }
     return false;
@@ -24,18 +28,25 @@ export function useOffline(): OfflineState {
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
 
   const recheck = useCallback(async (): Promise<boolean> => {
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (
+      Platform.OS === 'web' &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false
+    ) {
       setIsOffline(true);
       setLastCheckedAt(new Date().toISOString());
       return true;
     }
 
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeout = controller ? setTimeout(() => controller.abort(), 4500) : null;
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeout = controller
+      ? setTimeout(() => controller.abort(), 4500)
+      : null;
     try {
       const response = await fetch(`${API_BASE_URL}/v1/reference-data`, {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers: {Accept: 'application/json'},
         signal: controller?.signal,
       });
       const offline = !response.ok && response.status >= 500;
@@ -71,7 +82,7 @@ export function useOffline(): OfflineState {
       };
     }
 
-    const sub = AppState.addEventListener('change', (state) => {
+    const sub = AppState.addEventListener('change', state => {
       if (state === 'active') {
         void recheck();
       }
@@ -81,5 +92,5 @@ export function useOffline(): OfflineState {
     };
   }, [recheck]);
 
-  return { isOffline, lastCheckedAt, recheck };
+  return {isOffline, lastCheckedAt, recheck};
 }

@@ -7,12 +7,18 @@ export interface CachedPayload<T> {
   savedAt: string;
 }
 
-export async function readCache<T>(key: string): Promise<CachedPayload<T> | null> {
+export async function readCache<T>(
+  key: string,
+): Promise<CachedPayload<T> | null> {
   try {
     const raw = await AsyncStorage.getItem(`${CACHE_PREFIX}${key}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CachedPayload<T>;
-    if (!parsed || typeof parsed.savedAt !== 'string' || parsed.data === undefined) {
+    if (
+      !parsed ||
+      typeof parsed.savedAt !== 'string' ||
+      parsed.data === undefined
+    ) {
       return null;
     }
     return parsed;
@@ -21,18 +27,26 @@ export async function readCache<T>(key: string): Promise<CachedPayload<T> | null
   }
 }
 
-export async function writeCache<T>(key: string, data: T): Promise<CachedPayload<T>> {
+export async function writeCache<T>(
+  key: string,
+  data: T,
+): Promise<CachedPayload<T>> {
   const payload: CachedPayload<T> = {
     data,
     savedAt: new Date().toISOString(),
   };
-  await AsyncStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(payload)).catch(() => {});
+  await AsyncStorage.setItem(
+    `${CACHE_PREFIX}${key}`,
+    JSON.stringify(payload),
+  ).catch(() => {});
   return payload;
 }
 
 export async function clearCacheKeys(keys: string[]): Promise<void> {
   if (keys.length === 0) return;
-  await AsyncStorage.multiRemove(keys.map((k) => `${CACHE_PREFIX}${k}`)).catch(() => {});
+  await AsyncStorage.multiRemove(keys.map(k => `${CACHE_PREFIX}${k}`)).catch(
+    () => {},
+  );
 }
 
 export function personStatusCacheKey(caseId: string): string {

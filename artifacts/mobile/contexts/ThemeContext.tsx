@@ -1,5 +1,12 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import {AppState, Platform} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import {
@@ -11,7 +18,7 @@ import {
   type DesignThemeId,
   type DesignThemeOption,
 } from '@workspace/design-tokens';
-import { fetchDesignTheme, updateDesignTheme } from '@/lib/api';
+import {fetchDesignTheme, updateDesignTheme} from '@/lib/api';
 
 const STORAGE_KEY = 'benefits_companion_design_theme';
 
@@ -28,7 +35,7 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
+export function ThemeProvider({children}: {children: React.ReactNode}) {
   const [themeId, setThemeIdState] = useState<DesignThemeId>(DEFAULT_THEME_ID);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -45,7 +52,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         setSyncError(null);
       }
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Unable to reach the server for theme sync.');
+      setSyncError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to reach the server for theme sync.',
+      );
     } finally {
       setSyncing(false);
     }
@@ -54,7 +65,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     AsyncStorage.getItem(STORAGE_KEY)
-      .then((cached) => {
+      .then(cached => {
         if (active && isValidThemeId(cached)) {
           setThemeIdState(cached);
         }
@@ -66,7 +77,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         }
       });
 
-    const sub = AppState.addEventListener('change', (nextState) => {
+    const sub = AppState.addEventListener('change', nextState => {
       if (nextState === 'active') {
         void refreshTheme();
       }
@@ -96,7 +107,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setLastSyncedAt(data.updatedAt ?? new Date().toISOString());
       setSyncError(null);
     } catch (err) {
-      setSyncError(err instanceof Error ? err.message : 'Theme applied locally; server sync failed.');
+      setSyncError(
+        err instanceof Error
+          ? err.message
+          : 'Theme applied locally; server sync failed.',
+      );
     } finally {
       setSyncing(false);
     }
@@ -115,10 +130,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setThemeId,
       refreshTheme,
     }),
-    [themeId, theme, syncing, lastSyncedAt, syncError, setThemeId, refreshTheme],
+    [
+      themeId,
+      theme,
+      syncing,
+      lastSyncedAt,
+      syncError,
+      setThemeId,
+      refreshTheme,
+    ],
   );
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  return (
+    <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+  );
 }
 
 export function useTheme(): ThemeContextValue {

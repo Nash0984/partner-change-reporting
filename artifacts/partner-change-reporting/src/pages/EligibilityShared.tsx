@@ -1,26 +1,30 @@
-import type { ActiveAdminExclusion, EligibilityDetermination } from "../api";
-import { DateText, Notice } from "../components";
+import type {ActiveAdminExclusion, EligibilityDetermination} from '../api';
+import {DateText, Notice} from '../components';
 
 export function outcomeBadgeClass(outcome: string): string {
-  if (outcome === "eligible" || outcome === "ex_parte_renewed" || outcome === "excluded") {
-    return "approved";
+  if (
+    outcome === 'eligible' ||
+    outcome === 'ex_parte_renewed' ||
+    outcome === 'excluded'
+  ) {
+    return 'approved';
   }
-  if (outcome === "ineligible") {
-    return "returned";
+  if (outcome === 'ineligible') {
+    return 'returned';
   }
-  return "pending";
+  return 'pending';
 }
 
 export function formatOutcomeLabel(outcome: string): string {
   const labels: Record<string, string> = {
-    eligible: "Eligible",
-    ex_parte_renewed: "Ex parte renewed",
-    excluded: "Administratively excluded",
-    ineligible: "Ineligible",
-    additional_info_needed: "Additional info needed",
-    manual_review_required: "Manual review required",
+    eligible: 'Eligible',
+    ex_parte_renewed: 'Ex parte renewed',
+    excluded: 'Administratively excluded',
+    ineligible: 'Ineligible',
+    additional_info_needed: 'Additional info needed',
+    manual_review_required: 'Manual review required',
   };
-  return labels[outcome] || outcome.replace(/_/g, " ");
+  return labels[outcome] || outcome.replace(/_/g, ' ');
 }
 
 export function DeterminationCard({
@@ -30,8 +34,12 @@ export function DeterminationCard({
   determination: EligibilityDetermination;
   adminExclusions?: ActiveAdminExclusion[];
 }) {
-  const sources = Array.isArray(determination.sourcesChecked) ? determination.sourcesChecked : [];
-  const missing = Array.isArray(determination.missingInformation) ? determination.missingInformation : [];
+  const sources = Array.isArray(determination.sourcesChecked)
+    ? determination.sourcesChecked
+    : [];
+  const missing = Array.isArray(determination.missingInformation)
+    ? determination.missingInformation
+    : [];
   const proof = determination.z3Proof;
 
   return (
@@ -68,10 +76,14 @@ export function DeterminationCard({
       </div>
 
       {adminExclusions && adminExclusions.length > 0 && (
-        <div className="callout" style={{ marginTop: 12 }} data-testid={`callout-exclusions-${determination.id}`}>
+        <div
+          className="callout"
+          style={{marginTop: 12}}
+          data-testid={`callout-exclusions-${determination.id}`}
+        >
           <strong>Active administrative exclusions</strong>
-          <ul style={{ margin: "6px 0 0", paddingLeft: 20 }}>
-            {adminExclusions.map((ex) => (
+          <ul style={{margin: '6px 0 0', paddingLeft: 20}}>
+            {adminExclusions.map(ex => (
               <li key={ex.code}>
                 <strong>{ex.label}</strong> ({ex.citation}) — {ex.source}
               </li>
@@ -81,10 +93,12 @@ export function DeterminationCard({
       )}
 
       {missing.length > 0 && (
-        <div style={{ marginTop: 12 }}>
+        <div style={{marginTop: 12}}>
           <Notice tone="warning" testId={`alert-missing-${determination.id}`}>
-            <strong>Verification items to resolve ({missing.length}):</strong>{" "}
-            {missing.map((item) => `${item.item} (${item.reason}): ${item.detail}`).join(" ")}
+            <strong>Verification items to resolve ({missing.length}):</strong>{' '}
+            {missing
+              .map(item => `${item.item} (${item.reason}): ${item.detail}`)
+              .join(' ')}
           </Notice>
         </div>
       )}
@@ -93,11 +107,14 @@ export function DeterminationCard({
         <h4>Sources checked in order</h4>
         {sources.length > 0 ? (
           <ol className="trail">
-            {sources.map((entry) => (
+            {sources.map(entry => (
               <li key={entry.order}>
-                <strong>{entry.source}</strong> — {entry.found} {entry.found === 1 ? "record" : "records"} found
-                {entry.ids && entry.ids.length > 0 ? ` (${entry.ids.join(", ")})` : ""}.{" "}
-                {entry.citation || ""}
+                <strong>{entry.source}</strong> — {entry.found}{' '}
+                {entry.found === 1 ? 'record' : 'records'} found
+                {entry.ids && entry.ids.length > 0
+                  ? ` (${entry.ids.join(', ')})`
+                  : ''}
+                . {entry.citation || ''}
               </li>
             ))}
           </ol>
@@ -109,24 +126,30 @@ export function DeterminationCard({
       {proof && (
         <details className="report-detail">
           <summary>
-            Z3 formal verification proof ·{" "}
-            {proof.proofVerified ? "Unique proof verified" : `Status: ${proof.status}`}
+            Z3 formal verification proof ·{' '}
+            {proof.proofVerified
+              ? 'Unique proof verified'
+              : `Status: ${proof.status}`}
           </summary>
-          <div className="report-meta" style={{ marginTop: 10 }}>
-            <span>Solver: {proof.solverVersion || "Z3"}</span>
+          <div className="report-meta" style={{marginTop: 10}}>
+            <span>Solver: {proof.solverVersion || 'Z3'}</span>
             <span>Status: {proof.status}</span>
-            <span>Uniqueness: {proof.uniqueness || "Not recorded"}</span>
-            <span>Verified: {proof.proofVerified ? "Yes" : "No"}</span>
+            <span>Uniqueness: {proof.uniqueness || 'Not recorded'}</span>
+            <span>Verified: {proof.proofVerified ? 'Yes' : 'No'}</span>
           </div>
           {proof.model && (
             <>
-              <p className="table-note" style={{ marginBottom: 6 }}>Solver model values</p>
+              <p className="table-note" style={{marginBottom: 6}}>
+                Solver model values
+              </p>
               <pre className="mono">{JSON.stringify(proof.model, null, 2)}</pre>
             </>
           )}
           {proof.smtlibPreview && (
             <>
-              <p className="table-note" style={{ marginBottom: 6 }}>SMT-LIB assertion preview</p>
+              <p className="table-note" style={{marginBottom: 6}}>
+                SMT-LIB assertion preview
+              </p>
               <pre className="mono">{proof.smtlibPreview}</pre>
             </>
           )}

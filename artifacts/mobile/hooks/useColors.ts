@@ -1,11 +1,11 @@
-import { useTheme } from '@/contexts/ThemeContext';
+import {useTheme} from '@/contexts/ThemeContext';
 
 /**
  * Returns semantic color and radius tokens for the currently active shared
  * design theme from @workspace/design-tokens.
  */
 export function useColors() {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   return {
     text: theme.colors.ink,
     tint: theme.colors.accent,

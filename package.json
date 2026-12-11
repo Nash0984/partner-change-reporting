@@ -12,7 +12,7 @@
     "start": "pnpm --filter @workspace/api-server run start",
     "test": "pnpm --filter @workspace/api-server run test && pnpm run test:videos",
     "test:videos": "node --test docs/videos/preflight.test.mjs docs/videos/recording-safety.test.mjs",
-    "lint:ts": "gts lint",
+    "lint:ts": "gts lint 'artifacts/**/*.ts' 'artifacts/**/*.tsx' 'lib/**/*.ts' 'scripts/**/*.ts'",
     "format:ts": "gts fix",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"

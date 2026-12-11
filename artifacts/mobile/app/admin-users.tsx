@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useTheme } from '@/contexts/ThemeContext';
-import { useAuth } from '@/contexts/AuthContext';
+import {useCallback, useEffect, useState} from 'react';
+import {RefreshControl, StyleSheet, Text, TextInput, View} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useTheme} from '@/contexts/ThemeContext';
+import {useAuth} from '@/contexts/AuthContext';
 import {
   createAdminUser,
   fetchAdminUsers,
@@ -10,9 +10,9 @@ import {
   updateAdminUserStatus,
   type StaffUser,
 } from '@/lib/api';
-import { FilterChips } from '@/components/FilterChips';
-import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
-import { QueueCardSkeleton } from '@/components/SkeletonLoader';
+import {FilterChips} from '@/components/FilterChips';
+import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
+import {QueueCardSkeleton} from '@/components/SkeletonLoader';
 import {
   ActionButton,
   AlertBanner,
@@ -22,8 +22,8 @@ import {
 } from '@/components/UiPrimitives';
 
 export default function AdminUsersScreen() {
-  const { theme } = useTheme();
-  const { staffSession } = useAuth();
+  const {theme} = useTheme();
+  const {staffSession} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
 
@@ -36,27 +36,34 @@ export default function AdminUsersScreen() {
   const [newUsername, setNewUsername] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newRole, setNewRole] = useState<'caseworker' | 'admin'>('caseworker');
-  const [newScope, setNewScope] = useState<'both' | 'snap' | 'medicaid'>('both');
+  const [newScope, setNewScope] = useState<'both' | 'snap' | 'medicaid'>(
+    'both',
+  );
   const [creating, setCreating] = useState(false);
   const [tempPassword, setTempPassword] = useState<string | null>(null);
 
   const isAdmin = staffSession?.user.role === 'admin';
 
-  const loadUsers = useCallback(async (isRefresh = false) => {
-    if (!staffSession?.token || !isAdmin) return;
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAdminUsers(staffSession.token);
-      setUsers(res.users ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load staff accounts.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [staffSession?.token, isAdmin]);
+  const loadUsers = useCallback(
+    async (isRefresh = false) => {
+      if (!staffSession?.token || !isAdmin) return;
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchAdminUsers(staffSession.token);
+        setUsers(res.users ?? []);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Could not load staff accounts.',
+        );
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [staffSession?.token, isAdmin],
+  );
 
   useEffect(() => {
     if (isAdmin) void loadUsers(false);
@@ -87,7 +94,9 @@ export default function AdminUsersScreen() {
       setNewDisplayName('');
       await loadUsers(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not create staff account.');
+      setError(
+        err instanceof Error ? err.message : 'Could not create staff account.',
+      );
     } finally {
       setCreating(false);
     }
@@ -99,11 +108,17 @@ export default function AdminUsersScreen() {
     setError(null);
     setFeedback(null);
     try {
-      await updateAdminUserStatus(staffSession.token, user.username, nextStatus);
+      await updateAdminUserStatus(
+        staffSession.token,
+        user.username,
+        nextStatus,
+      );
       setFeedback(`${user.username} is now ${nextStatus}.`);
       await loadUsers(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update account status.');
+      setError(
+        err instanceof Error ? err.message : 'Could not update account status.',
+      );
     }
   };
 
@@ -112,22 +127,37 @@ export default function AdminUsersScreen() {
     const hasSnap = user.programs.includes('snap');
     const hasMedicaid = user.programs.includes('medicaid');
     const nextPrograms: ('snap' | 'medicaid')[] =
-      hasSnap && hasMedicaid ? ['snap'] : hasSnap ? ['medicaid'] : ['snap', 'medicaid'];
+      hasSnap && hasMedicaid
+        ? ['snap']
+        : hasSnap
+          ? ['medicaid']
+          : ['snap', 'medicaid'];
     setError(null);
     setFeedback(null);
     try {
-      await updateAdminUserPrograms(staffSession.token, user.username, nextPrograms);
-      setFeedback(`Updated program scope for ${user.username} to ${nextPrograms.join(', ').toUpperCase()}.`);
+      await updateAdminUserPrograms(
+        staffSession.token,
+        user.username,
+        nextPrograms,
+      );
+      setFeedback(
+        `Updated program scope for ${user.username} to ${nextPrograms.join(', ').toUpperCase()}.`,
+      );
       await loadUsers(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update program access.');
+      setError(
+        err instanceof Error ? err.message : 'Could not update program access.',
+      );
     }
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: theme.colors.bg }]}>
+    <View style={[styles.screen, {backgroundColor: theme.colors.bg}]}>
       <KeyboardAwareScrollViewCompat
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 36 }]}
+        contentContainerStyle={[
+          styles.content,
+          {paddingBottom: insets.bottom + 36},
+        ]}
         refreshControl={
           isAdmin ? (
             <RefreshControl
@@ -150,7 +180,12 @@ export default function AdminUsersScreen() {
             {error ? <AlertBanner tone="urgent" message={error} /> : null}
 
             <SurfaceCard accentTop={theme.colors.accent}>
-              <Text style={[styles.sectionTitle, { color: theme.colors.ink, fontFamily: headingFont }]}>
+              <Text
+                style={[
+                  styles.sectionTitle,
+                  {color: theme.colors.ink, fontFamily: headingFont},
+                ]}
+              >
                 Add staff account
               </Text>
               <TextInput
@@ -189,8 +224,8 @@ export default function AdminUsersScreen() {
               />
               <FilterChips
                 options={[
-                  { id: 'caseworker', label: 'Caseworker' },
-                  { id: 'admin', label: 'Admin' },
+                  {id: 'caseworker', label: 'Caseworker'},
+                  {id: 'admin', label: 'Admin'},
                 ]}
                 selected={newRole}
                 onSelect={setNewRole}
@@ -198,9 +233,9 @@ export default function AdminUsersScreen() {
               />
               <FilterChips
                 options={[
-                  { id: 'both', label: 'SNAP + Medicaid' },
-                  { id: 'snap', label: 'SNAP only' },
-                  { id: 'medicaid', label: 'Medicaid only' },
+                  {id: 'both', label: 'SNAP + Medicaid'},
+                  {id: 'snap', label: 'SNAP only'},
+                  {id: 'medicaid', label: 'Medicaid only'},
                 ]}
                 selected={newScope}
                 onSelect={setNewScope}
@@ -224,13 +259,15 @@ export default function AdminUsersScreen() {
             {loading && users.length === 0 ? (
               <QueueCardSkeleton count={3} />
             ) : (
-              users.map((u) => {
+              users.map(u => {
                 const isSelf = u.username === staffSession?.user.username;
                 const locked = u.isOwner || isSelf;
                 return (
                   <SurfaceCard key={u.username}>
                     <View style={styles.rowBetween}>
-                      <Text style={[styles.itemTitle, { color: theme.colors.ink }]}>
+                      <Text
+                        style={[styles.itemTitle, {color: theme.colors.ink}]}
+                      >
                         {u.displayName} ({u.username})
                       </Text>
                       <StatusTag
@@ -240,8 +277,13 @@ export default function AdminUsersScreen() {
                     </View>
                     <View style={styles.tagRow}>
                       <StatusTag label={u.role} tone="info" showIcon={false} />
-                      {u.programs.map((p) => (
-                        <StatusTag key={p} label={p.toUpperCase()} tone="muted" showIcon={false} />
+                      {u.programs.map(p => (
+                        <StatusTag
+                          key={p}
+                          label={p.toUpperCase()}
+                          tone="muted"
+                          showIcon={false}
+                        />
                       ))}
                     </View>
                     {!locked ? (
@@ -249,13 +291,17 @@ export default function AdminUsersScreen() {
                         <ActionButton
                           label="Change programs"
                           variant="secondary"
-                          style={{ flex: 1 }}
+                          style={{flex: 1}}
                           onPress={() => void cyclePrograms(u)}
                         />
                         <ActionButton
-                          label={u.status === 'active' ? 'Disable' : 'Reactivate'}
-                          variant={u.status === 'active' ? 'danger' : 'secondary'}
-                          style={{ flex: 1 }}
+                          label={
+                            u.status === 'active' ? 'Disable' : 'Reactivate'
+                          }
+                          variant={
+                            u.status === 'active' ? 'danger' : 'secondary'
+                          }
+                          style={{flex: 1}}
                           onPress={() => void toggleStatus(u)}
                         />
                       </View>
@@ -272,9 +318,9 @@ export default function AdminUsersScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 },
-  content: { padding: 16, gap: 12 },
-  sectionTitle: { fontSize: 17, fontWeight: '700' },
+  screen: {flex: 1},
+  content: {padding: 16, gap: 12},
+  sectionTitle: {fontSize: 17, fontWeight: '700'},
   input: {
     minHeight: 46,
     borderWidth: 1,
@@ -282,8 +328,13 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: 'Inter_500Medium',
   },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  itemTitle: { fontSize: 15, fontFamily: 'Inter_700Bold', flex: 1 },
-  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  actionRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  itemTitle: {fontSize: 15, fontFamily: 'Inter_700Bold', flex: 1},
+  tagRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 6},
+  actionRow: {flexDirection: 'row', gap: 8, marginTop: 4},
 });

@@ -9,16 +9,19 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Feather } from '@expo/vector-icons';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {Feather} from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import type { NoActionConfirmation } from '@workspace/design-tokens';
-import { useTheme } from '@/contexts/ThemeContext';
+import type {NoActionConfirmation} from '@workspace/design-tokens';
+import {useTheme} from '@/contexts/ThemeContext';
 
 export function useHeadingFont(): string {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   if (theme.typography.headingStyle === 'serif') {
-    return Platform.select({ ios: 'Georgia', android: 'serif', default: 'Georgia' }) ?? 'Georgia';
+    return (
+      Platform.select({ios: 'Georgia', android: 'serif', default: 'Georgia'}) ??
+      'Georgia'
+    );
   }
   return 'Inter_700Bold';
 }
@@ -34,10 +37,11 @@ export function ScreenHeader({
   subtitle?: string;
   rightSlot?: React.ReactNode;
 }) {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
-  const topInset = Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
+  const topInset =
+    Platform.OS === 'web' ? Math.max(insets.top, 67) : insets.top;
 
   return (
     <View
@@ -54,7 +58,7 @@ export function ScreenHeader({
       <View style={styles.headerRow}>
         <View style={styles.headerTextCol}>
           {kicker ? (
-            <Text style={[styles.kicker, { color: theme.colors.chromeSubtle }]}>
+            <Text style={[styles.kicker, {color: theme.colors.chromeSubtle}]}>
               {kicker.toUpperCase()}
             </Text>
           ) : null}
@@ -62,13 +66,15 @@ export function ScreenHeader({
             accessibilityRole="header"
             style={[
               styles.headerTitle,
-              { color: theme.colors.chromeText, fontFamily: headingFont },
+              {color: theme.colors.chromeText, fontFamily: headingFont},
             ]}
           >
             {title}
           </Text>
           {subtitle ? (
-            <Text style={[styles.headerSub, { color: theme.colors.chromeSubtle }]}>
+            <Text
+              style={[styles.headerSub, {color: theme.colors.chromeSubtle}]}
+            >
               {subtitle}
             </Text>
           ) : null}
@@ -88,7 +94,7 @@ export function SurfaceCard({
   style?: StyleProp<ViewStyle>;
   accentTop?: string;
 }) {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   return (
     <View
       style={[
@@ -98,7 +104,9 @@ export function SurfaceCard({
           borderColor: theme.colors.line,
           borderRadius: theme.radii.card,
           borderTopWidth: accentTop ? 4 : theme.typography.cardBorderTopWidth,
-          borderTopColor: accentTop ?? (theme.id === 'govuk' ? theme.colors.ink : theme.colors.line),
+          borderTopColor:
+            accentTop ??
+            (theme.id === 'govuk' ? theme.colors.ink : theme.colors.line),
         },
         style,
       ]}
@@ -131,13 +139,13 @@ export function StatusTag({
   tone: TagTone;
   showIcon?: boolean;
 }) {
-  const { theme } = useTheme();
-  const palette: Record<TagTone, { bg: string; fg: string }> = {
-    good: { bg: theme.colors.goodBg, fg: theme.colors.good },
-    warn: { bg: theme.colors.warmBg, fg: theme.colors.warmInk },
-    urgent: { bg: theme.colors.urgentBg, fg: theme.colors.urgent },
-    info: { bg: theme.colors.accentSoft, fg: theme.colors.accent },
-    muted: { bg: theme.colors.bg, fg: theme.colors.muted },
+  const {theme} = useTheme();
+  const palette: Record<TagTone, {bg: string; fg: string}> = {
+    good: {bg: theme.colors.goodBg, fg: theme.colors.good},
+    warn: {bg: theme.colors.warmBg, fg: theme.colors.warmInk},
+    urgent: {bg: theme.colors.urgentBg, fg: theme.colors.urgent},
+    info: {bg: theme.colors.accentSoft, fg: theme.colors.accent},
+    muted: {bg: theme.colors.bg, fg: theme.colors.muted},
   };
   const colors = palette[tone];
 
@@ -145,10 +153,15 @@ export function StatusTag({
     <View
       accessibilityRole="text"
       accessibilityLabel={label}
-      style={[styles.tag, { backgroundColor: colors.bg, borderRadius: theme.radii.tag }]}
+      style={[
+        styles.tag,
+        {backgroundColor: colors.bg, borderRadius: theme.radii.tag},
+      ]}
     >
-      {showIcon ? <Feather name={TONE_ICONS[tone]} size={12} color={colors.fg} /> : null}
-      <Text style={[styles.tagText, { color: colors.fg }]}>{label}</Text>
+      {showIcon ? (
+        <Feather name={TONE_ICONS[tone]} size={12} color={colors.fg} />
+      ) : null}
+      <Text style={[styles.tagText, {color: colors.fg}]}>{label}</Text>
     </View>
   );
 }
@@ -168,12 +181,31 @@ export function AlertBanner({
   message: string;
   testID?: string;
 }) {
-  const { theme } = useTheme();
-  const palette: Record<Exclude<TagTone, 'muted'>, { bg: string; border: string; fg: string }> = {
-    good: { bg: theme.colors.goodBg, border: theme.colors.good, fg: theme.colors.good },
-    warn: { bg: theme.colors.warmBg, border: theme.colors.warm, fg: theme.colors.warmInk },
-    urgent: { bg: theme.colors.urgentBg, border: theme.colors.urgent, fg: theme.colors.urgent },
-    info: { bg: theme.colors.accentSoft, border: theme.colors.accent, fg: theme.colors.accent },
+  const {theme} = useTheme();
+  const palette: Record<
+    Exclude<TagTone, 'muted'>,
+    {bg: string; border: string; fg: string}
+  > = {
+    good: {
+      bg: theme.colors.goodBg,
+      border: theme.colors.good,
+      fg: theme.colors.good,
+    },
+    warn: {
+      bg: theme.colors.warmBg,
+      border: theme.colors.warm,
+      fg: theme.colors.warmInk,
+    },
+    urgent: {
+      bg: theme.colors.urgentBg,
+      border: theme.colors.urgent,
+      fg: theme.colors.urgent,
+    },
+    info: {
+      bg: theme.colors.accentSoft,
+      border: theme.colors.accent,
+      fg: theme.colors.accent,
+    },
   };
   const colors = palette[tone];
 
@@ -192,12 +224,22 @@ export function AlertBanner({
         },
       ]}
     >
-      <Feather name={TONE_ICONS[tone]} size={18} color={colors.fg} style={styles.alertIcon} />
+      <Feather
+        name={TONE_ICONS[tone]}
+        size={18}
+        color={colors.fg}
+        style={styles.alertIcon}
+      />
       <View style={styles.alertBody}>
         {title ? (
-          <Text style={[styles.alertTitle, { color: colors.fg }]}>{title}</Text>
+          <Text style={[styles.alertTitle, {color: colors.fg}]}>{title}</Text>
         ) : null}
-        <Text style={[styles.alertMessage, { color: title ? theme.colors.ink : colors.fg }]}>
+        <Text
+          style={[
+            styles.alertMessage,
+            {color: title ? theme.colors.ink : colors.fg},
+          ]}
+        >
           {message}
         </Text>
       </View>
@@ -222,7 +264,7 @@ export function ProgressBar({
   tone?: Exclude<TagTone, 'muted'>;
   detail?: string;
 }) {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
   const safeMax = max > 0 ? max : 1;
   const pct = Math.max(0, Math.min(100, Math.round((value / safeMax) * 100)));
   const fillColors: Record<Exclude<TagTone, 'muted'>, string> = {
@@ -236,17 +278,21 @@ export function ProgressBar({
     <View
       accessibilityRole="progressbar"
       accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: safeMax, now: Math.min(value, safeMax) }}
+      accessibilityValue={{min: 0, max: safeMax, now: Math.min(value, safeMax)}}
       style={styles.progressWrap}
     >
       <View style={styles.progressHead}>
-        <Text style={[styles.progressLabel, { color: theme.colors.ink }]}>{label}</Text>
-        <Text style={[styles.progressPct, { color: fillColors[tone] }]}>{pct}%</Text>
+        <Text style={[styles.progressLabel, {color: theme.colors.ink}]}>
+          {label}
+        </Text>
+        <Text style={[styles.progressPct, {color: fillColors[tone]}]}>
+          {pct}%
+        </Text>
       </View>
       <View
         style={[
           styles.progressTrack,
-          { backgroundColor: theme.colors.line, borderRadius: theme.radii.tag },
+          {backgroundColor: theme.colors.line, borderRadius: theme.radii.tag},
         ]}
       >
         <View
@@ -261,7 +307,9 @@ export function ProgressBar({
         />
       </View>
       {detail ? (
-        <Text style={[styles.progressDetail, { color: theme.colors.muted }]}>{detail}</Text>
+        <Text style={[styles.progressDetail, {color: theme.colors.muted}]}>
+          {detail}
+        </Text>
       ) : null}
     </View>
   );
@@ -277,11 +325,22 @@ export interface VerificationStepItem {
  * Compact step checklist reinforcing consent-first, agency-records-first review
  * order on mobile staff triage cards.
  */
-export function VerificationSteps({ steps }: { steps: VerificationStepItem[] }) {
-  const { theme } = useTheme();
+export function VerificationSteps({steps}: {steps: VerificationStepItem[]}) {
+  const {theme} = useTheme();
   return (
-    <View style={[styles.stepsBox, { backgroundColor: theme.colors.bg, borderColor: theme.colors.line, borderRadius: theme.radii.card }]}>
-      <Text style={[styles.stepsTitle, { color: theme.colors.ink }]}>Review order</Text>
+    <View
+      style={[
+        styles.stepsBox,
+        {
+          backgroundColor: theme.colors.bg,
+          borderColor: theme.colors.line,
+          borderRadius: theme.radii.card,
+        },
+      ]}
+    >
+      <Text style={[styles.stepsTitle, {color: theme.colors.ink}]}>
+        Review order
+      </Text>
       {steps.map((step, idx) => {
         const icon: keyof typeof Feather.glyphMap =
           step.status === 'done'
@@ -297,13 +356,20 @@ export function VerificationSteps({ steps }: { steps: VerificationStepItem[] }) 
               : theme.colors.muted;
         return (
           <View key={step.label} style={styles.stepRow}>
-            <Feather name={icon} size={15} color={tint} style={styles.stepIcon} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.stepLabel, { color: theme.colors.ink }]}>
+            <Feather
+              name={icon}
+              size={15}
+              color={tint}
+              style={styles.stepIcon}
+            />
+            <View style={{flex: 1}}>
+              <Text style={[styles.stepLabel, {color: theme.colors.ink}]}>
                 {idx + 1}. {step.label}
               </Text>
               {step.note ? (
-                <Text style={[styles.stepNote, { color: theme.colors.muted }]}>{step.note}</Text>
+                <Text style={[styles.stepNote, {color: theme.colors.muted}]}>
+                  {step.note}
+                </Text>
               ) : null}
             </View>
           </View>
@@ -334,7 +400,7 @@ export function ActionButton({
   accessibilityHint?: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { theme } = useTheme();
+  const {theme} = useTheme();
 
   const bg =
     variant === 'primary'
@@ -369,10 +435,10 @@ export function ActionButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      accessibilityState={{disabled: disabled || loading, busy: loading}}
       onPress={handlePress}
       disabled={disabled || loading}
-      style={({ pressed }) => [
+      style={({pressed}) => [
         styles.button,
         {
           backgroundColor: bg,
@@ -388,15 +454,15 @@ export function ActionButton({
       ) : (
         <View style={styles.buttonInner}>
           {icon ? <Feather name={icon} size={17} color={fg} /> : null}
-          <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>
+          <Text style={[styles.buttonText, {color: fg}]}>{label}</Text>
         </View>
       )}
     </Pressable>
   );
 }
 
-export function NoActionNoticeCard({ notice }: { notice: NoActionConfirmation }) {
-  const { theme } = useTheme();
+export function NoActionNoticeCard({notice}: {notice: NoActionConfirmation}) {
+  const {theme} = useTheme();
   const headingFont = useHeadingFont();
 
   return (
@@ -416,27 +482,36 @@ export function NoActionNoticeCard({ notice }: { notice: NoActionConfirmation })
         <Text
           style={[
             styles.noticeTitle,
-            { color: theme.colors.good, fontFamily: headingFont },
+            {color: theme.colors.good, fontFamily: headingFont},
           ]}
         >
           {notice.title}
         </Text>
       </View>
-      <Text style={[styles.noticeBodyStrong, { color: theme.colors.ink }]}>
+      <Text style={[styles.noticeBodyStrong, {color: theme.colors.ink}]}>
         {notice.coverageStatus}
       </Text>
       <View style={styles.noticeList}>
-        {[notice.noAction, notice.coveragePeriod, notice.contactIfWrong, notice.contactAndAccess].map(
-          (line) => (
-            <View key={line} style={styles.noticeBulletRow}>
-              <Text style={[styles.noticeDot, { color: theme.colors.good }]}>•</Text>
-              <Text style={[styles.noticeBulletText, { color: theme.colors.ink }]}>{line}</Text>
-            </View>
-          ),
-        )}
+        {[
+          notice.noAction,
+          notice.coveragePeriod,
+          notice.contactIfWrong,
+          notice.contactAndAccess,
+        ].map(line => (
+          <View key={line} style={styles.noticeBulletRow}>
+            <Text style={[styles.noticeDot, {color: theme.colors.good}]}>
+              •
+            </Text>
+            <Text style={[styles.noticeBulletText, {color: theme.colors.ink}]}>
+              {line}
+            </Text>
+          </View>
+        ))}
       </View>
-      <View style={[styles.noticeScopeBox, { borderTopColor: theme.colors.line }]}>
-        <Text style={[styles.noticeScopeText, { color: theme.colors.muted }]}>
+      <View
+        style={[styles.noticeScopeBox, {borderTopColor: theme.colors.line}]}
+      >
+        <Text style={[styles.noticeScopeText, {color: theme.colors.muted}]}>
           {notice.scopeNote}
         </Text>
       </View>
