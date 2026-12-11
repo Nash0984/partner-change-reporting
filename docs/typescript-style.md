@@ -26,13 +26,16 @@ pnpm run format:ts -- artifacts/api-server/src/app.ts
 pnpm run lint:ts
 ```
 
-The API server, shared design-token declarations, and scripts packages each
-expose a `lint:ts` alias that delegates to the same full workspace check:
+The API server, shared design-token declarations, scripts, mobile app, and staff
+web portal packages each expose a `lint:ts` alias that delegates to the same
+full workspace check:
 
 ```sh
 pnpm --filter @workspace/api-server run lint:ts
 pnpm --filter @workspace/design-tokens run lint:ts
 pnpm --filter @workspace/scripts run lint:ts
+pnpm --filter @workspace/mobile run lint:ts
+pnpm --filter @workspace/partner-change-reporting run lint:ts
 ```
 
 Generated and build files (`**/dist/`, `**/.expo/`, and `**/expo-env.d.ts`) are

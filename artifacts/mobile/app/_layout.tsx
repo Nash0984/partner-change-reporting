@@ -16,7 +16,9 @@ import {
 import {Stack} from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 
-void SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync().catch(error => {
+  console.warn('Could not prevent the splash screen from auto-hiding.', error);
+});
 
 const queryClient = new QueryClient();
 
@@ -67,7 +69,9 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (fontsLoaded || fontError) {
-      void SplashScreen.hideAsync();
+      void SplashScreen.hideAsync().catch(error => {
+        console.warn('Could not hide the splash screen.', error);
+      });
     }
   }, [fontsLoaded, fontError]);
 
