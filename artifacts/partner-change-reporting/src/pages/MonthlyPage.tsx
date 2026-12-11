@@ -9,6 +9,7 @@ import {
   Notice,
   PageIntro,
   Panel,
+  tagClass,
 } from '../components';
 import {caseIdValid, formatDate, safeText, useRemote} from '../useRemote';
 
@@ -234,8 +235,7 @@ export function MonthlyPage({user}: {user: StaffUser}) {
         subtitle="Enter the case number from an agency notice."
       >
         <form className="toolbar" onSubmit={findCase}>
-          <div className="field">
-            <label htmlFor="months-case">Case number</label>
+          <Field label="Case number">
             <input
               id="months-case"
               value={entry}
@@ -245,9 +245,9 @@ export function MonthlyPage({user}: {user: StaffUser}) {
               required
               data-testid="input-months-case"
             />
-          </div>
+          </Field>
           <button
-            className="button"
+            className="usa-button"
             type="submit"
             data-testid="button-months-search"
           >
@@ -274,14 +274,14 @@ export function MonthlyPage({user}: {user: StaffUser}) {
             action={
               <div className="page-actions">
                 <Link
-                  className="button secondary compact"
+                  className="usa-button usa-button--outline"
                   href={`/staff/eligibility?caseId=${encodeURIComponent(caseId)}`}
                   data-testid="link-monthly-to-eligibility"
                 >
                   Eligibility profile
                 </Link>
                 <Link
-                  className="button secondary compact"
+                  className="usa-button usa-button--outline"
                   href={`/staff/ex-parte?caseId=${encodeURIComponent(caseId)}`}
                   data-testid="link-monthly-to-ex-parte"
                 >
@@ -289,7 +289,7 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                 </Link>
                 <button
                   type="button"
-                  className="button secondary compact"
+                  className="usa-button usa-button--outline"
                   onClick={() => {
                     months.reload();
                     records.reload();
@@ -320,7 +320,7 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                   >
                     <summary>
                       <span>{period.month}</span>
-                      <span className="table-note">
+                      <span className="text-base-dark font-sans-3xs">
                         {period.results.length} program{' '}
                         {period.results.length === 1 ? 'result' : 'results'}
                       </span>
@@ -343,7 +343,13 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                             <div className="report-top">
                               <h3>{safeText(result.program).toUpperCase()}</h3>
                               <span
-                                className={`badge ${result.status === 'met' || result.status === 'exempt' || result.status === 'excluded' ? 'approved' : 'pending'}`}
+                                className={tagClass(
+                                  result.status === 'met' ||
+                                    result.status === 'exempt' ||
+                                    result.status === 'excluded'
+                                    ? 'approved'
+                                    : 'pending',
+                                )}
                               >
                                 {safeText(result.status)}
                               </span>
@@ -358,14 +364,14 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                             </p>
                             {resultCitation(result) && (
                               <p
-                                className="table-note"
+                                className="text-base-dark font-sans-3xs"
                                 data-testid={`citation-${period.month}-${safeText(result.program)}`}
                               >
                                 Authority: {resultCitation(result)}
                               </p>
                             )}
                             {hours && (
-                              <p className="table-note">
+                              <p className="text-base-dark font-sans-3xs">
                                 Agency hours: {safeText(hours.agency, '0')} ·
                                 Partner hours: {safeText(hours.partners, '0')}
                                 {hours.total !== undefined
@@ -385,7 +391,7 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                                 ))}
                               </ol>
                             ) : (
-                              <p className="table-note">
+                              <p className="text-base-dark font-sans-3xs">
                                 No source entries were returned.
                               </p>
                             )}
@@ -393,7 +399,7 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                         );
                       })}
                       <button
-                        className="button secondary compact"
+                        className="usa-button usa-button--outline"
                         type="button"
                         disabled={loadingRecord === period.month}
                         onClick={() => download(period.month)}
@@ -413,7 +419,7 @@ export function MonthlyPage({user}: {user: StaffUser}) {
             title="Agency records"
             subtitle="Agency-provided records for the selected case."
           >
-            <p className="table-note">
+            <p className="text-base-dark font-sans-3xs">
               This list includes only programs available to your staff account.
             </p>
             {records.loading ? (
@@ -426,8 +432,11 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                 system.
               </Empty>
             ) : (
-              <div className="table-wrap">
-                <table data-testid="table-agency-records">
+              <div className="usa-table-container--scrollable" tabIndex={0}>
+                <table
+                  className="usa-table usa-table--borderless"
+                  data-testid="table-agency-records"
+                >
                   <thead>
                     <tr>
                       <th>Record</th>
@@ -585,7 +594,7 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                 </Field>
                 <div className="wide">
                   <button
-                    className="button"
+                    className="usa-button"
                     type="submit"
                     data-testid="button-add-agency-record"
                   >

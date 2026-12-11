@@ -9,14 +9,17 @@ import {
   Notice,
   PageIntro,
   Panel,
+  tagClass,
 } from '../components';
 import {useRemote} from '../useRemote';
 
 function statusBadgeClass(status: string): string {
-  if (status === 'published' || status === 'verified') return 'badge active';
-  if (status === 'approved') return 'badge approved';
-  if (status === 'withdrawn' || status === 'rejected') return 'badge returned';
-  return 'badge pending';
+  if (status === 'published' || status === 'verified')
+    return tagClass('active');
+  if (status === 'approved') return tagClass('approved');
+  if (status === 'withdrawn' || status === 'rejected')
+    return tagClass('returned');
+  return tagClass('pending');
 }
 
 export function TaxRulesPage() {
@@ -303,7 +306,7 @@ export function TaxRulesPage() {
           action={
             <button
               type="button"
-              className="button secondary compact"
+              className="usa-button usa-button--outline"
               onClick={listRemote.reload}
               data-testid="button-refresh-rules"
             >
@@ -402,7 +405,7 @@ export function TaxRulesPage() {
                     <span>Jurisdiction: {detail.jurisdictionCode}</span>
                     <span>Precedence: {detail.precedence}</span>
                   </div>
-                  <p className="table-note mono">
+                  <p className="text-base-dark font-sans-3xs mono">
                     Digest: {detail.contentDigest}
                   </p>
                 </div>
@@ -419,7 +422,7 @@ export function TaxRulesPage() {
                   <>
                     <button
                       type="button"
-                      className="button secondary compact"
+                      className="usa-button usa-button--outline"
                       disabled={busy}
                       onClick={() => void handleLifecycle('validate')}
                       data-testid="button-validate-rule"
@@ -428,7 +431,7 @@ export function TaxRulesPage() {
                     </button>
                     <button
                       type="button"
-                      className="button compact"
+                      className="usa-button"
                       disabled={busy}
                       onClick={() => void handleLifecycle('approve')}
                       data-testid="button-approve-rule"
@@ -440,7 +443,7 @@ export function TaxRulesPage() {
                 {detail.status === 'approved' && (
                   <button
                     type="button"
-                    className="button compact"
+                    className="usa-button"
                     disabled={busy}
                     onClick={() => void handleLifecycle('publish')}
                     data-testid="button-publish-rule"
@@ -451,7 +454,7 @@ export function TaxRulesPage() {
                 {detail.status === 'published' && !withdrawOpen && (
                   <button
                     type="button"
-                    className="button danger compact"
+                    className="usa-button usa-button--secondary"
                     disabled={busy}
                     onClick={() => setWithdrawOpen(true)}
                     data-testid="button-withdraw-rule"
@@ -486,7 +489,7 @@ export function TaxRulesPage() {
                   <div className="decision-actions">
                     <button
                       type="button"
-                      className="button secondary compact"
+                      className="usa-button usa-button--outline"
                       disabled={busy}
                       onClick={() => {
                         setWithdrawOpen(false);
@@ -498,7 +501,7 @@ export function TaxRulesPage() {
                     </button>
                     <button
                       type="button"
-                      className="button danger compact"
+                      className="usa-button usa-button--secondary"
                       disabled={busy}
                       onClick={() => void handleWithdraw()}
                       data-testid="button-confirm-withdraw"
@@ -520,7 +523,7 @@ export function TaxRulesPage() {
               <div>
                 <h3>Primary authority sources ({detail.sources.length})</h3>
                 {detail.sources.length === 0 ? (
-                  <p className="table-note">
+                  <p className="text-base-dark font-sans-3xs">
                     No sources attached yet. Attach and verify at least one
                     official primary source before approval.
                   </p>
@@ -545,7 +548,9 @@ export function TaxRulesPage() {
                                 <span>To {src.effectiveTo}</span>
                               )}
                             </div>
-                            <p className="table-note mono">{src.sourceUrl}</p>
+                            <p className="text-base-dark font-sans-3xs mono">
+                              {src.sourceUrl}
+                            </p>
                           </div>
                           <span className={statusBadgeClass(src.status)}>
                             {src.status}
@@ -553,7 +558,7 @@ export function TaxRulesPage() {
                         </div>
                         {src.exactExcerpt && <pre>{src.exactExcerpt}</pre>}
                         {src.verificationReason && (
-                          <p className="table-note">
+                          <p className="text-base-dark font-sans-3xs">
                             Review note: {src.verificationReason}
                           </p>
                         )}
@@ -576,7 +581,7 @@ export function TaxRulesPage() {
                               <div className="decision-actions">
                                 <button
                                   type="button"
-                                  className="button compact"
+                                  className="usa-button"
                                   disabled={busy}
                                   onClick={() =>
                                     void handleReviewSource(src, 'verified')
@@ -587,7 +592,7 @@ export function TaxRulesPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  className="button danger compact"
+                                  className="usa-button usa-button--secondary"
                                   disabled={busy}
                                   onClick={() =>
                                     void handleReviewSource(src, 'rejected')
@@ -677,7 +682,7 @@ export function TaxRulesPage() {
                       <div className="wide">
                         <button
                           type="submit"
-                          className="button secondary compact"
+                          className="usa-button usa-button--outline"
                           disabled={busy}
                           data-testid="button-add-source"
                         >
@@ -692,7 +697,7 @@ export function TaxRulesPage() {
               <div>
                 <h3>Latest Z3 boundary validation</h3>
                 {!detail.latestValidation ? (
-                  <p className="table-note">
+                  <p className="text-base-dark font-sans-3xs">
                     No Z3 validation run recorded yet.
                   </p>
                 ) : (
@@ -716,8 +721,11 @@ export function TaxRulesPage() {
                     </Notice>
                     {Array.isArray(detail.latestValidation.results) &&
                       detail.latestValidation.results.length > 0 && (
-                        <div className="table-wrap">
-                          <table>
+                        <div
+                          className="usa-table-container--scrollable"
+                          tabIndex={0}
+                        >
+                          <table className="usa-table usa-table--borderless">
                             <thead>
                               <tr>
                                 <th>Example</th>
@@ -773,7 +781,7 @@ export function TaxRulesPage() {
                     <div>
                       <button
                         type="submit"
-                        className="button secondary compact"
+                        className="usa-button usa-button--outline"
                         disabled={busy}
                         data-testid="button-save-draft"
                       >
@@ -809,7 +817,7 @@ export function TaxRulesPage() {
           <div>
             <button
               type="submit"
-              className="button"
+              className="usa-button"
               disabled={busy}
               data-testid="button-create-draft"
             >

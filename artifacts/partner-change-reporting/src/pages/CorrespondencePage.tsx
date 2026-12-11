@@ -2,8 +2,7 @@ import {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertTriangle,
   Archive,
-  Check,
-  ChevronDown,
+  Check as CheckIcon,
   Mail,
   RefreshCw,
   Search,
@@ -26,6 +25,9 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
+  Field,
 } from '../components';
 import {caseIdValid} from '../useRemote';
 
@@ -315,8 +317,11 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
         subtitle="Use the case number to load program status and assigned correspondence."
       >
         <form className="toolbar" onSubmit={search}>
-          <div className="field">
-            <label htmlFor="correspondence-case">Case number</label>
+          <Field
+            label="Case number"
+            error={searchError}
+            errorId="correspondence-search-error"
+          >
             <input
               id="correspondence-case"
               value={caseEntry}
@@ -332,15 +337,10 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
               }
               data-testid="input-correspondence-case"
             />
-            {searchError && (
-              <small id="correspondence-search-error" role="alert">
-                {searchError}
-              </small>
-            )}
-          </div>
+          </Field>
           <button
             type="submit"
-            className="button"
+            className="usa-button"
             disabled={loading}
             data-testid="button-correspondence-search"
           >
@@ -401,7 +401,9 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                                     <>
                                       Current record:{' '}
                                       <span
-                                        className={`badge ${statusTone(current.status)}`}
+                                        className={tagClass(
+                                          statusTone(current.status),
+                                        )}
                                       >
                                         {STATUS_LABEL[current.status]}
                                       </span>
@@ -427,40 +429,33 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                               </div>
                             </div>
                             <div className="toolbar">
-                              <div className="field">
-                                <label htmlFor={`status-select-${program}`}>
-                                  Set {PROGRAM_LABEL[program]} status
-                                </label>
-                                <div className="select-wrap">
-                                  <select
-                                    id={`status-select-${program}`}
-                                    value={draftStatuses[program]}
-                                    onChange={event =>
-                                      setDraftStatuses(previous => ({
-                                        ...previous,
-                                        [program]: event.target.value as
-                                          EditableProgramStatus | '',
-                                      }))
-                                    }
-                                    data-testid={`select-status-${program}`}
-                                  >
-                                    <option value="">Choose a status</option>
-                                    {Object.entries(STATUS_LABEL)
-                                      .filter(([value]) => value !== 'unknown')
-                                      .map(([value, label]) => (
-                                        <option key={value} value={value}>
-                                          {label}
-                                        </option>
-                                      ))}
-                                  </select>
-                                  <ChevronDown size={15} aria-hidden="true" />
-                                </div>
-                              </div>
+                              <Field
+                                label={`Set ${PROGRAM_LABEL[program]} status`}
+                              >
+                                <select
+                                  id={`status-select-${program}`}
+                                  value={draftStatuses[program]}
+                                  onChange={event =>
+                                    setDraftStatuses(previous => ({
+                                      ...previous,
+                                      [program]: event.target.value as
+                                        EditableProgramStatus | '',
+                                    }))
+                                  }
+                                  data-testid={`select-status-${program}`}
+                                >
+                                  <option value="">Choose a status</option>
+                                  {Object.entries(STATUS_LABEL)
+                                    .filter(([value]) => value !== 'unknown')
+                                    .map(([value, label]) => (
+                                      <option key={value} value={value}>
+                                        {label}
+                                      </option>
+                                    ))}
+                                </select>
+                              </Field>
                               {draftStatuses[program] === 'closed' && (
-                                <div className="field">
-                                  <label htmlFor={`closed-date-${program}`}>
-                                    Closure date
-                                  </label>
+                                <Field label="Closure date">
                                   <input
                                     id={`closed-date-${program}`}
                                     type="date"
@@ -474,16 +469,16 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                                     required
                                     data-testid={`input-closed-date-${program}`}
                                   />
-                                </div>
+                                </Field>
                               )}
                               <button
-                                className="button secondary"
+                                className="usa-button usa-button--outline"
                                 type="button"
                                 onClick={() => void saveStatus(program)}
                                 disabled={Boolean(busy)}
                                 data-testid={`button-save-status-${program}`}
                               >
-                                <Check size={15} aria-hidden="true" /> Save
+                                <CheckIcon size={15} aria-hidden="true" /> Save
                                 status
                               </button>
                             </div>
@@ -511,7 +506,7 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                 action={
                   <button
                     type="button"
-                    className="button secondary compact"
+                    className="usa-button usa-button--outline"
                     onClick={() => void loadCase(caseId)}
                     disabled={loading || Boolean(busy)}
                     data-testid="button-refresh-correspondence"
@@ -564,7 +559,11 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                               </p>
                             </div>
                             <span
-                              className={`badge ${item.reviewStatus === 'reviewed' ? 'active' : 'inactive'}`}
+                              className={tagClass(
+                                item.reviewStatus === 'reviewed'
+                                  ? 'active'
+                                  : 'inactive',
+                              )}
                             >
                               {item.reviewStatus === 'reviewed'
                                 ? 'Reviewed'
@@ -574,10 +573,15 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                           <div className="correspondence-labels">
                             <span className="eyebrow">Program assignment</span>
                             {unassigned ? (
-                              <span className="badge inactive">Unassigned</span>
+                              <span className={tagClass('inactive')}>
+                                Unassigned
+                              </span>
                             ) : (
                               item.programs.map(program => (
-                                <span key={program} className="badge active">
+                                <span
+                                  key={program}
+                                  className={tagClass('active')}
+                                >
                                   {PROGRAM_LABEL[program]}
                                 </span>
                               ))
@@ -601,27 +605,28 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
 
                           {admin && unassigned && (
                             <div className="assign-area">
-                              <fieldset>
-                                <legend>Assign this message</legend>
+                              <fieldset className="usa-fieldset">
+                                <legend className="usa-legend">
+                                  Assign this message
+                                </legend>
                                 {PROGRAMS.map(program => (
-                                  <label className="checkline" key={program}>
-                                    <input
-                                      type="checkbox"
-                                      checked={(
-                                        assignmentDraft[item.id] ?? []
-                                      ).includes(program)}
-                                      onChange={() =>
-                                        toggleAssignment(item.id, program)
-                                      }
-                                      data-testid={`checkbox-assign-${program}-${item.id}`}
-                                    />
-                                    <span>{PROGRAM_LABEL[program]}</span>
-                                  </label>
+                                  <Check
+                                    key={program}
+                                    checked={(
+                                      assignmentDraft[item.id] ?? []
+                                    ).includes(program)}
+                                    onChange={() =>
+                                      toggleAssignment(item.id, program)
+                                    }
+                                    data-testid={`checkbox-assign-${program}-${item.id}`}
+                                  >
+                                    {PROGRAM_LABEL[program]}
+                                  </Check>
                                 ))}
                               </fieldset>
                               <button
                                 type="button"
-                                className="button"
+                                className="usa-button"
                                 onClick={() => void assignPrograms(item)}
                                 disabled={Boolean(busy)}
                                 data-testid={`button-assign-correspondence-${item.id}`}
@@ -635,12 +640,12 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                             <div className="correspondence-actions">
                               <button
                                 type="button"
-                                className="button secondary"
+                                className="usa-button usa-button--outline"
                                 onClick={() => void markReviewed(item)}
                                 disabled={Boolean(busy)}
                                 data-testid={`button-review-correspondence-${item.id}`}
                               >
-                                <Check size={15} aria-hidden="true" /> Mark
+                                <CheckIcon size={15} aria-hidden="true" /> Mark
                                 reviewed
                               </button>
                             </div>
@@ -656,7 +661,7 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                               {canRemove ? (
                                 <button
                                   type="button"
-                                  className="button danger compact"
+                                  className="usa-button usa-button--secondary"
                                   onClick={() => {
                                     setDeleteTarget(item);
                                     setScheduleConfirmed(false);
@@ -771,21 +776,16 @@ function DeleteConfirmation({
           that you reviewed the applicable agency retention schedule before
           proceeding.
         </p>
-        <label className="checkline">
-          <input
-            type="checkbox"
-            checked={checked}
-            onChange={event => onCheck(event.target.checked)}
-            data-testid="checkbox-retention-schedule-confirm"
-          />
-          <span>
-            I reviewed the applicable agency retention schedule for this
-            message.
-          </span>
-        </label>
+        <Check
+          checked={checked}
+          onChange={event => onCheck(event.target.checked)}
+          data-testid="checkbox-retention-schedule-confirm"
+        >
+          I reviewed the applicable agency retention schedule for this message.
+        </Check>
         <div className="dialog-actions">
           <button
-            className="button secondary"
+            className="usa-button usa-button--outline"
             type="button"
             onClick={onCancel}
             disabled={busy}
@@ -794,7 +794,7 @@ function DeleteConfirmation({
             Keep message
           </button>
           <button
-            className="button danger"
+            className="usa-button usa-button--secondary"
             type="button"
             onClick={onConfirm}
             disabled={!checked || busy}

@@ -61,7 +61,10 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
     }
   }
   return (
-    <div className="person-shell" style={{maxWidth: 600, paddingTop: 26}}>
+    <div
+      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
+      style={{maxWidth: 600, paddingTop: 26}}
+    >
       <PageIntro eyebrow="Staff access" title="Sign in">
         Use your individual staff or platform account. If you need access, ask
         an administrator.
@@ -99,7 +102,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
           <div>
             <button
               type="submit"
-              className="button"
+              className="usa-button"
               disabled={busy}
               data-testid="button-staff-sign-in"
             >
@@ -113,7 +116,10 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
           title="First-time setup"
           subtitle="No owner account has been established yet."
         >
-          <Link className="button secondary" href="/staff/owner-setup">
+          <Link
+            className="usa-button usa-button--outline"
+            href="/staff/owner-setup"
+          >
             Set up the first owner
           </Link>
         </Panel>
@@ -123,7 +129,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
         subtitle="No account or sign-in is required to screen and apply across all 41 programs directly on this site."
       >
         <Link
-          className="button secondary"
+          className="usa-button usa-button--outline"
           href="/apply"
           data-testid="link-signin-to-apply"
         >
@@ -171,7 +177,10 @@ function PasswordChange({
     }
   }
   return (
-    <div className="person-shell" style={{maxWidth: 650, paddingTop: 28}}>
+    <div
+      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
+      style={{maxWidth: 650, paddingTop: 28}}
+    >
       <PageIntro eyebrow="Secure your account" title="Choose a new password">
         A temporary password was used for this sign-in. Change it before
         continuing.
@@ -228,7 +237,7 @@ function PasswordChange({
           <div>
             <button
               type="submit"
-              className="button"
+              className="usa-button"
               data-testid="button-save-password"
             >
               Save password
@@ -252,7 +261,7 @@ function NotFound() {
           review queue.
         </p>
         <Link
-          className="button"
+          className="usa-button"
           href="/staff/queue"
           data-testid="link-return-queue"
         >
@@ -381,7 +390,7 @@ export default function App() {
   if (loading)
     return (
       <Shell user={null} onSignOut={() => undefined}>
-        <div className="person-shell">
+        <div className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
           <Loading label="Checking staff session" />
         </div>
       </Shell>
@@ -389,7 +398,10 @@ export default function App() {
   if (serviceAvailable === false)
     return (
       <Shell user={null} onSignOut={() => undefined}>
-        <div className="person-shell" style={{paddingTop: 30}}>
+        <div
+          className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
+          style={{paddingTop: 30}}
+        >
           <PageIntro
             eyebrow="Service status"
             title="Service temporarily unavailable"
@@ -405,7 +417,7 @@ export default function App() {
             </Notice>
             <button
               type="button"
-              className="button secondary"
+              className="usa-button usa-button--outline"
               style={{marginTop: 14}}
               onClick={() => window.location.reload()}
             >
@@ -432,7 +444,7 @@ export default function App() {
   ) => {
     if (!user)
       return (
-        <div className="person-shell">
+        <div className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
           {sessionError && <Notice tone="error">{sessionError}</Notice>}
           <SignIn
             onSuccess={signedUser => {
@@ -485,7 +497,7 @@ export default function App() {
               Your {formatStaffRole(user.role).toLowerCase()} access remains
               available.
             </p>
-            <Link className="button" href="/staff/queue">
+            <Link className="usa-button" href="/staff/queue">
               Review reports
             </Link>
           </Panel>
@@ -507,7 +519,7 @@ export default function App() {
               available.
             </p>
             <Link
-              className="button"
+              className="usa-button"
               href="/staff/queue"
               data-testid="link-restricted-queue"
             >
@@ -529,7 +541,7 @@ export default function App() {
           </PageIntro>
           <Panel title="Request access">
             <p>Ask an administrator to assign VITA access to your account.</p>
-            <Link className="button" href="/staff/queue">
+            <Link className="usa-button" href="/staff/queue">
               Return to staff work
             </Link>
           </Panel>

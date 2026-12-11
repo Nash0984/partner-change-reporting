@@ -3,12 +3,15 @@ import {Link} from 'wouter';
 import {api, type QueueItem, type StaffUser} from '../api';
 import {
   DateText,
+  Card,
   Empty,
   ErrorState,
   Loading,
   Notice,
   PageIntro,
   Panel,
+  tagClass,
+  Field,
 } from '../components';
 import {useRemote} from '../useRemote';
 
@@ -76,7 +79,7 @@ export function QueuePage({user}: {user: StaffUser}) {
         subtitle="Pending reports appear before recent decisions; the server's ordering is preserved."
         action={
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             onClick={() => remote.reload()}
             type="button"
             data-testid="button-refresh-queue"
@@ -86,8 +89,7 @@ export function QueuePage({user}: {user: StaffUser}) {
         }
       >
         <div className="toolbar">
-          <div className="field">
-            <label htmlFor="queue-program">Filter by program</label>
+          <Field label="Filter by program">
             <select
               id="queue-program"
               value={filter}
@@ -101,8 +103,11 @@ export function QueuePage({user}: {user: StaffUser}) {
                 </option>
               ))}
             </select>
-          </div>
-          <span className="table-note" data-testid="text-queue-count">
+          </Field>
+          <span
+            className="text-base-dark font-sans-3xs"
+            data-testid="text-queue-count"
+          >
             {visible.length} {visible.length === 1 ? 'report' : 'reports'} shown
           </span>
         </div>
@@ -123,11 +128,7 @@ export function QueuePage({user}: {user: StaffUser}) {
             {visible.map(item => {
               const pending = item.status === 'pending';
               return (
-                <article
-                  className="report-card"
-                  key={item.id}
-                  data-testid={`card-report-${item.id}`}
-                >
+                <Card key={item.id} data-testid={`card-report-${item.id}`}>
                   <div className="report-top">
                     <div>
                       <h3>{item.organization}</h3>
@@ -143,7 +144,13 @@ export function QueuePage({user}: {user: StaffUser}) {
                       </div>
                     </div>
                     <span
-                      className={`badge ${pending ? 'pending' : item.status === 'approved' ? 'approved' : 'returned'}`}
+                      className={tagClass(
+                        pending
+                          ? 'pending'
+                          : item.status === 'approved'
+                            ? 'approved'
+                            : 'returned',
+                      )}
                       data-testid={`status-report-${item.id}`}
                     >
                       {pending
@@ -185,7 +192,9 @@ export function QueuePage({user}: {user: StaffUser}) {
                     </Notice>
                   )}
                   {item.citation && (
-                    <p className="table-note">{item.citation}</p>
+                    <p className="text-base-dark font-sans-3xs">
+                      {item.citation}
+                    </p>
                   )}
                   {item.report && (
                     <details className="report-detail">
@@ -196,19 +205,17 @@ export function QueuePage({user}: {user: StaffUser}) {
                     </details>
                   )}
                   {item.reviewNotes && (
-                    <p
-                      className="callout"
-                      data-testid={`text-review-notes-${item.id}`}
+                    <Notice
+                      tone="warning"
+                      silent
+                      testId={`text-review-notes-${item.id}`}
                     >
                       Review note: {item.reviewNotes}
-                    </p>
+                    </Notice>
                   )}
                   {pending && (
                     <div className="report-detail">
-                      <div className="field">
-                        <label htmlFor={`notes-${item.id}`}>
-                          Decision note (optional)
-                        </label>
+                      <Field label="Decision note (optional)">
                         <textarea
                           id={`notes-${item.id}`}
                           maxLength={500}
@@ -221,10 +228,10 @@ export function QueuePage({user}: {user: StaffUser}) {
                           }
                           data-testid={`input-decision-notes-${item.id}`}
                         />
-                      </div>
+                      </Field>
                       <div className="decision-actions">
                         <button
-                          className="button compact"
+                          className="usa-button"
                           disabled={busyId === item.id}
                           type="button"
                           onClick={() => decide(item, 'approve')}
@@ -233,7 +240,7 @@ export function QueuePage({user}: {user: StaffUser}) {
                           {busyId === item.id ? 'Saving…' : 'Approve report'}
                         </button>
                         <button
-                          className="button danger compact"
+                          className="usa-button usa-button--secondary"
                           disabled={busyId === item.id}
                           type="button"
                           onClick={() => decide(item, 'return')}
@@ -244,7 +251,7 @@ export function QueuePage({user}: {user: StaffUser}) {
                       </div>
                     </div>
                   )}
-                </article>
+                </Card>
               );
             })}
           </div>
