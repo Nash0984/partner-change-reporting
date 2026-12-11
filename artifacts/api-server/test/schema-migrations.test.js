@@ -10,7 +10,7 @@ const APPLIED_MIGRATIONS = [
   ['0004_policy_rule_packages', 'a38279bff37919daeb9364d2803465d76769345e4e554552e5ba7123edf20f95'],
 ];
 
-test('keeps migration checksums stable, upgrades communications schemas, and removes retired Resend records', async () => {
+test('keeps migration upgrades stable and rolls back failed cleanup before retry', async () => {
   const pg = new PGlite();
   const q = async (text, params = []) => (await pg.query(text, params)).rows;
 
@@ -68,10 +68,17 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
     }
 
     let seededLegacyResend = false;
+    let forcedMigrationFailure = false;
     const migrateWithLegacyResend = async (text, params = []) => q(text, params);
     migrateWithLegacyResend.tx = (statements) => pg.transaction(async (tx) => {
       const out = [];
       for (const [text, params = []] of statements) {
+        if (!forcedMigrationFailure
+          && text.toLowerCase().includes('insert into schema_migrations')
+          && params[0] === '0008_remove_resend_delivery_records') {
+          forcedMigrationFailure = true;
+          await tx.query('select 1 / 0');
+        }
         out.push((await tx.query(text, params)).rows);
         if (!seededLegacyResend
           && text.toLowerCase().includes('insert into schema_migrations')
@@ -96,12 +103,46 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
       }
       return out;
     });
+    await assert.rejects(
+      migrateSchema(migrateWithLegacyResend),
+      /Migration 0008_remove_resend_delivery_records failed and was rolled back:.*division by zero/i,
+    );
+    assert.equal(forcedMigrationFailure, true);
+    assert.deepEqual(
+      await q(
+        `select provider, count(*)::int as count
+         from notice_deliveries group by provider order by provider`,
+      ),
+      [
+        { provider: 'resend', count: 1 },
+        { provider: 'telnyx', count: 1 },
+      ],
+    );
+    assert.deepEqual(
+      await q(
+        `select provider, count(*)::int as count
+         from notice_delivery_events group by provider order by provider`,
+      ),
+      [
+        { provider: 'resend', count: 2 },
+        { provider: 'telnyx', count: 1 },
+      ],
+    );
+    assert.deepEqual(
+      await q(
+        `select migration_id from schema_migrations
+         where migration_id = '0008_remove_resend_delivery_records'`,
+      ),
+      [],
+    );
+    await q(
+      `insert into notice_delivery_events (provider, provider_event_id, event_type)
+       values ('resend', 'rollback-check-event', 'email.delivered')`,
+    );
+
     const result = await migrateSchema(migrateWithLegacyResend);
     assert.deepEqual(result, {
       applied: [
-        '0005_public_application_workflow',
-        '0006_notice_delivery_webhooks',
-        '0007_case_correspondence',
         '0008_remove_resend_delivery_records',
         '0009_vita_efile_payloads_and_transmissions',
         '0010_shared_rule_releases',
@@ -203,6 +244,59 @@ test('keeps migration checksums stable, upgrades communications schemas, and rem
         '0009_vita_efile_payloads_and_transmissions',
         '0010_shared_rule_releases',
       ],
+    );
+  } finally {
+    await pg.close();
+  }
+});
+
+test('rolls back a failed initial schema migration and retries it safely', async () => {
+  const pg = new PGlite();
+  const q = async (text, params = []) => (await pg.query(text, params)).rows;
+  let forcedMigrationFailure = false;
+
+  q.tx = (statements) => pg.transaction(async (tx) => {
+    const out = [];
+    for (const [text, params = []] of statements) {
+      out.push((await tx.query(text, params)).rows);
+      if (!forcedMigrationFailure) {
+        forcedMigrationFailure = true;
+        await tx.query('select 1 / 0');
+      }
+    }
+    return out;
+  });
+
+  try {
+    await assert.rejects(
+      migrateSchema(q),
+      /Migration 0001_initial_schema failed and was rolled back:.*division by zero/i,
+    );
+    assert.equal(forcedMigrationFailure, true);
+    assert.deepEqual(
+      await q(`select to_regclass('public.partners') as table_name`),
+      [{ table_name: null }],
+    );
+    assert.deepEqual(
+      await q(
+        `select migration_id from schema_migrations
+         where migration_id = '0001_initial_schema'`,
+      ),
+      [],
+    );
+
+    q.tx = (statements) => pg.transaction(async (tx) => {
+      const out = [];
+      for (const [text, params = []] of statements) {
+        out.push((await tx.query(text, params)).rows);
+      }
+      return out;
+    });
+    const result = await migrateSchema(q);
+    assert.equal(result.applied[0], '0001_initial_schema');
+    assert.deepEqual(
+      await q(`select to_regclass('public.partners') as table_name`),
+      [{ table_name: 'partners' }],
     );
   } finally {
     await pg.close();
