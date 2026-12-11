@@ -4,6 +4,7 @@ import {after, before, test} from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
 import {createApp} from '../src/app.ts';
 import {migrateSchema} from '../src/partner-reporting/schema-migrations.js';
+import {createPlatformHealthRateCheck} from '../src/platform-health/routes.js';
 
 const INGEST_LIMIT_PER_MINUTE = 600;
 let db;
@@ -56,4 +57,14 @@ test('ingest requests with one token share a per-minute limit across requests', 
     assert.equal(status, 422, `request ${i} should reach validation`);
   }
   assert.equal((await send()).status, 401);
+});
+
+test('the limiter keeps a bounded number of buckets and drops the least recently used', async () => {
+  const check = createPlatformHealthRateCheck(3);
+  assert.equal(await check(null, 'a'), 1);
+  assert.equal(await check(null, 'a'), 2);
+  for (const other of ['b', 'c', 'd']) await check(null, other);
+  // Four buckets were seen with room for three, so the oldest ('a') was dropped.
+  assert.equal(await check(null, 'a'), 1);
+  assert.equal(await check(null, 'd'), 2);
 });

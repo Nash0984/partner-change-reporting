@@ -435,19 +435,28 @@ async function getDeploymentRetentionSchedule(q, deploymentId, programCode) {
   return rows[0] ? safeRetentionSchedule(rows[0]) : null;
 }
 
-export function createPlatformHealthRateCheck() {
+const RATE_WINDOW_MS = 60_000;
+const MAX_TRACKED_BUCKETS = 10_000;
+const MAX_HITS_PER_BUCKET = 1_000;
+
+// In-memory limiter shared by all requests in a process. Memory is bounded: a bucket keeps at most
+// MAX_HITS_PER_BUCKET timestamps, and past maxBuckets the least recently used bucket is dropped.
+export function createPlatformHealthRateCheck(
+  maxBuckets = MAX_TRACKED_BUCKETS,
+) {
   const hitTimes = new Map();
   return async (_query, bucket) => {
     const key = HASH(bucket);
     const now = Date.now();
-    const prior = (hitTimes.get(key) || []).filter(time => now - time < 60_000);
+    const prior = (hitTimes.get(key) || []).filter(
+      time => now - time < RATE_WINDOW_MS,
+    );
     prior.push(now);
+    if (prior.length > MAX_HITS_PER_BUCKET) prior.shift();
+    hitTimes.delete(key);
     hitTimes.set(key, prior);
-    if (hitTimes.size > 10_000) {
-      for (const [entryKey, times] of hitTimes) {
-        if (!times.some(time => now - time < 60_000)) hitTimes.delete(entryKey);
-      }
-    }
+    if (hitTimes.size > maxBuckets)
+      hitTimes.delete(hitTimes.keys().next().value);
     return prior.length;
   };
 }
