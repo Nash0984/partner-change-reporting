@@ -38,6 +38,62 @@ const MIGRATIONS = [
   },
   { id: '0009_vita_efile_payloads_and_transmissions', statements: VITA_EFILE_SCHEMA },
   { id: '0010_shared_rule_releases', statements: SHARED_RULE_RELEASES_SCHEMA },
+  {
+    id: '0011_vita_mef_production_validation',
+    statements: [
+      `alter table vita_mef_payloads drop constraint if exists vita_mef_payloads_validation_status_check`,
+      `alter table vita_mef_payloads alter column schema_version drop not null`,
+      `update vita_mef_payloads
+       set validation_status = 'preview',
+           schema_version = null,
+           validation_summary = jsonb_build_object(
+             'valid', false,
+             'validationLevel', 'preview',
+             'formType', form_type,
+             'schemaVersion', null,
+             'checksRun', 0,
+             'productionEligible', false,
+             'schemaValidation', 'not_run',
+             'businessRulesValidation', 'not_run',
+             'errors', jsonb_build_array(
+               'Legacy application-level checks did not establish authority schema or business-rule compliance.',
+               'This payload is preview-only and must not be transmitted.'
+             )
+           )
+       where validation_status = 'valid'`,
+      `update vita_mef_payloads set schema_version = null`,
+      `alter table vita_mef_payloads add column business_rules_version text`,
+      `alter table vita_mef_payloads add column schema_sha256 text`,
+      `alter table vita_mef_payloads add column business_rules_sha256 text`,
+      `alter table vita_mef_payloads add column validation_source_url text`,
+      `alter table vita_mef_payloads add column validation_release_status text not null default 'not_available'
+         check (validation_release_status in ('not_available','testing','production','retired'))`,
+      `alter table vita_mef_payloads add column production_effective_from date`,
+      `alter table vita_mef_payloads add constraint vita_mef_payloads_validation_status_check
+         check (validation_status in ('preview','filing_ready','invalid'))`,
+      `alter table vita_mef_payloads add constraint vita_mef_payloads_filing_ready_evidence_check
+         check (
+           validation_status <> 'filing_ready'
+           or (
+             schema_version is not null
+             and business_rules_version is not null
+             and validation_release_status = 'production'
+             and production_effective_from is not null
+             and schema_sha256 is not null
+             and schema_sha256 ~ '^[0-9a-f]{64}$'
+             and business_rules_sha256 is not null
+             and business_rules_sha256 ~ '^[0-9a-f]{64}$'
+             and validation_source_url is not null
+             and validation_source_url ~ '^https://'
+             and coalesce(validation_summary->>'valid', '') = 'true'
+             and coalesce(validation_summary->>'validationLevel', '') = 'production'
+             and coalesce(validation_summary->>'productionEligible', '') = 'true'
+             and coalesce(validation_summary->>'schemaValidation', '') = 'passed'
+             and coalesce(validation_summary->>'businessRulesValidation', '') = 'passed'
+           )
+         )`,
+    ],
+  },
 ];
 
 const migrationChecksum = (statements) =>

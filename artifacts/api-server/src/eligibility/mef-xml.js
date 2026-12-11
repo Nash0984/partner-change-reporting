@@ -1,8 +1,7 @@
-// IRS Modernized e-File (MeF) Federal Form 1040 and Maryland Form 502 XML
-// generation and local structural/arithmetic checks for queued VITA returns.
-// References: IRS Pub 4164 (MeF Guide for Software Developers and Transmitters),
-// IRS Form 1040 instructions, and Maryland Form 502 instructions. The validator
-// below is not a substitute for the official IRS or Maryland MeF schemas.
+// VITA XML preview generation. This module maps verified rule-package outputs
+// into Federal Form 1040 and Maryland Form 502 preview XML without claiming
+// IRS or Maryland schema/business-rule validation; a production-eligible
+// authority package must be configured before a payload can be filing-ready.
 import crypto from 'node:crypto';
 
 const IRS_NAMESPACE = 'http://www.irs.gov/efile';
@@ -205,7 +204,7 @@ export function buildFederal1040MefXml(taxReturn, options = {}) {
     throw new Error('Return calculation is required before building Federal Form 1040 MeF XML.');
   }
   const taxYear = Number(taxReturn.taxYear);
-  const schemaVersion = `${taxYear}v1.0`;
+  const schemaVersion = options.schemaVersion ?? null;
   const now = options.now instanceof Date ? options.now : new Date();
   const returnTs = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const efin = String(options.efin || '').trim();
@@ -270,7 +269,7 @@ export function buildFederal1040MefXml(taxReturn, options = {}) {
 
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<Return xmlns="${IRS_NAMESPACE}" xmlns:xsi="${XSI_NAMESPACE}" returnVersion="${escapeXml(schemaVersion)}">`,
+    `<Return xmlns="${IRS_NAMESPACE}" xmlns:xsi="${XSI_NAMESPACE}"${schemaVersion ? ` returnVersion="${escapeXml(schemaVersion)}"` : ''}>`,
     '  <ReturnHeader binaryAttachmentCnt="0">',
     `    ${xmlTag('ReturnTs', returnTs)}`,
     `    ${xmlTag('TaxYr', taxYear)}`,
@@ -335,7 +334,7 @@ export function buildMaryland502MefXml(taxReturn, options = {}) {
     throw new Error('Maryland Form 502 calculation is required before building MD502 MeF XML.');
   }
   const taxYear = Number(taxReturn.taxYear);
-  const schemaVersion = `${taxYear}v1.0`;
+  const schemaVersion = options.schemaVersion ?? null;
   const now = options.now instanceof Date ? options.now : new Date();
   const returnTs = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
   const efin = String(options.efin || '').trim();
@@ -370,7 +369,7 @@ export function buildMaryland502MefXml(taxReturn, options = {}) {
 
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<StateReturn xmlns="${MD_NAMESPACE}" xmlns:xsi="${XSI_NAMESPACE}" returnVersion="${escapeXml(schemaVersion)}">`,
+    `<StateReturn xmlns="${MD_NAMESPACE}" xmlns:xsi="${XSI_NAMESPACE}"${schemaVersion ? ` returnVersion="${escapeXml(schemaVersion)}"` : ''}>`,
     '  <ReturnHeaderState>',
     `    ${xmlTag('Jurisdiction', 'US-MD')}`,
     `    ${xmlTag('Timestamp', returnTs)}`,
@@ -418,248 +417,26 @@ export function buildMaryland502MefXml(taxReturn, options = {}) {
   };
 }
 
-// Lightweight strict XML well-formedness parser returning a tag tree and leaf text map.
-function parseXmlStrict(xml) {
-  const errors = [];
-  if (typeof xml !== 'string' || !xml.trim()) {
-    return { ok: false, errors: ['XML payload is empty.'], root: null, leaves: new Map() };
-  }
-  const trimmed = xml.trim();
-  if (!trimmed.startsWith('<?xml version="1.0" encoding="UTF-8"?>')) {
-    errors.push('XML must start with UTF-8 XML 1.0 declaration.');
-  }
-  const body = trimmed.replace(/^<\?xml[^?]*\?>\s*/, '');
-  const tokenRe = /<\/?([A-Za-z_][\w.-]*)(\s+[^<>]*)?\/?>|([^<]+)/g;
-  const stack = [];
-  let root = null;
-  const leaves = new Map();
-  let match;
-  let lastIndex = 0;
-
-  while ((match = tokenRe.exec(body)) !== null) {
-    if (match.index !== lastIndex) {
-      errors.push(`Malformed XML near character ${lastIndex}.`);
-      break;
-    }
-    lastIndex = tokenRe.lastIndex;
-    const [full, tagName, attrText, textContent] = match;
-    if (textContent !== undefined) {
-      if (textContent.trim() && stack.length === 0) {
-        errors.push('Unexpected text outside root XML element.');
-      } else if (stack.length > 0) {
-        stack[stack.length - 1].text += textContent;
-      }
-      continue;
-    }
-    if (full.startsWith('</')) {
-      const open = stack.pop();
-      if (!open || open.name !== tagName) {
-        errors.push(`Mismatched closing tag </${tagName}>.`);
-        break;
-      }
-      if (open.children.length === 0) {
-        leaves.set(open.path, open.text.trim());
-      }
-      continue;
-    }
-    const selfClosing = full.endsWith('/>');
-    const attrs = {};
-    if (attrText) {
-      const attrRe = /([A-Za-z_:][\w:.-]*)\s*=\s*"([^"]*)"/g;
-      let am;
-      while ((am = attrRe.exec(attrText)) !== null) {
-        attrs[am[1]] = am[2];
-      }
-    }
-    const parent = stack[stack.length - 1] || null;
-    const node = {
-      name: tagName,
-      path: parent ? `${parent.path}/${tagName}` : tagName,
-      attrs,
-      text: '',
-      children: [],
-    };
-    if (parent) {
-      parent.children.push(node);
-    } else if (root) {
-      errors.push('Multiple root XML elements found.');
-    } else {
-      root = node;
-    }
-    if (selfClosing) {
-      leaves.set(node.path, '');
-    } else {
-      stack.push(node);
-    }
-  }
-
-  if (stack.length > 0) {
-    errors.push(`Unclosed XML tag <${stack[stack.length - 1].name}>.`);
-  }
-  if (!root) {
-    errors.push('No root XML element found.');
-  }
-
-  return { ok: errors.length === 0, errors, root, leaves };
-}
-
-function checkRequiredPattern(leaves, path, regex, label, errors) {
-  const val = leaves.get(path);
-  if (val === undefined || !regex.test(val)) {
-    errors.push(`${label} (${path}) failed schema pattern validation.`);
-    return null;
-  }
-  return val;
-}
-
-export function validateMefXml(xml, formType) {
-  const parsed = parseXmlStrict(xml);
-  const errors = [...parsed.errors];
-  let checksRun = 1;
-
-  if (!parsed.ok || !parsed.root) {
-    return { valid: false, formType, schemaVersion: null, checksRun, errors };
-  }
-
-  const { root, leaves } = parsed;
-  const schemaVersion = root.attrs.returnVersion || null;
-
-  if (formType === 'federal_1040') {
-    checksRun += 18;
-    if (root.name !== 'Return') errors.push('Root element must be <Return>.');
-    if (root.attrs.xmlns !== IRS_NAMESPACE) errors.push(`Root xmlns must be ${IRS_NAMESPACE}.`);
-    if (!schemaVersion || !/^\d{4}v\d+\.\d+$/.test(schemaVersion)) {
-      errors.push('returnVersion attribute must match YYYYvM.m.');
-    }
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/ReturnTs', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, 'ReturnTs', errors);
-    const taxYr = checkRequiredPattern(leaves, 'Return/ReturnHeader/TaxYr', /^20(2[4-9]|30)$/, 'TaxYr', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/TaxPeriodBeginDt', /^\d{4}-01-01$/, 'TaxPeriodBeginDt', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/TaxPeriodEndDt', /^\d{4}-12-31$/, 'TaxPeriodEndDt', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/SubmissionId', /^\d{6}\d{4}\d{3}[0-9a-z]{7}$/, 'SubmissionId', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/SoftwareId', /^\d{8}$/, 'SoftwareId', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/OriginatorGrp/EFIN', /^\d{6}$/, 'EFIN', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/OriginatorGrp/OriginatorTypeCd', /^ERO$/, 'OriginatorTypeCd', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/ReturnTypeCd', /^1040$/, 'ReturnTypeCd', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnHeader/Form8879SignatureGrp/TaxpayerSignatureHashTxt', /^[0-9a-f]{64}$/, 'TaxpayerSignatureHashTxt', errors);
-    checkRequiredPattern(leaves, 'Return/ReturnData/IRS1040/IndividualReturnFilingStatusCd', /^[1-4]$/, 'IndividualReturnFilingStatusCd', errors);
-
-    if (leaves.has('Return/ReturnHeader/Filer/PrimarySSN')) {
-      checksRun += 1;
-      checkRequiredPattern(leaves, 'Return/ReturnHeader/Filer/PrimarySSN', /^\d{9}$/, 'PrimarySSN', errors);
-    }
-
-    const intFields = [
-      'WagesAmt',
-      'TotalIncomeAmt',
-      'AdjustedGrossIncomeAmt',
-      'TotalItemizedOrStandardDedAmt',
-      'TaxableIncomeAmt',
-      'TaxAmt',
-      'OtherTaxesAmt',
-      'TotalTaxBeforeCrAndOthTaxesAmt',
-      'EarnedIncomeCreditAmt',
-      'TotalCreditsAmt',
-      'WithholdingTaxAmt',
-      'TotalTaxAmt',
-      'RefundAmt',
-      'OwedAmt',
-    ];
-    const nums = {};
-    for (const f of intFields) {
-      checksRun += 1;
-      const v = checkRequiredPattern(leaves, `Return/ReturnData/IRS1040/${f}`, /^-?\d{1,12}$/, f, errors);
-      if (v !== null) nums[f] = Number(v);
-    }
-
-    if (taxYr && schemaVersion && !schemaVersion.startsWith(taxYr)) {
-      errors.push('returnVersion year must match TaxYr.');
-    }
-    if (nums.AdjustedGrossIncomeAmt !== undefined && nums.TotalItemizedOrStandardDedAmt !== undefined && nums.TaxableIncomeAmt !== undefined) {
-      checksRun += 1;
-      const expectedTaxable = Math.max(0, nums.AdjustedGrossIncomeAmt - nums.TotalItemizedOrStandardDedAmt);
-      if (nums.TaxableIncomeAmt !== expectedTaxable) {
-        errors.push(`TaxableIncomeAmt (${nums.TaxableIncomeAmt}) does not match max(0, AGI - StandardDeduction) (${expectedTaxable}).`);
-      }
-    }
-    if (nums.RefundAmt > 0 && nums.OwedAmt > 0) {
-      checksRun += 1;
-      errors.push('Return cannot have both RefundAmt > 0 and OwedAmt > 0.');
-    }
-  } else if (formType === 'state_md_502') {
-    checksRun += 16;
-    if (root.name !== 'StateReturn') errors.push('Root element must be <StateReturn>.');
-    if (root.attrs.xmlns !== MD_NAMESPACE) errors.push(`Root xmlns must be ${MD_NAMESPACE}.`);
-    if (!schemaVersion || !/^\d{4}v\d+\.\d+$/.test(schemaVersion)) {
-      errors.push('returnVersion attribute must match YYYYvM.m.');
-    }
-    checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/Jurisdiction', /^US-MD$/, 'Jurisdiction', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/Timestamp', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, 'Timestamp', errors);
-    const taxYr = checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/TaxYear', /^20(2[4-9]|30)$/, 'TaxYear', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/SubmissionId', /^\d{6}\d{4}\d{3}[0-9a-z]{7}$/, 'SubmissionId', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/SoftwareId', /^\d{8}$/, 'SoftwareId', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/ReturnType', /^MD502$/, 'ReturnType', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/Originator/EFIN', /^\d{6}$/, 'EFIN', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/Form8879SignatureGrp/TaxpayerSignatureHashTxt', /^[0-9a-f]{64}$/, 'TaxpayerSignatureHashTxt', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnDataState/Form502/FilingStatusCd', /^[1-4]$/, 'FilingStatusCd', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnDataState/Form502/MarylandCountyCd', /^\d{2}$/, 'MarylandCountyCd', errors);
-    checkRequiredPattern(leaves, 'StateReturn/ReturnDataState/Form502/MarylandLocalTaxRate', /^0\.\d{4}$/, 'MarylandLocalTaxRate', errors);
-
-    if (leaves.has('StateReturn/ReturnHeaderState/Filer/PrimarySSN')) {
-      checksRun += 1;
-      checkRequiredPattern(leaves, 'StateReturn/ReturnHeaderState/Filer/PrimarySSN', /^\d{9}$/, 'PrimarySSN', errors);
-    }
-
-    const mdInts = [
-      'FederalAdjustedGrossIncomeAmt',
-      'MarylandStandardDeductionAmt',
-      'MarylandTaxableNetIncomeAmt',
-      'MarylandStateTaxAmt',
-      'MarylandLocalTaxAmt',
-      'MarylandEarnedIncomeCreditAmt',
-      'NetMarylandTaxAmt',
-      'MarylandRefundAmt',
-      'MarylandBalanceDueAmt',
-    ];
-    const nums = {};
-    for (const f of mdInts) {
-      checksRun += 1;
-      const v = checkRequiredPattern(leaves, `StateReturn/ReturnDataState/Form502/${f}`, /^-?\d{1,12}$/, f, errors);
-      if (v !== null) nums[f] = Number(v);
-    }
-
-    if (taxYr && schemaVersion && !schemaVersion.startsWith(taxYr)) {
-      errors.push('returnVersion year must match TaxYear.');
-    }
-    if (
-      nums.MarylandStateTaxAmt !== undefined
-      && nums.MarylandLocalTaxAmt !== undefined
-      && nums.MarylandEarnedIncomeCreditAmt !== undefined
-      && nums.NetMarylandTaxAmt !== undefined
-    ) {
-      checksRun += 1;
-      const expectedNet = nums.MarylandStateTaxAmt + nums.MarylandLocalTaxAmt - nums.MarylandEarnedIncomeCreditAmt;
-      if (nums.NetMarylandTaxAmt !== expectedNet) {
-        errors.push(`NetMarylandTaxAmt (${nums.NetMarylandTaxAmt}) does not match StateTax + LocalTax - MDEITC (${expectedNet}).`);
-      }
-    }
-    if (nums.MarylandRefundAmt > 0 && nums.MarylandBalanceDueAmt > 0) {
-      checksRun += 1;
-      errors.push('MD502 cannot have both MarylandRefundAmt > 0 and MarylandBalanceDueAmt > 0.');
-    }
-  } else {
-    errors.push(`Unknown MeF formType "${formType}".`);
-  }
-
+function previewValidation(formType, taxYear) {
+  const authority = formType === 'federal_1040' ? 'IRS' : 'Maryland Comptroller';
   return {
-    valid: errors.length === 0,
+    valid: false,
+    validationLevel: 'preview',
     formType,
-    schemaVersion,
-    checksRun,
-    errors,
+    schemaVersion: null,
+    checksRun: 0,
+    productionEligible: false,
+    schemaValidation: 'not_run',
+    businessRulesValidation: 'not_run',
+    errors: [
+      `No production-eligible ${authority} schema and business-rule package is configured for tax year ${taxYear}.`,
+      'No supported schema version is configured; filing-ready validation is unavailable.',
+      'This XML is a preview only and cannot be used to record or transmit a filing.',
+    ],
   };
 }
 
-export function generateAndValidateMefPayloads(taxReturn, options = {}) {
+export function generateMefPreviewPayloads(taxReturn, options = {}) {
   const efin = String(options.efin || '').trim();
   const softwareId = String(options.softwareId || '').trim();
   if (!/^\d{6}$/.test(efin)) {
@@ -685,24 +462,12 @@ export function generateAndValidateMefPayloads(taxReturn, options = {}) {
   }
   const mappedReturn = { ...taxReturn, calculation: mapped.calculation };
   const payloads = [];
-  const fed = buildFederal1040MefXml(mappedReturn, { ...options, efin, softwareId });
-  const fedValidation = validateMefXml(fed.xmlPayload, 'federal_1040');
-  payloads.push({ ...fed, validation: fedValidation });
+  const fed = buildFederal1040MefXml(mappedReturn, { ...options, efin, softwareId, schemaVersion: null });
+  payloads.push({ ...fed, validation: previewValidation('federal_1040', fed.taxYear) });
 
   if (mappedReturn.jurisdictionCode === 'US-MD' && mappedReturn.calculation?.stateTax) {
-    const md = buildMaryland502MefXml(mappedReturn, { ...options, efin, softwareId });
-    const mdValidation = validateMefXml(md.xmlPayload, 'state_md_502');
-    payloads.push({ ...md, validation: mdValidation });
-  }
-
-  const failed = payloads.filter((p) => !p.validation.valid);
-  if (failed.length > 0) {
-    return {
-      errorStatus: 422,
-      code: 'MEF_SCHEMA_VALIDATION_FAILED',
-      error: `MeF XML schema validation failed for ${failed.map((f) => f.formType).join(', ')}.`,
-      details: failed.flatMap((f) => f.validation.errors),
-    };
+    const md = buildMaryland502MefXml(mappedReturn, { ...options, efin, softwareId, schemaVersion: null });
+    payloads.push({ ...md, validation: previewValidation('state_md_502', md.taxYear) });
   }
 
   return { payloads };

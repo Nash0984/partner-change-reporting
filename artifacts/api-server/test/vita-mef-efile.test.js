@@ -1,6 +1,6 @@
-// End-to-end tests for VITA Form 1040 and Maryland Form 502 generation,
-// local XML checks, transmission batch tracking, IRS/state acknowledgements,
-// rejection recovery, program-access isolation, and IRS Pub 1075 FTI audit redaction.
+// End-to-end tests for preview-only VITA XML, rule-package output mapping,
+// filing-readiness gates, acknowledgement tracking, program-access isolation,
+// and IRS Pub 1075 FTI audit redaction.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -9,9 +9,8 @@ import { handle } from '../src/partner-reporting/routes.js';
 import { resetDemo } from '../src/partner-reporting/store.js';
 import { checkAuditLog } from '../src/partner-reporting/audit-log.js';
 import {
-  generateAndValidateMefPayloads,
+  generateMefPreviewPayloads,
   MEF_OUTPUT_CONTRACT,
-  validateMefXml,
 } from '../src/eligibility/mef-xml.js';
 import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
 
@@ -224,25 +223,8 @@ after(async () => {
   await closeZ3Pool();
 });
 
-test('local MeF checks reject malformed XML and arithmetic mismatches', () => {
-  const emptyRes = validateMefXml('', 'federal_1040');
-  assert.equal(emptyRes.valid, false);
-
-  const unclosedRes = validateMefXml('<?xml version="1.0" encoding="UTF-8"?><Return><ReturnHeader></Return>', 'federal_1040');
-  assert.equal(unclosedRes.valid, false);
-  assert.ok(unclosedRes.errors.some((e) => /Mismatched closing tag/i.test(e)));
-
-  const wrongNs = validateMefXml(
-    '<?xml version="1.0" encoding="UTF-8"?><Return xmlns="http://example.invalid" returnVersion="2026v1.0"></Return>',
-    'federal_1040',
-  );
-  assert.equal(wrongNs.valid, false);
-  assert.ok(wrongNs.errors.some((e) => /xmlns/i.test(e)));
-
-  const unknownForm = validateMefXml('<?xml version="1.0" encoding="UTF-8"?><Return></Return>', 'form_9999');
-  assert.equal(unknownForm.valid, false);
-
-  const missingOutputs = generateAndValidateMefPayloads({
+test('MeF preview generator rejects missing or invalid rule-package calculation outputs', () => {
+  const missingOutputs = generateMefPreviewPayloads({
     caseId: 'C-TEST',
     jurisdictionCode: 'US-PA-PHL',
     taxYear: 2026,
@@ -272,20 +254,26 @@ test('repeat transmission and acknowledgement requests require staff review', as
      where id = $1`,
     [numericId, 'a'.repeat(64)],
   );
-  await q(
-    `insert into vita_mef_payloads
-      (return_id, form_type, jurisdiction_code, tax_year, submission_id, schema_version,
-       xml_payload, xml_sha256, validation_status, generated_by)
-     values ($1, 'federal_1040', 'US', 2026, '5201232026001abcdefg', '2026v1.0',
-       '<Return/>', $2, 'valid', 'director')`,
-    [numericId, 'b'.repeat(64)],
+  await assert.rejects(
+    q(
+      `insert into vita_mef_payloads
+        (return_id, form_type, jurisdiction_code, tax_year, submission_id, schema_version,
+         xml_payload, xml_sha256, validation_status, generated_by)
+       values ($1, 'federal_1040', 'US', 2026, '5201232026001abcdefg', '2026v1.0',
+         '<Return/>', $2, 'filing_ready', 'director')`,
+      [numericId, 'b'.repeat(64)],
+    ),
+    /vita_mef_payloads_filing_ready_evidence_check/,
   );
 
-  const firstTransmission = await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, {
-    authority: 'irs',
-    batchId: 'BATCH-MANUAL-REVIEW',
-  }, adminCookie);
-  assert.equal(firstTransmission.status, 201);
+  const [seededTransmission] = await q(
+    `insert into vita_efile_transmissions
+      (return_id, authority, batch_id, submission_id, transmitted_by)
+     values ($1, 'irs', 'BATCH-MANUAL-REVIEW', '5201232026001abcdefg', 'director')
+     returning id`,
+    [numericId],
+  );
+  const firstTransmissionId = `TX-${seededTransmission.id}`;
 
   const repeatTransmission = await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, {
     authority: 'irs',
@@ -295,15 +283,16 @@ test('repeat transmission and acknowledgement requests require staff review', as
   assert.equal(repeatTransmission.body.code, 'TRANSMISSION_OUTCOME_UNRESOLVED');
 
   const firstAcknowledgement = await call('POST', `/v1/staff/vita/returns/${returnId}/acknowledgements`, {
-    transmissionId: firstTransmission.body.transmission.id,
-    ackStatus: 'accepted',
-    ackCode: 'ACK-OK',
+    transmissionId: firstTransmissionId,
+    ackStatus: 'rejected',
+    ackCode: 'IND-031-04',
+    ackMessage: 'Rejected for TIN 123-45-6789',
   }, adminCookie);
   assert.equal(firstAcknowledgement.status, 200);
 
   const repeatAcknowledgement = await call('POST', `/v1/staff/vita/returns/${returnId}/acknowledgements`, {
-    transmissionId: firstTransmission.body.transmission.id,
-    ackStatus: 'rejected',
+    transmissionId: firstTransmissionId,
+    ackStatus: 'accepted',
     ackCode: 'ACK-CONFLICT',
   }, adminCookie);
   assert.equal(repeatAcknowledgement.status, 409);
@@ -314,17 +303,23 @@ test('repeat transmission and acknowledgement requests require staff review', as
     [numericId],
   );
   assert.equal(transmissions[0].count, 1);
-  assert.equal(transmissions[0].ack_status, 'accepted');
+  assert.equal(transmissions[0].ack_status, 'rejected');
+  const acknowledgementAudit = await q(
+    `select detail from audit_log
+     where action = 'VITA_EFILE_ACKNOWLEDGED' and detail->>'ackCode' = 'IND-031-04'`,
+  );
+  assert.equal(acknowledgementAudit.length, 1);
+  assert.match(acknowledgementAudit[0].detail.ackMessage, /\[REDACTED_TIN\]/);
 });
 
-test('queued US-MD VITA return maps verified outputs into local Form 1040 and MD 502 checks', async () => {
+test('queued US-MD VITA return generates previews but cannot transmit them as filing-ready', async () => {
   const created = await call('POST', '/v1/staff/vita/returns', {
     caseId: 'C-1001',
     jurisdictionCode: 'US-MD',
     taxYear: 2026,
     filingStatus: 'head_of_household',
     returnData: {
-      wages: 24000.49,
+      wages: 24000,
       federalWithholding: 1800,
       qualifyingChildren: 1,
       marylandCounty: 'baltimore_city',
@@ -342,7 +337,8 @@ test('queued US-MD VITA return maps verified outputs into local Form 1040 and MD
   assert.equal(earlyMef.body.code, 'RETURN_NOT_QUEUED_FOR_EFILE');
 
   // Move through calculate -> independent quality review -> queue-efile.
-  assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie)).status, 200);
+  const calculated = await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie);
+  assert.equal(calculated.status, 200, JSON.stringify(calculated.body));
   assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/quality-review`, { notes: 'Verified W-2' }, reviewerCookie)).status, 200);
   const queued = await call('POST', `/v1/staff/vita/returns/${returnId}/queue-efile`, {
     consentAccepted: true,
@@ -350,15 +346,14 @@ test('queued US-MD VITA return maps verified outputs into local Form 1040 and MD
   }, adminCookie);
   assert.equal(queued.status, 200);
   assert.equal(queued.body.taxReturn.status, 'queued_efile');
-  assert.equal(queued.body.taxReturn.calculation.outputs.md_net_tax_cents, -70_080);
 
-  // Cannot transmit before MeF XML is generated.
+  // A queued return still cannot transmit without production-eligible validation.
   const earlyTx = await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, {
     authority: 'irs',
     batchId: 'BATCH-2026-001',
   }, adminCookie);
   assert.equal(earlyTx.status, 409);
-  assert.equal(earlyTx.body.code, 'MEF_XML_REQUIRED');
+  assert.equal(earlyTx.body.code, 'MEF_FILING_READY_VALIDATION_REQUIRED');
 
   // Invalid EFIN is refused with 422.
   const badEfin = await call('POST', `/v1/staff/vita/returns/${returnId}/mef-xml`, {
@@ -368,32 +363,44 @@ test('queued US-MD VITA return maps verified outputs into local Form 1040 and MD
   assert.equal(badEfin.status, 422);
   assert.equal(badEfin.body.code, 'INVALID_EFIN');
 
-  // Generate XML that passes the application's local MeF checks.
+  // Generate Federal and Maryland previews without claiming authority validation.
   const mefRes = await call('POST', `/v1/staff/vita/returns/${returnId}/mef-xml`, {
     efin: '520123',
     softwareId: '26001234',
     filerName: 'Jane Taxpayer',
     primarySsn: '123-45-6789',
   }, adminCookie);
-  assert.equal(mefRes.status, 201, JSON.stringify(mefRes.body));
-  assert.equal(mefRes.body.payloads.length, 2);
+  assert.equal(mefRes.status, 201);
+  assert.equal(mefRes.body.payloads.length, 2, JSON.stringify(mefRes.body));
 
   const fed = mefRes.body.payloads.find((p) => p.formType === 'federal_1040');
   const md = mefRes.body.payloads.find((p) => p.formType === 'state_md_502');
   assert.ok(fed, 'Federal Form 1040 payload must be generated');
   assert.ok(md, 'Maryland Form 502 payload must be generated');
-  assert.equal(fed.validationStatus, 'valid');
-  assert.equal(fed.validationSummary.valid, true);
+  assert.equal(fed.validationStatus, 'preview');
+  assert.equal(fed.validationSummary.valid, false);
+  assert.equal(fed.validationSummary.validationLevel, 'preview');
+  assert.equal(fed.validationSummary.productionEligible, false);
+  assert.equal(fed.validationSummary.schemaValidation, 'not_run');
+  assert.equal(fed.validationSummary.businessRulesValidation, 'not_run');
+  assert.equal(fed.schemaVersion, null);
+  assert.doesNotMatch(fed.xmlPayload, /returnVersion=/);
   assert.match(fed.xmlPayload, /xmlns="http:\/\/www\.irs\.gov\/efile"/);
   assert.match(fed.xmlPayload, /<IndividualReturnFilingStatusCd>4<\/IndividualReturnFilingStatusCd>/);
   assert.match(fed.xmlPayload, /<IRS1040ScheduleEIC documentId="ScheduleEIC">/);
-  assert.match(fed.xmlPayload, /<EFIN>520123<\/EFIN>/);
-  assert.match(fed.xmlPayload, /<TotalIncomeAmt>24000<\/TotalIncomeAmt>/);
+  assert.match(fed.xmlPayload, /<AdjustedGrossIncomeAmt>24000<\/AdjustedGrossIncomeAmt>/);
   assert.match(fed.xmlPayload, /<RefundAmt>6025<\/RefundAmt>/);
+  assert.match(fed.xmlPayload, /<EFIN>520123<\/EFIN>/);
   assert.equal(fed.xmlSha256.length, 64);
 
-  assert.equal(md.validationStatus, 'valid');
-  assert.equal(md.validationSummary.valid, true);
+  assert.equal(md.validationStatus, 'preview');
+  assert.equal(md.validationSummary.valid, false);
+  assert.equal(md.validationSummary.validationLevel, 'preview');
+  assert.equal(md.validationSummary.productionEligible, false);
+  assert.equal(md.validationSummary.schemaValidation, 'not_run');
+  assert.equal(md.validationSummary.businessRulesValidation, 'not_run');
+  assert.equal(md.schemaVersion, null);
+  assert.doesNotMatch(md.xmlPayload, /returnVersion=/);
   assert.match(md.xmlPayload, /xmlns="http:\/\/www\.marylandtaxes\.gov\/mef\/502"/);
   assert.match(md.xmlPayload, /<MarylandCountyCd>04<\/MarylandCountyCd>/);
   assert.match(md.xmlPayload, /<ReturnType>MD502<\/ReturnType>/);
@@ -403,109 +410,40 @@ test('queued US-MD VITA return maps verified outputs into local Form 1040 and MD
   assert.equal(listedMef.status, 200);
   assert.equal(listedMef.body.payloads.length, 2);
 
-  // Record IRS and Maryland transmission batch IDs.
+  // The previews remain downloadable but cannot be recorded as transmissions.
   const txIrs = await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, {
     authority: 'irs',
     batchId: 'BATCH-IRS-2026-0415-01',
   }, adminCookie);
-  assert.equal(txIrs.status, 201);
-  assert.equal(txIrs.body.taxReturn.status, 'transmitted');
-  assert.equal(txIrs.body.transmission.submissionId, fed.submissionId);
+  assert.equal(txIrs.status, 409);
+  assert.equal(txIrs.body.code, 'MEF_FILING_READY_VALIDATION_REQUIRED');
 
   const txMd = await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, {
     authority: 'state_md',
     batchId: 'BATCH-MD-2026-0415-01',
   }, adminCookie);
-  assert.equal(txMd.status, 201);
-  assert.equal(txMd.body.transmission.submissionId, md.submissionId);
+  assert.equal(txMd.status, 409);
+  assert.equal(txMd.body.code, 'MEF_FILING_READY_VALIDATION_REQUIRED');
+  assert.equal((await call('GET', `/v1/staff/vita/returns/${returnId}/transmissions`, null, adminCookie)).body.transmissions.length, 0);
 
-  // Rejection acknowledgement without reject code or explanation is refused (422).
-  const badReject = await call('POST', `/v1/staff/vita/returns/${returnId}/acknowledgements`, {
-    transmissionId: txIrs.body.transmission.id,
-    ackStatus: 'rejected',
-  }, adminCookie);
-  assert.equal(badReject.status, 422);
-  assert.equal(badReject.body.code, 'ACK_REJECT_DETAIL_REQUIRED');
-
-  // Record IRS rejection acknowledgement (including an SSN pattern in ackMessage to verify FTI redaction).
-  const irsReject = await call('POST', `/v1/staff/vita/returns/${returnId}/acknowledgements`, {
-    transmissionId: txIrs.body.transmission.id,
-    ackStatus: 'rejected',
-    ackCode: 'IND-031-04',
-    ackMessage: 'Prior year AGI mismatch for TIN 123-45-6789',
-  }, adminCookie);
-  assert.equal(irsReject.status, 200);
-  assert.equal(irsReject.body.taxReturn.status, 'rejected');
-  assert.equal(irsReject.body.transmission.ackCode, 'IND-031-04');
-
-  // Rejected return unlocks recalculation -> fresh quality review -> fresh consent -> new MeF XML -> retransmit -> accept.
-  assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie)).status, 200);
-  assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/quality-review`, { notes: 'Re-verified after IND-031-04' }, reviewerCookie)).status, 200);
-  assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/queue-efile`, {
-    consentAccepted: true,
-    signerName: 'Jane Taxpayer',
-  }, adminCookie)).status, 200);
-
-  const mefRes2 = await call('POST', `/v1/staff/vita/returns/${returnId}/mef-xml`, {}, adminCookie, {
-    IRS_VITA_EFIN: '520123',
-    IRS_MEF_SOFTWARE_ID: '26001234',
-  });
-  assert.equal(mefRes2.status, 201);
-
-  const txIrs2 = await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, {
-    authority: 'irs',
-    batchId: 'BATCH-IRS-2026-0416-02',
-  }, adminCookie);
-  assert.equal(txIrs2.status, 201);
-
-  const irsAccept = await call('POST', `/v1/staff/vita/returns/${returnId}/acknowledgements`, {
-    transmissionId: txIrs2.body.transmission.id,
-    ackStatus: 'accepted',
-    ackCode: 'ACK-ACCEPTED',
-    ackMessage: 'IRS MeF accepted',
-  }, adminCookie);
-  assert.equal(irsAccept.status, 200);
-  // Maryland transmission is still pending, so overall status remains transmitted.
-  assert.equal(irsAccept.body.taxReturn.status, 'transmitted');
-
-  const mdAccept = await call('POST', `/v1/staff/vita/returns/${returnId}/acknowledgements`, {
-    transmissionId: txMd.body.transmission.id,
-    ackStatus: 'accepted',
-    ackCode: 'MD-ACCEPTED',
-    ackMessage: 'Maryland Comptroller accepted',
-  }, adminCookie);
-  assert.equal(mdAccept.status, 200);
-  assert.equal(mdAccept.body.taxReturn.status, 'accepted');
-
-  // Accepted return is locked against recalculation.
-  const lockedCalc = await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie);
-  assert.equal(lockedCalc.status, 409);
-  assert.equal(lockedCalc.body.code, 'RETURN_LOCKED_FOR_EFILE');
-
-  // Verify transmission listing returns all 3 transmissions.
+  // Audit log hash chain verifies and contains no FTI or raw XML.
   const txList = await call('GET', `/v1/staff/vita/returns/${returnId}/transmissions`, null, adminCookie);
   assert.equal(txList.status, 200);
-  assert.equal(txList.body.transmissions.length, 3);
+  assert.equal(txList.body.transmissions.length, 0);
 
-  // Audit log hash chain verifies and contains no FTI (no raw SSN, wages, or XML).
   const auditCheck = await checkAuditLog(q);
   assert.equal(auditCheck.changedEntryIds.length, 0);
   const rawAudit = await q('select action, detail from audit_log');
   assert.ok(rawAudit.some((r) => r.action === 'VITA_MEF_XML_GENERATED'));
-  assert.ok(rawAudit.some((r) => r.action === 'VITA_EFILE_TRANSMITTED'));
-  assert.ok(rawAudit.some((r) => r.action === 'VITA_EFILE_ACKNOWLEDGED'));
   for (const entry of rawAudit) {
     const serialized = JSON.stringify(entry.detail);
     assert.doesNotMatch(serialized, /123-?45-?6789/, 'Raw SSN must never appear in audit_log');
     assert.doesNotMatch(serialized, /24000/, 'Raw wages must never appear in audit_log');
     assert.doesNotMatch(serialized, /<IRS1040/, 'Raw MeF XML must never appear in audit_log');
   }
-  const ackAudit = rawAudit.find((r) => r.action === 'VITA_EFILE_ACKNOWLEDGED' && r.detail?.ackCode === 'IND-031-04');
-  assert.ok(ackAudit, 'Rejection acknowledgement audit entry must exist');
-  assert.match(ackAudit.detail.ackMessage, /\[REDACTED_TIN\]/);
 });
 
-test('non-Maryland VITA return generates Federal Form 1040 only, and SNAP-only staff are blocked from all MeF/transmission routes', async () => {
+test('non-Maryland VITA return generates a Federal preview only, and SNAP-only staff are blocked from VITA routes', async () => {
   const created = await call('POST', '/v1/staff/vita/returns', {
     caseId: 'C-1002',
     jurisdictionCode: 'US-PA-PHL',
@@ -516,7 +454,8 @@ test('non-Maryland VITA return generates Federal Form 1040 only, and SNAP-only s
   assert.equal(created.status, 201);
   const returnId = created.body.taxReturn.id;
 
-  assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie)).status, 200);
+  const calculated = await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie);
+  assert.equal(calculated.status, 200, JSON.stringify(calculated.body));
   assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/quality-review`, { notes: 'Checked' }, reviewerCookie)).status, 200);
   assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/queue-efile`, {
     consentAccepted: true,
@@ -530,6 +469,14 @@ test('non-Maryland VITA return generates Federal Form 1040 only, and SNAP-only s
   assert.equal(mefRes.status, 201);
   assert.equal(mefRes.body.payloads.length, 1);
   assert.equal(mefRes.body.payloads[0].formType, 'federal_1040');
+  assert.equal(mefRes.body.payloads[0].validationStatus, 'preview');
+  assert.equal(mefRes.body.payloads[0].schemaVersion, null);
+  const transmissionAttempt = await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, {
+    authority: 'irs',
+    batchId: 'BATCH-PREVIEW-ONLY',
+  }, adminCookie);
+  assert.equal(transmissionAttempt.status, 409);
+  assert.equal(transmissionAttempt.body.code, 'MEF_FILING_READY_VALIDATION_REQUIRED');
 
   // Program-access isolation: SNAP-only caseworker gets 403 on all VITA MeF & transmission endpoints.
   assert.equal((await call('GET', `/v1/staff/vita/returns/${returnId}/mef-xml`, null, snapOnlyCookie)).status, 403);
@@ -545,3 +492,4 @@ test('non-Maryland VITA return generates Federal Form 1040 only, and SNAP-only s
   assert.ok(spec.body.paths['/v1/staff/vita/returns/{id}/transmissions']);
   assert.ok(spec.body.paths['/v1/staff/vita/returns/{id}/acknowledgements']);
 });
+

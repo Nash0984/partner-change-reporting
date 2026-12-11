@@ -10,7 +10,7 @@ const APPLIED_MIGRATIONS = [
   ['0004_policy_rule_packages', 'a38279bff37919daeb9364d2803465d76769345e4e554552e5ba7123edf20f95'],
 ];
 
-test('keeps migration upgrades stable and rolls back failed cleanup before retry', async () => {
+test('keeps migration upgrades stable, rolls back failed cleanup before retry, and downgrades legacy MeF payloads', async () => {
   const pg = new PGlite();
   const q = async (text, params = []) => (await pg.query(text, params)).rows;
 
@@ -68,6 +68,7 @@ test('keeps migration upgrades stable and rolls back failed cleanup before retry
     }
 
     let seededLegacyResend = false;
+    let seededLegacyMefPayload = false;
     let forcedMigrationFailure = false;
     const migrateWithLegacyResend = async (text, params = []) => q(text, params);
     migrateWithLegacyResend.tx = (statements) => pg.transaction(async (tx) => {
@@ -99,6 +100,20 @@ test('keeps migration upgrades stable and rolls back failed cleanup before retry
             [resend.id, telnyx.id],
           );
           seededLegacyResend = true;
+        }
+        if (!seededLegacyMefPayload
+          && text.toLowerCase().includes('insert into schema_migrations')
+          && params[0] === '0009_vita_efile_payloads_and_transmissions') {
+          const [taxReturn] = (await tx.query('insert into vita_returns default values returning id')).rows;
+          await tx.query(
+            `insert into vita_mef_payloads
+              (return_id, form_type, jurisdiction_code, tax_year, submission_id, schema_version,
+               xml_payload, xml_sha256, validation_status, validation_summary, generated_by)
+             values ($1, 'federal_1040', 'US', 2026, '5201232026001abcdefg', '2026v1.0',
+               '<Return/>', $2, 'valid', '{"valid":true}'::jsonb, 'director')`,
+            [taxReturn.id, 'a'.repeat(64)],
+          );
+          seededLegacyMefPayload = true;
         }
       }
       return out;
@@ -146,10 +161,12 @@ test('keeps migration upgrades stable and rolls back failed cleanup before retry
         '0008_remove_resend_delivery_records',
         '0009_vita_efile_payloads_and_transmissions',
         '0010_shared_rule_releases',
+        '0011_vita_mef_production_validation',
       ],
-      current: '0010_shared_rule_releases',
+      current: '0011_vita_mef_production_validation',
     });
     assert.equal(seededLegacyResend, true);
+    assert.equal(seededLegacyMefPayload, true);
     assert.deepEqual(await q('select provider from notice_deliveries'), [{ provider: 'telnyx' }]);
     assert.deepEqual(await q('select provider from notice_delivery_events'), [{ provider: 'telnyx' }]);
     await assert.rejects(
@@ -243,7 +260,45 @@ test('keeps migration upgrades stable and rolls back failed cleanup before retry
         '0008_remove_resend_delivery_records',
         '0009_vita_efile_payloads_and_transmissions',
         '0010_shared_rule_releases',
+        '0011_vita_mef_production_validation',
       ],
+    );
+
+    const legacyMef = await q(
+      `select validation_status, schema_version, validation_summary->>'validationLevel' as validation_level,
+              validation_release_status
+       from vita_mef_payloads`,
+    );
+    assert.deepEqual(legacyMef, [{
+      validation_status: 'preview',
+      schema_version: null,
+      validation_level: 'preview',
+      validation_release_status: 'not_available',
+    }]);
+    await assert.rejects(
+      q(
+        `update vita_mef_payloads
+         set validation_status = 'filing_ready'
+         where return_id = (select id from vita_returns limit 1)`,
+      ),
+      /vita_mef_payloads_filing_ready_evidence_check/,
+    );
+    await assert.rejects(
+      q(
+        `update vita_mef_payloads
+         set validation_status = 'filing_ready',
+             schema_version = '2026v1.0',
+             business_rules_version = '2026v1.0',
+             validation_release_status = 'production',
+             production_effective_from = '2026-01-01',
+             schema_sha256 = $1,
+             business_rules_sha256 = $2,
+             validation_source_url = 'https://www.irs.gov/e-file-providers/modernized-e-file-mef-schemas-and-business-rules',
+             validation_summary = '{}'::jsonb
+         where return_id = (select id from vita_returns limit 1)`,
+        ['b'.repeat(64), 'c'.repeat(64)],
+      ),
+      /vita_mef_payloads_filing_ready_evidence_check/,
     );
   } finally {
     await pg.close();

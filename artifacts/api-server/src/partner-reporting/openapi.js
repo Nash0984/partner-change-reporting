@@ -706,17 +706,17 @@ export function openApiSpec(origin) {
       },
       '/v1/staff/vita/returns/{id}/mef-xml': {
         get: {
-          summary: 'List generated schema-validated IRS Form 1040 and Maryland Form 502 MeF XML payloads for a VITA return',
+          summary: 'List generated VITA XML previews and any filing-ready payloads for a return',
           security: [{ staffSession: [] }],
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
           responses: { 200: { description: 'Generated MeF XML payloads' } },
         },
         post: {
-          summary: 'Generate and schema-validate Federal Form 1040 and Maryland Form 502 MeF XML payloads for a queued VITA return',
+          summary: 'Generate preview-only Federal Form 1040 and Maryland Form 502 XML for a queued VITA return',
           security: [{ staffSession: [] }],
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
           requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { efin: { type: 'string', pattern: '^\\d{6}$' }, softwareId: { type: 'string', pattern: '^\\d{8}$' }, filerName: { type: 'string' }, primarySsn: { type: 'string' } } } } } },
-          responses: { 201: { description: 'Schema-validated MeF XML payloads generated' }, 409: err('Return must be queued for e-file'), 422: err('Invalid EFIN, Software ID, or XML schema validation failed') },
+          responses: { 201: { description: 'Preview XML generated; no filing-ready validation is claimed' }, 409: err('Return must be queued for e-file'), 422: err('Invalid EFIN, Software ID, or taxpayer identifier') },
         },
       },
       '/v1/staff/vita/returns/{id}/transmissions': {
@@ -727,11 +727,11 @@ export function openApiSpec(origin) {
           responses: { 200: { description: 'E-file transmissions' } },
         },
         post: {
-          summary: 'Record an IRS or Maryland e-file transmission batch ID for a return with validated MeF XML',
+          summary: 'Record a transmission batch only when an authority package marked production validates the payload',
           security: [{ staffSession: [] }],
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', example: 'TR-1' } }],
           requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['batchId'], properties: { authority: { type: 'string', enum: ['irs', 'state_md'] }, batchId: { type: 'string' }, submissionId: { type: 'string' } } } } } },
-          responses: { 201: { description: 'Transmission recorded' }, 409: err('Validated MeF XML required first') },
+          responses: { 201: { description: 'Transmission recorded' }, 409: err('A production-eligible authority schema and business-rule validation is required first') },
         },
       },
       '/v1/staff/vita/returns/{id}/acknowledgements': {

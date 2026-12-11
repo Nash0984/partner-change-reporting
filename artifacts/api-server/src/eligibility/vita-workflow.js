@@ -7,7 +7,7 @@ import { audit } from '../partner-reporting/audit-log.js';
 import { isStorableText } from '../partner-reporting/rules.js';
 import { JURISDICTION_PACKAGES, normalizeJurisdictionCode, redactAuditDetail } from './program-catalog.js';
 import { evaluatePolicyDecision } from './policy-engine.js';
-import { generateAndValidateMefPayloads } from './mef-xml.js';
+import { generateMefPreviewPayloads } from './mef-xml.js';
 import { runZ3 } from './z3-engine.js';
 
 export const VITA_CERT_TIERS = ['basic', 'advanced', 'military', 'international', 'hsa', 'puerto_rico', 'foreign_student'];
@@ -533,6 +533,12 @@ function formatMefPayload(r) {
     xmlSha256: r.xml_sha256,
     validationStatus: r.validation_status,
     validationSummary: r.validation_summary,
+    businessRulesVersion: r.business_rules_version,
+    schemaSha256: r.schema_sha256,
+    businessRulesSha256: r.business_rules_sha256,
+    validationSourceUrl: r.validation_source_url,
+    validationReleaseStatus: r.validation_release_status,
+    productionEffectiveFrom: r.production_effective_from,
     generatedBy: r.generated_by,
     generatedAt: r.generated_at,
     retentionTag: r.retention_tag,
@@ -592,7 +598,7 @@ export async function generateVitaMefXml(q, idRaw, body, staff, env = {}) {
   const efin = String(b.efin ?? d.efin ?? env?.IRS_VITA_EFIN ?? '').trim();
   const softwareId = String(b.softwareId ?? d.softwareId ?? env?.IRS_MEF_SOFTWARE_ID ?? '').trim();
 
-  const generated = generateAndValidateMefPayloads(formatReturn(row), {
+  const generated = generateMefPreviewPayloads(formatReturn(row), {
     efin,
     softwareId,
     filerName: typeof b.filerName === 'string' && isStorableText(b.filerName) ? b.filerName : undefined,
@@ -607,8 +613,10 @@ export async function generateVitaMefXml(q, idRaw, body, staff, env = {}) {
     const inserted = (await q(
       `insert into vita_mef_payloads
         (return_id, form_type, jurisdiction_code, tax_year, submission_id, schema_version,
-         xml_payload, xml_sha256, validation_status, validation_summary, generated_by, retention_tag)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12) returning *`,
+         xml_payload, xml_sha256, validation_status, validation_summary, generated_by, retention_tag,
+         business_rules_version, schema_sha256, business_rules_sha256, validation_source_url,
+         validation_release_status, production_effective_from)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16,$17,$18) returning *`,
       [
         id,
         p.formType,
@@ -618,10 +626,16 @@ export async function generateVitaMefXml(q, idRaw, body, staff, env = {}) {
         p.schemaVersion,
         p.xmlPayload,
         p.xmlSha256,
-        p.validation.valid ? 'valid' : 'invalid',
+        p.validation.validationLevel === 'preview' ? 'preview' : 'invalid',
         JSON.stringify(p.validation),
         staff.username,
         row.retention_tag,
+        null,
+        null,
+        null,
+        null,
+        'not_available',
+        null,
       ],
     ))[0];
     saved.push(formatMefPayload(inserted));
@@ -635,7 +649,8 @@ export async function generateVitaMefXml(q, idRaw, body, staff, env = {}) {
     submissionIds: saved.map((p) => p.submissionId),
     xmlSha256Prefixes: saved.map((p) => p.xmlSha256.slice(0, 16)),
     schemaVersion: saved[0]?.schemaVersion || null,
-    validationPassed: true,
+    previewGenerated: true,
+    validationPassed: false,
     retentionTag: row.retention_tag,
   }));
 
@@ -679,29 +694,6 @@ export async function recordVitaTransmission(q, idRaw, body, staff) {
   }
 
   const expectedFormType = authority === 'irs' ? 'federal_1040' : 'state_md_502';
-  const requestedSubId = typeof b.submissionId === 'string' && isStorableText(b.submissionId) ? b.submissionId.trim() : null;
-  const payloadRows = requestedSubId
-    ? await q(
-      `select * from vita_mef_payloads
-       where return_id = $1 and form_type = $2 and submission_id = $3 and validation_status = 'valid'
-       order by id desc limit 1`,
-      [id, expectedFormType, requestedSubId],
-    )
-    : await q(
-      `select * from vita_mef_payloads
-       where return_id = $1 and form_type = $2 and validation_status = 'valid'
-       order by generated_at desc, id desc limit 1`,
-      [id, expectedFormType],
-    );
-  if (!payloadRows.length) {
-    return {
-      errorStatus: 409,
-      code: 'MEF_XML_REQUIRED',
-      error: `Generate a schema-validated ${expectedFormType} MeF XML payload before recording a ${authority} transmission.`,
-    };
-  }
-  const payload = payloadRows[0];
-
   const existingRows = await q(
     `select id, batch_id, ack_status
      from vita_efile_transmissions
@@ -731,6 +723,35 @@ export async function recordVitaTransmission(q, idRaw, body, staff) {
         : 'A transmission for this authority has no recorded acknowledgement. Review its status before starting another transmission.',
     };
   }
+
+  const requestedSubId = typeof b.submissionId === 'string' && isStorableText(b.submissionId) ? b.submissionId.trim() : null;
+  const payloadRows = requestedSubId
+    ? await q(
+      `select * from vita_mef_payloads
+       where return_id = $1 and form_type = $2 and submission_id = $3
+         and validation_status = 'filing_ready'
+         and validation_release_status = 'production'
+         and production_effective_from <= current_date
+       order by id desc limit 1`,
+      [id, expectedFormType, requestedSubId],
+    )
+    : await q(
+      `select * from vita_mef_payloads
+       where return_id = $1 and form_type = $2
+         and validation_status = 'filing_ready'
+         and validation_release_status = 'production'
+         and production_effective_from <= current_date
+       order by generated_at desc, id desc limit 1`,
+      [id, expectedFormType],
+    );
+  if (!payloadRows.length) {
+    return {
+      errorStatus: 409,
+      code: 'MEF_FILING_READY_VALIDATION_REQUIRED',
+      error: `A ${expectedFormType} payload validated against a production-eligible authority schema and business-rule package is required before recording a ${authority} transmission. Preview XML is not filing-ready.`,
+    };
+  }
+  const payload = payloadRows[0];
 
   let txRow;
   try {

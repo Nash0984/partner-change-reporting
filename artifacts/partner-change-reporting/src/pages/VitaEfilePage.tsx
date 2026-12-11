@@ -37,8 +37,8 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 const FORM_LABELS: Record<string, string> = {
-  federal_1040: 'Federal Form 1040 (IRS MeF)',
-  state_md_502: 'Maryland Form 502 (MD MeF)',
+  federal_1040: 'Federal Form 1040 (preview)',
+  state_md_502: 'Maryland Form 502 (preview)',
 };
 
 const AUTHORITY_LABELS: Record<VitaEfileAuthority, string> = {
@@ -61,7 +61,10 @@ function downloadXml(payload: VitaMefPayload) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${payload.returnId}-${payload.formType}-${payload.submissionId}.xml`;
+  a.download =
+    payload.validationStatus === 'filing_ready'
+      ? `${payload.returnId}-${payload.formType}-${payload.submissionId}.xml`
+      : `${payload.returnId}-${payload.formType}-${payload.submissionId}-preview.xml`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -119,6 +122,20 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
 
   const payloads = payloadsRemote.data?.payloads || [];
   const transmissions = txRemote.data?.transmissions || [];
+  const expectedFormType =
+    batchAuthority === 'irs' ? 'federal_1040' : 'state_md_502';
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const hasFilingReadyPayload = payloads.some(
+    payload =>
+      payload.formType === expectedFormType &&
+      payload.validationStatus === 'filing_ready' &&
+      payload.validationReleaseStatus === 'production' &&
+      Boolean(payload.productionEffectiveFrom) &&
+      String(payload.productionEffectiveFrom).slice(0, 10) <= todayIso &&
+      payload.validationSummary.productionEligible &&
+      payload.validationSummary.schemaValidation === 'passed' &&
+      payload.validationSummary.businessRulesValidation === 'passed',
+  );
 
   useEffect(() => {
     if (
@@ -159,7 +176,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
         ...(filerName.trim() ? {filerName: filerName.trim()} : {}),
       });
       setMessage(
-        `Generated and schema-validated ${res.payloads.length} MeF XML payload(s) for ${selectedReturn.id}.`,
+        `Generated ${res.payloads.length} XML preview(s) for ${selectedReturn.id}. They are not filing-ready.`,
       );
       payloadsRemote.reload();
       returnsRemote.reload();
@@ -225,11 +242,12 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
     <>
       <PageIntro
         eyebrow="VITA e-file"
-        title="IRS MeF XML and transmission tracking"
+        title="VITA XML previews and transmission tracking"
       >
-        Generate schema-validated Federal Form 1040 and Maryland Form 502 e-file
-        XML payloads for queued VITA returns, record transmission batch IDs, and
-        log IRS or state acknowledgements with FTI-redacted audit entries.
+        Generate Federal Form 1040 and Maryland Form 502 XML previews for queued
+        VITA returns and track transmission acknowledgements. Preview output is
+        not validated against authority schemas or business rules and is not
+        filing-ready.
       </PageIntro>
 
       {error && (
@@ -245,7 +263,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
 
       <Panel
         title="VITA tax returns"
-        subtitle="Select a return to generate MeF XML or record e-file transmission and acknowledgement status."
+        subtitle="Select a return to generate XML previews or review transmission and acknowledgement status."
         testId="panel-vita-returns"
       >
         {returnsRemote.loading ? (
@@ -318,7 +336,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
       {selectedReturn && (
         <>
           <Panel
-            title={`Generate MeF XML for ${selectedReturn.id}`}
+            title={`Generate XML preview for ${selectedReturn.id}`}
             subtitle={`Status: ${STATUS_LABELS[selectedReturn.status] || selectedReturn.status} · Retention: ${selectedReturn.retentionTag}`}
             testId="panel-vita-mef-generate"
           >
@@ -334,6 +352,11 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                 className="stack"
                 data-testid="form-generate-mef"
               >
+                <Notice tone="info">
+                  No production-eligible IRS or Maryland validation packages are
+                  configured. Generated files are previews only; the server will
+                  not record them as filing-ready or allow a transmission batch.
+                </Notice>
                 <div className="form-grid">
                   <Field
                     label="IRS EFIN (6 digits)"
@@ -381,15 +404,15 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                     data-testid="button-generate-mef"
                   >
                     {busyAction === 'mef'
-                      ? 'Generating and validating…'
-                      : 'Generate schema-validated MeF XML'}
+                      ? 'Generating preview…'
+                      : 'Generate XML preview'}
                   </button>
                 </div>
               </form>
             )}
 
             <div className="stack" style={{marginTop: 18}}>
-              <h3>Generated MeF XML payloads</h3>
+              <h3>Generated XML previews</h3>
               {payloadsRemote.loading ? (
                 <Loading label="Loading MeF payloads" />
               ) : payloadsRemote.error ? (
@@ -398,12 +421,12 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                   retry={payloadsRemote.reload}
                 />
               ) : payloads.length === 0 ? (
-                <Empty title="No MeF XML payloads generated yet">
-                  Generate validated Federal Form 1040
+                <Empty title="No XML previews generated yet">
+                  Generate Federal Form 1040
                   {selectedReturn.jurisdictionCode === 'US-MD'
                     ? ' and Maryland Form 502'
                     : ''}{' '}
-                  XML above.
+                  XML previews above.
                 </Empty>
               ) : (
                 payloads.map(p => (
@@ -416,10 +439,17 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                       <div>
                         <strong>{FORM_LABELS[p.formType] || p.formType}</strong>
                         <p>
-                          Submission ID: <code>{p.submissionId}</code> · Schema:{' '}
-                          {p.schemaVersion} · Checks passed:{' '}
-                          {p.validationSummary.checksRun} · SHA-256:{' '}
-                          <code>{p.xmlSha256.slice(0, 16)}…</code>
+                          Submission ID: <code>{p.submissionId}</code> · Status:{' '}
+                          {p.validationStatus === 'filing_ready'
+                            ? 'Filing-ready'
+                            : p.validationStatus === 'invalid'
+                              ? 'Invalid'
+                              : 'Preview only'}{' '}
+                          · Schema: {p.schemaVersion || 'No package version'} ·
+                          XSD checks: {p.validationSummary.schemaValidation} ·
+                          Business rules:{' '}
+                          {p.validationSummary.businessRulesValidation} ·
+                          SHA-256: <code>{p.xmlSha256.slice(0, 16)}…</code>
                         </p>
                       </div>
                       <div className="page-actions">
@@ -433,7 +463,9 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                           }
                           data-testid={`button-toggle-xml-${p.id}`}
                         >
-                          {expandedPayloadId === p.id ? 'Hide XML' : 'View XML'}
+                          {expandedPayloadId === p.id
+                            ? 'Hide XML'
+                            : 'View preview XML'}
                         </button>
                         <button
                           type="button"
@@ -441,7 +473,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                           onClick={() => downloadXml(p)}
                           data-testid={`button-download-xml-${p.id}`}
                         >
-                          Download XML
+                          Download preview XML
                         </button>
                       </div>
                     </div>
@@ -469,6 +501,13 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
             subtitle="Record outbound IRS or Maryland batch IDs and log acceptance or rejection acknowledgements. Audit entries automatically redact Federal Tax Information."
             testId="panel-vita-transmissions"
           >
+            {!hasFilingReadyPayload && (
+              <Notice tone="info">
+                Transmission recording is unavailable because no payload has
+                passed a production-eligible authority schema and business-rule
+                package. Preview XML cannot be recorded as filed.
+              </Notice>
+            )}
             <div className="form-grid">
               <form
                 onSubmit={handleRecordTransmission}
@@ -511,6 +550,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                     className="button"
                     disabled={
                       busyAction !== '' ||
+                      !hasFilingReadyPayload ||
                       !['queued_efile', 'transmitted'].includes(
                         selectedReturn.status,
                       )

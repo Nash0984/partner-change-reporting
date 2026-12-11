@@ -415,17 +415,28 @@ export type VitaMefPayload = {
   jurisdictionCode: string;
   taxYear: number;
   submissionId: string;
-  schemaVersion: string;
+  schemaVersion: string | null;
   xmlPayload: string;
   xmlSha256: string;
-  validationStatus: 'valid' | 'invalid';
+  validationStatus: 'preview' | 'filing_ready' | 'invalid';
   validationSummary: {
     valid: boolean;
+    validationLevel: 'preview' | 'production' | 'invalid';
     formType: string;
     schemaVersion: string | null;
     checksRun: number;
+    productionEligible: boolean;
+    schemaValidation: 'not_run' | 'passed' | 'failed';
+    businessRulesValidation: 'not_run' | 'passed' | 'failed';
     errors: string[];
   };
+  businessRulesVersion: string | null;
+  schemaSha256: string | null;
+  businessRulesSha256: string | null;
+  validationSourceUrl: string | null;
+  validationReleaseStatus:
+    'not_available' | 'testing' | 'production' | 'retired';
+  productionEffectiveFrom: string | null;
   generatedBy: string;
   generatedAt: string;
   retentionTag: string;
