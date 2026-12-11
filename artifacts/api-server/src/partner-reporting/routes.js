@@ -842,6 +842,9 @@ function segment(raw) {
   }
 }
 
+// One limiter for the whole process. Building it per request left its counters empty every time, so the ingest limit never applied.
+const platformHealthRateCheck = createPlatformHealthRateCheck();
+
 const badPath = () =>
   json(400, {
     success: false,
@@ -938,12 +941,7 @@ export async function handle(req, q, env) {
       return id === null ? badPath() : await getCompliance(q, req, env, id);
     }
     if (path.startsWith('/v1/platform-health/')) {
-      return await handlePlatformHealth(
-        req,
-        q,
-        env,
-        createPlatformHealthRateCheck(q),
-      );
+      return await handlePlatformHealth(req, q, env, platformHealthRateCheck);
     }
     if (path.startsWith('/v1/staff/')) {
       const account = await staffAccountRoutes(q, req, env, rateCheck);
