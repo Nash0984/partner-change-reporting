@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { createApp } from "../src/app.ts";
-import { migratePlatformHealthSchema } from "../src/platform-health/schema.js";
+import { migrateSchema } from "../src/partner-reporting/schema-migrations.js";
 import {
   computeRetentionExpiry,
   listRetentionPolicies,
@@ -13,8 +13,7 @@ import { purgeExpiredHealthData } from "../src/platform-health/routes.js";
 import { setBreachRangeLookup } from "../src/partner-reporting/staff-accounts.js";
 
 const env = {
-  PLATFORM_HEALTH_MODE: "central",
-  PLATFORM_HEALTH_OWNER_SETUP_CODE: "platform-owner-setup-code-for-tests-0123456789",
+  OWNER_SETUP_CODE: "platform-owner-setup-code-for-tests-0123456789",
 };
 const ownerPassword = "river lantern copper meadow";
 let db;
@@ -54,7 +53,7 @@ before(async () => {
     }
     return output;
   });
-  await migratePlatformHealthSchema(query);
+  await migrateSchema(query);
   const app = createApp({ query, env, serveStatic: false });
   server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -66,32 +65,24 @@ after(async () => {
   if (db) await db.close();
 });
 
-test("central service readiness checks only its isolated operations schema", async () => {
-  const result = await request("/api/healthz");
-  assert.equal(result.status, 200);
-  assert.deepEqual(await result.json(), { status: "ok" });
-});
-
-test("central owner setup creates a server-backed platform admin session", async () => {
+test("unified owner setup creates a server-backed admin session with platform health access", async () => {
   const result = await request("/v1/staff/owner-setup", {
     method: "POST",
     body: {
-      code: env.PLATFORM_HEALTH_OWNER_SETUP_CODE,
+      code: env.OWNER_SETUP_CODE,
       username: "platform-owner",
       displayName: "Platform Owner",
       password: ownerPassword,
     },
   });
   assert.equal(result.status, 201, await result.clone().text());
-  assert.equal(result.status, 201);
   const payload = await result.json();
-  assert.equal(payload.user.role, "platform_admin");
-  assert.deepEqual(payload.user.programs, []);
+  assert.equal(payload.user.role, "admin");
   adminCookie = result.headers.get("set-cookie").split(";")[0];
 
   const session = await request("/v1/staff/session", { cookie: adminCookie });
   assert.equal(session.status, 200);
-  assert.equal((await session.json()).user.role, "platform_admin");
+  assert.equal((await session.json()).user.role, "admin");
 });
 
 test("retention coverage enumerates programs without creating deployment defaults", async () => {
@@ -404,7 +395,7 @@ test("operator accounts can read cross-agency health but cannot change settings"
     cookie: adminCookie,
     body: { programs: ["snap"] },
   });
-  assert.equal(programAccess.status, 404);
+  assert.equal(programAccess.status, 422);
   const assignmentCount = await query(
     `select count(*)::int as count from staff_program_assignments a
      join staff_users u on u.id = a.user_id where u.username = 'health-operator'`,
@@ -450,6 +441,9 @@ test("operator accounts can read cross-agency health but cannot change settings"
     body: { errorRatePercent: 10, errorWindowMinutes: 10, staleAfterMinutes: 20 },
   });
   assert.equal(settings.status, 403);
+
+  const agencyQueue = await request("/v1/staff/queue", { cookie: operatorCookie });
+  assert.equal(agencyQueue.status, 403);
 });
 
 test("retention expiry uses each deployment's configured clock and duration", () => {
@@ -490,24 +484,4 @@ test("retention expiry uses each deployment's configured clock and duration", ()
     }),
     null,
   );
-});
-
-test("central mode reports unavailable until its separate schema is migrated", async () => {
-  const isolatedDb = new PGlite();
-  const isolatedQuery = async (text, params = []) => (await isolatedDb.query(text, params)).rows;
-  const isolatedApp = createApp({ query: isolatedQuery, env, serveStatic: false });
-  const isolatedServer = isolatedApp.listen(0, "127.0.0.1");
-  await once(isolatedServer, "listening");
-  try {
-    const response = await fetch(`http://127.0.0.1:${isolatedServer.address().port}/v1/health`);
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), {
-      success: false,
-      mode: "central",
-      database: "unavailable",
-    });
-  } finally {
-    await new Promise((resolve, reject) => isolatedServer.close((error) => error ? reject(error) : resolve()));
-    await isolatedDb.close();
-  }
 });

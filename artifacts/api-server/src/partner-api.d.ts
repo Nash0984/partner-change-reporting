@@ -12,9 +12,6 @@ export type QueryFn = ((
 export interface PartnerApiEnv {
   NEON_DATABASE_URL?: string;
   DATABASE_URL?: string;
-  PLATFORM_HEALTH_MODE?: string;
-  PLATFORM_HEALTH_DATABASE_URL?: string;
-  PLATFORM_HEALTH_OWNER_SETUP_CODE?: string;
   PLATFORM_HEALTH_INGEST_URL?: string;
   PLATFORM_HEALTH_DEPLOYMENT_ID?: string;
   PLATFORM_HEALTH_INGEST_TOKEN?: string;

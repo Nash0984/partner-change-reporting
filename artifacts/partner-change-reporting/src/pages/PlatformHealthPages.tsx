@@ -210,7 +210,7 @@ function TrendChart({series}: {series: PlatformHealthOverview['series']}) {
 export function PlatformHealthPage({user}: {user: StaffUser}) {
   const [window, setWindow] = useState<HealthWindow>('24h');
   const [refresh, setRefresh] = useState(0);
-  const canAdmin = user.role === 'platform_admin';
+  const canAdmin = user.role === 'platform_admin' || user.role === 'admin';
   const overview = useRemote(
     () => api.platformHealthOverview(window),
     [window, refresh],
@@ -2162,12 +2162,8 @@ export function OwnerSetupPage({
   }
   return (
     <div className="person-shell" style={{maxWidth: 650, paddingTop: 28}}>
-      <PageIntro
-        eyebrow="Central platform · first access"
-        title="Establish the platform owner"
-      >
-        This one-time setup is available only while the platform reports that
-        owner setup is open.
+      <PageIntro eyebrow="First-time setup" title="Establish the owner account">
+        This one-time setup is available only while no owner account exists.
       </PageIntro>
       <Panel title="Initial owner setup">
         {status.loading ? (

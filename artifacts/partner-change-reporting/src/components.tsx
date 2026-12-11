@@ -52,17 +52,14 @@ export function Shell({
   const [instanceScope, setInstanceScope] = useState<InstanceScope | null>(
     null,
   );
-  const [centralMode, setCentralMode] = useState(false);
   useEffect(() => {
     let active = true;
     api
       .health()
       .then(result => {
         if (!active) return;
-        const isCentral = result.mode === 'central';
         setServiceStatus(result.success ? 'available' : 'unavailable');
-        setCentralMode(isCentral);
-        if (result.success && !isCentral)
+        if (result.success)
           api
             .eligibilityPrograms()
             .then(catalog => {
@@ -193,6 +190,14 @@ export function Shell({
       publicRoute: false,
     },
     {
+      href: '/staff/platform-health',
+      label: 'Platform health',
+      icon: Activity,
+      admin: false,
+      roles: ['admin', 'platform_admin', 'platform_operator'],
+      publicRoute: false,
+    },
+    {
       href: '/developer/api',
       label: 'API directory',
       icon: ShieldCheck,
@@ -200,40 +205,17 @@ export function Shell({
       publicRoute: true,
     },
   ];
-  const platformLinks = [
-    {
-      href: '/staff/platform-health',
-      label: 'Platform health',
-      icon: Activity,
-      admin: false,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/platform-health/accounts',
-      label: 'Platform accounts',
-      icon: Users,
-      admin: true,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/platform-health/audit',
-      label: 'Platform audit',
-      icon: FileClock,
-      admin: true,
-      publicRoute: false,
-    },
-  ];
-  const links = (centralMode ? platformLinks : agencyLinks).filter(item => {
-    if (centralMode)
+  const isPlatformOnly =
+    user?.role === 'platform_admin' || user?.role === 'platform_operator';
+  const links = agencyLinks.filter(item => {
+    if (isPlatformOnly) {
       return (
         item.publicRoute ||
-        Boolean(
-          user &&
-          ((item.href !== '/staff/platform-health/accounts' &&
-            item.href !== '/staff/platform-health/audit') ||
-            user.role === 'platform_admin'),
-        )
+        ('roles' in item &&
+          Array.isArray(item.roles) &&
+          item.roles.includes(user.role))
       );
+    }
     if (item.admin) return user?.role === 'admin';
     if ('roles' in item && Array.isArray(item.roles))
       return Boolean(user && item.roles.includes(user.role));
@@ -257,27 +239,21 @@ export function Shell({
       </a>
       <header className="masthead">
         <Link
-          href="/staff/queue"
+          href={isPlatformOnly ? '/staff/platform-health' : '/staff/queue'}
           className="brand-lockup"
           data-testid="link-home"
         >
           <span className="brand-mark" aria-hidden="true">
-            {(centralMode ? 'P' : instanceScope?.agencyName || 'B')
-              .charAt(0)
-              .toUpperCase()}
+            {(instanceScope?.agencyName || 'B').charAt(0).toUpperCase()}
           </span>
           <span>
             <span className="brand-title">
-              {centralMode
-                ? 'Partner Change Reporting'
-                : instanceScope?.agencyName || 'Community partner reporting'}
+              {instanceScope?.agencyName || 'Community partner reporting'}
             </span>
             <span className="brand-subtitle">
-              {centralMode
-                ? 'Central platform · secure operations'
-                : instanceScope?.locked && instanceScope.jurisdictionName
-                  ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
-                  : 'Benefits agency · secure service'}
+              {instanceScope?.locked && instanceScope.jurisdictionName
+                ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
+                : 'Benefits agency · secure service'}
             </span>
           </span>
         </Link>
@@ -290,8 +266,8 @@ export function Shell({
           >
             <i className={`state-dot ${serviceStatus}`} aria-hidden="true" />{' '}
             {serviceStatus === 'checking'
-              ? `Checking ${centralMode ? 'platform' : 'agency'} service`
-              : `${centralMode ? 'Platform' : 'Agency'} service ${serviceStatus}`}
+              ? 'Checking service'
+              : `Service ${serviceStatus}`}
           </span>
           {user && (
             <button
@@ -307,9 +283,7 @@ export function Shell({
       </header>
       <div className="workspace">
         <aside className="sidebar" aria-label="Staff navigation">
-          <p className="nav-caption">
-            {centralMode ? 'Central platform' : 'Workspace'}
-          </p>
+          <p className="nav-caption">Workspace</p>
           <nav className="nav-list">
             {links.map(({href, label, icon: Icon}) => (
               <Link
@@ -335,12 +309,12 @@ export function Shell({
                 <strong>{user.displayName}</strong>
                 <br />
                 {formatStaffRole(user.role)}
-                {centralMode
-                  ? ' · Central access'
+                {isPlatformOnly
+                  ? ' · Platform access'
                   : ` · ${user.programs.map(x => x.toUpperCase()).join(', ') || 'No programs'}`}
               </>
             ) : (
-              `Access is limited to authorized ${centralMode ? 'platform' : 'agency'} users.`
+              'Access is limited to authorized users.'
             )}
           </div>
         </aside>

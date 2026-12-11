@@ -30,6 +30,10 @@ import {
   staffStopConsent,
 } from './person-consent.js';
 import {
+  createPlatformHealthRateCheck,
+  handlePlatformHealth,
+} from '../platform-health/routes.js';
+import {
   getMonths,
   getCaseRecord,
   addAgencyRecord,
@@ -833,6 +837,8 @@ function segment(raw) {
     return null;
   }
 }
+const platformHealthRateCheck = createPlatformHealthRateCheck();
+
 const badPath = () =>
   json(400, {
     success: false,
@@ -943,10 +949,22 @@ export async function handle(req, q, env) {
       const id = segment(m[1]);
       return id === null ? badPath() : await getCompliance(q, req, env, id);
     }
+    if (path.startsWith('/v1/platform-health/')) {
+      return await handlePlatformHealth(req, q, env, platformHealthRateCheck);
+    }
     if (path.startsWith('/v1/staff/')) {
       const account = await staffAccountRoutes(q, req, env, rateCheck);
       if (account.response) return account.response;
       const {staff} = account;
+      if (
+        staff.role === 'platform_operator' ||
+        staff.role === 'platform_admin'
+      ) {
+        return json(403, {
+          success: false,
+          error: 'Agency staff access is required for this route.',
+        });
+      }
       const partnerAdmin = await partnerAdminRoutes(q, req, staff);
       if (partnerAdmin) return partnerAdmin;
       const policyRuleRoute = await staffPolicyRuleRoutes(q, req, staff, env);

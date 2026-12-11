@@ -49,26 +49,20 @@ try {
   process.exit(1);
 }
 
-if (process.env['PLATFORM_HEALTH_MODE'] === 'central') {
-  const centralUrl = process.env['PLATFORM_HEALTH_DATABASE_URL'];
-  if (centralUrl) {
-    const query = getPostgresQuery(centralUrl);
-    healthMaintenanceTimer = startPlatformHealthMaintenance({query, logger});
-    healthMetricsExporter = startPlatformHealthOtlpExporter({query, logger});
-  } else if (process.env['OTEL_EXPORTER_OTLP_METRICS_ENDPOINT']) {
-    throw new Error(
-      'PLATFORM_HEALTH_DATABASE_URL is required when OTLP health metrics are enabled.',
-    );
-  }
-} else {
-  const agencyUrl = resolveDatabaseUrl(process.env);
-  if (agencyUrl) {
-    startPlatformHealthReporter({
-      query: getPostgresQuery(agencyUrl),
-      env: process.env,
-      logger,
-    });
-  }
+const databaseUrl = resolveDatabaseUrl(process.env);
+if (databaseUrl) {
+  const query = getPostgresQuery(databaseUrl);
+  healthMaintenanceTimer = startPlatformHealthMaintenance({query, logger});
+  healthMetricsExporter = startPlatformHealthOtlpExporter({query, logger});
+  startPlatformHealthReporter({
+    query,
+    env: process.env,
+    logger,
+  });
+} else if (process.env['OTEL_EXPORTER_OTLP_METRICS_ENDPOINT']) {
+  throw new Error(
+    'A database URL is required when OTLP health metrics are enabled.',
+  );
 }
 
 const server = app.listen(port, host, err => {

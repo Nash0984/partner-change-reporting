@@ -1,11 +1,6 @@
 import {handle} from './partner-reporting/routes.js';
 import {resolveDatabaseUrl} from './database-url.js';
-import {
-  createPlatformHealthRateCheck,
-  handlePlatformHealth,
-  startPlatformHealthMaintenance,
-} from './platform-health/routes.js';
-import {isPlatformHealthSchemaReady} from './platform-health/schema.js';
+import {startPlatformHealthMaintenance} from './platform-health/routes.js';
 
 import {createPgQuery} from './pg-client.js';
 
@@ -15,7 +10,6 @@ const MAX_REQUEST_BYTES = 1024 * 1024;
 
 let cachedConnectionString;
 let cachedQuery;
-const platformHealthRateCheck = createPlatformHealthRateCheck();
 
 export function getPostgresQuery(connectionString) {
   if (!connectionString) {
@@ -54,13 +48,6 @@ function resolvePublicOrigin(req, configuredOrigin) {
 
 export async function checkDatabaseReadiness(options = {}) {
   const runtimeEnv = options.env || process.env;
-  if (runtimeEnv.PLATFORM_HEALTH_MODE === 'central') {
-    const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
-    const centralQuery =
-      options.query || (centralUrl ? getPostgresQuery(centralUrl) : null);
-    if (!centralQuery) return false;
-    return isPlatformHealthSchemaReady(centralQuery);
-  }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
   if (!query) return false;
@@ -104,9 +91,6 @@ export async function checkDatabaseReadiness(options = {}) {
 
 export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const runtimeEnv = options.env || process.env;
-  if (runtimeEnv.PLATFORM_HEALTH_MODE === 'central') {
-    return dispatchPlatformHealthApi(req, res, clientIp, options, runtimeEnv);
-  }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
   const requiresDatabase =
@@ -187,69 +171,6 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   if (out.body === null) {
     return res.end();
   }
-  return res.type('application/json').send(JSON.stringify(out.body));
-}
-
-async function dispatchPlatformHealthApi(
-  req,
-  res,
-  clientIp,
-  options,
-  runtimeEnv,
-) {
-  const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
-  const query =
-    options.query || (centralUrl ? getPostgresQuery(centralUrl) : null);
-  const requiresDatabase =
-    req.method !== 'OPTIONS' &&
-    !(
-      req.method === 'GET' &&
-      (req.path === '/openapi.json' || req.path === '/v1/health')
-    );
-  if (!query && requiresDatabase) {
-    return res.status(503).set('Cache-Control', 'no-store').json({
-      success: false,
-      error: 'The platform health service is not configured.',
-    });
-  }
-  const rawBody =
-    req.method === 'GET' || !Buffer.isBuffer(req.body)
-      ? Buffer.alloc(0)
-      : req.body;
-  let body = null;
-  if (rawBody.length) {
-    try {
-      body = JSON.parse(rawBody.toString('utf8'));
-    } catch {
-      body = null;
-    }
-  }
-  const out = await handlePlatformHealth(
-    {
-      method: req.method,
-      path: req.path,
-      query: req.query || {},
-      headers: req.headers,
-      body,
-      rawBody,
-      ip: clientIp,
-      platformHealthMode: true,
-    },
-    query,
-    {
-      NODE_ENV: runtimeEnv.NODE_ENV,
-      PLATFORM_HEALTH_MODE: 'central',
-      PLATFORM_HEALTH_OWNER_SETUP_CODE:
-        runtimeEnv.PLATFORM_HEALTH_OWNER_SETUP_CODE,
-      AUDIT_CHECKPOINT_SIGNING_KEY: runtimeEnv.AUDIT_CHECKPOINT_SIGNING_KEY,
-    },
-    platformHealthRateCheck,
-  );
-  res.status(out.status).set({
-    'Cache-Control': 'no-store',
-    ...(out.headers || {}),
-  });
-  if (out.body === null || out.body === undefined) return res.end();
   return res.type('application/json').send(JSON.stringify(out.body));
 }
 

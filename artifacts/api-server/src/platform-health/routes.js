@@ -1,9 +1,6 @@
 import crypto from 'node:crypto';
 import {audit} from '../partner-reporting/audit-log.js';
-import {
-  currentStaff,
-  staffAccountRoutes,
-} from '../partner-reporting/staff-accounts.js';
+import {currentStaff} from '../partner-reporting/staff-accounts.js';
 import {PROGRAM_CATALOG} from '../eligibility/program-catalog.js';
 import {
   computeRetentionExpiry,
@@ -15,7 +12,6 @@ import {
   RETENTION_AUTHORITY_TYPES,
   RETENTION_CLOCK_TYPES,
 } from './retention-policy.js';
-import {isPlatformHealthSchemaReady} from './schema.js';
 
 const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map(program => program.code));
 const ROUTE_GROUPS = new Set([
@@ -116,12 +112,14 @@ function actor(staff) {
 
 function staffRoleAllowed(staff) {
   return (
-    staff?.role === 'platform_operator' || staff?.role === 'platform_admin'
+    staff?.role === 'admin' ||
+    staff?.role === 'platform_operator' ||
+    staff?.role === 'platform_admin'
   );
 }
 
 function adminAllowed(staff) {
-  return staff?.role === 'platform_admin';
+  return staff?.role === 'admin' || staff?.role === 'platform_admin';
 }
 
 function safeDeployment(row) {
@@ -1357,53 +1355,17 @@ async function getAudit(q) {
   return {success: true, entries: rows};
 }
 
-export async function handlePlatformHealth(req, q, env, rateCheck) {
+export async function handlePlatformHealth(req, q, _env, rateCheck) {
   const {method, path} = req;
-  if (method === 'GET' && path === '/v1/health') {
-    const ready = await isPlatformHealthSchemaReady(q);
-    return response(200, {
-      success: ready,
-      mode: 'central',
-      database: ready ? 'ready' : 'unavailable',
-    });
-  }
-  if (method === 'GET' && path === '/openapi.json') {
-    return response(200, platformHealthOpenApi());
-  }
   if (method === 'POST' && path === '/v1/platform-health/ingest') {
     return ingestHealthBucket(q, req, rateCheck);
   }
 
-  if (path.startsWith('/v1/staff/')) {
-    if (
-      path.startsWith('/v1/staff/users/') &&
-      path.endsWith('/program-access')
-    ) {
-      return response(404, {success: false, error: 'Route not found.'});
-    }
-    const account = await staffAccountRoutes(
-      q,
-      {...req, platformHealthMode: true},
-      {
-        ...env,
-        PLATFORM_HEALTH_MODE: 'central',
-      },
-      rateCheck,
-    );
-    if (account?.response) return account.response;
-    if (path === '/v1/staff/session' && method === 'GET')
-      return account?.response;
-    return (
-      account?.response ||
-      response(404, {success: false, error: 'Route not found.'})
-    );
-  }
-
-  const staff = await currentStaff(q, {...req, platformHealthMode: true});
+  const staff = await currentStaff(q, req);
   if (!staff || !staffRoleAllowed(staff)) {
     return response(401, {
       success: false,
-      error: 'Sign in with a platform account to continue.',
+      error: 'Sign in with an authorized account to continue.',
     });
   }
   if (staff.must_change_password) {
@@ -1495,70 +1457,6 @@ export async function handlePlatformHealth(req, q, env, rateCheck) {
     return response(405, {success: false, error: 'Method not allowed.'});
   }
   return response(404, {success: false, error: 'Route not found.'});
-}
-
-function platformHealthOpenApi() {
-  return {
-    openapi: '3.1.0',
-    info: {
-      title: 'Platform Health API',
-      version: '1.0.0',
-      description:
-        'Aggregated service-health data with program-specific retention and operator-only access.',
-    },
-    servers: [{url: '/'}],
-    paths: {
-      '/v1/platform-health/overview': {
-        get: {
-          summary: 'Read aggregate service-health trends',
-          parameters: [
-            {
-              name: 'window',
-              in: 'query',
-              schema: {type: 'string', enum: [...WINDOWS.keys()]},
-            },
-          ],
-          responses: {200: {description: 'Aggregate dashboard data'}},
-        },
-      },
-      '/v1/platform-health/retention': {
-        get: {
-          summary:
-            'Read source notes and deployment-specific retention schedules',
-          responses: {
-            200: {description: 'Program policy and deployment period coverage'},
-          },
-        },
-      },
-      '/v1/platform-health/deployments/{deploymentId}/programs/{programCode}/retention':
-        {
-          put: {
-            summary: "Set a deployment's retention parameters for one program",
-            responses: {
-              200: {description: 'Retention parameters saved'},
-              409: {
-                description:
-                  'Existing events need explicit confirmation before recalculation',
-              },
-            },
-          },
-        },
-      '/v1/platform-health/ingest': {
-        post: {
-          summary: 'Submit one aggregated health bucket',
-          security: [{bearerAuth: []}],
-          requestBody: {
-            required: true,
-            content: {'application/json': {schema: {type: 'object'}}},
-          },
-          responses: {202: {description: 'Aggregate accepted'}},
-        },
-      },
-    },
-    components: {
-      securitySchemes: {bearerAuth: {type: 'http', scheme: 'bearer'}},
-    },
-  };
 }
 
 export {listRetentionPolicies, retentionPolicyCoverage};

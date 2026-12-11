@@ -224,4 +224,10 @@ export async function migratePlatformHealthSchema(q) {
   };
 }
 
+export const PLATFORM_HEALTH_TABLES_SCHEMA = [
+  ...MIGRATIONS[0].statements.slice(STAFF_SCHEMA.length + AUDIT_SCHEMA.length),
+  ...MIGRATIONS[1].statements,
+  ...MIGRATIONS[2].statements,
+];
+
 export {DEFAULT_SETTINGS as PLATFORM_HEALTH_DEFAULT_SETTINGS};

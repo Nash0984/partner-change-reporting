@@ -6,13 +6,12 @@ A community partner verification and change reporting API and staff review conso
 
 - `pnpm --filter @workspace/api-server run dev` — build and run the API server (managed workflow on port 8080)
 - `pnpm --filter @workspace/partner-change-reporting run dev` — run the web frontend (managed workflow on port 22930)
-- `pnpm --filter @workspace/api-server run db:migrate:platform-health` — migrate a separate central operations database; requires `PLATFORM_HEALTH_MODE=central` and `PLATFORM_HEALTH_DATABASE_URL`
+- `pnpm --filter @workspace/api-server run db:migrate` — apply all schema migrations (including unified platform-health tables) to the development database
 - `pnpm run typecheck` — full workspace TypeScript check
 - `pnpm test` — run backend, policy rule, Express, and static page tests against in-memory PGlite
 - `pnpm run build` — typecheck and build both the API server (`artifacts/api-server/dist/index.mjs`) and static web bundle (`artifacts/partner-change-reporting/dist/public`) without requiring Replit-only env vars
 - `NODE_ENV=production PORT=8080 pnpm run start` — run the production server on `0.0.0.0:$PORT`, serving API routes and the built static frontend
-- Agency mode uses `NEON_DATABASE_URL` (or `DATABASE_URL` fallback) and `OWNER_SETUP_CODE`; `AUDIT_CHECKPOINT_SIGNING_KEY` is optional for signed audit checkpoints.
-- Central health mode uses `PLATFORM_HEALTH_MODE=central`, a separate `PLATFORM_HEALTH_DATABASE_URL`, and the one-time `PLATFORM_HEALTH_OWNER_SETUP_CODE`. Never point the central database setting at an agency database.
+- Uses `NEON_DATABASE_URL` (or `DATABASE_URL` fallback) and `OWNER_SETUP_CODE`; `AUDIT_CHECKPOINT_SIGNING_KEY` is optional for signed audit checkpoints. Agency workflows and the platform health dashboard run in one unified application and database, separated by role (`admin`, `platform_admin`, `platform_operator`).
 - Optional central export uses standard OTLP HTTP metrics: set `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` to an HTTPS `/v1/metrics` endpoint and provide `PLATFORM_HEALTH_OTLP_RETENTION_MONTHS` plus `PLATFORM_HEALTH_OTLP_RETENTION_POLICY_REFERENCE`. Configure the receiving system to enforce that approved retention period; this service cannot delete data already sent to it. If authentication headers are needed, store `OTEL_EXPORTER_OTLP_METRICS_HEADERS` in Secrets. Export stays disabled until its endpoint and retention parameters are configured and includes platform-wide aggregates only, without deployment or program labels.
 - An agency exporter uses `PLATFORM_HEALTH_DEPLOYMENT_ID`, `PLATFORM_HEALTH_INGEST_URL`, `PLATFORM_HEALTH_INGEST_TOKEN`, and `PLATFORM_HEALTH_PERIOD_KEYS_JSON`. Exported checks contain no user paths or case identifiers. Do not configure a program period until its deployment-specific retention schedule is recorded centrally.
 

@@ -11,6 +11,7 @@ import {POLICY_PACKAGE_SCHEMA} from '../eligibility/policy-rules.js';
 import {SHARED_RULE_RELEASES_SCHEMA} from '../eligibility/shared-rule-schema.js';
 import {NOTICE_WEBHOOK_SCHEMA} from './notice-webhooks.js';
 import {CASE_CORRESPONDENCE_SCHEMA} from './case-correspondence.js';
+import {PLATFORM_HEALTH_TABLES_SCHEMA} from '../platform-health/schema.js';
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -103,6 +104,10 @@ const MIGRATIONS = [
            )
          )`,
     ],
+  },
+  {
+    id: '0012_platform_health_unified',
+    statements: PLATFORM_HEALTH_TABLES_SCHEMA,
   },
 ];
 

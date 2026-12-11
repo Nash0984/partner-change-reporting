@@ -19,6 +19,7 @@ import {audit} from './audit-log.js';
 import {isStorableText} from './rules.js';
 import {ALL_PROGRAM_KEYS} from '../eligibility/program-catalog.js';
 
+export const PLATFORM_ROLES = ['platform_operator', 'platform_admin'];
 export const ROLES = [
   'caseworker',
   'eligibility_supervisor',
@@ -26,8 +27,8 @@ export const ROLES = [
   'vita_quality_reviewer',
   'vita_site_coordinator',
   'admin',
+  ...PLATFORM_ROLES,
 ];
-export const PLATFORM_ROLES = ['platform_operator', 'platform_admin'];
 export const PROGRAMS_STAFF_CAN_REVIEW = ALL_PROGRAM_KEYS;
 const DEFAULT_OWNER_PROGRAMS = ['snap', 'medicaid'];
 export const MINIMUM_PASSWORD_LENGTH = 15;
@@ -81,18 +82,9 @@ const auditActor = (req, user) =>
 const auditPath = req => (platformMode(req) ? '/v1/staff' : req.path);
 
 function accountPolicy(env = {}) {
-  if (env.PLATFORM_HEALTH_MODE === 'central') {
-    return {
-      roles: PLATFORM_ROLES,
-      adminRole: 'platform_admin',
-      ownerRole: 'platform_admin',
-      ownerSetupCode: env.PLATFORM_HEALTH_OWNER_SETUP_CODE,
-      defaultPrograms: [],
-    };
-  }
   return {
     roles: ROLES,
-    adminRole: 'admin',
+    adminRoles: ['admin', 'platform_admin'],
     ownerRole: 'admin',
     ownerSetupCode: env.OWNER_SETUP_CODE,
     defaultPrograms: DEFAULT_OWNER_PROGRAMS,
@@ -617,9 +609,12 @@ async function createUser(q, req, staff, env) {
   const b = req.body || {};
   const fields = accountFields(b);
   const policy = accountPolicy(env);
-  if (!policy.roles.includes(b.role))
-    fields.problems.push(`role is one of: ${policy.roles.join(', ')}.`);
-  const programs = platformMode(req) ? [] : programList(b.programs ?? []);
+  const allowedRoles =
+    staff.role === 'platform_admin' ? PLATFORM_ROLES : policy.roles;
+  if (!allowedRoles.includes(b.role))
+    fields.problems.push(`role is one of: ${allowedRoles.join(', ')}.`);
+  const isPlatformRole = PLATFORM_ROLES.includes(b.role);
+  const programs = isPlatformRole ? [] : programList(b.programs ?? []);
   if (!programs)
     fields.problems.push(
       `programs is a list drawn from: ${PROGRAMS_STAFF_CAN_REVIEW.join(', ')}.`,
@@ -696,6 +691,11 @@ async function setStatus(q, req, staff, username) {
       error:
         'Only the owner can manage the owner account, from their own sign-in.',
     });
+  if (staff.role === 'platform_admin' && !PLATFORM_ROLES.includes(row.role))
+    return json(403, {
+      success: false,
+      error: 'Platform administrators can only manage platform accounts.',
+    });
   if (b.active && !row.disabled_at && !row.locked_at)
     return json(409, {
       success: false,
@@ -754,6 +754,11 @@ async function setProgramAccess(q, req, staff, username) {
     return json(404, {
       success: false,
       error: 'No staff account has that username.',
+    });
+  if (PLATFORM_ROLES.includes(row.role))
+    return json(422, {
+      success: false,
+      error: 'Platform accounts do not have agency program assignments.',
     });
   const programs = programList((req.body || {}).programs);
   if (!programs)
@@ -862,11 +867,13 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
       }),
     };
   const policy = accountPolicy(env);
-  const admin =
-    path === '/v1/staff/users' ||
-    path.startsWith('/v1/staff/users/') ||
-    path === '/v1/staff/audit';
-  if (admin && staff.role !== policy.adminRole) {
+  const userManagement =
+    path === '/v1/staff/users' || path.startsWith('/v1/staff/users/');
+  const agencyAudit = path === '/v1/staff/audit';
+  if (
+    (userManagement && !policy.adminRoles.includes(staff.role)) ||
+    (agencyAudit && staff.role !== 'admin')
+  ) {
     await audit(
       q,
       auditActor(req, staff),
