@@ -6,3 +6,4 @@
 - [VITA/ERO decision was answered earlier](irs-consent-research.md) — owner says the assistant already answered this e-file model question in prior sessions; retrieve that answer instead of asking again.
 - [Tax and VITA source ownership](tax-vita-source-ownership.md) — owner authorizes reuse of their related tax/VITA projects; inspect shared sources and verify behavior.
 - [API routing versioning](api-routing-versioning.md) — keep shared authentication scope independent of arbitrary `/v1` and `/v2` prefixes.
+- [Current FTI scope](current-fti-scope.md) — no FTI is handled now; IRS-sourced FTI is planned for future use and needs a separate readiness decision.
