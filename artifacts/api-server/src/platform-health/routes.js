@@ -1324,30 +1324,24 @@ async function ingestHealthBucket(q, req, rateCheck) {
       ? req.headers.authorization
       : '';
   const tokenMatch = /^Bearer\s+([A-Za-z0-9_-]{43,128})$/.exec(auth.trim());
-  if (
-    !tokenMatch ||
-    (await rateCheck(q, `ingest:${HASH(tokenMatch[1])}`)) > 600
-  ) {
-    return response(401, {
-      success: false,
-      error: 'Ingest authorization failed.',
-    });
-  }
+  const refused = () =>
+    response(401, {success: false, error: 'Ingest authorization failed.'});
+  if (!tokenMatch) return refused();
+  const tokenHash = HASH(tokenMatch[1]);
+  const deployments = await q(
+    `select id, program_codes from platform_deployments
+     where ingest_secret_hash = $1 and active = true`,
+    [tokenHash],
+  );
+  // Count hits only for tokens that belong to a deployment, so unknown tokens never create limiter state
+  // and cannot push a real token's counter out of memory.
+  if (!deployments.length || (await rateCheck(q, `ingest:${tokenHash}`)) > 600)
+    return refused();
   const body = parseIngestBody(req.body);
   if (!body)
     return response(422, {
       success: false,
       error: 'The health event does not match the accepted aggregate format.',
-    });
-  const deployments = await q(
-    `select id, program_codes from platform_deployments
-     where ingest_secret_hash = $1 and active = true`,
-    [HASH(tokenMatch[1])],
-  );
-  if (!deployments.length)
-    return response(401, {
-      success: false,
-      error: 'Ingest authorization failed.',
     });
   const deployment = deployments[0];
   if (!deployment.program_codes.includes(body.programCode)) {

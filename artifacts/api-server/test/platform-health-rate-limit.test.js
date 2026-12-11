@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import {once} from 'node:events';
 import {after, before, test} from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
@@ -8,13 +9,13 @@ import {createPlatformHealthRateCheck} from '../src/platform-health/routes.js';
 
 const INGEST_LIMIT_PER_MINUTE = 600;
 let db;
+let query;
 let server;
 let url;
 
 before(async () => {
   db = new PGlite();
-  const query = async (text, params = []) =>
-    (await db.query(text, params)).rows;
+  query = async (text, params = []) => (await db.query(text, params)).rows;
   query.tx = statements =>
     db.transaction(async tx => {
       const rows = [];
@@ -39,24 +40,28 @@ after(async () => {
   if (db) await db.close();
 });
 
-test('ingest requests with one token share a per-minute limit across requests', async () => {
+test('ingest requests with one deployment token share a per-minute limit, and unknown tokens are refused', async () => {
   const token = 'r'.repeat(43);
-  const send = () =>
+  await query(
+    `insert into platform_deployments (id, display_name, program_codes, ingest_secret_hash, created_by)
+     values ('dep-rate', 'Rate test', array['snap'], $1, 'test')`,
+    [crypto.createHash('sha256').update(token).digest('hex')],
+  );
+  const send = bearer =>
     fetch(url, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${token}`,
+        authorization: `Bearer ${bearer}`,
         'content-type': 'application/json',
       },
       body: '{}',
     });
-  let status = 0;
+  assert.equal((await send('u'.repeat(43))).status, 401);
   for (let i = 1; i <= INGEST_LIMIT_PER_MINUTE; i++) {
-    status = (await send()).status;
     // The body is not a valid event, so requests under the limit stop at validation.
-    assert.equal(status, 422, `request ${i} should reach validation`);
+    assert.equal((await send(token)).status, 422, `request ${i}`);
   }
-  assert.equal((await send()).status, 401);
+  assert.equal((await send(token)).status, 401);
 });
 
 test('the limiter keeps a bounded number of buckets and drops the least recently used', async () => {
