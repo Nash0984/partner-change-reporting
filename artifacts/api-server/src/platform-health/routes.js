@@ -1,7 +1,21 @@
 import crypto from 'node:crypto';
 import {audit} from '../partner-reporting/audit-log.js';
-import {currentStaff} from '../partner-reporting/staff-accounts.js';
+import {
+  currentStaff,
+  staffAccountRoutes,
+} from '../partner-reporting/staff-accounts.js';
 import {PROGRAM_CATALOG} from '../eligibility/program-catalog.js';
+import {THEME_OPTIONS} from '@workspace/design-tokens';
+import {getAgencyScopeOptions} from '../eligibility/shared-rule-store.js';
+import {
+  addAgencyDomain,
+  createAgency,
+  isAgencyTenancySchemaReady,
+  listAgencies,
+  setAgencyStatus,
+  updateAgency,
+  verifyAgencyDomain,
+} from '../eligibility/agency-tenancy.js';
 import {
   computeRetentionExpiry,
   getRetentionPolicy,
@@ -54,6 +68,115 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const SECRET_TOKEN = /^[A-Za-z0-9_-]{43,128}$/;
 const HASH = value => crypto.createHash('sha256').update(value).digest('hex');
 const response = (status, body) => ({status, body});
+
+function decodeAgencyPathSegment(raw) {
+  try {
+    const value = decodeURIComponent(raw);
+    return value.length > 0 && value.length <= 253 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function handleAgencyAdministration(q, req, staff) {
+  const { method, path } = req;
+  if (method === "GET" && path === "/v1/platform-health/agencies/options") {
+    const scopeOptions = await getAgencyScopeOptions(q);
+    if (scopeOptions.errorStatus) {
+      return response(scopeOptions.errorStatus, { success: false, error: scopeOptions.error });
+    }
+    const supportedPrograms = new Set(Object.values(scopeOptions.programsByJurisdiction).flat());
+    return response(200, {
+      success: true,
+      releaseTag: scopeOptions.releaseTag,
+      jurisdictions: scopeOptions.jurisdictions,
+      programsByJurisdiction: scopeOptions.programsByJurisdiction,
+      programs: PROGRAM_CATALOG
+        .filter((program) => supportedPrograms.has(program.code))
+        .map(({ code, fullName, category }) => ({ code, fullName, category })),
+      themes: THEME_OPTIONS,
+    });
+  }
+  if (method === "GET" && path === "/v1/platform-health/agencies") {
+    return response(200, { success: true, agencies: await listAgencies(q) });
+  }
+  if (method === "POST" && path === "/v1/platform-health/agencies") {
+    if (!(await isAgencyTenancySchemaReady(q, { requireRuntimeMembership: false, requireBypassRls: true }))) {
+      return response(503, { success: false, error: "Apply the agency tenancy migration to the shared tenant database before provisioning agencies." });
+    }
+    const result = await createAgency(q, req.body, staff);
+    if (result?.errorStatus) {
+      return response(result.errorStatus, {
+        success: false,
+        error: result.error,
+        ...(result.details ? { details: result.details } : {}),
+      });
+    }
+    return response(201, { success: true, ...result });
+  }
+
+  const domainVerification = method === "POST"
+    ? path.match(/^\/v1\/platform-health\/agencies\/([^/]+)\/domains\/([^/]+)\/verify$/)
+    : null;
+  if (domainVerification) {
+    const agencyKey = decodeAgencyPathSegment(domainVerification[1]);
+    const hostname = decodeAgencyPathSegment(domainVerification[2]);
+    if (!agencyKey || !hostname) return response(400, { success: false, error: "Invalid agency or hostname path." });
+    if (req.body && (!object(req.body) || Object.keys(req.body).length > 0)) {
+      return response(422, { success: false, error: "The domain verification request does not accept a body." });
+    }
+    const result = await verifyAgencyDomain(q, agencyKey, hostname, staff);
+    if (result?.errorStatus) return response(result.errorStatus, { success: false, error: result.error });
+    return response(200, { success: true, ...result });
+  }
+
+  const domainRegistration = method === "POST"
+    ? path.match(/^\/v1\/platform-health\/agencies\/([^/]+)\/domains$/)
+    : null;
+  if (domainRegistration) {
+    const agencyKey = decodeAgencyPathSegment(domainRegistration[1]);
+    if (!agencyKey) return response(400, { success: false, error: "Invalid agency key." });
+    if (!object(req.body) || Object.keys(req.body).length !== 1 || typeof req.body.hostname !== "string") {
+      return response(422, { success: false, error: "Send only hostname as a string." });
+    }
+    const result = await addAgencyDomain(q, agencyKey, req.body?.hostname, staff);
+    if (result?.errorStatus) return response(result.errorStatus, { success: false, error: result.error });
+    return response(201, { success: true, ...result });
+  }
+
+  const agencyStatus = method === "PUT"
+    ? path.match(/^\/v1\/platform-health\/agencies\/([^/]+)\/active$/)
+    : null;
+  if (agencyStatus) {
+    const agencyKey = decodeAgencyPathSegment(agencyStatus[1]);
+    if (!agencyKey) return response(400, { success: false, error: "Invalid agency key." });
+    const body = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 1 || typeof body.active !== "boolean") {
+      return response(422, { success: false, error: "Send only active as true or false." });
+    }
+    const result = await setAgencyStatus(q, agencyKey, body.active, staff);
+    if (result?.errorStatus) return response(result.errorStatus, { success: false, error: result.error });
+    return response(200, { success: true, ...result });
+  }
+
+  const agencyConfiguration = method === "PUT"
+    ? path.match(/^\/v1\/platform-health\/agencies\/([^/]+)$/)
+    : null;
+  if (agencyConfiguration) {
+    const agencyKey = decodeAgencyPathSegment(agencyConfiguration[1]);
+    if (!agencyKey) return response(400, { success: false, error: "Invalid agency key." });
+    const result = await updateAgency(q, req.body, staff, agencyKey);
+    if (result?.errorStatus) {
+      return response(result.errorStatus, {
+        success: false,
+        error: result.error,
+        ...(result.details ? { details: result.details } : {}),
+      });
+    }
+    return response(200, { success: true, ...result });
+  }
+  return null;
+}
 
 function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -1355,17 +1478,53 @@ async function getAudit(q) {
   return {success: true, entries: rows};
 }
 
-export async function handlePlatformHealth(req, q, _env, rateCheck) {
+export async function handlePlatformHealth(req, q, env, rateCheck) {
   const {method, path} = req;
+  if (method === 'GET' && path === '/v1/health') {
+    const ready = await isPlatformHealthSchemaReady(q);
+    return response(200, {
+      success: ready,
+      mode: 'central',
+      database: ready ? 'ready' : 'unavailable',
+    });
+  }
+  if (method === 'GET' && path === '/openapi.json') {
+    return response(200, platformHealthOpenApi());
+  }
   if (method === 'POST' && path === '/v1/platform-health/ingest') {
     return ingestHealthBucket(q, req, rateCheck);
   }
 
-  const staff = await currentStaff(q, req);
+  if (path.startsWith('/v1/staff/')) {
+    if (
+      path.startsWith('/v1/staff/users/') &&
+      path.endsWith('/program-access')
+    ) {
+      return response(404, {success: false, error: 'Route not found.'});
+    }
+    const account = await staffAccountRoutes(
+      q,
+      {...req, platformHealthMode: true},
+      {
+        ...env,
+        PLATFORM_HEALTH_MODE: 'central',
+      },
+      rateCheck,
+    );
+    if (account?.response) return account.response;
+    if (path === '/v1/staff/session' && method === 'GET')
+      return account?.response;
+    return (
+      account?.response ||
+      response(404, {success: false, error: 'Route not found.'})
+    );
+  }
+
+  const staff = await currentStaff(q, {...req, platformHealthMode: true});
   if (!staff || !staffRoleAllowed(staff)) {
     return response(401, {
       success: false,
-      error: 'Sign in with an authorized account to continue.',
+      error: 'Sign in with a platform account to continue.',
     });
   }
   if (staff.must_change_password) {
@@ -1374,6 +1533,30 @@ export async function handlePlatformHealth(req, q, _env, rateCheck) {
       code: 'PASSWORD_CHANGE_REQUIRED',
       error: 'Choose a new password before continuing.',
     });
+  }
+
+  if (path.startsWith('/v1/platform-health/agencies')) {
+    if (!adminAllowed(staff)) {
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
+    }
+    if (
+      !(await isAgencyTenancySchemaReady(q, {
+        requireRuntimeMembership: false,
+        requireBypassRls: true,
+      }))
+    ) {
+      return response(503, {
+        success: false,
+        error:
+          'Agency management requires the shared tenant schema, isolation role, policies, and privileged platform database connection.',
+      });
+    }
+    const agencyResponse = await handleAgencyAdministration(q, req, staff);
+    if (agencyResponse) return agencyResponse;
+    return response(405, {success: false, error: 'Method not allowed.'});
   }
 
   if (method === 'GET' && path === '/v1/platform-health/overview') {

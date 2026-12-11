@@ -3,10 +3,11 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
-import { resetDemo, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
+import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
 import crypto from 'node:crypto';
 import { passwordProblems, hashPassword, checkPassword, isBreached, setBreachRangeLookup, MAXIMUM_FAILED_SIGN_INS } from '../src/partner-reporting/staff-accounts.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 // No network in tests. The fake list holds one breached password, in the Pwned Passwords range format.
 const BREACHED = 'autumn breeze silver morning';
@@ -17,10 +18,18 @@ setBreachRangeLookup(async (prefix) => {
   return prefix === breachedSha1.slice(0, 5) ? `${breachedSha1.slice(5)}:12\r\nABCDEF0123456789ABCDEF0123456789ABC:0` : 'ABCDEF0123456789ABCDEF0123456789ABC:0';
 });
 
-const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'http://test' };
+const env = {
+  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
+  PUBLIC_ORIGIN: 'http://test',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 const OWNER_PASSWORD = 'river lantern copper meadow';
 let q;
-const call = (method, path, body = null, headers = {}, ip = '198.51.100.1') => handle({ method, path, body, headers, ip }, q, env);
+const call = (method, path, body = null, headers = {}, ip = '198.51.100.1') => handle(
+  { method, path, body, headers, ip, agencyKey: env.AGENCY_KEY },
+  q,
+  env,
+);
 const cookieOf = (r) => ({ cookie: r.headers['Set-Cookie'].split(';')[0] });
 let owner;
 
@@ -43,10 +52,16 @@ async function newStaff(username, role, programs, password = 'pebble harbor wind
 
 before(async () => {
   const pg = new PGlite();
-  q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  await resetDemo(q);
+  const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
+  rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
   await grantConsent(q, 'C-7000');
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    displayName: 'Agency Owner',
+    password: OWNER_PASSWORD,
+  });
 });
 
 test('password rules follow NIST SP 800-63B-4: length and context, no composition rules', () => {
@@ -76,21 +91,15 @@ test('the breached-password list is read by SHA-1 prefix and padded entries are 
   listReachable = true;
 });
 
-test('owner setup needs the code, works once, and signs the owner in with a safe cookie', async () => {
-  assert.equal((await call('POST', '/v1/staff/owner-setup', { code: 'wrong', username: 'owner', displayName: 'Owner', password: OWNER_PASSWORD })).status, 401);
-  const weak = await call('POST', '/v1/staff/owner-setup', { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Owner', password: 'short' });
-  assert.equal(weak.status, 422);
-  const made = await call('POST', '/v1/staff/owner-setup', { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: OWNER_PASSWORD });
-  assert.equal(made.status, 201);
-  assert.deepEqual(made.body.user.programs, ['medicaid', 'snap']);
-  const cookie = made.headers['Set-Cookie'];
+test('agency owner setup is disabled in favor of platform provisioning, and agency admin sign-in sets a safe cookie', async () => {
+  assert.equal((await call('POST', '/v1/staff/owner-setup', { code: env.OWNER_SETUP_CODE, username: 'owner2', displayName: 'Owner', password: OWNER_PASSWORD })).status, 403);
+  const signedIn = await signIn('owner', OWNER_PASSWORD);
+  assert.equal(signedIn.status, 200);
+  assert.deepEqual(signedIn.body.user.programs, ['medicaid', 'snap']);
+  const cookie = signedIn.headers['Set-Cookie'];
   for (const part of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/v1/staff', 'Max-Age=86400']) assert.ok(cookie.includes(part), part);
   assert.match(cookie, /^staff_session=[A-Za-z0-9_-]{43};/);
-  owner = cookieOf(made);
-  const again = await call('POST', '/v1/staff/owner-setup', { code: env.OWNER_SETUP_CODE, username: 'owner2', displayName: 'Second', password: OWNER_PASSWORD });
-  assert.equal(again.status, 409);
-  const noCode = await handle({ method: 'POST', path: '/v1/staff/owner-setup', body: {}, headers: {}, ip: '1' }, q, { ...env, OWNER_SETUP_CODE: 'too-short' });
-  assert.equal(noCode.status, 503);
+  owner = cookieOf(signedIn);
 });
 
 test('sign-in gives the same answer for every failure and a new token each time', async () => {

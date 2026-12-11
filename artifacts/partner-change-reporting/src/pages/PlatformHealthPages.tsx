@@ -84,11 +84,11 @@ type PeriodDraft = {
   holdReasonCode: RetentionPeriod['holdReasonCode'];
 };
 
-function HealthNav({
+export function HealthNav({
   active,
   canAdmin = false,
 }: {
-  active: 'overview' | 'accounts' | 'audit';
+  active: 'overview' | 'accounts' | 'audit' | 'agencies';
   canAdmin?: boolean;
 }) {
   return (
@@ -113,6 +113,14 @@ function HealthNav({
           aria-current={active === 'audit' ? 'page' : undefined}
         >
           Platform audit
+        </Link>
+      )}
+      {canAdmin && (
+        <Link
+          href="/staff/platform-health/agencies"
+          aria-current={active === 'agencies' ? 'page' : undefined}
+        >
+          Agencies
         </Link>
       )}
     </nav>
@@ -210,7 +218,7 @@ function TrendChart({series}: {series: PlatformHealthOverview['series']}) {
 export function PlatformHealthPage({user}: {user: StaffUser}) {
   const [window, setWindow] = useState<HealthWindow>('24h');
   const [refresh, setRefresh] = useState(0);
-  const canAdmin = user.role === 'platform_admin' || user.role === 'admin';
+  const canAdmin = user.role === 'platform_admin';
   const overview = useRemote(
     () => api.platformHealthOverview(window),
     [window, refresh],
@@ -2162,8 +2170,12 @@ export function OwnerSetupPage({
   }
   return (
     <div className="person-shell" style={{maxWidth: 650, paddingTop: 28}}>
-      <PageIntro eyebrow="First-time setup" title="Establish the owner account">
-        This one-time setup is available only while no owner account exists.
+      <PageIntro
+        eyebrow="Central platform · first access"
+        title="Establish the platform owner"
+      >
+        This one-time setup is available only while the platform reports that
+        owner setup is open.
       </PageIntro>
       <Panel title="Initial owner setup">
         {status.loading ? (
@@ -2172,9 +2184,8 @@ export function OwnerSetupPage({
           <ErrorState message={status.error} retry={status.reload} />
         ) : status.data?.setupAvailable !== true ? (
           <Notice tone="warning">
-            {status.data?.ownerExists === false
-              ? 'No owner account exists yet, but OWNER_SETUP_CODE is missing or shorter than 32 characters. Update OWNER_SETUP_CODE in Secrets and restart the server.'
-              : 'An owner account is already set up. Sign in with an existing account or ask an administrator for help.'}
+            Owner setup is not available. Sign in with an existing platform
+            account or ask the platform administrator for help.
           </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>

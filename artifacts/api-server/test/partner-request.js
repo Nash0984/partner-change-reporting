@@ -15,7 +15,7 @@ export function partnerCall(q, env, signer, method, path, record = null, ip = '1
   const payload = method === 'GET' ? null : { record, signature };
   const rawBody = payload ? JSON.stringify(payload) : '';
   const headers = signRequest({ method, targetUri: env.PUBLIC_ORIGIN + path, body: rawBody, privateKey: signer.privateKey, keyid: signer.keyid });
-  return handle({ method, path, body: payload, rawBody, headers, ip }, q, env);
+  return handle({ method, path, body: payload, rawBody, headers, ip, agencyKey: env.AGENCY_KEY || null }, q, env);
 }
 
 // The person on a case says yes to partners, as they would through /v1/person/consents. Partners are

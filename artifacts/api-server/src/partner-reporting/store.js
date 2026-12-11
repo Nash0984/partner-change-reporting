@@ -99,14 +99,12 @@ export async function runAll(q, statements) {
 
 // Reset to the starting partners, cases and ledger in one transaction. The audit log is never cleared:
 // the reset itself becomes an entry.
-export async function resetDemo(q) {
+export async function resetDemo(q, insertQuery = q) {
   await ensureSchema(q);
-  const st = [
-    [
-      'truncate notice_deliveries, client_notices, case_contact_preferences, case_correspondence, case_program_status, submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_keys, partners, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, benefit_applications, vita_certifications, vita_mef_payloads, vita_efile_transmissions, vita_returns, policy_rule_validations, policy_rule_sources, policy_rule_packages restart identity cascade',
-      [],
-    ],
-  ];
+  await q(
+    'truncate notice_deliveries, client_notices, case_contact_preferences, case_correspondence, case_program_status, submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_keys, partners, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, benefit_applications, vita_certifications, vita_mef_payloads, vita_efile_transmissions, vita_returns, policy_rule_validations, policy_rule_sources, policy_rule_packages restart identity cascade',
+  );
+  const st = [];
   for (const p of DEMO_PARTNERS) {
     st.push([
       'insert into partners (name, dsa_active) values ($1, $2)',
@@ -144,5 +142,5 @@ export async function resetDemo(q) {
     'insert into audit_log (actor, action, detail) values ($1, $2, $3::jsonb)',
     ['system', 'DEMO_RESET', '{}'],
   ]);
-  await runAll(q, st);
+  await runAll(insertQuery, st);
 }

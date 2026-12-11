@@ -253,8 +253,13 @@ export async function provisionWalkthrough(q, config) {
   const statements = [];
   for (const caseId of config.caseIds) {
     statements.push([
-      `insert into tracked_cases (case_id, jurisdiction) values ($1, $2)
-       on conflict (case_id) do update set jurisdiction = excluded.jurisdiction`,
+      `with updated as (
+         update tracked_cases set jurisdiction = $2
+         where case_id = $1 and agency_key is not distinct from nullif(current_setting('app.agency_key', true), '')
+         returning case_id
+       )
+       insert into tracked_cases (case_id, jurisdiction)
+       select $1, $2 where not exists (select 1 from updated)`,
       [caseId, config.jurisdiction],
     ]);
   }
@@ -280,21 +285,35 @@ export async function provisionWalkthrough(q, config) {
     const passwordHash = await hashPassword(account.password);
     const programs = account === config.caseworker ? ["snap"] : ["snap", "medicaid"];
     statements.push([
-      `with saved as (
-         insert into staff_users (username, display_name, role, password_hash, is_owner, must_change_password)
-         values ($1, $2, $3, $4, false, false)
-         on conflict (username) do update set
-           display_name = excluded.display_name,
-           role = excluded.role,
-           password_hash = excluded.password_hash,
+      `with updated as (
+         update staff_users set
+           display_name = $2,
+           role = $3,
+           password_hash = $4,
            is_owner = false,
            must_change_password = false,
            password_set_at = now(),
            failed_sign_ins = 0,
            locked_at = null,
            disabled_at = null
-         where staff_users.is_owner = false
+         where username = $1
+           and agency_key is not distinct from nullif(current_setting('app.agency_key', true), '')
+           and is_owner = false
          returning id, username
+       ), inserted as (
+         insert into staff_users (username, display_name, role, password_hash, is_owner, must_change_password)
+         select $1, $2, $3, $4, false, false
+         where not exists (select 1 from updated)
+           and not exists (
+             select 1 from staff_users
+             where username = $1
+               and agency_key is not distinct from nullif(current_setting('app.agency_key', true), '')
+           )
+         returning id, username
+       ), saved as (
+         select id, username from updated
+         union all
+         select id, username from inserted
        ), old_sessions as (
          delete from staff_sessions where user_id in (select id from saved) returning 1
        ), old_programs as (

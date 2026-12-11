@@ -169,14 +169,14 @@ export async function checkpointIfDue(q, env) {
 // Recompute every entry hash, and the root that the latest checkpoint's signed note states. The
 // root_hash column is only a copy: the check reads the signed note and verifies its signature, so
 // someone with direct database access cannot change an entry and the stored root together.
-export async function checkAuditLog(q, env = {}) {
+export async function checkAuditLog(q, env = {}, checkpointQuery = q) {
   const changed = await q(
     'select id from audit_log where entry_hash is distinct from audit_log_entry_hash(id, at, actor, action, detail) order by id limit 20',
   );
   const total = (await q('select count(*)::int as n from audit_log'))[0].n;
   const checkpoint =
     (
-      await q(
+      await checkpointQuery(
         'select made_at, tree_size, root_hash, signed_note from audit_checkpoints order by id desc limit 1',
       )
     )[0] || null;
@@ -189,9 +189,10 @@ export async function checkAuditLog(q, env = {}) {
     if (!signed) checkpointMatches = false;
     else {
       const leaves = (
-        await q('select entry_hash from audit_log order by id limit $1', [
-          signed.treeSize,
-        ])
+        await checkpointQuery(
+          'select entry_hash from audit_log order by id limit $1',
+          [signed.treeSize],
+        )
       ).map(r => Buffer.from(r.entry_hash, 'hex'));
       checkpointMatches =
         leaves.length === signed.treeSize &&

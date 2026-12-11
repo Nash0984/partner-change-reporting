@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
-import { resetDemo } from '../src/partner-reporting/store.js';
 import { checkAuditLog } from '../src/partner-reporting/audit-log.js';
 import {
   PHL_PROGRAM_RULES,
@@ -15,10 +14,15 @@ import {
   monthlyFplDollars,
 } from '../src/eligibility/program-catalog.js';
 import { closeZ3Pool, runZ3 } from '../src/eligibility/z3-engine.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 let pg;
 let q;
-const env = { OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'), PUBLIC_ORIGIN: 'https://portal.test' };
+const env = {
+  OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'),
+  PUBLIC_ORIGIN: 'https://portal.test',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 let adminCookie;
 let snapOnlyCookie;
 let reviewerCookie;
@@ -26,7 +30,7 @@ let reviewerCookie;
 async function call(method, path, body, cookie) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
-  return handle({ method, path, body, headers, ip: '127.0.0.1' }, q, env);
+  return handle({ method, path, body, headers, ip: '127.0.0.1', agencyKey: env.AGENCY_KEY }, q, env);
 }
 
 async function publishRulePackage(definition, source) {
@@ -49,23 +53,26 @@ async function publishRulePackage(definition, source) {
 
 before(async () => {
   pg = new PGlite();
-  q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) =>
+  const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
+  rawQ.tx = (statements) =>
     pg.transaction(async (tx) => {
       const out = [];
       for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  await resetDemo(q);
-
-  const setup = await call('POST', '/v1/staff/owner-setup', {
-    code: env.OWNER_SETUP_CODE,
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: env.AGENCY_KEY,
     username: 'director',
     displayName: 'Program Director',
     password: 'correct horse battery staple z3',
+    programs: ['snap', 'medicaid'],
   });
-  assert.equal(setup.status, 201);
-  adminCookie = setup.headers['Set-Cookie'].split(';')[0];
+  adminCookie = (await signInAgencyAdmin(q, env, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'director',
+    password: 'correct horse battery staple z3',
+  })).cookie;
 
   const cw = await call('POST', '/v1/staff/users', {
     username: 'snapworker',

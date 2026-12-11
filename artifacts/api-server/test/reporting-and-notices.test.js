@@ -5,16 +5,18 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
-import { resetDemo, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
+import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import { PRIVACY_SAFE_SMS_TEXT } from '../src/partner-reporting/notices.js';
 import { signerFor, partnerCall } from './partner-request.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 setBreachRangeLookup(async () => '');
 
 const baseEnv = {
   OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
   PUBLIC_ORIGIN: 'https://reports.example.gov',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
 const correspondenceKey = Buffer.alloc(32, 9).toString('base64');
 const correspondenceEnv = { CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: correspondenceKey };
@@ -26,7 +28,7 @@ let medicaidOnlyCookie;
 
 function call(method, path, body = null, headers = ownerCookie, query = {}, envOverride = {}) {
   return handle(
-    { method, path, query, body, rawBody: '', headers, ip: '10.30.0.1' },
+    { method, path, query, body, rawBody: '', headers, ip: '10.30.0.1', agencyKey: baseEnv.AGENCY_KEY },
     q,
     { ...baseEnv, ...envOverride },
   );
@@ -49,6 +51,7 @@ async function createStaffSession(username, displayName, programs) {
       rawBody: '',
       headers: {},
       ip: '10.30.0.2',
+      agencyKey: baseEnv.AGENCY_KEY,
     },
     q,
     baseEnv,
@@ -67,6 +70,7 @@ async function createStaffSession(username, displayName, programs) {
       rawBody: '',
       headers: cookie,
       ip: '10.30.0.2',
+      agencyKey: baseEnv.AGENCY_KEY,
     },
     q,
     baseEnv,
@@ -105,34 +109,24 @@ async function addCorrespondence({ providerId, providerEventId, receivedAt, prog
 
 before(async () => {
   const db = new PGlite();
-  q = (text, params = []) => db.query(text, params).then((r) => r.rows);
-  q.tx = (statements) => db.transaction(async (tx) => {
+  const rawQ = (text, params = []) => db.query(text, params).then((r) => r.rows);
+  rawQ.tx = (statements) => db.transaction(async (tx) => {
     const out = [];
     for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
     return out;
   });
-  await resetDemo(q);
-
-  const setup = await handle(
-    {
-      method: 'POST',
-      path: '/v1/staff/owner-setup',
-      query: {},
-      body: {
-        code: baseEnv.OWNER_SETUP_CODE,
-        username: 'opsadmin',
-        displayName: 'Operations Admin',
-        password: 'amber river cedar stone meadow',
-      },
-      rawBody: '',
-      headers: {},
-      ip: '10.30.0.1',
-    },
-    q,
-    baseEnv,
-  );
-  assert.equal(setup.status, 201);
-  ownerCookie = { cookie: setup.headers['Set-Cookie'].split(';')[0] };
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: baseEnv.AGENCY_KEY,
+    username: 'opsadmin',
+    displayName: 'Operations Admin',
+    password: 'amber river cedar stone meadow',
+  });
+  ownerCookie = (await signInAgencyAdmin(q, baseEnv, {
+    agencyKey: baseEnv.AGENCY_KEY,
+    username: 'opsadmin',
+    password: 'amber river cedar stone meadow',
+  })).headers;
   snapOnlyCookie = await createStaffSession('snapworker', 'SNAP Worker', ['snap']);
   medicaidOnlyCookie = await createStaffSession('medworker', 'Medicaid Worker', ['medicaid']);
 });

@@ -11,15 +11,21 @@ setBreachRangeLookup(async () => '');
 import { resetDemo, ensureSchema, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { signerFor, partnerCall } from './partner-request.js';
 import { merkleRoot, checkpointIfDue, checkAuditLog, checkpointOrigin, readCheckpoint } from '../src/partner-reporting/audit-log.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const env = {
   OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'https://reports.example.gov',
   AUDIT_CHECKPOINT_SIGNING_KEY: privateKey.export({ format: 'pem', type: 'pkcs8' }),
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
 const sha256 = (...parts) => crypto.createHash('sha256').update(Buffer.concat(parts)).digest();
-let q;
-const call = (method, path, body = null, headers = {}) => handle({ method, path, body, headers, ip: '203.0.113.7' }, q, env);
+let q, tenantQuery;
+const call = (method, path, body = null, headers = {}) => handle(
+  { method, path, body, headers, ip: '203.0.113.7', agencyKey: env.AGENCY_KEY },
+  tenantQuery,
+  { ...env, AUDIT_CHECKPOINT_QUERY: q },
+);
 
 before(async () => {
   const pg = new PGlite();
@@ -27,8 +33,19 @@ before(async () => {
   q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   // Five entries from two minutes ago, before anything else, so a checkpoint has settled entries to cover.
   await ensureSchema(q);
-  await q(`insert into audit_log (at, actor, action) select now() - interval '2 minutes', 'system', 'SETTLED_' || g from generate_series(1, 5) g`);
-  await resetDemo(q);
+  ({ tenantQuery } = await provisionTestAgency(q, { seedDemo: false }));
+  await q(
+    `insert into audit_log (agency_key, at, actor, action)
+     select $1, now() - interval '2 minutes', 'system', 'SETTLED_' || g from generate_series(1, 5) g`,
+    [env.AGENCY_KEY],
+  );
+  await resetDemo(q, tenantQuery);
+  await provisionAgencyAdmin(q, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    displayName: 'Agency Owner',
+    password: 'river lantern copper meadow',
+  });
 });
 
 test('RFC 9162 tree hash: empty, one leaf, and an uneven split', () => {
@@ -62,7 +79,7 @@ test('the database refuses to change, delete or empty the audit log', async () =
 test('refused partner keys and staff tokens are logged without the secret', async () => {
   await call('POST', '/v1/activity-certifications', {}, { 'signature-input': 'sig1=("@method");keyid="wrongwrongwrong"', signature: 'sig1=:AAAA:' });
   await call('GET', '/v1/staff/queue', null, { cookie: 'staff_session=guessguessguessguessguessguessguessguess123' });
-  await partnerCall(q, env, signerFor(DEMO_PARTNERS.find((p) => !p.dsa).privateKey), 'POST', '/v1/activity-certifications', {}, '203.0.113.7');
+  await partnerCall(tenantQuery, env, signerFor(DEMO_PARTNERS.find((p) => !p.dsa).privateKey), 'POST', '/v1/activity-certifications', {}, '203.0.113.7');
   const rows = await q(`select actor, action, detail::text as detail from audit_log
     where action in ('PARTNER_SIGNATURE_REFUSED', 'STAFF_ACCESS_REFUSED', 'DSA_REFUSED')`);
   assert.deepEqual(rows.map((r) => r.action).sort(), ['DSA_REFUSED', 'PARTNER_SIGNATURE_REFUSED', 'STAFF_ACCESS_REFUSED']);
@@ -118,9 +135,12 @@ test('an edit made around the triggers is caught by the entry hash and the check
   assert.deepEqual(rehashed.changedEntryIds, [], 'a rewritten hash hides the edit from the row check');
   assert.equal(rehashed.checkpointMatches, false, 'but the signed checkpoint no longer matches');
 
-  const setup = await call('POST', '/v1/staff/owner-setup',
-    { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' });
-  const staff = await call('GET', '/v1/staff/audit', null, { cookie: setup.headers['Set-Cookie'].split(';')[0] });
+  const signedIn = await signInAgencyAdmin(tenantQuery, env, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    password: 'river lantern copper meadow',
+  });
+  const staff = await call('GET', '/v1/staff/audit', null, signedIn.headers);
   assert.equal(staff.body.check.checkpointMatches, false);
 
   // Rewriting the stored root copy as well does not help: the check reads the signed note.

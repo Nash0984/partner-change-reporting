@@ -4,25 +4,34 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
-import { resetDemo, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
+import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import {
   signatureBase, parseSignatureFields, signRequest, signRecord, verifyRecord, contentDigest, MAX_ACTIVE_PARTNER_KEYS,
 } from '../src/partner-reporting/partner-signatures.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 setBreachRangeLookup(async () => '');
-const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'https://reports.example.gov' };
+const env = {
+  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
+  PUBLIC_ORIGIN: 'https://reports.example.gov',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 let q;
 let admin;
-const staffCall = (method, path, body = null, headers = admin) => handle({ method, path, body, rawBody: '', headers, ip: '198.51.100.9' }, q, env);
+const staffCall = (method, path, body = null, headers = admin) => handle(
+  { method, path, body, rawBody: '', headers, ip: '198.51.100.9', agencyKey: env.AGENCY_KEY },
+  q,
+  env,
+);
 const eastside = () => signerFor(DEMO_PARTNERS.find((p) => p.name.startsWith('Eastside')).privateKey);
 const report = (o = {}) => ({ clientCaseId: 'C-1001', activityTypeCode: 'WEX', hoursCertified: 12, activityStartDate: '2026-11-01',
   activityEndDate: '2026-11-30', certifyingOfficialName: 'A. Rivera', certifyingOfficialTitle: 'Manager', ...o });
 
 // Send a raw request with chosen headers and body, for tests that break one part of a signed request.
 function rawCall(method, path, payload, headers) {
-  return handle({ method, path, body: payload, rawBody: payload ? JSON.stringify(payload) : '', headers, ip: '127.0.0.1' }, q, env);
+  return handle({ method, path, body: payload, rawBody: payload ? JSON.stringify(payload) : '', headers, ip: '127.0.0.1', agencyKey: env.AGENCY_KEY }, q, env);
 }
 function signedPieces(signer, record, options = {}) {
   const payload = { record, signature: signRecord(record, signer.privateKey) };
@@ -33,12 +42,20 @@ function signedPieces(signer, record, options = {}) {
 
 before(async () => {
   const pg = new PGlite();
-  q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  await resetDemo(q);
-  const setup = await staffCall('POST', '/v1/staff/owner-setup',
-    { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' }, {});
-  admin = { cookie: setup.headers['Set-Cookie'].split(';')[0] };
+  const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
+  rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    displayName: 'Agency Owner',
+    password: 'river lantern copper meadow',
+  });
+  admin = (await signInAgencyAdmin(q, env, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    password: 'river lantern copper meadow',
+  })).headers;
 });
 
 test('RFC 9421 appendix B.2.6: the signature base and the published ed25519 signature match', () => {

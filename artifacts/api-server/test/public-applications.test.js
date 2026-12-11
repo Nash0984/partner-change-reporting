@@ -6,40 +6,47 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
-import { resetDemo } from '../src/partner-reporting/store.js';
 import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 let pg;
+let rawQ;
 let q;
-const env = { OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'), PUBLIC_ORIGIN: 'https://portal.test' };
+const env = {
+  OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'),
+  PUBLIC_ORIGIN: 'https://portal.test',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 let adminCookie;
 let snapOnlyCookie;
 
 async function call(method, path, body, cookie) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
-  return handle({ method, path, body, headers, ip: '127.0.0.1' }, q, env);
+  return handle({ method, path, body, headers, ip: '127.0.0.1', agencyKey: env.AGENCY_KEY }, q, env);
 }
 
 before(async () => {
   pg = new PGlite();
-  q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) =>
+  rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
+  rawQ.tx = (statements) =>
     pg.transaction(async (tx) => {
       const out = [];
       for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  await resetDemo(q);
-
-  const setup = await call('POST', '/v1/staff/owner-setup', {
-    code: env.OWNER_SETUP_CODE,
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: env.AGENCY_KEY,
     username: 'director',
     displayName: 'Program Director',
     password: 'correct horse battery staple app',
   });
-  assert.equal(setup.status, 201);
-  adminCookie = setup.headers['Set-Cookie'].split(';')[0];
+  adminCookie = (await signInAgencyAdmin(q, env, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'director',
+    password: 'correct horse battery staple app',
+  })).cookie;
 
   const cw = await call('POST', '/v1/staff/users', {
     username: 'snapworker',
@@ -257,15 +264,32 @@ test('public direct application persists, syncs case profile for staff ex parte 
   }
 });
 
-test('white-label instance jurisdiction lock isolates catalog, screening, applications, and staff endpoints', async () => {
-  const mdEnv = { ...env, AGENCY_JURISDICTION: 'US-MD', AGENCY_NAME: 'Maryland DHS' };
+test('white-label agency jurisdiction lock isolates catalog, screening, applications, and staff endpoints', async () => {
+  const { tenantQuery: mdQuery } = await provisionTestAgency(rawQ, {
+    agencyKey: 'maryland-dhs',
+    displayName: 'Maryland DHS',
+    hostname: 'md.example.test',
+    jurisdictionCode: 'US-MD',
+    seedDemo: false,
+  });
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: 'maryland-dhs',
+    username: 'mddirector',
+    displayName: 'Maryland Director',
+    password: 'correct horse battery staple md',
+  });
+  const mdAdmin = await signInAgencyAdmin(mdQuery, env, {
+    agencyKey: 'maryland-dhs',
+    username: 'mddirector',
+    password: 'correct horse battery staple md',
+  });
   const callMd = (method, path, body, cookie) => {
     const headers = {};
     if (cookie) headers.cookie = cookie;
-    return handle({ method, path, body, headers, ip: '127.0.0.1' }, q, mdEnv);
+    return handle({ method, path, body, headers, ip: '127.0.0.1', agencyKey: 'maryland-dhs' }, mdQuery, { ...env, AGENCY_KEY: 'maryland-dhs' });
   };
 
-  // Catalog on a Maryland instance only exposes US-MD and excludes Philadelphia/California programs
+  // Catalog on a Maryland agency only exposes US-MD and excludes Philadelphia/California programs
   const catalog = await callMd('GET', '/v1/eligibility/programs');
   assert.equal(catalog.status, 200);
   assert.equal(catalog.body.instanceScope.locked, true);
@@ -276,13 +300,13 @@ test('white-label instance jurisdiction lock isolates catalog, screening, applic
   assert.ok(!catalog.body.programs.some((p) => p.code === 'PHL_HOMESTEAD'));
   assert.ok(catalog.body.programs.some((p) => p.code === 'MEDICAID'));
 
-  // Screening for another jurisdiction (US-PA-PHL) on a Maryland instance is refused with 422
+  // Screening for another jurisdiction (US-PA-PHL) on a Maryland agency is refused with 422
   const wrongJurisdiction = await callMd('POST', '/v1/public/eligibility-screen', {
     profile: { jurisdictionCode: 'US-PA-PHL', householdSize: 1, applicantAge: 30, monthlyEarnedIncome: 1000, monthlyUnearnedIncome: 0, countableResources: 0 },
   });
   assert.equal(wrongJurisdiction.status, 422);
 
-  // Applying for a Philadelphia-only program on a Maryland instance is refused with 422
+  // Applying for a Philadelphia-only program on a Maryland agency is refused with 422
   const wrongProgram = await callMd('POST', '/v1/public/applications', {
     applicationKind: 'single_program',
     selectedPrograms: ['PHL_CITY_ID'],
@@ -295,32 +319,13 @@ test('white-label instance jurisdiction lock isolates catalog, screening, applic
   });
   assert.equal(wrongProgram.status, 422);
 
-  // Env-locked instance cannot be unlocked via PUT /v1/staff/instance-scope
-  const envLockedUpdate = await callMd('PUT', '/v1/staff/instance-scope', {
+  // Agency admins and caseworkers cannot self-modify platform-managed agency scope
+  const agencyScopeUpdate = await callMd('PUT', '/v1/staff/instance-scope', {
     jurisdictionCode: null,
     agencyName: null,
-  }, adminCookie);
-  assert.equal(envLockedUpdate.status, 409);
+  }, mdAdmin.cookie);
+  assert.equal(agencyScopeUpdate.status, 403);
 
-  // On an env-unlocked instance, admin can lock/unlock jurisdiction scope via database settings
-  const dbLock = await call('PUT', '/v1/staff/instance-scope', {
-    jurisdictionCode: 'US-PA-PHL',
-    agencyName: 'City of Philadelphia Benefits',
-  }, adminCookie);
-  assert.equal(dbLock.status, 200);
-  assert.equal(dbLock.body.instanceScope.jurisdictionCode, 'US-PA-PHL');
-
-  const phlCatalog = await call('GET', '/v1/eligibility/programs');
-  assert.equal(phlCatalog.status, 200);
-  assert.deepEqual(phlCatalog.body.jurisdictions.map((j) => j.code), ['US-PA-PHL']);
-  assert.ok(phlCatalog.body.programs.some((p) => p.code === 'PHL_CITY_ID'));
-
-  // Non-admin staff cannot change instance scope
   const nonAdmin = await call('PUT', '/v1/staff/instance-scope', { jurisdictionCode: null, agencyName: null }, snapOnlyCookie);
   assert.equal(nonAdmin.status, 403);
-
-  // Reset DB scope to unlocked for clean state
-  const unlock = await call('PUT', '/v1/staff/instance-scope', { jurisdictionCode: null, agencyName: null }, adminCookie);
-  assert.equal(unlock.status, 200);
-  assert.equal(unlock.body.instanceScope.locked, false);
 });

@@ -3,17 +3,26 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
-import { resetDemo, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
+import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import { monthResult } from '../src/partner-reporting/monthly-results.js';
 import { validateActivity } from '../src/partner-reporting/rules.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 setBreachRangeLookup(async () => '');
-const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'https://reports.example.gov' };
+const env = {
+  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
+  PUBLIC_ORIGIN: 'https://reports.example.gov',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 let q;
 let owner;
-const call = (method, path, body = null, headers = owner) => handle({ method, path, body, rawBody: '', headers, ip: '10.20.0.1' }, q, env);
+const call = (method, path, body = null, headers = owner) => handle(
+  { method, path, body, rawBody: '', headers, ip: '10.20.0.1', agencyKey: env.AGENCY_KEY },
+  q,
+  env,
+);
 
 const agencyRow = (o) => ({ id: 1, program: null, hours: null, monthly_income: null, exemption_code: null, source: 'State wage records', ...o });
 const partnerRow = (o) => ({ id: 1, kind: 'activity', status: 'approved', partner_name: 'Eastside Workforce Center', ...o });
@@ -91,13 +100,21 @@ test('a report covers one month, and Medicaid community service needs a contact 
 
 before(async () => {
   const pg = new PGlite();
-  q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  await resetDemo(q);
+  const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
+  rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
   await grantConsent(q, 'C-9100');
-  const setup = await call('POST', '/v1/staff/owner-setup',
-    { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' }, {});
-  owner = { cookie: setup.headers['Set-Cookie'].split(';')[0] };
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    displayName: 'Agency Owner',
+    password: 'river lantern copper meadow',
+  });
+  owner = (await signInAgencyAdmin(q, env, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    password: 'river lantern copper meadow',
+  })).headers;
 });
 
 test('agency records are added with checks, then the month result and the case record show every source', async () => {

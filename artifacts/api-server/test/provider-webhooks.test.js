@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { listCaseNotices } from '../src/partner-reporting/notices.js';
-import { resetDemo } from '../src/partner-reporting/store.js';
+import { DEFAULT_TEST_AGENCY, provisionTestAgency } from './tenant-fixture.js';
 
 const now = () => Math.floor(Date.now() / 1000).toString();
 const telnyxPair = crypto.generateKeyPairSync('ed25519');
@@ -15,22 +15,20 @@ const env = {
   TELNYX_PUBLIC_KEY: telnyxRawPublicKey.toString('base64'),
   LOB_WEBHOOK_SECRET: lobSecret,
   CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: correspondenceKey,
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
 
 let q;
 
 before(async () => {
   const db = new PGlite();
-  q = (text, params = []) => db.query(text, params).then((result) => result.rows);
-  q.tx = (statements) =>
-    db.transaction(async (tx) => {
-      const out = [];
-      for (const [text, params = []] of statements) {
-        out.push((await tx.query(text, params)).rows);
-      }
-      return out;
-    });
-  await resetDemo(q);
+  const rawQ = (text, params = []) => db.query(text, params).then((result) => result.rows);
+  rawQ.tx = (statements) => db.transaction(async (tx) => {
+    const out = [];
+    for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
+    return out;
+  });
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
 });
 
 async function newDelivery(channel, provider, status, messageId) {
@@ -74,6 +72,7 @@ function signedRequest(provider, payload) {
     rawBody,
     body: payload,
     ip: '127.0.0.1',
+    agencyKey: env.AGENCY_KEY,
   };
 }
 
@@ -190,7 +189,7 @@ test('verified Telnyx inbound email is filed only for one saved address and rema
   await q(
     `insert into case_contact_preferences (case_id, email_address, updated_by)
      values ('C-1001','resident@example.org','staff:test')
-     on conflict (case_id) do update set email_address = excluded.email_address`,
+     on conflict (agency_key, case_id) do update set email_address = excluded.email_address`,
   );
   const emailEnv = {
     ...env,
@@ -233,7 +232,7 @@ test('Telnyx inbound email stays out of the portal when its saved address is amb
     `insert into case_contact_preferences (case_id, email_address, updated_by)
      values ('C-1001','duplicate@example.org','staff:test'),
             ('C-1002','duplicate@example.org','staff:test')
-     on conflict (case_id) do update set email_address = excluded.email_address`,
+     on conflict (agency_key, case_id) do update set email_address = excluded.email_address`,
   );
   const event = {
     data: {
@@ -261,7 +260,7 @@ test('Telnyx content references are fetched only from HTTPS Telnyx hosts and sav
   await q(
     `insert into case_contact_preferences (case_id, email_address, updated_by)
      values ('C-1003','url.sender@example.org','staff:test')
-     on conflict (case_id) do update set email_address = excluded.email_address`,
+     on conflict (agency_key, case_id) do update set email_address = excluded.email_address`,
   );
   const requested = [];
   const emailEnv = {

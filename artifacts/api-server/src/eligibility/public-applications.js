@@ -368,8 +368,6 @@ export async function submitPublicApplication(
     return {errorStatus: 422, error: problems[0], details: problems};
   }
 
-  await ensureApplicationsTable(q);
-
   const normalizedPrograms = Array.from(
     new Set(body.selectedPrograms.map(raw => findProgram(raw).code)),
   );
@@ -441,7 +439,7 @@ export async function submitPublicApplication(
        investment_income_annual, qualifying_children, is_philadelphia_resident, guardian_consent_present,
        is_owner_occupied, is_philadelphia_business, business_gross_receipts_annual, updated_at, updated_by)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,now(),'applicant:public')
-     on conflict (case_id) do nothing`,
+      on conflict (agency_key, case_id) do nothing`,
     [
       caseId,
       profile.jurisdictionCode,
@@ -504,7 +502,6 @@ export async function submitPublicApplication(
 }
 
 export async function listStaffApplications(q, staff) {
-  await ensureApplicationsTable(q);
   const rows = await q(
     'select * from benefit_applications order by created_at desc, id desc limit 50',
   );

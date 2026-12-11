@@ -512,15 +512,26 @@ export const JURISDICTION_PACKAGES = {
   },
 };
 
+const JURISDICTION_ALIASES = {
+  'US-PA-PHILADELPHIA': 'US-PA-PHL',
+  'PA-PHILADELPHIA': 'US-PA-PHL',
+  PHILADELPHIA: 'US-PA-PHL',
+};
+
 export function normalizeJurisdictionCode(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return 'US';
   const cleaned = raw
     .trim()
     .toUpperCase()
-    .replace(/[^A-Z0-9_-]/g, '');
+    .replace(/[_\s/]+/g, '-')
+    .replace(/[^A-Z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  if (!cleaned) return 'US';
+  if (JURISDICTION_ALIASES[cleaned]) return JURISDICTION_ALIASES[cleaned];
   if (JURISDICTION_PACKAGES[cleaned]) return cleaned;
   if (JURISDICTION_PACKAGES['US-' + cleaned]) return 'US-' + cleaned;
-  return cleaned || 'US';
+  return cleaned;
 }
 
 export function resolveJurisdictionPackage(raw) {
@@ -1070,10 +1081,14 @@ for (const p of PROGRAM_CATALOG) {
 export function findProgram(raw) {
   if (typeof raw !== 'string') return null;
   const k = raw.trim();
+  if (!k) return null;
+  const underscored = k.replace(/[-\s]+/g, '_');
   return (
     BY_KEY_OR_CODE.get(k) ||
     BY_KEY_OR_CODE.get(k.toLowerCase()) ||
     BY_KEY_OR_CODE.get(k.toUpperCase()) ||
+    BY_KEY_OR_CODE.get(underscored.toLowerCase()) ||
+    BY_KEY_OR_CODE.get(underscored.toUpperCase()) ||
     null
   );
 }

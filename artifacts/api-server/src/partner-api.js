@@ -8,6 +8,12 @@ import {startPlatformHealthMaintenance} from './platform-health/routes.js';
 
 import {createPgQuery} from './pg-client.js';
 
+import {
+  createAgencyScopedQuery,
+  isAgencyTenancySchemaReady,
+  resolveAgencyForHost,
+} from "./eligibility/agency-tenancy.js";
+
 export {resolveDatabaseUrl} from './database-url.js';
 export {checkOwnerBootstrapState, MINIMUM_OWNER_SETUP_CODE_LENGTH};
 
@@ -106,17 +112,39 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
   const requiresDatabase =
     req.method !== 'OPTIONS' &&
-    !(
-      req.method === 'GET' &&
-      (req.path === '/openapi.json' || req.path === '/v1/eligibility/programs')
-    ) &&
-    !(req.method === 'POST' && req.path === '/v1/public/eligibility-screen');
+    !(req.method === 'GET' && req.path === '/openapi.json');
   if (!query && requiresDatabase) {
     return res.status(503).set('Cache-Control', 'no-store').json({
       success: false,
       error: 'The reporting service is not configured.',
     });
   }
+  const routeAllowsPlatformScope =
+    req.method === 'OPTIONS' ||
+    req.path.startsWith('/v1/platform-health/') ||
+    req.path === '/v1/staff/owner-setup' ||
+    req.path === '/v1/staff/owner-setup/status' ||
+    req.path === '/v1/staff/sign-in' ||
+    req.path === '/v1/staff/sign-out' ||
+    req.path === '/v1/staff/session' ||
+    req.path === '/v1/staff/password' ||
+    (req.method === 'GET' && (req.path === '/openapi.json' || req.path === '/v1/health'));
+  if (!routeAllowsPlatformScope && query && !(await isAgencyTenancySchemaReady(query))) {
+    return res
+      .status(503)
+      .set("Cache-Control", "no-store")
+      .json({ success: false, error: "Agency tenancy migrations or database-role permissions are not ready." });
+  }
+  const tenant = query
+    ? await resolveAgencyForHost(query, req.headers)
+    : null;
+  if (!routeAllowsPlatformScope && !tenant) {
+    return res
+      .status(421)
+      .set("Cache-Control", "no-store")
+      .json({ success: false, error: "Use a verified agency domain to access tenant data." });
+  }
+  const tenantQuery = tenant ? createAgencyScopedQuery(query, tenant.agency_key) : query;
   const rawBody =
     req.method === 'GET' || !Buffer.isBuffer(req.body)
       ? Buffer.alloc(0)
@@ -139,8 +167,10 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       body,
       rawBody,
       ip: clientIp,
+      agencyKey: tenant?.agency_key || null,
+      platformHealthMode: !tenant,
     },
-    query,
+    tenantQuery,
     {
       NODE_ENV: runtimeEnv.NODE_ENV,
       OWNER_SETUP_CODE: runtimeEnv.OWNER_SETUP_CODE,
@@ -167,6 +197,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       LOB_FROM_ZIP: runtimeEnv.LOB_FROM_ZIP,
       IRS_VITA_EFIN: runtimeEnv.IRS_VITA_EFIN,
       IRS_MEF_SOFTWARE_ID: runtimeEnv.IRS_MEF_SOFTWARE_ID,
+      AGENCY_KEY: tenant?.agency_key || null,
+      AUDIT_CHECKPOINT_QUERY: query,
     },
   );
 

@@ -7,7 +7,6 @@ import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { dispatchPartnerApi } from '../src/partner-api.js';
-import { resetDemo } from '../src/partner-reporting/store.js';
 import { calculateFederalAndStateTax, calculateVitaReturn } from '../src/eligibility/vita-workflow.js';
 import { evaluatePolicyDecision } from '../src/eligibility/policy-engine.js';
 import {
@@ -16,10 +15,16 @@ import {
   verifyQuoteHash,
 } from '../src/eligibility/policy-rules.js';
 import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 let pg;
+let rawQ;
 let q;
-const env = { OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'), PUBLIC_ORIGIN: 'https://portal.test' };
+const env = {
+  OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'),
+  PUBLIC_ORIGIN: 'https://portal.test',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 let adminCookie;
 let coordinatorCookie;
 let preparerCookie;
@@ -28,7 +33,7 @@ let reviewerCookie;
 async function call(method, path, body, cookie, customEnv = env) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
-  return handle({ method, path, body, headers, ip: '127.0.0.1' }, q, customEnv);
+  return handle({ method, path, body, headers, ip: '127.0.0.1', agencyKey: customEnv.AGENCY_KEY || env.AGENCY_KEY }, q, customEnv);
 }
 
 function makeTaxPackage(overrides = {}) {
@@ -151,23 +156,25 @@ async function createUserAndSignIn(username, displayName, role, programs, passwo
 
 before(async () => {
   pg = new PGlite();
-  q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) =>
+  rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
+  rawQ.tx = (statements) =>
     pg.transaction(async (tx) => {
       const out = [];
       for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  await resetDemo(q);
-
-  const setup = await call('POST', '/v1/staff/owner-setup', {
-    code: env.OWNER_SETUP_CODE,
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: env.AGENCY_KEY,
     username: 'director',
     displayName: 'Program Director',
     password: 'correct horse battery staple rules',
   });
-  assert.equal(setup.status, 201);
-  adminCookie = setup.headers['Set-Cookie'].split(';')[0];
+  adminCookie = (await signInAgencyAdmin(q, env, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'director',
+    password: 'correct horse battery staple rules',
+  })).cookie;
 
   coordinatorCookie = await createUserAndSignIn(
     'sitecoord',
@@ -303,10 +310,15 @@ test('full lifecycle: draft -> source -> verify -> Z3 validate -> approve -> pub
     json(payload) { capturedBody = payload; return this; },
   };
   await dispatchPartnerApi(
-    { method: 'POST', path: `/v1/staff/vita/rule-packages/${pkgId}/approve`, headers: { cookie: coordinatorCookie }, body: Buffer.from('{}') },
+    {
+      method: 'POST',
+      path: `/v1/staff/vita/rule-packages/${pkgId}/approve`,
+      headers: { cookie: coordinatorCookie, host: DEFAULT_TEST_AGENCY.hostname },
+      body: Buffer.from('{}'),
+    },
     fakeRes,
     '127.0.0.1',
-    { env: prodEnv, query: q },
+    { env: prodEnv, query: rawQ },
   );
   assert.equal(capturedStatus, 409);
   assert.equal(capturedBody.code, 'INDEPENDENT_APPROVAL_REQUIRED');

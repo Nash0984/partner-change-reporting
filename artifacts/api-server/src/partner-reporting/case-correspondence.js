@@ -292,7 +292,7 @@ export async function saveCaseProgramStatus(q, req, staff, caseId) {
     `with saved as (
        insert into case_program_status (case_id, program, status, closed_at, updated_at, updated_by)
        values ($1,$2,$3,$4::date,now(),$5)
-       on conflict (case_id, program) do update set
+       on conflict (agency_key, case_id, program) do update set
          status = excluded.status,
          closed_at = excluded.closed_at,
          updated_at = now(),

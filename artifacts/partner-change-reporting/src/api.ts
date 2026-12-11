@@ -1,3 +1,5 @@
+import type {DesignThemeId, DesignThemeOption} from '@workspace/design-tokens';
+
 export type Program = 'snap' | 'medicaid';
 export type ProgramKey = string;
 export type ProgramStatusValue =
@@ -130,6 +132,7 @@ export type StaffUser = {
   programs: ProgramKey[];
   mustChangePassword: boolean;
   isOwner?: boolean;
+  agencyKey?: string | null;
 };
 
 export type EligibilityProgram = {
@@ -159,12 +162,41 @@ export type AgencyAdminExclusionOption = {
 };
 
 export type InstanceScope = {
+  agencyKey?: string;
   jurisdictionCode: string | null;
   jurisdictionName: string | null;
   agencyName: string | null;
+  themeId?: DesignThemeId;
   enabledPrograms: string[] | null;
   locked: boolean;
   lockedByEnv: boolean;
+};
+
+export type AgencyDomain = {
+  hostname: string;
+  verifiedAt: string | null;
+  txtName: string;
+  verificationToken: string | null;
+};
+
+export type AgencyTenant = {
+  agencyKey: string;
+  displayName: string;
+  jurisdictionCode: string;
+  enabledPrograms: string[];
+  themeId: DesignThemeId;
+  status: 'active' | 'paused';
+  createdAt: string;
+  updatedAt: string;
+  domains: AgencyDomain[];
+};
+
+export type AgencyScopeOptions = {
+  releaseTag: string;
+  jurisdictions: JurisdictionOption[];
+  programs: Array<{code: string; fullName: string; category: string}>;
+  programsByJurisdiction: Record<string, string[]>;
+  themes: DesignThemeOption[];
 };
 
 export type EligibilityCatalogResponse = {
@@ -500,6 +532,16 @@ export function staffHasVitaAccess(user: StaffUser): boolean {
 }
 export type ApiError = Error & {status?: number; code?: string};
 type JsonRecord = Record<string, unknown>;
+
+export type SharedRuleCatalogRecord = {
+  ruleId: string;
+  jurisdiction: string;
+  program: string;
+  kind: string;
+  unit: string;
+  record: JsonRecord;
+  contentSha256: string;
+};
 export type HealthWindow = '1h' | '24h' | '7d' | '30d';
 export type PlatformDeployment = {
   id: string;
@@ -900,6 +942,66 @@ export const api = {
   platformHealthAudit: () =>
     request<{success: true; entries: JsonRecord[]}>(
       '/v1/platform-health/audit',
+    ),
+  platformAgencyOptions: () =>
+    request<{success: true} & AgencyScopeOptions>(
+      '/v1/platform-health/agencies/options',
+    ),
+  platformAgencies: () =>
+    request<{success: true; agencies: AgencyTenant[]}>(
+      '/v1/platform-health/agencies',
+    ),
+  createPlatformAgency: (body: {
+    agencyKey: string;
+    displayName: string;
+    jurisdictionCode: string;
+    enabledPrograms: string[];
+    themeId: DesignThemeId;
+    initialAdmin: {username: string; displayName: string};
+  }) =>
+    request<{
+      success: true;
+      agency: AgencyTenant;
+      initialAdmin: {username: string; temporaryPassword: string};
+    }>('/v1/platform-health/agencies', 'POST', body),
+  updatePlatformAgency: (
+    agencyKey: string,
+    body: {
+      displayName: string;
+      jurisdictionCode: string;
+      enabledPrograms: string[];
+      themeId: DesignThemeId;
+    },
+  ) =>
+    request<{success: true; agency: AgencyTenant}>(
+      `/v1/platform-health/agencies/${encodeURIComponent(agencyKey)}`,
+      'PUT',
+      body,
+    ),
+  setPlatformAgencyActive: (agencyKey: string, active: boolean) =>
+    request<{success: true; agency: AgencyTenant}>(
+      `/v1/platform-health/agencies/${encodeURIComponent(agencyKey)}/active`,
+      'PUT',
+      {active},
+    ),
+  addPlatformAgencyDomain: (agencyKey: string, hostname: string) =>
+    request<{success: true; domain: AgencyDomain}>(
+      `/v1/platform-health/agencies/${encodeURIComponent(agencyKey)}/domains`,
+      'POST',
+      {hostname},
+    ),
+  verifyPlatformAgencyDomain: (agencyKey: string, hostname: string) =>
+    request<{success: true; hostname: string; verifiedAt: string | null}>(
+      `/v1/platform-health/agencies/${encodeURIComponent(agencyKey)}/domains/${encodeURIComponent(hostname)}/verify`,
+      'POST',
+    ),
+  sharedRuleCatalog: (jurisdiction: string) =>
+    request<{
+      success: true;
+      releaseTag: string;
+      records: SharedRuleCatalogRecord[];
+    }>(
+      `/v1/staff/shared-rules/catalog?jurisdiction=${encodeURIComponent(jurisdiction)}`,
     ),
   reference: () => request<JsonRecord>('/v1/reference-data'),
   eligibilityPrograms: () =>

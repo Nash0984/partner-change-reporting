@@ -343,7 +343,7 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
        investment_income_annual, qualifying_children, is_philadelphia_resident, guardian_consent_present,
        is_owner_occupied, is_philadelphia_business, business_gross_receipts_annual, updated_at, updated_by)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,now(),$28)
-     on conflict (case_id) do update set
+      on conflict (agency_key, case_id) do update set
        jurisdiction_code = excluded.jurisdiction_code,
        pathway = excluded.pathway,
        medicaid_category = excluded.medicaid_category,

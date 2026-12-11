@@ -3,16 +3,17 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
-import { resetDemo } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency } from './tenant-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {
   OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
   PUBLIC_ORIGIN: 'https://reports.example.gov',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
 
-let q;
+let q, tenantQuery;
 let address = 0;
 const call = (method, path, body = null, headers = {}) => {
   address += 1;
@@ -24,8 +25,9 @@ const call = (method, path, body = null, headers = {}) => {
       rawBody: '',
       headers,
       ip: `10.11.${Math.floor(address / 250)}.${address % 250}`,
+      agencyKey: env.AGENCY_KEY,
     },
-    q,
+    tenantQuery,
     env,
   );
 };
@@ -39,33 +41,24 @@ before(async () => {
       for (const [text, params] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  await resetDemo(q);
-  const setup = await call('POST', '/v1/staff/owner-setup', {
-    code: env.OWNER_SETUP_CODE,
+  ({ tenantQuery } = await provisionTestAgency(q));
+  await provisionAgencyAdmin(q, {
+    agencyKey: env.AGENCY_KEY,
     username: 'mobile.owner',
     displayName: 'Mobile Owner',
     password: 'calm-river-lantern-4829',
   });
-  assert.equal(setup.status, 201);
 });
 
-test('GET and POST /v1/design-theme validate and persist the shared design theme', async () => {
+test('GET /v1/design-theme returns agency branding and POST /v1/design-theme is restricted to platform admins', async () => {
   const initial = await call('GET', '/v1/design-theme');
   assert.equal(initial.status, 200);
   assert.equal(initial.body.themeId, 'uswds');
+  assert.equal(initial.body.displayName, DEFAULT_TEST_AGENCY.displayName);
   assert.equal(initial.body.themes.length, 6);
 
-  const invalid = await call('POST', '/v1/design-theme', { themeId: 'nonexistent-theme' });
-  assert.equal(invalid.status, 422);
-
-  const updated = await call('POST', '/v1/design-theme', { themeId: 'editorial' });
-  assert.equal(updated.status, 200);
-  assert.equal(updated.body.themeId, 'editorial');
-  assert.ok(updated.body.updatedAt);
-
-  const reloaded = await call('GET', '/v1/design-theme');
-  assert.equal(reloaded.status, 200);
-  assert.equal(reloaded.body.themeId, 'editorial');
+  const rejected = await call('POST', '/v1/design-theme', { themeId: 'editorial' });
+  assert.equal(rejected.status, 403);
 });
 
 test('Bearer session tokens work for mobile staff and resident flows without exposing tokens to web browsers', async () => {

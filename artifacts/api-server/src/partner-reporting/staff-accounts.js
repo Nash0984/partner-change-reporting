@@ -320,8 +320,14 @@ async function signIn(q, req) {
   const username =
     typeof b.username === 'string' ? b.username.trim().toLowerCase() : '';
   const password = typeof b.password === 'string' ? b.password : '';
+  const agencyKey = req.agencyKey || null;
   const row = USERNAME.test(username)
-    ? (await q('select * from staff_users where username = $1', [username]))[0]
+    ? (
+        await q(
+          'select * from staff_users where username = $1 and agency_key is not distinct from $2',
+          [username, agencyKey],
+        )
+      )[0]
     : undefined;
   const passwordOk =
     (await checkPassword(password, row ? row.password_hash : DUMMY_HASH)) &&
@@ -462,7 +468,7 @@ async function ownerSetup(q, req, env) {
       success: false,
       error: `Owner setup is not turned on. Set OWNER_SETUP_CODE to at least ${MINIMUM_OWNER_SETUP_CODE_LENGTH} random characters.`,
     });
-  if ((await q('select 1 from staff_users where is_owner')).length)
+  if ((await q('select 1 from staff_users where is_owner and agency_key is null')).length)
     return json(409, {
       success: false,
       error: 'An owner is already set up. Sign in with that account.',
@@ -493,7 +499,7 @@ async function ownerSetup(q, req, env) {
         [
           fields.username,
           fields.displayName,
-          'admin',
+          req.agencyKey ? 'admin' : 'platform_admin',
           await hashPassword(b.password),
         ],
       )
@@ -563,8 +569,11 @@ async function setPrograms(q, userId, programs) {
     );
 }
 
-async function listUsers(q) {
-  const rows = await q('select * from staff_users order by username');
+async function listUsers(q, agencyKey = null) {
+  const rows = await q(
+    'select * from staff_users where agency_key is not distinct from $1 order by username',
+    [agencyKey],
+  );
   const out = [];
   for (const row of rows)
     out.push(publicUser(row, await programsOf(q, row.id)));
@@ -623,16 +632,22 @@ async function createUser(q, req, staff) {
   });
 }
 
-async function targetUser(q, username) {
+async function targetUser(q, username, req = null) {
+  const agencyKey = req?.agencyKey || null;
   return USERNAME.test(username)
-    ? (await q('select * from staff_users where username = $1', [username]))[0]
+    ? (
+        await q(
+          'select * from staff_users where username = $1 and agency_key is not distinct from $2',
+          [username, agencyKey],
+        )
+      )[0]
     : undefined;
 }
 
 // Turn an account off or back on. Turning it back on, or a reset, gives a new temporary password.
 async function setStatus(q, req, staff, username) {
   const b = req.body || {};
-  const row = await targetUser(q, username);
+  const row = await targetUser(q, username, req);
   if (!row)
     return json(404, {
       success: false,
@@ -701,7 +716,7 @@ async function setStatus(q, req, staff, username) {
 }
 
 async function setProgramAccess(q, req, staff, username) {
-  const row = await targetUser(q, username);
+  const row = await targetUser(q, username, req);
   if (!row)
     return json(404, {
       success: false,
@@ -828,7 +843,7 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
     };
   }
   if (path === '/v1/staff/users' && method === 'GET')
-    return {response: await listUsers(q)};
+    return {response: await listUsers(q, req.agencyKey || null)};
   if (path === '/v1/staff/users' && method === 'POST')
     return {response: await createUser(q, req, staff)};
   const m = path.match(

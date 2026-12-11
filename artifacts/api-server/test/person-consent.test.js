@@ -3,19 +3,32 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
-import { resetDemo, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
+import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import { normalizeCode, PERSON_MAXIMUM_FAILED_TRIES, MAX_CONSENT_DAYS } from '../src/partner-reporting/person-consent.js';
 import { signerFor, partnerCall } from './partner-request.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 setBreachRangeLookup(async () => '');
-const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef', PUBLIC_ORIGIN: 'https://reports.example.gov' };
+const env = {
+  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
+  PUBLIC_ORIGIN: 'https://reports.example.gov',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 let q;
 let staff;
 let address = 0;
 const call = (method, path, body = null, headers = {}) => {
   address += 1;
-  return handle({ method, path, body, rawBody: '', headers, ip: `10.9.${Math.floor(address / 250)}.${address % 250}` }, q, env);
+  return handle({
+    method,
+    path,
+    body,
+    rawBody: '',
+    headers,
+    ip: `10.9.${Math.floor(address / 250)}.${address % 250}`,
+    agencyKey: env.AGENCY_KEY,
+  }, q, env);
 };
 const cookieOf = (r) => ({ cookie: r.headers['Set-Cookie'].split(';')[0] });
 const day = (offset) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
@@ -39,12 +52,20 @@ async function partnerIdOf(name) {
 
 before(async () => {
   const pg = new PGlite();
-  q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  await resetDemo(q);
-  const setup = await call('POST', '/v1/staff/owner-setup',
-    { code: env.OWNER_SETUP_CODE, username: 'owner', displayName: 'Agency Owner', password: 'river lantern copper meadow' });
-  staff = cookieOf(setup);
+  const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
+  rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    displayName: 'Agency Owner',
+    password: 'river lantern copper meadow',
+  });
+  staff = (await signInAgencyAdmin(q, env, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'owner',
+    password: 'river lantern copper meadow',
+  })).headers;
 });
 
 test('codes are 12 characters in 3 groups with no look-alike letters, typed in any case or spacing', async () => {

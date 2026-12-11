@@ -13,6 +13,7 @@ import {
   Activity,
   Award,
   BookOpen,
+  Building2,
   Calculator,
   ClipboardList,
   FileCheck2,
@@ -27,6 +28,7 @@ import {
   FileCode2,
   Mail,
 } from 'lucide-react';
+import {getDesignTheme} from '@workspace/design-tokens';
 import {
   api,
   formatStaffRole,
@@ -52,14 +54,17 @@ export function Shell({
   const [instanceScope, setInstanceScope] = useState<InstanceScope | null>(
     null,
   );
+  const [centralMode, setCentralMode] = useState(false);
   useEffect(() => {
     let active = true;
     api
       .health()
       .then(result => {
         if (!active) return;
+        const isCentral = result.mode === 'central';
         setServiceStatus(result.success ? 'available' : 'unavailable');
-        if (result.success)
+        setCentralMode(isCentral);
+        if (result.success && !isCentral)
           api
             .eligibilityPrograms()
             .then(catalog => {
@@ -75,6 +80,54 @@ export function Shell({
       active = false;
     };
   }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (centralMode || !instanceScope?.themeId) {
+      delete root.dataset.agencyTheme;
+      return;
+    }
+    const theme = getDesignTheme(instanceScope.themeId);
+    const values: Record<string, string> = {
+      '--ink': theme.colors.ink,
+      '--muted': theme.colors.muted,
+      '--line': theme.colors.line,
+      '--paper': theme.colors.surface,
+      '--wash': theme.colors.bg,
+      '--navy': theme.colors.chrome,
+      '--chrome-text': theme.colors.chromeText,
+      '--chrome-subtle': theme.colors.chromeSubtle,
+      '--teal': theme.colors.accent,
+      '--teal-dark': theme.colors.accent,
+      '--accent-soft': theme.colors.accentSoft,
+      '--accent-ink': theme.colors.accentInk,
+      '--gold': theme.colors.warm,
+      '--warm-bg': theme.colors.warmBg,
+      '--warm-ink': theme.colors.warmInk,
+      '--error': theme.colors.urgent,
+      '--urgent-bg': theme.colors.urgentBg,
+      '--success': theme.colors.good,
+      '--good-bg': theme.colors.goodBg,
+      '--focus': theme.colors.focus,
+      '--focus-halo': `${theme.colors.focus}55`,
+      '--card-radius': `${theme.radii.card}px`,
+      '--button-radius': `${theme.radii.button}px`,
+      '--tag-radius': `${theme.radii.tag}px`,
+      '--input-radius': `${theme.radii.input}px`,
+      '--banner-border-width': `${theme.typography.bannerBorderWidth}px`,
+      '--card-border-top-width': `${theme.typography.cardBorderTopWidth}px`,
+      '--font-display':
+        theme.typography.headingStyle === 'serif'
+          ? 'Georgia, "Times New Roman", serif'
+          : 'system-ui, -apple-system, "Segoe UI", sans-serif',
+    };
+    for (const [name, value] of Object.entries(values))
+      root.style.setProperty(name, value);
+    root.dataset.agencyTheme = theme.id;
+    return () => {
+      delete root.dataset.agencyTheme;
+      for (const name of Object.keys(values)) root.style.removeProperty(name);
+    };
+  }, [centralMode, instanceScope?.themeId]);
   useEffect(() => {
     document.getElementById('main')?.focus();
   }, [location, user?.username, user?.mustChangePassword]);
@@ -190,14 +243,6 @@ export function Shell({
       publicRoute: false,
     },
     {
-      href: '/staff/platform-health',
-      label: 'Platform health',
-      icon: Activity,
-      admin: false,
-      roles: ['admin', 'platform_admin', 'platform_operator'],
-      publicRoute: false,
-    },
-    {
       href: '/developer/api',
       label: 'API directory',
       icon: ShieldCheck,
@@ -205,17 +250,42 @@ export function Shell({
       publicRoute: true,
     },
   ];
-  const isPlatformOnly =
-    user?.role === 'platform_admin' || user?.role === 'platform_operator';
-  const links = agencyLinks.filter(item => {
-    if (isPlatformOnly) {
+  const platformLinks = [
+    {
+      href: '/staff/platform-health',
+      label: 'Platform health',
+      icon: Activity,
+      admin: false,
+      publicRoute: false,
+    },
+    {
+      href: '/staff/platform-health/accounts',
+      label: 'Platform accounts',
+      icon: Users,
+      admin: true,
+      publicRoute: false,
+    },
+    {
+      href: '/staff/platform-health/audit',
+      label: 'Platform audit',
+      icon: FileClock,
+      admin: true,
+      publicRoute: false,
+    },
+    {
+      href: '/staff/platform-health/agencies',
+      label: 'Agencies',
+      icon: Building2,
+      admin: true,
+      publicRoute: false,
+    },
+  ];
+  const links = (centralMode ? platformLinks : agencyLinks).filter(item => {
+    if (centralMode)
       return (
         item.publicRoute ||
-        ('roles' in item &&
-          Array.isArray(item.roles) &&
-          item.roles.includes(user.role))
+        Boolean(user && (!item.admin || user.role === 'platform_admin'))
       );
-    }
     if (item.admin) return user?.role === 'admin';
     if ('roles' in item && Array.isArray(item.roles))
       return Boolean(user && item.roles.includes(user.role));
@@ -239,21 +309,27 @@ export function Shell({
       </a>
       <header className="masthead">
         <Link
-          href={isPlatformOnly ? '/staff/platform-health' : '/staff/queue'}
+          href="/staff/queue"
           className="brand-lockup"
           data-testid="link-home"
         >
           <span className="brand-mark" aria-hidden="true">
-            {(instanceScope?.agencyName || 'B').charAt(0).toUpperCase()}
+            {(centralMode ? 'P' : instanceScope?.agencyName || 'B')
+              .charAt(0)
+              .toUpperCase()}
           </span>
           <span>
             <span className="brand-title">
-              {instanceScope?.agencyName || 'Community partner reporting'}
+              {centralMode
+                ? 'Partner Change Reporting'
+                : instanceScope?.agencyName || 'Community partner reporting'}
             </span>
             <span className="brand-subtitle">
-              {instanceScope?.locked && instanceScope.jurisdictionName
-                ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
-                : 'Benefits agency · secure service'}
+              {centralMode
+                ? 'Central platform · secure operations'
+                : instanceScope?.locked && instanceScope.jurisdictionName
+                  ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
+                  : 'Benefits agency · secure service'}
             </span>
           </span>
         </Link>
@@ -266,8 +342,8 @@ export function Shell({
           >
             <i className={`state-dot ${serviceStatus}`} aria-hidden="true" />{' '}
             {serviceStatus === 'checking'
-              ? 'Checking service'
-              : `Service ${serviceStatus}`}
+              ? `Checking ${centralMode ? 'platform' : 'agency'} service`
+              : `${centralMode ? 'Platform' : 'Agency'} service ${serviceStatus}`}
           </span>
           {user && (
             <button
@@ -283,7 +359,9 @@ export function Shell({
       </header>
       <div className="workspace">
         <aside className="sidebar" aria-label="Staff navigation">
-          <p className="nav-caption">Workspace</p>
+          <p className="nav-caption">
+            {centralMode ? 'Central platform' : 'Workspace'}
+          </p>
           <nav className="nav-list">
             {links.map(({href, label, icon: Icon}) => (
               <Link
@@ -309,12 +387,12 @@ export function Shell({
                 <strong>{user.displayName}</strong>
                 <br />
                 {formatStaffRole(user.role)}
-                {isPlatformOnly
-                  ? ' · Platform access'
+                {centralMode
+                  ? ' · Central access'
                   : ` · ${user.programs.map(x => x.toUpperCase()).join(', ') || 'No programs'}`}
               </>
             ) : (
-              'Access is limited to authorized users.'
+              `Access is limited to authorized ${centralMode ? 'platform' : 'agency'} users.`
             )}
           </div>
         </aside>

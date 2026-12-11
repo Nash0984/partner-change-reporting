@@ -2,6 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { migrateSchema } from '../src/partner-reporting/schema-migrations.js';
+import { INITIAL_SCHEMA } from '../src/partner-reporting/database-schema.js';
+import { NOTICES_SCHEMA } from '../src/partner-reporting/notices.js';
+import { ELIGIBILITY_SCHEMA } from '../src/eligibility/ex-parte-engine.js';
+import { VITA_SCHEMA } from '../src/eligibility/vita-workflow.js';
+import { POLICY_PACKAGE_SCHEMA } from '../src/eligibility/policy-rules.js';
 
 const APPLIED_MIGRATIONS = [
   ['0001_initial_schema', 'c46e752c5e964c963be1275ce9e25ede38dac31a679b67cc75433d35146ee60a'],
@@ -20,6 +25,15 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
       checksum text not null,
       applied_at timestamptz not null default now()
     )`);
+    for (const statement of [
+      ...INITIAL_SCHEMA,
+      ...NOTICES_SCHEMA,
+      ...ELIGIBILITY_SCHEMA,
+      ...VITA_SCHEMA,
+      ...POLICY_PACKAGE_SCHEMA,
+    ]) {
+      await q(statement);
+    }
     await q(`create table benefit_applications (
       id serial primary key,
       case_id text not null,
@@ -35,25 +49,6 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
       attested_at timestamptz not null default now(),
       status text not null default 'submitted' check (status in ('submitted', 'in_review', 'approved', 'returned')),
       created_at timestamptz not null default now()
-    )`);
-    await q(`create table tracked_cases (
-      case_id text primary key,
-      jurisdiction text not null
-    )`);
-    await q(`create table notice_deliveries (
-      id serial primary key,
-      notice_id int not null,
-      channel text not null,
-      provider text not null,
-      status text not null,
-      provider_message_id text,
-      error_code text,
-      error_message text
-    )`);
-    await q(`create table vita_returns (
-      id serial primary key,
-      status text not null default 'draft'
-        check (status in ('draft','calculated','quality_reviewed','queued_efile','transmitted','rejected'))
     )`);
     await q(
       `insert into benefit_applications (
@@ -84,13 +79,21 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         if (!seededLegacyResend
           && text.toLowerCase().includes('insert into schema_migrations')
           && params[0] === '0007_case_correspondence') {
+          const [notice] = (await tx.query(
+            `insert into client_notices
+               (case_id, month, program, outcome_status, action_needed, trigger_kind, subject, body_text, sms_text, created_by)
+             values ('CASE-1', '2026-06', 'snap', 'met', false, 'manual', 'Notice', 'Body', 'SMS', 'staff:test')
+             returning id`,
+          )).rows;
           const [resend] = (await tx.query(
             `insert into notice_deliveries (notice_id, channel, provider, status, provider_message_id)
-             values (1, 'email', 'resend', 'sent', 'old-resend-message') returning id`,
+             values ($1, 'email', 'resend', 'sent', 'old-resend-message') returning id`,
+            [notice.id],
           )).rows;
           const [telnyx] = (await tx.query(
             `insert into notice_deliveries (notice_id, channel, provider, status, provider_message_id)
-             values (1, 'email', 'telnyx', 'sent', 'telnyx-message') returning id`,
+             values ($1, 'email', 'telnyx', 'sent', 'telnyx-message') returning id`,
+            [notice.id],
           )).rows;
           await tx.query(
             `insert into notice_delivery_events (provider, provider_event_id, delivery_id, event_type)
@@ -104,7 +107,10 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         if (!seededLegacyMefPayload
           && text.toLowerCase().includes('insert into schema_migrations')
           && params[0] === '0009_vita_efile_payloads_and_transmissions') {
-          const [taxReturn] = (await tx.query('insert into vita_returns default values returning id')).rows;
+          const [taxReturn] = (await tx.query(
+            `insert into vita_returns (case_id, jurisdiction_code, tax_year, filing_status, prepared_by)
+             values ('CASE-1', 'US-MD', 2026, 'single', 'director') returning id`,
+          )).rows;
           await tx.query(
             `insert into vita_mef_payloads
               (return_id, form_type, jurisdiction_code, tax_year, submission_id, schema_version,
@@ -162,8 +168,10 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0009_vita_efile_payloads_and_transmissions',
         '0010_shared_rule_releases',
         '0011_vita_mef_production_validation',
+        '0012_platform_health_unified',
+        '0013_agency_tenancy_and_isolation',
       ],
-      current: '0011_vita_mef_production_validation',
+      current: '0013_agency_tenancy_and_isolation',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -261,6 +269,8 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0009_vita_efile_payloads_and_transmissions',
         '0010_shared_rule_releases',
         '0011_vita_mef_production_validation',
+        '0012_platform_health_unified',
+        '0013_agency_tenancy_and_isolation',
       ],
     );
 

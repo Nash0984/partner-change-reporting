@@ -2,26 +2,62 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { createApp } from '../src/app.ts';
 import { closeZ3Pool, prewarmZ3Pool } from '../src/eligibility/z3-engine.js';
 import { resolveDatabaseUrl } from '../src/partner-api.js';
-import { resetDemo, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
+import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { signRequest, signRecord } from '../src/partner-reporting/partner-signatures.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import { signerFor } from './partner-request.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency } from './tenant-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef' };
-let server, base;
+const AGENCY_HOST = DEFAULT_TEST_AGENCY.hostname;
+let server, base, port;
 const eastside = signerFor(DEMO_PARTNERS.find((p) => p.name.startsWith('Eastside')).privateKey);
 
-function signedPost(path, record, extra = {}) {
+function httpRequest(reqPath, { method = 'GET', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port,
+      path: reqPath,
+      method,
+      headers: { host: AGENCY_HOST, ...headers },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({
+          status: res.statusCode,
+          headers: {
+            get(name) {
+              const value = res.headers[name.toLowerCase()];
+              return Array.isArray(value) ? value[0] : value ?? null;
+            },
+          },
+          async text() { return text; },
+          async json() { return JSON.parse(text); },
+        });
+      });
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+
+function signedPost(reqPath, record, extra = {}) {
   const body = JSON.stringify({ record, signature: signRecord(record, eastside.privateKey), ...extra });
-  const headers = signRequest({ method: 'POST', targetUri: base + path, body, privateKey: eastside.privateKey, keyid: eastside.keyid });
-  return fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body });
+  const targetUri = `http://${AGENCY_HOST}${reqPath}`;
+  const headers = signRequest({ method: 'POST', targetUri, body, privateKey: eastside.privateKey, keyid: eastside.keyid });
+  return httpRequest(reqPath, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body });
 }
 
 const report = {
@@ -43,11 +79,18 @@ before(async () => {
     for (const [text, params] of statements) out.push((await tx.query(text, params)).rows);
     return out;
   });
-  await resetDemo(q);
+  await provisionTestAgency(q);
+  await provisionAgencyAdmin(q, {
+    agencyKey: DEFAULT_TEST_AGENCY.agencyKey,
+    username: 'owner',
+    displayName: 'Agency Owner',
+    password: 'river lantern copper meadow',
+  });
   const app = createApp({ query: q, env });
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+  port = server.address().port;
+  base = `http://127.0.0.1:${port}`;
 });
 
 after(async () => {
@@ -95,7 +138,7 @@ test('malformed JSON gets a 4xx, not a 500', async () => {
 });
 
 test('only the last x-forwarded-for address counts, so a forged first entry cannot dodge the rate limit', async () => {
-  const hit = (xff) => fetch(`${base}/v1/activity-certifications`, {
+  const hit = (xff) => httpRequest('/v1/activity-certifications', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-forwarded-for': xff },
     body: '{}',
@@ -122,23 +165,21 @@ test('a body just under 1 MB is still read', async () => {
   assert.notEqual(res.status, 413);
 });
 
-test('staff owner setup sets its HttpOnly cookie through Express, and checkpoint returns 404 without signing key', async () => {
-  const setup = await fetch(`${base}/v1/staff/owner-setup`, {
+test('staff sign-in sets its HttpOnly cookie through Express, and checkpoint returns 404 without signing key', async () => {
+  const signIn = await httpRequest('/v1/staff/sign-in', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      code: env.OWNER_SETUP_CODE,
       username: 'owner',
-      displayName: 'Agency Owner',
       password: 'river lantern copper meadow',
     }),
   });
-  assert.equal(setup.status, 201);
-  const cookie = setup.headers.get('set-cookie');
+  assert.equal(signIn.status, 200);
+  const cookie = signIn.headers.get('set-cookie');
   assert.match(cookie, /^staff_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict/);
-  const session = await fetch(`${base}/v1/staff/session`, { headers: { cookie: cookie.split(';')[0] } });
+  const session = await httpRequest('/v1/staff/session', { headers: { cookie: cookie.split(';')[0] } });
   assert.equal((await session.json()).user.username, 'owner');
-  const checkpoint = await fetch(`${base}/v1/audit-log/checkpoint`);
+  const checkpoint = await httpRequest('/v1/audit-log/checkpoint');
   assert.equal(checkpoint.status, 404);
 });
 

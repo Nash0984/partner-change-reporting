@@ -13,10 +13,15 @@ import {
   MEF_OUTPUT_CONTRACT,
 } from '../src/eligibility/mef-xml.js';
 import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
 
 let pg;
 let q;
-const env = { OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'), PUBLIC_ORIGIN: 'https://portal.test' };
+const env = {
+  OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'),
+  PUBLIC_ORIGIN: 'https://portal.test',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 let adminCookie;
 let reviewerCookie;
 let snapOnlyCookie;
@@ -24,7 +29,7 @@ let snapOnlyCookie;
 async function call(method, path, body, cookie, extraEnv = {}) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
-  return handle({ method, path, body, headers, ip: '127.0.0.1' }, q, { ...env, ...extraEnv });
+  return handle({ method, path, body, headers, ip: '127.0.0.1', agencyKey: env.AGENCY_KEY }, q, { ...env, ...extraEnv });
 }
 
 const TEST_RULE_OUTPUTS = {
@@ -150,23 +155,27 @@ async function publishTestMefPackage(jurisdictionCode) {
 
 before(async () => {
   pg = new PGlite();
-  q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) =>
+  const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
+  rawQ.tx = (statements) =>
     pg.transaction(async (tx) => {
       const out = [];
       for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  await resetDemo(q);
+  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  await resetDemo(rawQ, q);
 
-  const setup = await call('POST', '/v1/staff/owner-setup', {
-    code: env.OWNER_SETUP_CODE,
+  await provisionAgencyAdmin(rawQ, {
+    agencyKey: env.AGENCY_KEY,
     username: 'director',
     displayName: 'Program Director',
     password: 'correct horse battery staple mef',
   });
-  assert.equal(setup.status, 201);
-  adminCookie = setup.headers['Set-Cookie'].split(';')[0];
+  adminCookie = (await signInAgencyAdmin(q, env, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'director',
+    password: 'correct horse battery staple mef',
+  })).cookie;
 
   const rev = await call('POST', '/v1/staff/users', {
     username: 'vitareviewer',

@@ -10,6 +10,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createPgQuery} from './pg-client.js';
+import {
+  findProgram,
+  normalizeJurisdictionCode,
+} from './eligibility/program-catalog.js';
 import {PINNED_SHARED_RULES_RELEASE} from './eligibility/shared-rule-store.js';
 
 const rulesRoot = process.argv[2];
@@ -51,8 +55,8 @@ const records = ruleFiles.map(file => {
   const sha = crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
   return {
     ruleId: rec.id,
-    jurisdiction: rec.jurisdiction,
-    program: rec.program,
+    jurisdiction: normalizeJurisdictionCode(rec.jurisdiction),
+    program: findProgram(rec.program)?.code || rec.program,
     kind: rec.kind || null,
     unit: rec.unit || null,
     formerIds: Array.isArray(rec.former_ids) ? rec.former_ids : [],

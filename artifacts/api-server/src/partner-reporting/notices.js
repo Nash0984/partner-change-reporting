@@ -392,7 +392,7 @@ export async function saveContactPreferences(q, req, staff, caseId, env = {}) {
        mail_enabled, mail_name, mail_address_line1, mail_address_line2, mail_city, mail_state, mail_zip,
        updated_at, updated_by
      ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now(), $13)
-     on conflict (case_id) do update set
+      on conflict (agency_key, case_id) do update set
        sms_enabled = excluded.sms_enabled,
        sms_phone = excluded.sms_phone,
        email_enabled = excluded.email_enabled,

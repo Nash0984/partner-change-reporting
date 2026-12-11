@@ -13,6 +13,8 @@ import {NOTICE_WEBHOOK_SCHEMA} from './notice-webhooks.js';
 import {CASE_CORRESPONDENCE_SCHEMA} from './case-correspondence.js';
 import {PLATFORM_HEALTH_TABLES_SCHEMA} from '../platform-health/schema.js';
 
+import { AGENCY_TENANCY_SCHEMA } from '../eligibility/agency-tenancy.js';
+
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
   {id: '0002_reporting_and_notices', statements: NOTICES_SCHEMA},
@@ -108,6 +110,10 @@ const MIGRATIONS = [
   {
     id: '0012_platform_health_unified',
     statements: PLATFORM_HEALTH_TABLES_SCHEMA,
+  },
+  {
+    id: '0013_agency_tenancy_and_isolation',
+    statements: AGENCY_TENANCY_SCHEMA,
   },
 ];
 
