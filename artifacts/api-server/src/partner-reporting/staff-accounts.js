@@ -27,6 +27,7 @@ export const ROLES = [
   'vita_site_coordinator',
   'admin',
 ];
+export const PLATFORM_ROLES = ['platform_operator', 'platform_admin'];
 export const PROGRAMS_STAFF_CAN_REVIEW = ALL_PROGRAM_KEYS;
 const DEFAULT_OWNER_PROGRAMS = ['snap', 'medicaid'];
 export const MINIMUM_PASSWORD_LENGTH = 15;
@@ -61,6 +62,33 @@ const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const GENERIC_FAILURE = 'Wrong username or password, or the account is locked or turned off. Ask an admin if this keeps happening.';
 const sha256hex = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const json = (status, body, headers) => (headers ? { status, body, headers } : { status, body });
+const platformMode = (req) => req.platformHealthMode === true;
+const auditRequestDetails = (req, fields = {}) => ({
+  ...(platformMode(req) ? {} : { ip: req.ip }),
+  ...fields,
+});
+const auditActor = (req, user) =>
+  platformMode(req) ? `platform-user:${user.id}` : `staff:${user.username}`;
+const auditPath = (req) => platformMode(req) ? "/v1/staff" : req.path;
+
+function accountPolicy(env = {}) {
+  if (env.PLATFORM_HEALTH_MODE === 'central') {
+    return {
+      roles: PLATFORM_ROLES,
+      adminRole: 'platform_admin',
+      ownerRole: 'platform_admin',
+      ownerSetupCode: env.PLATFORM_HEALTH_OWNER_SETUP_CODE,
+      defaultPrograms: [],
+    };
+  }
+  return {
+    roles: ROLES,
+    adminRole: 'admin',
+    ownerRole: 'admin',
+    ownerSetupCode: env.OWNER_SETUP_CODE,
+    defaultPrograms: DEFAULT_OWNER_PROGRAMS,
+  };
+}
 
 // Async scrypt runs on the thread pool, so a sign-in does not stall other requests on the same instance.
 const scrypt = promisify(crypto.scrypt);
@@ -195,7 +223,7 @@ async function programsOf(q, userId) {
 async function startSession(q, user, req) {
   const token = crypto.randomBytes(32).toString('base64url');
   await q('insert into staff_sessions (token_hash, user_id) values ($1, $2)', [sha256hex(token), user.id]);
-  await audit(q, 'staff:' + user.username, 'STAFF_SIGNED_IN', { ip: req.ip });
+  await audit(q, auditActor(req, user), 'STAFF_SIGNED_IN', auditRequestDetails(req));
   return token;
 }
 
@@ -217,20 +245,21 @@ export async function currentStaff(q, req) {
   return { ...user, programs: await programsOf(q, user.id), tokenHash: sha256hex(token) };
 }
 
-async function signIn(q, req) {
+async function signIn(q, req, env) {
   const b = req.body || {};
   const username = typeof b.username === 'string' ? b.username.trim().toLowerCase() : '';
   const password = typeof b.password === 'string' ? b.password : '';
   const row = USERNAME.test(username) ? (await q('select * from staff_users where username = $1', [username]))[0] : undefined;
+  const policy = accountPolicy(env);
   const passwordOk = (await checkPassword(password, row ? row.password_hash : DUMMY_HASH)) && Boolean(row);
   const expired = row && row.must_change_password && Date.now() - new Date(row.password_set_at).getTime() > TEMPORARY_PASSWORD_HOURS * 3600 * 1000;
-  if (!row || !passwordOk || row.disabled_at || row.locked_at || expired) {
+  if (!row || !policy.roles.includes(row.role) || !passwordOk || row.disabled_at || row.locked_at || expired) {
     // The count update runs for every failure, with id -1 when no account matches, so an unknown
     // username takes the same steps as a known one.
     const counted = !passwordOk && row && !row.disabled_at && !row.locked_at;
     await countFailure(q, counted ? row : null, req);
-    await audit(q, 'staff:' + (row ? row.username : 'unknown'), 'STAFF_SIGN_IN_REFUSED',
-      { ip: req.ip, reason: !row ? 'unknown username' : !passwordOk ? 'wrong password' : row.disabled_at ? 'turned off' : row.locked_at ? 'locked' : 'temporary password expired' });
+    await audit(q, row ? auditActor(req, row) : (platformMode(req) ? 'platform-user:unknown' : 'staff:unknown'), 'STAFF_SIGN_IN_REFUSED',
+      auditRequestDetails(req, { reason: !row ? 'unknown username' : !policy.roles.includes(row.role) ? 'role not enabled in this service' : !passwordOk ? 'wrong password' : row.disabled_at ? 'turned off' : row.locked_at ? 'locked' : 'temporary password expired' }));
     return json(401, { success: false, error: GENERIC_FAILURE });
   }
   await q('update staff_users set failed_sign_ins = 0 where id = $1', [row.id]);
@@ -249,13 +278,13 @@ async function countFailure(q, row, req) {
      where id = $1 returning failed_sign_ins, locked_at`, [row ? row.id : -1, MAXIMUM_FAILED_SIGN_INS]);
   if (updated.length && updated[0].locked_at) {
     await q('delete from staff_sessions where user_id = $1', [row.id]);
-    await audit(q, 'staff:' + row.username, 'STAFF_LOCKED', { failedSignIns: updated[0].failed_sign_ins, ip: req.ip });
+    await audit(q, auditActor(req, row), 'STAFF_LOCKED', auditRequestDetails(req, { failedSignIns: updated[0].failed_sign_ins }));
   }
 }
 
 async function signOut(q, req, staff) {
   await q('delete from staff_sessions where token_hash = $1', [staff.tokenHash]);
-  await audit(q, 'staff:' + staff.username, 'STAFF_SIGNED_OUT', { ip: req.ip });
+  await audit(q, auditActor(req, staff), 'STAFF_SIGNED_OUT', auditRequestDetails(req));
   return json(200, { success: true }, { 'Set-Cookie': sessionCookie('', 0) });
 }
 
@@ -265,7 +294,7 @@ async function changePassword(q, req, staff) {
   const b = req.body || {};
   if (!(await checkPassword(typeof b.currentPassword === 'string' ? b.currentPassword : '', staff.password_hash))) {
     await countFailure(q, staff, req);
-    await audit(q, 'staff:' + staff.username, 'PASSWORD_CHANGE_REFUSED', { ip: req.ip });
+    await audit(q, auditActor(req, staff), 'PASSWORD_CHANGE_REFUSED', auditRequestDetails(req));
     return json(401, { success: false, error: 'Your current password is not right.' });
   }
   if (b.newPassword === b.currentPassword) return json(422, { success: false, error: 'Choose a password different from the current one.' });
@@ -274,7 +303,7 @@ async function changePassword(q, req, staff) {
   await q(`update staff_users set password_hash = $2, must_change_password = false, password_set_at = now(), failed_sign_ins = 0 where id = $1`,
     [staff.id, await hashPassword(b.newPassword)]);
   await q('delete from staff_sessions where user_id = $1 and token_hash <> $2', [staff.id, staff.tokenHash]);
-  await audit(q, 'staff:' + staff.username, 'PASSWORD_CHANGED', { ip: req.ip, breachedPasswordCheck: breachCheck });
+  await audit(q, auditActor(req, staff), 'PASSWORD_CHANGED', auditRequestDetails(req, { breachedPasswordCheck: breachCheck }));
   return json(200, { success: true });
 }
 
@@ -287,11 +316,13 @@ function sameSecret(given, expected) {
 // First administrator, once, with the OWNER_SETUP_CODE setting. The code stops working once an owner exists.
 async function ownerSetup(q, req, env) {
   const b = req.body || {};
-  const code = env.OWNER_SETUP_CODE;
-  if (!code || code.length < 32) return json(503, { success: false, error: 'Owner setup is not turned on. Set OWNER_SETUP_CODE to at least 32 random characters.' });
+  const policy = accountPolicy(env);
+  const code = policy.ownerSetupCode;
+  const codeName = platformMode(req) ? 'PLATFORM_HEALTH_OWNER_SETUP_CODE' : 'OWNER_SETUP_CODE';
+  if (!code || code.length < 32) return json(503, { success: false, error: `Owner setup is not turned on. Set ${codeName} to at least 32 random characters.` });
   if ((await q('select 1 from staff_users where is_owner')).length) return json(409, { success: false, error: 'An owner is already set up. Sign in with that account.' });
   if (typeof b.code !== 'string' || !sameSecret(b.code, code)) {
-    await audit(q, 'staff:unknown', 'OWNER_SETUP_REFUSED', { ip: req.ip });
+    await audit(q, platformMode(req) ? 'platform-user:unknown' : 'staff:unknown', 'OWNER_SETUP_REFUSED', auditRequestDetails(req));
     return json(401, { success: false, error: 'The setup code is not right.' });
   }
   const fields = accountFields(b);
@@ -302,15 +333,15 @@ async function ownerSetup(q, req, env) {
   try {
     row = (await q(
       `insert into staff_users (username, display_name, role, password_hash, is_owner, must_change_password)
-       values ($1, $2, 'admin', $3, true, false) returning *`, [fields.username, fields.displayName, await hashPassword(b.password)]))[0];
+       values ($1, $2, $3, $4, true, false) returning *`, [fields.username, fields.displayName, policy.ownerRole, await hashPassword(b.password)]))[0];
   } catch (err) {
     if (err && err.code === '23505') return json(409, { success: false, error: 'An owner is already set up, or that username is taken.' });
     throw err;
   }
-  for (const program of DEFAULT_OWNER_PROGRAMS) await q('insert into staff_program_assignments (user_id, program) values ($1, $2)', [row.id, program]);
-  await audit(q, 'staff:' + row.username, 'OWNER_SET_UP', { ip: req.ip, breachedPasswordCheck: breachCheck });
+  for (const program of policy.defaultPrograms) await q('insert into staff_program_assignments (user_id, program) values ($1, $2)', [row.id, program]);
+  await audit(q, auditActor(req, row), 'OWNER_SET_UP', auditRequestDetails(req, { breachedPasswordCheck: breachCheck }));
   const token = await startSession(q, row, req);
-  const payload = { success: true, user: publicUser(row, [...DEFAULT_OWNER_PROGRAMS].sort()) };
+  const payload = { success: true, user: publicUser(row, [...policy.defaultPrograms].sort()) };
   if (wantsBearerToken(req.headers)) payload.sessionToken = token;
   return json(201, payload, { 'Set-Cookie': sessionCookie(token, ABSOLUTE_HOURS * 3600) });
 }
@@ -341,11 +372,12 @@ async function listUsers(q) {
   return json(200, { success: true, users: out });
 }
 
-async function createUser(q, req, staff) {
+async function createUser(q, req, staff, env) {
   const b = req.body || {};
   const fields = accountFields(b);
-  if (!ROLES.includes(b.role)) fields.problems.push(`role is one of: ${ROLES.join(', ')}.`);
-  const programs = programList(b.programs ?? []);
+  const policy = accountPolicy(env);
+  if (!policy.roles.includes(b.role)) fields.problems.push(`role is one of: ${policy.roles.join(', ')}.`);
+  const programs = platformMode(req) ? [] : programList(b.programs ?? []);
   if (!programs) fields.problems.push(`programs is a list drawn from: ${PROGRAMS_STAFF_CAN_REVIEW.join(', ')}.`);
   if (fields.problems.length) return json(422, { success: false, error: fields.problems[0], details: fields.problems });
   const password = temporaryPassword();
@@ -358,7 +390,11 @@ async function createUser(q, req, staff) {
     throw err;
   }
   await setPrograms(q, row.id, programs);
-  await audit(q, 'staff:' + staff.username, 'STAFF_CREATED', { username: row.username, role: row.role, programs });
+  await audit(q, auditActor(req, staff), 'STAFF_CREATED', auditRequestDetails(req, {
+    ...(platformMode(req) ? { accountId: row.id } : { username: row.username }),
+    role: row.role,
+    programs,
+  }));
   return json(201, {
     success: true, user: publicUser(row, programs), temporaryPassword: password,
     note: `Give this password to ${row.display_name} privately. It works for ${TEMPORARY_PASSWORD_HOURS} hours, until it is changed, and must be changed at first sign-in. It is not shown again.`,
@@ -381,7 +417,9 @@ async function setStatus(q, req, staff, username) {
   if (!b.active) {
     await q('update staff_users set disabled_at = now() where id = $1', [row.id]);
     await q('delete from staff_sessions where user_id = $1', [row.id]);
-    await audit(q, 'staff:' + staff.username, 'STAFF_TURNED_OFF', { username: row.username });
+    await audit(q, auditActor(req, staff), 'STAFF_TURNED_OFF', auditRequestDetails(req, {
+      ...(platformMode(req) ? { accountId: row.id } : { username: row.username }),
+    }));
     return json(200, { success: true, user: publicUser({ ...row, disabled_at: new Date() }, await programsOf(q, row.id)) });
   }
   const password = temporaryPassword();
@@ -389,7 +427,9 @@ async function setStatus(q, req, staff, username) {
     `update staff_users set disabled_at = null, locked_at = null, failed_sign_ins = 0, password_hash = $2,
        must_change_password = true, password_set_at = now() where id = $1 returning *`, [row.id, await hashPassword(password)]))[0];
   await q('delete from staff_sessions where user_id = $1', [row.id]);
-  await audit(q, 'staff:' + staff.username, 'STAFF_TURNED_ON', { username: row.username });
+  await audit(q, auditActor(req, staff), 'STAFF_TURNED_ON', auditRequestDetails(req, {
+    ...(platformMode(req) ? { accountId: row.id } : { username: row.username }),
+  }));
   return json(200, {
     success: true, user: publicUser(updated, await programsOf(q, row.id)), temporaryPassword: password,
     note: `Give this password to ${row.display_name} privately. It works for ${TEMPORARY_PASSWORD_HOURS} hours and must be changed at first sign-in.`,
@@ -402,7 +442,10 @@ async function setProgramAccess(q, req, staff, username) {
   const programs = programList((req.body || {}).programs);
   if (!programs) return json(422, { success: false, error: `Send programs as a list drawn from: ${PROGRAMS_STAFF_CAN_REVIEW.join(', ')}.` });
   await setPrograms(q, row.id, programs);
-  await audit(q, 'staff:' + staff.username, 'PROGRAM_ACCESS_CHANGED', { username: row.username, programs });
+  await audit(q, auditActor(req, staff), 'PROGRAM_ACCESS_CHANGED', auditRequestDetails(req, {
+    ...(platformMode(req) ? { accountId: row.id } : { username: row.username }),
+    programs,
+  }));
   return json(200, { success: true, user: publicUser(row, programs) });
 }
 
@@ -410,10 +453,20 @@ async function setProgramAccess(q, req, staff, username) {
 // caller can go on to the review routes with the signed-in staff member it gets back.
 export async function staffAccountRoutes(q, req, env, rateCheck) {
   const { method, path } = req;
+  if (method === 'GET' && path === '/v1/staff/owner-setup/status') {
+    const policy = accountPolicy(env);
+    const ownerExists = (await q('select 1 from staff_users where is_owner limit 1')).length > 0;
+    return {
+      response: json(200, {
+        success: true,
+        setupAvailable: Boolean(policy.ownerSetupCode && policy.ownerSetupCode.length >= 32 && !ownerExists),
+      }),
+    };
+  }
   if (method === 'POST' && (path === '/v1/staff/sign-in' || path === '/v1/staff/owner-setup')) {
     const hits = await rateCheck(q, 'sign-in:' + req.ip);
     if (hits > 20) return { response: json(429, { success: false, error: 'Too many sign-in tries from this address. Wait one minute.' }) };
-    return { response: path === '/v1/staff/sign-in' ? await signIn(q, req) : await ownerSetup(q, req, env) };
+    return { response: path === '/v1/staff/sign-in' ? await signIn(q, req, env) : await ownerSetup(q, req, env) };
   }
   const staff = await currentStaff(q, req);
   if (!staff) {
@@ -421,20 +474,27 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
     // anyone is signed in. A well-formed cookie that opens no session is logged, at most 100 times a
     // minute per address, so nobody can fill the audit log without signing in.
     if (/^[A-Za-z0-9_-]{43}$/.test(sessionTokenFrom(req.headers)) && (await rateCheck(q, 'staff-refused:' + req.ip)) <= 100)
-      await audit(q, 'staff:unknown', 'STAFF_ACCESS_REFUSED', { ip: req.ip, path: path.slice(0, 100) });
+      await audit(q, platformMode(req) ? 'platform-user:unknown' : 'staff:unknown',
+        'STAFF_ACCESS_REFUSED', auditRequestDetails(req, { path: auditPath(req).slice(0, 100) }));
     return { response: json(401, { success: false, error: 'Sign in to continue.' }) };
+  }
+  if (!accountPolicy(env).roles.includes(staff.role)) {
+    await q('delete from staff_sessions where token_hash = $1', [staff.tokenHash]);
+    return { response: json(403, { success: false, error: 'This account role is not available in this service.' }) };
   }
   if (method === 'GET' && path === '/v1/staff/session') return { response: json(200, { success: true, user: publicUser(staff, staff.programs) }) };
   if (method === 'POST' && path === '/v1/staff/sign-out') return { response: await signOut(q, req, staff) };
   if (method === 'POST' && path === '/v1/staff/password') return { response: await changePassword(q, req, staff) };
   if (staff.must_change_password) return { response: json(403, { success: false, code: 'PASSWORD_CHANGE_REQUIRED', error: 'Choose a new password before you go on.' }) };
+  const policy = accountPolicy(env);
   const admin = path === '/v1/staff/users' || path.startsWith('/v1/staff/users/') || path === '/v1/staff/audit';
-  if (admin && staff.role !== 'admin') {
-    await audit(q, 'staff:' + staff.username, 'ACCESS_REFUSED', { ip: req.ip, path, reason: 'admin role needed' });
-    return { response: json(403, { success: false, error: 'Only an admin can do this.' }) };
+  if (admin && staff.role !== policy.adminRole) {
+    await audit(q, auditActor(req, staff), 'ACCESS_REFUSED',
+      auditRequestDetails(req, { path: auditPath(req), reason: 'admin role needed' }));
+    return { response: json(403, { success: false, error: 'Only an administrator can do this.' }) };
   }
   if (path === '/v1/staff/users' && method === 'GET') return { response: await listUsers(q) };
-  if (path === '/v1/staff/users' && method === 'POST') return { response: await createUser(q, req, staff) };
+  if (path === '/v1/staff/users' && method === 'POST') return { response: await createUser(q, req, staff, env) };
   const m = path.match(/^\/v1\/staff\/users\/([^/]+)\/(status|program-access)$/);
   if (m && method === 'POST') {
     let username;

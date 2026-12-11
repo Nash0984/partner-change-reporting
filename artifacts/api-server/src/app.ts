@@ -58,6 +58,8 @@ export function createApp(options?: AppRuntimeOptions): Express {
   const app: Express = express();
   app.disable("x-powered-by");
 
+  const runtimeEnv = options?.env || process.env;
+  const centralHealthMode = runtimeEnv.PLATFORM_HEALTH_MODE === "central";
   const isProduction =
     options?.serveStatic ?? process.env["NODE_ENV"] === "production";
 
@@ -77,6 +79,7 @@ export function createApp(options?: AppRuntimeOptions): Express {
           };
         },
       },
+      autoLogging: centralHealthMode ? false : undefined,
     }),
   );
   app.use(

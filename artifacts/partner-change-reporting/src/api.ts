@@ -24,6 +24,8 @@ export type CaseCorrespondence = {
 };
 export type StaffRole =
   | "admin"
+  | "platform_operator"
+  | "platform_admin"
   | "caseworker"
   | "eligibility_supervisor"
   | "vita_preparer"
@@ -461,6 +463,8 @@ export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   vita_quality_reviewer: "VITA quality reviewer",
   vita_site_coordinator: "VITA site coordinator",
   admin: "Administrator",
+  platform_operator: "Platform operator",
+  platform_admin: "Platform administrator",
 };
 
 export function formatStaffRole(role: string): string {
@@ -478,6 +482,99 @@ export function staffHasVitaAccess(user: StaffUser): boolean {
 }
 export type ApiError = Error & { status?: number; code?: string };
 type JsonRecord = Record<string, unknown>;
+export type PlatformHealthMode = "agency" | "central";
+export type HealthWindow = "1h" | "24h" | "7d" | "30d";
+export type PlatformDeployment = {
+  id: string;
+  displayName: string;
+  programCodes: string[];
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+export type RetentionPolicy = {
+  programCode: string;
+  programName: string;
+  status: "verified" | "conditional" | "schedule_unverified";
+  authority: string | null;
+  sourceUrl: string | null;
+  recordScope: string | null;
+  conditions: string;
+  periods: RetentionPeriod[];
+  deploymentSchedules: DeploymentRetentionSchedule[];
+};
+export type RetentionClockType = "event_date" | "month_of_origin" | "calendar_year_end" | "period_end" | "manual_anchor";
+export type DeploymentRetentionSchedule = {
+  deploymentId: string;
+  programCode: string;
+  recordScope: string;
+  authorityReference: string;
+  sourceUrl: string | null;
+  clockType: RetentionClockType;
+  retentionMonths: number;
+  updatedAt: string;
+};
+export type RetentionPeriod = {
+  deploymentId: string;
+  programCode: string;
+  periodKey: string;
+  periodStartDate: string;
+  periodEndDate: string | null;
+  status: "active" | "final_reported" | "closed";
+  retentionAnchorDate: string | null;
+  scopeConfirmed: boolean;
+  holdActive: boolean;
+  holdReasonCode: "audit" | "litigation" | "claim" | "investigation" | "other" | null;
+  updatedAt: string;
+};
+export type PlatformHealthOverview = {
+  success: true;
+  window: HealthWindow;
+  windowLabel: string;
+  generatedAt: string;
+  totals: {
+    checks: number;
+    errors: number;
+    errorRatePercent: number;
+    activeDeployments: number;
+  };
+  deployments: PlatformDeployment[];
+  byProgram: Array<{
+    deploymentId: string;
+    programCode: string;
+    checks: number;
+    errors: number;
+    meanDurationMs: number;
+    lastSeen: string | null;
+  }>;
+  series: Array<{
+    at: string;
+    checks: number;
+    errors: number;
+    meanDurationMs: number;
+  }>;
+  alerts: PlatformHealthAlert[];
+};
+export type PlatformHealthAlert = {
+  id: number;
+  severity: "warning" | "critical";
+  status: "open" | "acknowledged" | "resolved";
+  deployment_id: string | null;
+  program_code: string | null;
+  alert_type: "error_rate" | "data_stale" | "database_unavailable";
+  summary: string;
+  first_seen: string;
+  last_seen: string;
+  acknowledged_by?: string | null;
+  acknowledged_at?: string | null;
+  resolved_at?: string | null;
+};
+export type PlatformHealthSettings = {
+  errorRatePercent: number;
+  errorWindowMinutes: number;
+  staleAfterMinutes: number;
+  updatedAt: string;
+};
 
 export async function request<T = JsonRecord>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -506,9 +603,12 @@ export async function request<T = JsonRecord>(path: string, method = "GET", body
 }
 
 export const api = {
-  health: () => request<{ success: boolean; database?: string }>("/v1/health"),
+  health: () => request<{ success: boolean; database?: string; mode?: PlatformHealthMode }>("/v1/health"),
   staffSession: () => request<{ success: true; user: StaffUser }>("/v1/staff/session"),
   signIn: (username: string, password: string) => request<{ success: true; user: StaffUser }>("/v1/staff/sign-in", "POST", { username, password }),
+  ownerSetupStatus: () => request<{ success: true; setupAvailable: boolean }>("/v1/staff/owner-setup/status"),
+  ownerSetup: (body: { code: string; username: string; displayName: string; password: string }) =>
+    request<{ success: true; user: StaffUser }>("/v1/staff/owner-setup", "POST", body),
   changePassword: (currentPassword: string, newPassword: string) => request("/v1/staff/password", "POST", { currentPassword, newPassword }),
   signOut: () => request("/v1/staff/sign-out", "POST"),
   queue: () => request<{ success: true; items: QueueItem[] }>("/v1/staff/queue"),
@@ -541,6 +641,66 @@ export const api = {
   addUser: (body: JsonRecord) => request<JsonRecord>("/v1/staff/users", "POST", body),
   userStatus: (username: string, active: boolean) => request<JsonRecord>(`/v1/staff/users/${encodeURIComponent(username)}/status`, "POST", { active }),
   userPrograms: (username: string, programs: ProgramKey[]) => request(`/v1/staff/users/${encodeURIComponent(username)}/program-access`, "POST", { programs }),
+  platformHealthOverview: (window: HealthWindow = "24h") =>
+    request<PlatformHealthOverview>(`/v1/platform-health/overview?window=${encodeURIComponent(window)}`),
+  platformHealthRetention: () =>
+    request<{ success: true; coverage: { total: number; verified: number; conditional: number; scheduleUnverified: number }; programs: RetentionPolicy[] }>("/v1/platform-health/retention"),
+  platformHealthDeployments: () =>
+    request<{ success: true; deployments: PlatformDeployment[] }>("/v1/platform-health/deployments"),
+  addPlatformHealthDeployment: (body: { id: string; displayName: string; programCodes: string[]; ingestToken: string }) =>
+    request<{ success: true; deployment: PlatformDeployment }>("/v1/platform-health/deployments", "POST", body),
+  setPlatformHealthDeploymentActive: (id: string, active: boolean) =>
+    request<{ success: true; deployment: PlatformDeployment }>(`/v1/platform-health/deployments/${encodeURIComponent(id)}/active`, "PUT", { active }),
+  savePlatformRetentionPeriod: (
+    deploymentId: string,
+    programCode: string,
+    periodKey: string,
+    body: {
+      periodStartDate: string;
+      periodEndDate: string | null;
+      status: RetentionPeriod["status"];
+      retentionAnchorDate: string | null;
+      scopeConfirmed: boolean;
+      holdActive: boolean;
+      holdReasonCode: RetentionPeriod["holdReasonCode"];
+    },
+  ) =>
+    request<{ success: true; period: RetentionPeriod }>(
+      `/v1/platform-health/periods/${encodeURIComponent(deploymentId)}/${encodeURIComponent(programCode)}/${encodeURIComponent(periodKey)}`,
+      "PUT",
+      body,
+    ),
+  savePlatformRetentionSchedule: (
+    deploymentId: string,
+    programCode: string,
+    body: {
+      recordScope: string;
+      authorityReference: string;
+      sourceUrl: string | null;
+      clockType: RetentionClockType;
+      retentionMonths: number;
+      applyToExisting: boolean;
+    },
+  ) => request<{
+    success: true;
+    schedule: DeploymentRetentionSchedule;
+    updatedExistingChecks: number;
+    requiresExistingDataConfirmation?: boolean;
+    existingCheckCount?: number;
+  }>(
+    `/v1/platform-health/deployments/${encodeURIComponent(deploymentId)}/programs/${encodeURIComponent(programCode)}/retention`,
+    "PUT",
+    body,
+  ),
+  platformHealthAlerts: () =>
+    request<{ success: true; alerts: PlatformHealthAlert[] }>("/v1/platform-health/alerts"),
+  acknowledgePlatformHealthAlert: (id: number) =>
+    request(`/v1/platform-health/alerts/${id}/acknowledge`, "POST", {}),
+  platformHealthSettings: () =>
+    request<{ success: true; settings: PlatformHealthSettings }>("/v1/platform-health/settings"),
+  savePlatformHealthSettings: (body: Omit<PlatformHealthSettings, "updatedAt">) =>
+    request<{ success: true; settings: PlatformHealthSettings }>("/v1/platform-health/settings", "PUT", body),
+  platformHealthAudit: () => request<{ success: true; entries: JsonRecord[] }>("/v1/platform-health/audit"),
   reference: () => request<JsonRecord>("/v1/reference-data"),
   eligibilityPrograms: () => request<EligibilityCatalogResponse>("/v1/eligibility/programs"),
   vitaCertifications: () =>

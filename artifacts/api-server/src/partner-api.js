@@ -1,6 +1,11 @@
 import { neon } from "@neondatabase/serverless";
 import { handle } from "./partner-reporting/routes.js";
 import { resolveDatabaseUrl } from "./database-url.js";
+import {
+  createPlatformHealthRateCheck,
+  handlePlatformHealth,
+  startPlatformHealthMaintenance,
+} from "./platform-health/routes.js";
 
 export { resolveDatabaseUrl } from "./database-url.js";
 
@@ -8,8 +13,9 @@ const MAX_REQUEST_BYTES = 1024 * 1024;
 
 let cachedConnectionString;
 let cachedQuery;
+const platformHealthRateCheck = createPlatformHealthRateCheck();
 
-function getNeonQuery(connectionString) {
+export function getNeonQuery(connectionString) {
   if (!connectionString) {
     throw new Error("Neither NEON_DATABASE_URL nor DATABASE_URL is configured");
   }
@@ -28,6 +34,8 @@ function getNeonQuery(connectionString) {
   return cachedQuery;
 }
 
+export { startPlatformHealthMaintenance };
+
 function firstHeaderValue(value) {
   if (Array.isArray(value)) return firstHeaderValue(value[0]);
   if (typeof value !== "string") return "";
@@ -45,6 +53,28 @@ function resolvePublicOrigin(req, configuredOrigin) {
 
 export async function checkDatabaseReadiness(options = {}) {
   const runtimeEnv = options.env || process.env;
+  if (runtimeEnv.PLATFORM_HEALTH_MODE === "central") {
+    const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
+    const centralQuery = options.query || (centralUrl ? getNeonQuery(centralUrl) : null);
+    if (!centralQuery) return false;
+    try {
+      const rows = await centralQuery(
+        `select
+          to_regclass('public.platform_health_schema_migrations') as migrations,
+          to_regclass('public.platform_deployments') as deployments,
+          to_regclass('public.platform_retention_periods') as retention_periods,
+          to_regclass('public.platform_health_buckets') as health_buckets,
+          to_regclass('public.platform_health_alerts') as health_alerts,
+          to_regclass('public.platform_health_settings') as health_settings,
+          to_regclass('public.staff_users') as staff_users,
+          to_regclass('public.staff_sessions') as staff_sessions,
+          to_regclass('public.audit_log') as audit_log`,
+      );
+      return Boolean(rows[0]) && Object.values(rows[0]).every(Boolean);
+    } catch {
+      return false;
+    }
+  }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const query = options.query || (dbUrl ? getNeonQuery(dbUrl) : null);
   if (!query) return false;
@@ -88,6 +118,9 @@ export async function checkDatabaseReadiness(options = {}) {
 
 export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const runtimeEnv = options.env || process.env;
+  if (runtimeEnv.PLATFORM_HEALTH_MODE === "central") {
+    return dispatchPlatformHealthApi(req, res, clientIp, options, runtimeEnv);
+  }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const query = options.query || (dbUrl ? getNeonQuery(dbUrl) : null);
   const requiresDatabase =
@@ -164,6 +197,58 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   if (out.body === null) {
     return res.end();
   }
+  return res.type("application/json").send(JSON.stringify(out.body));
+}
+
+async function dispatchPlatformHealthApi(req, res, clientIp, options, runtimeEnv) {
+  const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
+  const query = options.query || (centralUrl ? getNeonQuery(centralUrl) : null);
+  const requiresDatabase =
+    req.method !== "OPTIONS" &&
+    !(req.method === "GET" && (req.path === "/openapi.json" || req.path === "/v1/health"));
+  if (!query && requiresDatabase) {
+    return res
+      .status(503)
+      .set("Cache-Control", "no-store")
+      .json({ success: false, error: "The platform health service is not configured." });
+  }
+  const rawBody =
+    req.method === "GET" || !Buffer.isBuffer(req.body)
+      ? Buffer.alloc(0)
+      : req.body;
+  let body = null;
+  if (rawBody.length) {
+    try {
+      body = JSON.parse(rawBody.toString("utf8"));
+    } catch {
+      body = null;
+    }
+  }
+  const out = await handlePlatformHealth(
+    {
+      method: req.method,
+      path: req.path,
+      query: req.query || {},
+      headers: req.headers,
+      body,
+      rawBody,
+      ip: clientIp,
+      platformHealthMode: true,
+    },
+    query,
+    {
+      NODE_ENV: runtimeEnv.NODE_ENV,
+      PLATFORM_HEALTH_MODE: "central",
+      PLATFORM_HEALTH_OWNER_SETUP_CODE: runtimeEnv.PLATFORM_HEALTH_OWNER_SETUP_CODE,
+      AUDIT_CHECKPOINT_SIGNING_KEY: runtimeEnv.AUDIT_CHECKPOINT_SIGNING_KEY,
+    },
+    platformHealthRateCheck,
+  );
+  res.status(out.status).set({
+    "Cache-Control": "no-store",
+    ...(out.headers || {}),
+  });
+  if (out.body === null || out.body === undefined) return res.end();
   return res.type("application/json").send(JSON.stringify(out.body));
 }
 

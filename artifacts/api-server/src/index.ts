@@ -1,5 +1,11 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import {
+  getNeonQuery,
+  resolveDatabaseUrl,
+  startPlatformHealthMaintenance,
+} from "./partner-api.js";
+import { startPlatformHealthReporter } from "./platform-health/reporter.js";
 
 const rawPort = process.env["PORT"];
 
@@ -16,6 +22,25 @@ if (Number.isNaN(port) || port <= 0) {
 }
 
 const host = process.env["HOST"] || "0.0.0.0";
+
+if (process.env["PLATFORM_HEALTH_MODE"] === "central") {
+  const centralUrl = process.env["PLATFORM_HEALTH_DATABASE_URL"];
+  if (centralUrl) {
+    startPlatformHealthMaintenance({
+      query: getNeonQuery(centralUrl),
+      logger,
+    });
+  }
+} else {
+  const agencyUrl = resolveDatabaseUrl(process.env);
+  if (agencyUrl) {
+    startPlatformHealthReporter({
+      query: getNeonQuery(agencyUrl),
+      env: process.env,
+      logger,
+    });
+  }
+}
 
 app.listen(port, host, (err) => {
   if (err) {

@@ -12,6 +12,13 @@ export type QueryFn = ((
 export interface PartnerApiEnv {
   NEON_DATABASE_URL?: string;
   DATABASE_URL?: string;
+  PLATFORM_HEALTH_MODE?: string;
+  PLATFORM_HEALTH_DATABASE_URL?: string;
+  PLATFORM_HEALTH_OWNER_SETUP_CODE?: string;
+  PLATFORM_HEALTH_INGEST_URL?: string;
+  PLATFORM_HEALTH_DEPLOYMENT_ID?: string;
+  PLATFORM_HEALTH_INGEST_TOKEN?: string;
+  PLATFORM_HEALTH_PERIOD_KEYS_JSON?: string;
   RECORDING_ENVIRONMENT?: string;
   RECORDING_DATABASE_URL?: string;
   OWNER_SETUP_CODE?: string;
@@ -42,6 +49,13 @@ export interface PartnerApiRuntimeOptions {
 
 export const MAX_REQUEST_BYTES: number;
 export function resolveDatabaseUrl(env?: PartnerApiEnv): string;
+export function getNeonQuery(connectionString: string): QueryFn;
+export function startPlatformHealthMaintenance(input: {
+  query: QueryFn;
+  logger: {
+    error(data: Record<string, unknown>, message: string): void;
+  };
+}): NodeJS.Timeout;
 export function checkDatabaseReadiness(
   options?: PartnerApiRuntimeOptions,
 ): Promise<boolean>;

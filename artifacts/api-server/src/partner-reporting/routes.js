@@ -410,6 +410,7 @@ export async function handle(req, q, env) {
       const r = await q('select count(*)::int as n from partners');
       return json(200, {
         success: true,
+        mode: 'agency',
         database: 'connected',
         partners: r[0].n,
         recordingEnvironment: env.RECORDING_ENVIRONMENT === 'staging' ? 'staging' : null,

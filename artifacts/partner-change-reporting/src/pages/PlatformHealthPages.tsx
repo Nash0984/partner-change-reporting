@@ -1,0 +1,335 @@
+import { useMemo, useState } from "react";
+import { Link } from "wouter";
+import { api, type ApiError, type HealthWindow, type PlatformHealthAlert, type PlatformHealthOverview, type RetentionClockType, type RetentionPeriod, type RetentionPolicy, type StaffUser } from "../api";
+import { ConfirmDialog, Empty, ErrorState, Field, Loading, Notice, PageIntro, Panel } from "../components";
+import { formatDate, safeText, useRemote } from "../useRemote";
+
+const windows: HealthWindow[] = ["1h", "24h", "7d", "30d"];
+const statusLabel = (status: RetentionPolicy["status"]) => status === "verified" ? "Verified" : status === "conditional" ? "Conditional" : "Schedule unverified";
+const periodKey = (period: RetentionPeriod) => `${period.deploymentId}::${period.programCode}::${period.periodKey}`;
+const scheduleKey = (deploymentId: string, programCode: string) => `${deploymentId}::${programCode}`;
+const clockOptions: Array<{ value: RetentionClockType; label: string }> = [
+  { value: "event_date", label: "Event date" },
+  { value: "month_of_origin", label: "Month of origin" },
+  { value: "calendar_year_end", label: "Calendar year end" },
+  { value: "period_end", label: "Period end" },
+  { value: "manual_anchor", label: "Manual anchor" },
+];
+type ScheduleDraft = { recordScope: string; authorityReference: string; sourceUrl: string; clockType: RetentionClockType | ""; retentionMonths: string };
+type PeriodDraft = { periodStartDate: string; periodEndDate: string; status: RetentionPeriod["status"]; retentionAnchorDate: string; scopeConfirmed: boolean; holdActive: boolean; holdReasonCode: RetentionPeriod["holdReasonCode"] };
+
+function HealthNav({ active }: { active: "overview" | "accounts" | "audit" }) {
+  return <nav className="health-subnav" aria-label="Platform administration">
+    <Link href="/staff/platform-health" aria-current={active === "overview" ? "page" : undefined}>Health & retention</Link>
+    <Link href="/staff/platform-health/accounts" aria-current={active === "accounts" ? "page" : undefined}>Platform accounts</Link>
+    <Link href="/staff/platform-health/audit" aria-current={active === "audit" ? "page" : undefined}>Platform audit</Link>
+  </nav>;
+}
+
+function Metric({ label, value, note }: { label: string; value: string | number; note: string }) {
+  return <div className="platform-metric"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>;
+}
+
+function TrendChart({ series }: { series: PlatformHealthOverview["series"] }) {
+  if (!series.length) return <Empty title="No probe samples in this window">The service returned no minute-level availability checks.</Empty>;
+  const width = 680, height = 210, padX = 30, padY = 20;
+  const max = Math.max(1, ...series.map((point) => Math.max(point.checks, point.errors)));
+  const points = (field: "checks" | "errors") => series.map((point, index) => {
+    const x = padX + (series.length < 2 ? 0 : index * (width - padX * 2) / (series.length - 1));
+    const y = height - padY - point[field] / max * (height - padY * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  return <div>
+    <svg className="platform-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Minute-level database availability probe checks and errors">
+      {[0, .5, 1].map((fraction) => <line key={fraction} className="gridline" x1={padX} x2={width - padX} y1={padY + fraction * (height - padY * 2)} y2={padY + fraction * (height - padY * 2)} />)}
+      <polyline className="line-checks" points={points("checks")} />
+      <polyline className="line-errors" points={points("errors")} />
+      <text x={padX} y={height - 3}>{formatDate(series[0].at)}</text>
+      <text x={width - padX} y={height - 3} textAnchor="end">{formatDate(series[series.length - 1].at)}</text>
+    </svg>
+    <div className="platform-legend"><span><i className="legend-mark" /> Probe checks</span><span><i className="legend-mark error" /> Probe errors</span></div>
+    <p className="table-note" style={{ marginTop: 12 }}>These are minute-level database availability probes, not user request or traffic logs.</p>
+  </div>;
+}
+
+export function PlatformHealthPage({ user }: { user: StaffUser }) {
+  const [window, setWindow] = useState<HealthWindow>("24h");
+  const [refresh, setRefresh] = useState(0);
+  const canAdmin = user.role === "platform_admin";
+  const overview = useRemote(() => api.platformHealthOverview(window), [window, refresh]);
+  const retention = useRemote(() => api.platformHealthRetention(), [refresh]);
+  const deployments = useRemote(() => api.platformHealthDeployments(), [refresh]);
+  const alerts = useRemote(() => api.platformHealthAlerts(), [refresh]);
+  const settings = useRemote(() => api.platformHealthSettings(), [refresh]);
+  const [deploymentId, setDeploymentId] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [programCodes, setProgramCodes] = useState<string[]>([]);
+  const [token, setToken] = useState("");
+  const [saving, setSaving] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [settingsForm, setSettingsForm] = useState<{ errorRatePercent: string; errorWindowMinutes: string; staleAfterMinutes: string } | null>(null);
+  const [periodEdits, setPeriodEdits] = useState<Record<string, Partial<PeriodExtra>>>({});
+  const result = overview.data;
+  const policies = retention.data?.programs || [];
+  const allPrograms = useMemo(() => Array.from(new Set(policies.map((policy) => policy.programCode))), [policies]);
+  const coverage = retention.data?.coverage;
+  const activeAlerts = alerts.data?.alerts || result?.alerts || [];
+  const toggleProgram = (code: string) => setProgramCodes((old) => old.includes(code) ? old.filter((item) => item !== code) : [...old, code]);
+  const changeSettings = (field: "errorRatePercent" | "errorWindowMinutes" | "staleAfterMinutes", value: string) => {
+    const source = settingsForm || (settings.data ? {
+      errorRatePercent: String(settings.data.settings.errorRatePercent),
+      errorWindowMinutes: String(settings.data.settings.errorWindowMinutes),
+      staleAfterMinutes: String(settings.data.settings.staleAfterMinutes),
+    } : { errorRatePercent: "", errorWindowMinutes: "", staleAfterMinutes: "" });
+    setSettingsForm({ ...source, [field]: value });
+  };
+  async function addDeployment(event: React.FormEvent) {
+    event.preventDefault(); setError(""); setMessage(""); setSaving("deployment");
+    try {
+      await api.addPlatformHealthDeployment({ id: deploymentId.trim(), displayName: displayName.trim(), programCodes, ingestToken: token });
+      setDeploymentId(""); setDisplayName(""); setProgramCodes([]); setToken("");
+      setMessage("Deployment saved. Its ingest token is not returned and cannot be recovered.");
+      setRefresh((value) => value + 1);
+    } catch (err) { setError(err instanceof Error ? err.message : "Deployment could not be saved."); }
+    finally { setSaving(""); }
+  }
+  async function setDeploymentActive(id: string, active: boolean) {
+    setError(""); setMessage(""); setSaving(id);
+    try { await api.setPlatformHealthDeploymentActive(id, active); setMessage(`Deployment ${id} ${active ? "activated" : "paused"}.`); setRefresh((value) => value + 1); }
+    catch (err) { setError(err instanceof Error ? err.message : "Deployment status could not be changed."); }
+    finally { setSaving(""); }
+  }
+  async function saveSettings(event: React.FormEvent) {
+    event.preventDefault(); if (!settingsForm) return;
+    setError(""); setMessage(""); setSaving("settings");
+    try {
+      const saved = await api.savePlatformHealthSettings({
+        errorRatePercent: Number(settingsForm.errorRatePercent),
+        errorWindowMinutes: Number(settingsForm.errorWindowMinutes),
+        staleAfterMinutes: Number(settingsForm.staleAfterMinutes),
+      });
+      setSettingsForm(null); settings.setData({ success: true, settings: saved.settings }); setMessage("Alert thresholds updated.");
+    } catch (err) { setError(err instanceof Error ? err.message : "Settings could not be saved."); }
+    finally { setSaving(""); }
+  }
+  async function acknowledge(alert: PlatformHealthAlert) {
+    setError(""); setSaving(`alert-${alert.id}`);
+    try { await api.acknowledgePlatformHealthAlert(alert.id); setMessage("Alert acknowledged."); setRefresh((value) => value + 1); }
+    catch (err) { setError(err instanceof Error ? err.message : "Alert could not be acknowledged."); }
+    finally { setSaving(""); }
+  }
+  async function savePeriod(period: PeriodExtra) {
+    const edit = periodEdits[periodKey(period)] || {};
+    setError(""); setMessage(""); setSaving(`period-${periodKey(period)}`);
+    try {
+      await api.savePlatformRetentionPeriod(period.deploymentId, period.programCode, period.periodKey, {
+        status: edit.status || period.status,
+        retentionAnchorDate: edit.retentionAnchorDate === undefined ? period.retentionAnchorDate : edit.retentionAnchorDate,
+        scopeConfirmed: edit.scopeConfirmed === undefined ? period.scopeConfirmed : edit.scopeConfirmed,
+        holdActive: edit.holdActive === undefined ? period.holdActive : edit.holdActive,
+        holdReasonCode: edit.holdReasonCode === undefined ? period.holdReasonCode : edit.holdReasonCode,
+      });
+      setMessage(`Period ${period.periodKey} updated.`);
+      setPeriodEdits((old) => { const next = { ...old }; delete next[periodKey(period)]; return next; });
+      setRefresh((value) => value + 1);
+    } catch (err) { setError(err instanceof Error ? err.message : "Period could not be saved."); }
+    finally { setSaving(""); }
+  }
+  const setEdit = (period: PeriodExtra, patch: Partial<PeriodExtra>) => setPeriodEdits((old) => ({ ...old, [periodKey(period)]: { ...old[periodKey(period)], ...patch } }));
+  return <>
+    <div className="platform-hero">
+      <div><p className="eyebrow">Central operations / platform health</p><h1>One view across every deployment.</h1><p>Availability probes, program retention coverage and the controls that keep each agency instance accountable.</p></div>
+      <div><div className="platform-overline">Signed in as</div><strong>{user.displayName}</strong><div className="platform-overline">{canAdmin ? "Platform administrator" : "Read-only platform operator"}</div></div>
+    </div>
+    <HealthNav active="overview" />
+    {(message || error) && <div className="stack" style={{ gap: 8, marginBottom: 16 }}>{message && <Notice tone="success">{message}</Notice>}{error && <Notice tone="error">{error}</Notice>}</div>}
+    <div className="toolbar">
+      <Field label="Probe window"><select value={window} onChange={(event) => setWindow(event.target.value as HealthWindow)}>{windows.map((item) => <option key={item} value={item}>{item === "1h" ? "Last hour" : item === "24h" ? "Last 24 hours" : item === "7d" ? "Last 7 days" : "Last 30 days"}</option>)}</select></Field>
+      <button className="button secondary" type="button" onClick={() => setRefresh((value) => value + 1)}>Refresh platform data</button>
+    </div>
+    {overview.loading ? <Loading label="Loading platform health" /> : overview.error ? <ErrorState message={overview.error} retry={overview.reload} /> : result && <>
+      <div className="platform-metrics">
+        <Metric label="Probe checks" value={result.totals.checks.toLocaleString()} note={result.windowLabel} />
+        <Metric label="Probe errors" value={result.totals.errors.toLocaleString()} note={`${result.totals.errorRatePercent}% returned error`}/>
+        <Metric label="Active deployments" value={result.totals.activeDeployments} note={`${result.deployments.length} returned in this view`} />
+        <Metric label="Open alerts" value={activeAlerts.filter((alert) => alert.status === "open").length} note="Current platform alerts" />
+      </div>
+      <div className="platform-grid">
+        <Panel title="Availability trend" subtitle={`Probe samples · ${result.windowLabel}`}>
+          <TrendChart series={result.series} />
+        </Panel>
+        <Panel title="Retention schedule coverage" subtitle={retention.data ? `${coverage?.total ?? policies.length} programs returned by the service` : "Loading returned program policies"}>
+          {retention.loading ? <Loading label="Loading retention coverage" /> : retention.error ? <ErrorState message={retention.error} retry={retention.reload} /> : coverage && <>
+            <div className="coverage-bar" role="img" aria-label={`${coverage.verified} verified, ${coverage.conditional} conditional, ${coverage.scheduleUnverified} schedule unverified`}>
+              {coverage.total > 0 && <><span className="coverage-verified" style={{ width: `${coverage.verified / coverage.total * 100}%` }} /><span className="coverage-conditional" style={{ width: `${coverage.conditional / coverage.total * 100}%` }} /><span className="coverage-unverified" style={{ width: `${coverage.scheduleUnverified / coverage.total * 100}%` }} /></>}
+            </div>
+            <div className="coverage-key"><div><strong>{coverage.verified}</strong>Verified</div><div><strong>{coverage.conditional}</strong>Conditional</div><div><strong>{coverage.scheduleUnverified}</strong>Schedule unverified</div></div>
+            <p className="table-note" style={{ marginTop: 12 }}>No missing rules are inferred. Each program retains the status and source returned by the service.</p>
+          </>}
+        </Panel>
+      </div>
+      <Panel title="Alerts" subtitle="Alert records are distinct from availability probe samples.">
+        {alerts.loading ? <Loading label="Loading platform alerts" /> : alerts.error ? <ErrorState message={alerts.error} retry={alerts.reload} /> : activeAlerts.length === 0 ? <Empty title="No alerts returned" /> : <div>{activeAlerts.map((alert) => <article className="alert-row" key={alert.id}>
+          <span className={`alert-mark ${alert.severity}`} aria-hidden="true" />
+          <div><h3>{alert.summary}</h3><p>{alert.severity} · {alert.alert_type.replace(/_/g, " ")} · {alert.deployment_id || "All deployments"}{alert.program_code ? ` · ${alert.program_code}` : ""} · First seen {formatDate(alert.first_seen)}</p><p>Status: {alert.status}{alert.acknowledged_by ? ` · acknowledged by ${alert.acknowledged_by}` : ""}</p></div>
+          {alert.status === "open" && canAdmin && <button className="button secondary compact" type="button" disabled={saving === `alert-${alert.id}`} onClick={() => void acknowledge(alert)}>{saving === `alert-${alert.id}` ? "Saving…" : "Acknowledge"}</button>}
+        </article>)}</div>}
+      </Panel>
+      <Panel title="Deployment configuration" subtitle="Deployment credentials are write-only and never displayed after saving.">
+        {deployments.loading ? <Loading label="Loading deployments" /> : deployments.error ? <ErrorState message={deployments.error} retry={deployments.reload} /> : deployments.data?.deployments.length ? <div className="table-wrap"><table><thead><tr><th>Deployment</th><th>Programs</th><th>Status</th><th>Control</th></tr></thead><tbody>{deployments.data.deployments.map((deployment) => <tr key={deployment.id}><td><strong>{deployment.displayName}</strong><br /><span className="mono">{deployment.id}</span></td><td>{deployment.programCodes.join(", ") || "No programs returned"}</td><td><span className={`badge ${deployment.active ? "active" : "inactive"}`}>{deployment.active ? "Active" : "Paused"}</span></td><td>{canAdmin && <button className={`button compact ${deployment.active ? "danger" : "secondary"}`} type="button" disabled={saving === deployment.id} onClick={() => void setDeploymentActive(deployment.id, !deployment.active)}>{deployment.active ? "Pause" : "Activate"}</button>}{!canAdmin && "Read only"}</td></tr>)}</tbody></table></div> : <Empty title="No deployments returned">Only deployments returned by the platform service are shown.</Empty>}
+        {canAdmin && <form onSubmit={(event) => void addDeployment(event)} className="form-grid" style={{ marginTop: 20 }}>
+          <Field label="Deployment identifier"><input value={deploymentId} onChange={(event) => setDeploymentId(event.target.value)} autoComplete="off" maxLength={100} required /></Field>
+          <Field label="Display name"><input value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={160} required /></Field>
+          <fieldset className="field wide"><legend>Program codes</legend>{allPrograms.length ? <div className="form-grid">{allPrograms.map((code) => <label className="checkline" key={code}><input type="checkbox" checked={programCodes.includes(code)} onChange={() => toggleProgram(code)} /><span>{code}</span></label>)}</div> : <p className="table-note">No program codes have been returned in the retention catalog.</p>}</fieldset>
+          <Field label="Deployment ingest token" hint="Supplied by the deployment administrator. It is hashed server-side and cannot be recovered." wide><input type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="new-password" required /></Field>
+          <div className="wide notice-quiet token-warning">Before saving: verify the token with the deployment administrator. It will be cleared from this form after success and cannot be viewed again.</div>
+          <div className="wide"><button className="button" disabled={saving === "deployment" || !programCodes.length}>{saving === "deployment" ? "Saving deployment…" : "Add deployment"}</button></div>
+        </form>}
+      </Panel>
+      <Panel title="Alert thresholds" subtitle={settings.data ? `Last updated ${formatDate(settings.data.settings.updatedAt)}` : "Threshold values returned by the service."}>
+        {settings.loading ? <Loading label="Loading alert thresholds" /> : settings.error ? <ErrorState message={settings.error} retry={settings.reload} /> : settings.data && (canAdmin ? <form className="form-grid" onSubmit={(event) => void saveSettings(event)}>
+          <Field label="Error-rate threshold (%)"><input type="number" min="0" max="100" step="0.1" value={settingsForm?.errorRatePercent ?? settings.data.settings.errorRatePercent} onChange={(event) => changeSettings("errorRatePercent", event.target.value)} required /></Field>
+          <Field label="Error window (minutes)"><input type="number" min="1" step="1" value={settingsForm?.errorWindowMinutes ?? settings.data.settings.errorWindowMinutes} onChange={(event) => changeSettings("errorWindowMinutes", event.target.value)} required /></Field>
+          <Field label="Stale after (minutes)"><input type="number" min="1" step="1" value={settingsForm?.staleAfterMinutes ?? settings.data.settings.staleAfterMinutes} onChange={(event) => changeSettings("staleAfterMinutes", event.target.value)} required /></Field>
+          <div className="wide"><button className="button" type="submit" disabled={saving === "settings"}>{saving === "settings" ? "Saving…" : "Save thresholds"}</button></div>
+        </form> : <p className="notice-quiet">Current thresholds: error rate {settings.data.settings.errorRatePercent}%, over {settings.data.settings.errorWindowMinutes} minutes; stale after {settings.data.settings.staleAfterMinutes} minutes.</p>)}
+      </Panel>
+      <Panel title="Program retention rules" subtitle="41-program catalog coverage, showing only source-backed policy records returned by the API.">
+        {retention.loading ? <Loading label="Loading program retention rules" /> : retention.error ? <ErrorState message={retention.error} retry={retention.reload} /> : policies.length === 0 ? <Empty title="No retention policies returned" /> : <div className="program-list">{policies.map((policy) => <article className="program-item" key={policy.programCode}>
+          <div><h3>{policy.programName} <span className="mono">({policy.programCode})</span></h3><p>{policy.authority || "Authority not returned"} · {policy.recordScope || "Record scope not returned"}{policy.clock ? ` · ${policy.clock}` : ""}{policy.years !== null ? ` · ${policy.years} years` : ""}</p><p>{policy.conditions || "No conditions returned."} {policy.sourceUrl && <a href={policy.sourceUrl} target="_blank" rel="noreferrer">Open source</a>}{!policy.sourceUrl && "No source link returned."}</p></div><span className={`badge ${policy.status === "verified" ? "active" : policy.status === "conditional" ? "pending" : "inactive"}`}>{statusLabel(policy.status)}</span>
+        </article>)}</div>}
+      </Panel>
+      <Panel title="Program periods and holds" subtitle="Manage deployment-specific reporting periods, scope confirmation, retention anchors and active holds.">
+        {retention.loading || deployments.loading ? <Loading label="Loading program periods" /> : retention.error ? <ErrorState message={retention.error} retry={retention.reload} /> : deployments.error ? <ErrorState message={deployments.error} retry={deployments.reload} /> : policies.every((policy) => policy.periods.length === 0) ? <Empty title="No reporting periods returned">No period or hold records are inferred or created here.</Empty> : <div className="stack">{policies.flatMap((policy) => policy.periods.map((period) => {
+          const extra = period as PeriodExtra;
+          const edit = periodEdits[periodKey(period)] || {};
+          const disabled = !canAdmin || saving === `period-${periodKey(period)}`;
+          return <details className="period-card" key={periodKey(period)}>
+            <summary><span>{policy.programName} · {period.periodKey} · {period.deploymentId}</span><span className={`badge ${period.holdActive ? "pending" : "active"}`}>{period.holdActive ? "Hold active" : period.status.replace(/_/g, " ")}</span></summary>
+            <div className="period-body">
+              <p className="table-note">Returned period: {extra.periodStartDate ? formatDate(extra.periodStartDate) : "Start date not returned"} – {extra.periodEndDate ? formatDate(extra.periodEndDate) : "End date not returned"} · Anchor {formatDate(period.retentionAnchorDate)}</p>
+              <div className="period-editor">
+                <Field label="Period status"><select disabled={disabled} value={edit.status || period.status} onChange={(event) => setEdit(extra, { status: event.target.value as RetentionPeriod["status"] })}><option value="active">Active</option><option value="final_reported">Final reported</option><option value="closed">Closed</option></select></Field>
+                <Field label="Retention anchor date"><input disabled={disabled} type="date" value={edit.retentionAnchorDate === undefined ? (period.retentionAnchorDate || "") : (edit.retentionAnchorDate || "")} onChange={(event) => setEdit(extra, { retentionAnchorDate: event.target.value || null })} /></Field>
+                <label className="checkline"><input type="checkbox" disabled={disabled} checked={edit.scopeConfirmed ?? period.scopeConfirmed} onChange={(event) => setEdit(extra, { scopeConfirmed: event.target.checked })} /><span>Record scope confirmed</span></label>
+                <label className="checkline"><input type="checkbox" disabled={disabled} checked={edit.holdActive ?? period.holdActive} onChange={(event) => setEdit(extra, { holdActive: event.target.checked, holdReasonCode: event.target.checked ? (edit.holdReasonCode ?? period.holdReasonCode ?? "other") : null })} /><span>Active retention hold</span></label>
+                {(edit.holdActive ?? period.holdActive) && <Field label="Hold reason"><select disabled={disabled} value={edit.holdReasonCode ?? period.holdReasonCode ?? "other"} onChange={(event) => setEdit(extra, { holdReasonCode: event.target.value as RetentionPeriod["holdReasonCode"] })}><option value="audit">Audit</option><option value="litigation">Litigation</option><option value="claim">Claim</option><option value="investigation">Investigation</option><option value="other">Other</option></select></Field>}
+                {canAdmin && <div className="wide"><button className="button compact" type="button" disabled={disabled} onClick={() => void savePeriod(extra)}>{saving === `period-${periodKey(period)}` ? "Saving…" : "Save period controls"}</button></div>}
+              </div>
+              {!canAdmin && <p className="table-note">Platform operators can review period controls but cannot change them.</p>}
+            </div>
+          </details>;
+        }))}</div>}
+      </Panel>
+    </>}
+  </>;
+}
+
+type Account = { username: string; displayName: string; role: string; status?: string; active?: boolean; isOwner?: boolean };
+export function PlatformAccountsPage({ user }: { user: StaffUser }) {
+  const remote = useRemote(() => api.users(), []);
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [role, setRole] = useState<"platform_operator" | "platform_admin">("platform_operator");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [oncePassword, setOncePassword] = useState("");
+  const body = remote.data as Record<string, unknown> | null;
+  const accounts = Array.isArray(body?.users) ? body.users as Account[] : [];
+  async function create(event: React.FormEvent) {
+    event.preventDefault(); setError(""); setMessage(""); setOncePassword(""); setBusy("create");
+    if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) { setError("Use 3–32 lowercase letters, numbers, dots, dashes or underscores."); setBusy(""); return; }
+    try {
+      const response = await api.addUser({ username, displayName: displayName.trim(), role, programs: [] }) as Record<string, unknown>;
+      setOncePassword(typeof response.temporaryPassword === "string" ? response.temporaryPassword : "");
+      setMessage(safeText(response.note, "Platform account created. Share any temporary password privately; it is shown only once."));
+      setUsername(""); setDisplayName(""); remote.reload();
+    } catch (err) { setError(err instanceof Error ? err.message : "Platform account could not be created."); }
+    finally { setBusy(""); }
+  }
+  async function updateStatus(account: Account, active: boolean) {
+    setError(""); setMessage(""); setBusy(account.username);
+    try {
+      const response = await api.userStatus(account.username, active) as Record<string, unknown>;
+      if (typeof response.temporaryPassword === "string") setOncePassword(response.temporaryPassword);
+      setMessage(active ? safeText(response.note, "Platform account enabled; temporary password shown once.") : `${account.username} disabled. Active sessions have ended.`);
+      remote.reload();
+    } catch (err) { setError(err instanceof Error ? err.message : "Account status could not be changed."); }
+    finally { setBusy(""); }
+  }
+  return <>
+    <PageIntro eyebrow="Central operations" title="Platform accounts">Create and disable central platform identities. Account management is restricted to platform administrators.</PageIntro>
+    <HealthNav active="accounts" />
+    {message && <Notice tone="success">{message}</Notice>}{error && <Notice tone="error">{error}</Notice>}
+    {oncePassword && <Panel title="Temporary password — shown once"><p>Share it privately. It is not stored in this browser and must be changed after sign-in.</p><div className="secret">{oncePassword}</div></Panel>}
+    <Panel title="Platform accounts" subtitle="Only records returned by the live staff accounts service are shown." action={<button className="button secondary compact" type="button" onClick={remote.reload}>Refresh accounts</button>}>
+      {remote.loading ? <Loading /> : remote.error ? <ErrorState message={remote.error} retry={remote.reload} /> : accounts.length === 0 ? <Empty title="No platform accounts returned" /> : <div className="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>Account control</th></tr></thead><tbody>{accounts.filter((account) => account.role === "platform_admin" || account.role === "platform_operator").map((account) => {
+        const active = account.active ?? account.status === "active";
+        const protectedAccount = account.isOwner || account.username === user.username;
+        return <tr key={account.username}><td className="mono">{account.username}</td><td>{account.displayName}</td><td>{account.role === "platform_admin" ? "Platform administrator" : "Platform operator"}</td><td><span className={`badge ${active ? "active" : "inactive"}`}>{active ? "Active" : "Disabled"}</span></td><td>{protectedAccount ? "Protected account" : active ? <button className="button danger compact" type="button" disabled={busy === account.username} onClick={() => void updateStatus(account, false)}>Disable</button> : <button className="button secondary compact" type="button" disabled={busy === account.username} onClick={() => void updateStatus(account, true)}>Enable and reset</button>}</td></tr>;
+      })}</tbody></table></div>}
+    </Panel>
+    <Panel title="Create platform account" subtitle="Use individual accounts; do not share credentials.">
+      <form className="form-grid" onSubmit={(event) => void create(event)}>
+        <Field label="Username" hint="3–32 lowercase letters, numbers, dots, dashes or underscores."><input value={username} onChange={(event) => setUsername(event.target.value.toLowerCase())} autoComplete="off" pattern="[a-z0-9][a-z0-9._-]{2,31}" maxLength={32} required /></Field>
+        <Field label="Display name"><input value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={100} required /></Field>
+        <Field label="Platform role"><select value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option value="platform_operator">Platform operator · read only</option><option value="platform_admin">Platform administrator · configuration access</option></select></Field>
+        <div className="wide"><button className="button" disabled={busy === "create"}>{busy === "create" ? "Creating…" : "Create platform account"}</button></div>
+      </form>
+    </Panel>
+  </>;
+}
+
+export function PlatformAuditPage() {
+  const remote = useRemote(() => api.platformHealthAudit(), []);
+  const entries = remote.data?.entries || [];
+  return <>
+    <PageIntro eyebrow="Central operations" title="Platform audit trail">Immutable platform actions returned by the platform audit service.</PageIntro>
+    <HealthNav active="audit" />
+    <Panel title="Recorded platform activity" subtitle="Entries are shown as returned. This view does not add or infer events." action={<button className="button secondary compact" type="button" onClick={remote.reload}>Refresh audit</button>}>
+      {remote.loading ? <Loading label="Loading platform audit trail" /> : remote.error ? <ErrorState message={remote.error} retry={remote.reload} /> : entries.length === 0 ? <Empty title="No platform audit entries returned" /> : <div className="table-wrap"><table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Details</th><th>Entry hash</th></tr></thead><tbody>{entries.map((entry, index) => {
+        const item = entry as Record<string, unknown>;
+        const id = safeText(item.id, String(index));
+        return <tr key={id}><td>{formatDate(safeText(item.at, ""))}</td><td>{safeText(item.actor)}</td><td>{safeText(item.action)}</td><td><details className="platform-audit-detail"><summary>Inspect returned details</summary><pre className="mono">{JSON.stringify(item.detail ?? item, null, 2)}</pre></details></td><td className="mono">{safeText(item.entryHash)}</td></tr>;
+      })}</tbody></table></div>}
+    </Panel>
+  </>;
+}
+
+export function OwnerSetupPage({ onComplete }: { onComplete: (user: StaffUser) => void }) {
+  const status = useRemote(() => api.ownerSetupStatus(), []);
+  const [code, setCode] = useState("");
+  const [username, setUsername] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(event: React.FormEvent) {
+    event.preventDefault(); setError("");
+    if (password.length < 15) { setError("Use at least 15 characters for the owner password."); return; }
+    if (password !== confirm) { setError("The passwords do not match."); return; }
+    setBusy(true);
+    try {
+      const result = await api.ownerSetup({ code, username: username.trim().toLowerCase(), displayName: displayName.trim(), password });
+      setPassword(""); setConfirm(""); onComplete(result.user);
+    } catch (err) { setError(err instanceof Error ? err.message : "First-owner setup could not be completed."); }
+    finally { setBusy(false); }
+  }
+  return <div className="person-shell" style={{ maxWidth: 650, paddingTop: 28 }}>
+    <PageIntro eyebrow="Central platform · first access" title="Establish the platform owner">This one-time setup is available only while the platform reports that owner setup is open.</PageIntro>
+    <Panel title="Initial owner setup">
+      {status.loading ? <Loading label="Checking owner setup availability" /> : status.error ? <ErrorState message={status.error} retry={status.reload} /> : status.data?.setupAvailable !== true ? <Notice tone="warning">Owner setup is not available. Sign in with an existing platform account or ask the platform administrator for help.</Notice> : <form className="stack" onSubmit={(event) => void submit(event)}>
+        <Field label="One-time setup code"><input type="password" value={code} onChange={(event) => setCode(event.target.value)} autoComplete="off" required /></Field>
+        <Field label="Username" hint="3–32 lowercase letters, numbers, dots, dashes or underscores."><input value={username} onChange={(event) => setUsername(event.target.value.toLowerCase())} autoComplete="username" pattern="[a-z0-9][a-z0-9._-]{2,31}" maxLength={32} required /></Field>
+        <Field label="Display name"><input value={displayName} onChange={(event) => setDisplayName(event.target.value)} autoComplete="name" maxLength={100} required /></Field>
+        <Field label="Owner password" hint="At least 15 characters."><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={15} maxLength={200} required /></Field>
+        <Field label="Confirm owner password"><input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="new-password" minLength={15} maxLength={200} required /></Field>
+        {error && <Notice tone="error">{error}</Notice>}
+        <div><button className="button" disabled={busy}>{busy ? "Creating owner…" : "Create platform owner"}</button></div>
+      </form>}
+    </Panel>
+  </div>;
+}
