@@ -5,6 +5,7 @@ import {
   resolveDatabaseUrl,
   startPlatformHealthMaintenance,
 } from "./partner-api.js";
+import { startPlatformHealthOtlpExporter } from "./platform-health/otlp-exporter.js";
 import { startPlatformHealthReporter } from "./platform-health/reporter.js";
 
 const rawPort = process.env["PORT"];
@@ -22,14 +23,17 @@ if (Number.isNaN(port) || port <= 0) {
 }
 
 const host = process.env["HOST"] || "0.0.0.0";
+let healthMaintenanceTimer: ReturnType<typeof setInterval> | null = null;
+let healthMetricsExporter: ReturnType<typeof startPlatformHealthOtlpExporter> = null;
 
 if (process.env["PLATFORM_HEALTH_MODE"] === "central") {
   const centralUrl = process.env["PLATFORM_HEALTH_DATABASE_URL"];
   if (centralUrl) {
-    startPlatformHealthMaintenance({
-      query: getNeonQuery(centralUrl),
-      logger,
-    });
+    const query = getNeonQuery(centralUrl);
+    healthMaintenanceTimer = startPlatformHealthMaintenance({ query, logger });
+    healthMetricsExporter = startPlatformHealthOtlpExporter({ query, logger });
+  } else if (process.env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"]) {
+    throw new Error("PLATFORM_HEALTH_DATABASE_URL is required when OTLP health metrics are enabled.");
   }
 } else {
   const agencyUrl = resolveDatabaseUrl(process.env);
@@ -42,7 +46,7 @@ if (process.env["PLATFORM_HEALTH_MODE"] === "central") {
   }
 }
 
-app.listen(port, host, (err) => {
+const server = app.listen(port, host, (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);
@@ -50,3 +54,22 @@ app.listen(port, host, (err) => {
 
   logger.info({ host, port }, "Server listening");
 });
+
+let shuttingDown = false;
+const shutdown = (signal: string) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, "Shutting down the service");
+  if (healthMaintenanceTimer) clearInterval(healthMaintenanceTimer);
+  server.close((error) => {
+    if (error) logger.error({ errorType: error.name }, "Service did not close cleanly");
+  });
+  void healthMetricsExporter?.shutdown().catch((error: unknown) => {
+    logger.warn({
+      component: "platform-health-otlp",
+      errorType: error instanceof Error ? error.name : "UnknownError",
+    }, "OTLP exporter shutdown did not complete cleanly");
+  });
+};
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));

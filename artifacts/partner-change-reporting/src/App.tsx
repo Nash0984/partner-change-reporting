@@ -66,14 +66,17 @@ export default function App() {
   const [mode, setMode] = useState<PlatformHealthMode>("agency");
   const [modeReady, setModeReady] = useState(false);
   const [serviceAvailable, setServiceAvailable] = useState<boolean | null>(null);
+  const [healthDetail, setHealthDetail] = useState("");
   useEffect(() => {
     if (isConsentPath(window.location.pathname)) { setLoading(false); setModeReady(true); return; }
     let alive = true;
     api.health().then(async (result) => {
       if (!alive) return;
       if (result.mode) setMode(result.mode);
-      setServiceAvailable(result.success);
-      if (!result.success) return;
+      const available = result.success && !/unavailable|disconnected|offline|error/i.test(result.database || "");
+      setServiceAvailable(available);
+      setHealthDetail(result.database || "");
+      if (!available) return;
       try {
         const session = await api.staffSession();
         if (alive) setUser(session.user);
@@ -81,7 +84,7 @@ export default function App() {
         if (alive && (e as { status?: number }).status !== 401) setSessionError(e instanceof Error ? e.message : "Could not check staff access.");
       }
     }).catch(() => {
-      if (alive) setServiceAvailable(false);
+      if (alive) { setServiceAvailable(false); setHealthDetail("Health check could not be reached."); }
     }).finally(() => {
       if (alive) { setLoading(false); setModeReady(true); }
     });
@@ -134,7 +137,7 @@ export default function App() {
   const personRoute = isConsentPath(location);
   if (personRoute) return <PersonPage />;
   if (loading || !modeReady) return <Shell user={null} onSignOut={() => undefined}><div className="person-shell"><Loading label={modeReady ? "Checking staff session" : "Checking deployment mode"} /></div></Shell>;
-  if (serviceAvailable === false) return <Shell user={null} onSignOut={() => undefined}><div className="person-shell" style={{ paddingTop: 30 }}><PageIntro eyebrow={mode === "central" ? "Central platform status" : "Agency service status"} title="Service temporarily unavailable">The live health check reports that the database-backed service is unavailable. Protected data has not been requested.</PageIntro><Panel title="Waiting for the service"><Notice tone="error">No platform or agency records can be loaded until the service health check reports availability.</Notice><button type="button" className="button secondary" style={{ marginTop: 14 }} onClick={() => window.location.reload()}>Check service again</button></Panel></div></Shell>;
+  if (serviceAvailable === false) return <Shell user={null} onSignOut={() => undefined}><div className="person-shell" style={{ paddingTop: 30 }}><PageIntro eyebrow={mode === "central" ? "Central platform status" : "Agency service status"} title="Service temporarily unavailable">The live health check reports that the database-backed service is unavailable. Protected data has not been requested.</PageIntro><Panel title="Waiting for the service"><Notice tone="error">No platform or agency records can be loaded until the service health check reports availability.{healthDetail ? ` Returned health detail: ${healthDetail}` : ""}</Notice><button type="button" className="button secondary" style={{ marginTop: 14 }} onClick={() => window.location.reload()}>Check service again</button></Panel></div></Shell>;
   if (mode === "central" && location !== "/staff/platform-health" && location !== "/staff/platform-health/accounts" && location !== "/staff/platform-health/audit" && location !== "/staff/owner-setup") return <Redirect to="/staff/platform-health" />;
   if (location === "/") return <Redirect to={mode === "central" ? "/staff/platform-health" : "/staff/queue"} />;
   const protectedPage = (children: (current: StaffUser) => ReactNode, admin = false, allowedRoles?: StaffUser["role"][]) => {

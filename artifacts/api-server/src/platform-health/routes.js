@@ -11,6 +11,7 @@ import {
   retentionPolicyCoverage,
   RETENTION_CLOCK_TYPES,
 } from "./retention-policy.js";
+import { isPlatformHealthSchemaReady } from "./schema.js";
 
 const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map((program) => program.code));
 const ROUTE_GROUPS = new Set([
@@ -630,6 +631,9 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
   const detail = {
     deploymentId,
     programCode,
+    recordScope: body.recordScope.trim(),
+    authorityReference: body.authorityReference.trim(),
+    sourceUrl,
     clockType: body.clockType,
     retentionMonths: body.retentionMonths,
     applyToExisting: body.applyToExisting,
@@ -1039,10 +1043,11 @@ async function getAudit(q) {
 export async function handlePlatformHealth(req, q, env, rateCheck) {
   const { method, path } = req;
   if (method === "GET" && path === "/v1/health") {
+    const ready = await isPlatformHealthSchemaReady(q);
     return response(200, {
-      success: Boolean(q),
+      success: ready,
       mode: "central",
-      database: q ? "ready" : "unavailable",
+      database: ready ? "ready" : "unavailable",
     });
   }
   if (method === "GET" && path === "/openapi.json") {

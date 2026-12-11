@@ -280,6 +280,42 @@ test("service events require a verified period and reject extra identifiers", as
   assert.equal(configuredUnknownEvent.status, 202);
 });
 
+test("the same program can use different schedules across agency deployments", async () => {
+  const secondToken = crypto.randomBytes(32).toString("base64url");
+  const created = await request("/v1/platform-health/deployments", {
+    method: "POST",
+    cookie: adminCookie,
+    body: {
+      id: "maryland-benefits",
+      displayName: "Maryland Benefits API",
+      programCodes: ["SNAP"],
+      ingestToken: secondToken,
+    },
+  });
+  assert.equal(created.status, 201);
+  const configured = await request(
+    "/v1/platform-health/deployments/maryland-benefits/programs/SNAP/retention",
+    {
+      method: "PUT",
+      cookie: adminCookie,
+      body: {
+        recordScope: "Maryland agency-defined SNAP health checks",
+        authorityReference: "Maryland schedule section 8",
+        sourceUrl: null,
+        clockType: "event_date",
+        retentionMonths: 12,
+        applyToExisting: false,
+      },
+    },
+  );
+  assert.equal(configured.status, 200);
+  const result = await request("/v1/platform-health/retention", { cookie: adminCookie });
+  const body = await result.json();
+  const snapSchedules = body.programs.find((program) => program.programCode === "SNAP").deploymentSchedules;
+  assert.equal(snapSchedules.find((schedule) => schedule.deploymentId === "phila-benefits").retentionMonths, 48);
+  assert.equal(snapSchedules.find((schedule) => schedule.deploymentId === "maryland-benefits").retentionMonths, 12);
+});
+
 test("operator accounts can read cross-agency health but cannot change settings", async () => {
   const created = await request("/v1/staff/users", {
     method: "POST",
@@ -369,4 +405,24 @@ test("retention expiry uses each deployment's configured clock and duration", ()
     }),
     "2027-01-01T00:00:00.000Z",
   );
+});
+
+test("central mode reports unavailable until its separate schema is migrated", async () => {
+  const isolatedDb = new PGlite();
+  const isolatedQuery = async (text, params = []) => (await isolatedDb.query(text, params)).rows;
+  const isolatedApp = createApp({ query: isolatedQuery, env, serveStatic: false });
+  const isolatedServer = isolatedApp.listen(0, "127.0.0.1");
+  await once(isolatedServer, "listening");
+  try {
+    const response = await fetch(`http://127.0.0.1:${isolatedServer.address().port}/v1/health`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      success: false,
+      mode: "central",
+      database: "unavailable",
+    });
+  } finally {
+    await new Promise((resolve, reject) => isolatedServer.close((error) => error ? reject(error) : resolve()));
+    await isolatedDb.close();
+  }
 });

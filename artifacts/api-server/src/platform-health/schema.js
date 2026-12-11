@@ -8,6 +8,28 @@ const DEFAULT_SETTINGS = {
   staleAfterMinutes: 10,
 };
 
+const READINESS_SQL = `select
+  to_regclass('public.platform_health_schema_migrations') as migrations,
+  to_regclass('public.platform_deployments') as deployments,
+  to_regclass('public.platform_program_retention_schedules') as retention_schedules,
+  to_regclass('public.platform_retention_periods') as retention_periods,
+  to_regclass('public.platform_health_buckets') as health_buckets,
+  to_regclass('public.platform_health_alerts') as health_alerts,
+  to_regclass('public.platform_health_settings') as health_settings,
+  to_regclass('public.staff_users') as staff_users,
+  to_regclass('public.staff_sessions') as staff_sessions,
+  to_regclass('public.audit_log') as audit_log`;
+
+export async function isPlatformHealthSchemaReady(q) {
+  if (typeof q !== "function") return false;
+  try {
+    const rows = await q(READINESS_SQL);
+    return Boolean(rows[0]) && Object.values(rows[0]).every(Boolean);
+  } catch {
+    return false;
+  }
+}
+
 const MIGRATIONS = [
   {
     id: "0001_platform_health",

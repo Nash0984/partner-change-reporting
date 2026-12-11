@@ -6,6 +6,7 @@ import {
   handlePlatformHealth,
   startPlatformHealthMaintenance,
 } from "./platform-health/routes.js";
+import { isPlatformHealthSchemaReady } from "./platform-health/schema.js";
 
 export { resolveDatabaseUrl } from "./database-url.js";
 
@@ -57,23 +58,7 @@ export async function checkDatabaseReadiness(options = {}) {
     const centralUrl = runtimeEnv.PLATFORM_HEALTH_DATABASE_URL;
     const centralQuery = options.query || (centralUrl ? getNeonQuery(centralUrl) : null);
     if (!centralQuery) return false;
-    try {
-      const rows = await centralQuery(
-        `select
-          to_regclass('public.platform_health_schema_migrations') as migrations,
-          to_regclass('public.platform_deployments') as deployments,
-          to_regclass('public.platform_retention_periods') as retention_periods,
-          to_regclass('public.platform_health_buckets') as health_buckets,
-          to_regclass('public.platform_health_alerts') as health_alerts,
-          to_regclass('public.platform_health_settings') as health_settings,
-          to_regclass('public.staff_users') as staff_users,
-          to_regclass('public.staff_sessions') as staff_sessions,
-          to_regclass('public.audit_log') as audit_log`,
-      );
-      return Boolean(rows[0]) && Object.values(rows[0]).every(Boolean);
-    } catch {
-      return false;
-    }
+    return isPlatformHealthSchemaReady(centralQuery);
   }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const query = options.query || (dbUrl ? getNeonQuery(dbUrl) : null);

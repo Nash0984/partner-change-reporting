@@ -17,7 +17,7 @@ export function Shell({ children, user, onSignOut }: { children: ReactNode; user
       const isCentral = result.mode === "central";
       setServiceStatus(result.success ? "available" : "unavailable");
       setCentralMode(isCentral);
-      if (!isCentral) api.eligibilityPrograms().then((catalog) => {
+      if (result.success && !isCentral) api.eligibilityPrograms().then((catalog) => {
         if (active && catalog.instanceScope) setInstanceScope(catalog.instanceScope);
       }).catch(() => {});
     })

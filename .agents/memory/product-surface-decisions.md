@@ -32,3 +32,6 @@ description: Owner decisions about product surface, jurisdiction identity, and r
 - Delete old Resend delivery and event records; do not retain Resend as an active or accepted provider.
 - **Why:** The owner rejected a compatibility layer and chose deletion of existing Resend records.
 - **How to apply:** Remove old provider rows through a new migration and allow only Telnyx or Lob in delivery data.
+- Every white-label agency deployment sets its own per-program record scope, authority reference, retention clock, and duration. Do not apply shared defaults or collect until that schedule is configured.
+- **Why:** The owner said each program follows its own schedule and retention duration is a deployment parameter, not a single hardcoded figure.
+- **How to apply:** Keep schedules isolated by deployment and program; require explicit configuration before accepting service-health events or assigning expiry.
