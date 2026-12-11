@@ -787,14 +787,15 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
     const policy = accountPolicy(env);
     const ownerExists =
       (await q('select 1 from staff_users where is_owner limit 1')).length > 0;
+    const setupCodeConfigured = Boolean(
+      policy.ownerSetupCode && policy.ownerSetupCode.length >= 32,
+    );
     return {
       response: json(200, {
         success: true,
-        setupAvailable: Boolean(
-          policy.ownerSetupCode &&
-          policy.ownerSetupCode.length >= 32 &&
-          !ownerExists,
-        ),
+        ownerExists,
+        setupCodeConfigured,
+        setupAvailable: setupCodeConfigured && !ownerExists,
       }),
     };
   }

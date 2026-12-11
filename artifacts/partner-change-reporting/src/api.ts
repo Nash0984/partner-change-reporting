@@ -670,9 +670,12 @@ export const api = {
       password,
     }),
   ownerSetupStatus: () =>
-    request<{success: true; setupAvailable: boolean}>(
-      '/v1/staff/owner-setup/status',
-    ),
+    request<{
+      success: true;
+      setupAvailable: boolean;
+      ownerExists?: boolean;
+      setupCodeConfigured?: boolean;
+    }>('/v1/staff/owner-setup/status'),
   ownerSetup: (body: {
     code: string;
     username: string;

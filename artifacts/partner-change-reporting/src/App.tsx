@@ -28,13 +28,20 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [ownerSetupAvailable, setOwnerSetupAvailable] = useState(false);
+  const [ownerSetup, setOwnerSetup] = useState<{
+    setupAvailable: boolean;
+    ownerExists: boolean;
+  } | null>(null);
   useEffect(() => {
     let active = true;
     api
       .ownerSetupStatus()
       .then(status => {
-        if (active) setOwnerSetupAvailable(status.setupAvailable);
+        if (active)
+          setOwnerSetup({
+            setupAvailable: status.setupAvailable,
+            ownerExists: status.ownerExists ?? !status.setupAvailable,
+          });
       })
       .catch(() => {});
     return () => {
@@ -107,14 +114,22 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
           </div>
         </form>
       </Panel>
-      {ownerSetupAvailable && (
+      {ownerSetup && !ownerSetup.ownerExists && (
         <Panel
           title="First-time setup"
           subtitle="No owner account has been established yet."
         >
-          <Link className="button secondary" href="/staff/owner-setup">
-            Set up the first owner
-          </Link>
+          {ownerSetup.setupAvailable ? (
+            <Link className="button secondary" href="/staff/owner-setup">
+              Set up the first owner
+            </Link>
+          ) : (
+            <Notice tone="warning">
+              Set OWNER_SETUP_CODE in server secrets to a random value of at
+              least 32 characters and restart the server to unlock first-owner
+              setup.
+            </Notice>
+          )}
         </Panel>
       )}
       <Panel

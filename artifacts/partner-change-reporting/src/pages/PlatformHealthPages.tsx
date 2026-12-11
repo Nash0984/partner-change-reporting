@@ -2172,8 +2172,9 @@ export function OwnerSetupPage({
           <ErrorState message={status.error} retry={status.reload} />
         ) : status.data?.setupAvailable !== true ? (
           <Notice tone="warning">
-            Owner setup is not available. Sign in with an existing platform
-            account or ask the platform administrator for help.
+            {status.data?.ownerExists === false
+              ? 'No owner account exists yet, but OWNER_SETUP_CODE is missing or shorter than 32 characters. Update OWNER_SETUP_CODE in Secrets and restart the server.'
+              : 'An owner account is already set up. Sign in with an existing account or ask an administrator for help.'}
           </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>
