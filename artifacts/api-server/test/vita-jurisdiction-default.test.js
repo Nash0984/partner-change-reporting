@@ -6,11 +6,14 @@ import { migrateSchema } from '../src/partner-reporting/schema-migrations.js';
 test('vita_returns has no jurisdiction default after migrations, and existing rows are unchanged', async () => {
   const pg = new PGlite();
   const q = async (text, params = []) => (await pg.query(text, params)).rows;
-  q.tx = (statements) => pg.transaction(async (tx) => {
-    const out = [];
-    for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
-    return out;
-  });
+  q.tx = statements =>
+    pg.transaction(async tx => {
+      const results = [];
+      for (const [text, params] of statements) {
+        results.push(await tx.query(text, params ?? []));
+      }
+      return results.map(result => result.rows);
+    });
   try {
     // An install from before migration 0014: the old default is in place and a row relies on it.
     await migrateSchema(q);
