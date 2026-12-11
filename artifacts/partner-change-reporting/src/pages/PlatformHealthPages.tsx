@@ -1,11 +1,26 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { api, type ApiError, type HealthWindow, type PlatformHealthAlert, type PlatformHealthOverview, type RetentionClockType, type RetentionPeriod, type RetentionPolicy, type StaffUser } from "../api";
+import { api, type ApiError, type HealthWindow, type PlatformHealthAlert, type PlatformHealthOverview, type RetentionAuthorityType, type RetentionClockType, type RetentionPeriod, type RetentionPolicy, type StaffUser } from "../api";
 import { ConfirmDialog, Empty, ErrorState, Field, Loading, Notice, PageIntro, Panel } from "../components";
 import { formatDate, safeText, useRemote } from "../useRemote";
 
 const windows: HealthWindow[] = ["1h", "24h", "7d", "30d"];
 const statusLabel = (status: RetentionPolicy["status"]) => status === "verified" ? "Source reviewed" : status === "conditional" ? "Scope conditional" : "Source unverified";
+const authorityTypeLabels: Record<RetentionAuthorityType, string> = {
+  binding_law: "Binding law",
+  agency_guidance: "Agency guidance",
+  agency_safeguard_guidance: "Agency safeguard guidance",
+  procurement_or_contract: "Procurement or contract",
+  voluntary_standard: "Voluntary standard",
+  unverified: "Unverified",
+};
+const authorityTypeOptions: Array<{ value: Exclude<RetentionAuthorityType, "unverified">; label: string }> = [
+  { value: "binding_law", label: authorityTypeLabels.binding_law },
+  { value: "agency_guidance", label: authorityTypeLabels.agency_guidance },
+  { value: "agency_safeguard_guidance", label: authorityTypeLabels.agency_safeguard_guidance },
+  { value: "procurement_or_contract", label: authorityTypeLabels.procurement_or_contract },
+  { value: "voluntary_standard", label: authorityTypeLabels.voluntary_standard },
+];
 const periodKey = (period: RetentionPeriod) => `${period.deploymentId}::${period.programCode}::${period.periodKey}`;
 const scheduleKey = (deploymentId: string, programCode: string) => `${deploymentId}::${programCode}`;
 const clockOptions: Array<{ value: RetentionClockType; label: string }> = [
@@ -15,7 +30,7 @@ const clockOptions: Array<{ value: RetentionClockType; label: string }> = [
   { value: "period_end", label: "End of the program period" },
   { value: "manual_anchor", label: "A manually entered anchor date" },
 ];
-type ScheduleDraft = { recordScope: string; authorityReference: string; sourceUrl: string; clockType: RetentionClockType | ""; retentionMonths: string };
+type ScheduleDraft = { recordScope: string; authorityType: Exclude<RetentionAuthorityType, "unverified"> | ""; authorityReference: string; sourceUrl: string; clockType: RetentionClockType | ""; retentionMonths: string };
 type PeriodDraft = { periodStartDate: string; periodEndDate: string | null; status: RetentionPeriod["status"]; retentionAnchorDate: string | null; scopeConfirmed: boolean; holdActive: boolean; holdReasonCode: RetentionPeriod["holdReasonCode"] };
 
 function HealthNav({ active, canAdmin = false }: { active: "overview" | "accounts" | "audit"; canAdmin?: boolean }) {
@@ -72,7 +87,7 @@ export function PlatformHealthPage({ user }: { user: StaffUser }) {
   const [periodEdits, setPeriodEdits] = useState<Record<string, Partial<PeriodDraft>>>({});
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, Partial<ScheduleDraft>>>({});
   const [scheduleConfirmation, setScheduleConfirmation] = useState<{ deploymentId: string; programCode: string } | null>(null);
-  const [newPeriod, setNewPeriod] = useState({ deploymentId: "", programCode: "", periodKey: "", periodStartDate: "", periodEndDate: "", scopeConfirmed: false });
+  const [newPeriod, setNewPeriod] = useState({ deploymentId: "", programCode: "", periodKey: "", periodStartDate: "", scopeConfirmed: false });
   const result = overview.data;
   const policies = retention.data?.programs || [];
   const allPrograms = useMemo(() => Array.from(new Set(policies.map((policy) => policy.programCode))), [policies]);
@@ -80,7 +95,10 @@ export function PlatformHealthPage({ user }: { user: StaffUser }) {
   const activeAlerts = alerts.data?.alerts || result?.alerts || [];
   const getSchedule = (deploymentId: string, programCode: string) =>
     policies.find((policy) => policy.programCode === programCode)?.deploymentSchedules.find((item) => item.deploymentId === deploymentId);
-  const scheduleConfigured = (deploymentId: string, programCode: string) => Boolean(getSchedule(deploymentId, programCode));
+  const scheduleConfigured = (deploymentId: string, programCode: string) => {
+    const schedule = getSchedule(deploymentId, programCode);
+    return Boolean(schedule && schedule.authorityType !== "unverified");
+  };
   const selectedDeployment = deployments.data?.deployments.find((item) => item.id === newPeriod.deploymentId);
   const selectedProgramCodes = selectedDeployment?.programCodes || [];
   const toggleProgram = (code: string) => setProgramCodes((old) => old.includes(code) ? old.filter((item) => item !== code) : [...old, code]);
@@ -180,13 +198,14 @@ export function PlatformHealthPage({ user }: { user: StaffUser }) {
     const draft = scheduleDrafts[key] || {};
     const values: ScheduleDraft = {
       recordScope: draft.recordScope ?? schedule?.recordScope ?? "",
+      authorityType: draft.authorityType ?? (schedule && schedule.authorityType !== "unverified" ? schedule.authorityType : ""),
       authorityReference: draft.authorityReference ?? schedule?.authorityReference ?? "",
       sourceUrl: draft.sourceUrl ?? schedule?.sourceUrl ?? "",
       clockType: draft.clockType ?? schedule?.clockType ?? "",
       retentionMonths: draft.retentionMonths ?? (schedule ? String(schedule.retentionMonths) : ""),
     };
-    if (!values.recordScope.trim() || !values.authorityReference.trim() || !values.clockType || !/^\d+$/.test(values.retentionMonths) || Number(values.retentionMonths) < 1 || Number(values.retentionMonths) > 1200) {
-      setError("Complete the schedule fields. Retention must be an integer from 1 to 1,200 months.");
+    if (!values.recordScope.trim() || !values.authorityType || !values.authorityReference.trim() || !values.clockType || !/^\d+$/.test(values.retentionMonths) || Number(values.retentionMonths) < 1 || Number(values.retentionMonths) > 1200) {
+      setError("Complete the schedule fields, including source type. Retention must be an integer from 1 to 1,200 months.");
       return;
     }
     const sourceUrl = values.sourceUrl.trim();
@@ -198,6 +217,7 @@ export function PlatformHealthPage({ user }: { user: StaffUser }) {
     try {
       const saved = await api.savePlatformRetentionSchedule(deploymentId, programCode, {
         recordScope: values.recordScope.trim(),
+        authorityType: values.authorityType,
         authorityReference: values.authorityReference.trim(),
         sourceUrl: sourceUrl || null,
         clockType: values.clockType,
@@ -235,15 +255,11 @@ export function PlatformHealthPage({ user }: { user: StaffUser }) {
       setError("Enter a period key and start date.");
       return;
     }
-    if (newPeriod.periodEndDate && newPeriod.periodEndDate < newPeriod.periodStartDate) {
-      setError("Period end date cannot precede its start date.");
-      return;
-    }
     setError(""); setMessage(""); setSaving("new-period");
     try {
       await api.savePlatformRetentionPeriod(newPeriod.deploymentId, newPeriod.programCode, newPeriod.periodKey.trim(), {
         periodStartDate: newPeriod.periodStartDate,
-        periodEndDate: newPeriod.periodEndDate || null,
+        periodEndDate: null,
         status: "active",
          retentionAnchorDate: null,
         scopeConfirmed: newPeriod.scopeConfirmed,
@@ -251,7 +267,7 @@ export function PlatformHealthPage({ user }: { user: StaffUser }) {
         holdReasonCode: null,
       });
       setMessage(`Period ${newPeriod.periodKey.trim()} opened.`);
-       setNewPeriod((current) => ({ ...current, periodKey: "", periodStartDate: "", periodEndDate: "", scopeConfirmed: false }));
+       setNewPeriod((current) => ({ ...current, periodKey: "", periodStartDate: "", scopeConfirmed: false }));
       setRefresh((value) => value + 1);
     } catch (err) { setError(err instanceof Error ? err.message : "Period could not be opened."); }
     finally { setSaving(""); }
@@ -319,22 +335,25 @@ export function PlatformHealthPage({ user }: { user: StaffUser }) {
       </Panel>
       <Panel title="Program source cross-references" subtitle={`${policies.length} program rows returned · source status describes the cross-reference only.`}>
         {retention.loading ? <Loading label="Loading program source cross-references" /> : retention.error ? <ErrorState message={retention.error} retry={retention.reload} /> : policies.length === 0 ? <Empty title="No program references returned" /> : <div className="program-list">{policies.map((policy) => <article className="program-item" key={policy.programCode}>
-          <div><h3>{policy.programName} <span className="mono">({policy.programCode})</span></h3><p>{policy.authority || "Authority not returned"} · {policy.recordScope || "Record scope not returned"}</p><p>{policy.conditions || "No conditions returned."} {policy.sourceUrl && <a href={policy.sourceUrl} target="_blank" rel="noreferrer">Open source reference</a>}{!policy.sourceUrl && "No source link returned."}</p></div><span className={`badge ${policy.status === "verified" ? "active" : policy.status === "conditional" ? "pending" : "inactive"}`}>{statusLabel(policy.status)}</span>
+          <div><h3>{policy.programName} <span className="mono">({policy.programCode})</span></h3><p>{authorityTypeLabels[policy.authorityType]} · {policy.authority || "Authority not returned"} · {policy.recordScope || "Record scope not returned"}</p><p>{policy.conditions || "No conditions returned."} {policy.sourceUrl && <a href={policy.sourceUrl} target="_blank" rel="noreferrer">Open source reference</a>}{!policy.sourceUrl && "No source link returned."}</p></div><span className={`badge ${policy.status === "verified" ? "active" : policy.status === "conditional" ? "pending" : "inactive"}`}>{statusLabel(policy.status)}</span>
         </article>)}</div>}
         <p className="notice-quiet" style={{ marginTop: 14 }}>A source-reference status is not approval of the service-health record class. It does not establish a retention duration. Each deployment/program schedule remains unconfigured until returned by the API.</p>
       </Panel>
       <Panel title="Deployment-specific retention schedules" subtitle="Each agency deployment configures a separate schedule for each program it runs. No duration is prefilled.">
         {deployments.loading || retention.loading ? <Loading label="Loading deployment retention schedules" /> : deployments.error ? <ErrorState message={deployments.error} retry={deployments.reload} /> : retention.error ? <ErrorState message={retention.error} retry={retention.reload} /> : !deployments.data?.deployments.length ? <Empty title="No deployments returned" /> : <div className="stack">{deployments.data.deployments.flatMap((deployment) => deployment.programCodes.map((code) => {
           const schedule = getSchedule(deployment.id, code);
+          const scheduleReady = Boolean(schedule && schedule.authorityType !== "unverified");
           const key = scheduleKey(deployment.id, code);
           const draft = scheduleDrafts[key] || {};
           const disabled = !canAdmin || saving === `schedule-${key}`;
           return <article className="report-card" key={key}>
-            <div className="report-top"><div><h3>{deployment.displayName} · {code}</h3><p className="report-meta">Deployment {deployment.id} · {deployment.active ? "Active" : "Paused"}</p></div><span className={`badge ${schedule ? "active" : "inactive"}`}>{schedule ? "Schedule configured" : "Unconfigured"}</span></div>
-            {schedule && <p className="table-note">{schedule.recordScope} · {schedule.authorityReference} · {schedule.clockType.replace(/_/g, " ")} · {schedule.retentionMonths} months{schedule.sourceUrl ? <> · <a href={schedule.sourceUrl} target="_blank" rel="noreferrer">Schedule source</a></> : ""}</p>}
+            <div className="report-top"><div><h3>{deployment.displayName} · {code}</h3><p className="report-meta">Deployment {deployment.id} · {deployment.active ? "Active" : "Paused"}</p></div><span className={`badge ${scheduleReady ? "active" : "inactive"}`}>{scheduleReady ? "Schedule configured" : schedule ? "Reclassification required" : "Unconfigured"}</span></div>
+            {schedule && <p className="table-note">{authorityTypeLabels[schedule.authorityType]} · {schedule.recordScope} · {schedule.authorityReference} · {schedule.clockType.replace(/_/g, " ")} · {schedule.retentionMonths} months{schedule.sourceUrl ? <> · <a href={schedule.sourceUrl} target="_blank" rel="noreferrer">Schedule source</a></> : ""}</p>}
+            {schedule && !scheduleReady && <p className="notice-quiet">This schedule's source type is unverified. Collection remains blocked until a platform administrator classifies the governing source.</p>}
             {!schedule && <p className="notice-quiet">No deployment-specific schedule has been returned. Program periods cannot be opened, and service checks should not be collected, until a platform administrator configures one.</p>}
             {canAdmin && <form className="form-grid" onSubmit={(event) => { event.preventDefault(); void saveSchedule(deployment.id, code); }}>
               <Field label="Record scope"><input value={draft.recordScope ?? schedule?.recordScope ?? ""} onChange={(event) => setScheduleField(deployment.id, code, { recordScope: event.target.value })} maxLength={500} required /></Field>
+              <Field label="Source type"><select value={draft.authorityType ?? (schedule && schedule.authorityType !== "unverified" ? schedule.authorityType : "")} onChange={(event) => setScheduleField(deployment.id, code, { authorityType: event.target.value as ScheduleDraft["authorityType"] })} required><option value="" disabled>Select source type</option>{authorityTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field>
                <Field label="Authority reference"><input value={draft.authorityReference ?? schedule?.authorityReference ?? ""} onChange={(event) => setScheduleField(deployment.id, code, { authorityReference: event.target.value })} maxLength={300} required /></Field>
                <Field label="Source URL (optional)" hint="Use an HTTPS source."><input type="url" value={draft.sourceUrl ?? schedule?.sourceUrl ?? ""} onChange={(event) => setScheduleField(deployment.id, code, { sourceUrl: event.target.value })} /></Field>
               <Field label="Retention clock"><select value={draft.clockType ?? schedule?.clockType ?? ""} onChange={(event) => setScheduleField(deployment.id, code, { clockType: event.target.value as RetentionClockType | "" })} required><option value="" disabled>Select a clock</option>{clockOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field>
@@ -352,7 +371,6 @@ export function PlatformHealthPage({ user }: { user: StaffUser }) {
             <Field label="Program"><select required value={newPeriod.programCode} onChange={(event) => setNewPeriod({ ...newPeriod, programCode: event.target.value })}><option value="">Select program</option>{selectedProgramCodes.map((code) => <option key={code} value={code}>{policies.find((policy) => policy.programCode === code)?.programName || code} ({code})</option>)}</select></Field>
             <Field label="Period key"><input value={newPeriod.periodKey} onChange={(event) => setNewPeriod({ ...newPeriod, periodKey: event.target.value })} maxLength={120} required /></Field>
             <Field label="Period start date"><input type="date" value={newPeriod.periodStartDate} onChange={(event) => setNewPeriod({ ...newPeriod, periodStartDate: event.target.value })} required /></Field>
-            <Field label="Period end date (optional)"><input type="date" value={newPeriod.periodEndDate} onChange={(event) => setNewPeriod({ ...newPeriod, periodEndDate: event.target.value })} /></Field>
             <label className="checkline"><input type="checkbox" checked={newPeriod.scopeConfirmed} onChange={(event) => setNewPeriod({ ...newPeriod, scopeConfirmed: event.target.checked })} /><span>Record scope confirmed</span></label>
             {newPeriod.deploymentId && newPeriod.programCode && !scheduleConfigured(newPeriod.deploymentId, newPeriod.programCode) && <div className="wide notice-quiet token-warning">This deployment/program has no configured schedule. Configure it above before opening a period or collecting service checks.</div>}
             <div className="wide"><button className="button" disabled={saving === "new-period" || !scheduleConfigured(newPeriod.deploymentId, newPeriod.programCode)}>{saving === "new-period" ? "Opening period…" : "Open program period"}</button></div>

@@ -9,6 +9,7 @@ import {
   isProgramScheduleReady,
   listRetentionPolicies,
   retentionPolicyCoverage,
+  RETENTION_AUTHORITY_TYPES,
   RETENTION_CLOCK_TYPES,
 } from "./retention-policy.js";
 import { isPlatformHealthSchemaReady } from "./schema.js";
@@ -25,6 +26,7 @@ const ROUTE_GROUPS = new Set([
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const HOLD_REASONS = new Set(["audit", "litigation", "claim", "investigation", "other"]);
 const SCHEDULE_CLOCKS = new Set(RETENTION_CLOCK_TYPES);
+const SCHEDULE_AUTHORITY_TYPES = new Set(RETENTION_AUTHORITY_TYPES.filter((type) => type !== "unverified"));
 const WINDOWS = new Map([
   ["1h", "1 hour"],
   ["24h", "24 hours"],
@@ -126,6 +128,7 @@ function safeRetentionSchedule(row) {
     deploymentId: row.deployment_id,
     programCode: row.program_code,
     recordScope: row.record_scope,
+    authorityType: row.authority_type,
     authorityReference: row.authority_reference,
     sourceUrl: row.source_url,
     clockType: row.clock_type,
@@ -209,7 +212,7 @@ function isVerifiedScope(policy, scope, schedule) {
 
 async function getDeploymentRetentionSchedule(q, deploymentId, programCode) {
   const rows = await q(
-    `select deployment_id, program_code, record_scope, authority_reference,
+    `select deployment_id, program_code, record_scope, authority_type, authority_reference,
             source_url, clock_type, retention_months, updated_at
      from platform_program_retention_schedules
      where deployment_id = $1 and program_code = $2`,
@@ -286,6 +289,7 @@ export async function refreshPlatformHealthAlerts(q, now = new Date()) {
      join platform_program_retention_schedules s
        on s.deployment_id = p.deployment_id and s.program_code = p.program_code
      where d.active = true and p.scope_confirmed = true
+       and s.authority_type <> 'unverified'
        and p.status = 'active'
        and p.program_code = any(d.program_codes)
        and not exists (
@@ -476,7 +480,7 @@ async function getRetention(q) {
      order by deployment_id, program_code, period_key desc`,
     ),
     q(
-      `select deployment_id, program_code, record_scope, authority_reference,
+      `select deployment_id, program_code, record_scope, authority_type, authority_reference,
               source_url, clock_type, retention_months, updated_at
        from platform_program_retention_schedules
        order by deployment_id, program_code`,
@@ -569,6 +573,7 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
   }
   const allowed = new Set([
     "recordScope",
+    "authorityType",
     "authorityReference",
     "sourceUrl",
     "clockType",
@@ -583,6 +588,7 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
     typeof body.recordScope !== "string" ||
     body.recordScope.trim().length < 3 ||
     body.recordScope.trim().length > 500 ||
+    !SCHEDULE_AUTHORITY_TYPES.has(body.authorityType) ||
     typeof body.authorityReference !== "string" ||
     body.authorityReference.trim().length < 3 ||
     body.authorityReference.trim().length > 300 ||
@@ -593,7 +599,7 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
     body.retentionMonths > 1200 ||
     typeof body.applyToExisting !== "boolean"
   ) {
-    return response(422, { success: false, error: "Enter the record class, schedule authority, clock, and retention duration." });
+    return response(422, { success: false, error: "Enter the record class, source type, schedule authority, clock, and retention duration." });
   }
   if (sourceUrl !== null) {
     try {
@@ -632,6 +638,7 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
     deploymentId,
     programCode,
     recordScope: body.recordScope.trim(),
+    authorityType: body.authorityType,
     authorityReference: body.authorityReference.trim(),
     sourceUrl,
     clockType: body.clockType,
@@ -642,23 +649,25 @@ async function saveDeploymentRetentionSchedule(q, req, staff, pathParts) {
   const scheduleRows = await q.tx([
     [
       `insert into platform_program_retention_schedules
-        (deployment_id, program_code, record_scope, authority_reference, source_url,
+        (deployment_id, program_code, record_scope, authority_type, authority_reference, source_url,
          clock_type, retention_months, updated_by, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,now())
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,now())
        on conflict (deployment_id, program_code) do update set
          record_scope = excluded.record_scope,
+         authority_type = excluded.authority_type,
          authority_reference = excluded.authority_reference,
          source_url = excluded.source_url,
          clock_type = excluded.clock_type,
          retention_months = excluded.retention_months,
          updated_by = excluded.updated_by,
          updated_at = now()
-       returning deployment_id, program_code, record_scope, authority_reference,
+       returning deployment_id, program_code, record_scope, authority_type, authority_reference,
                  source_url, clock_type, retention_months, updated_at`,
       [
         deploymentId,
         programCode,
         body.recordScope.trim(),
+        body.authorityType,
         body.authorityReference.trim(),
         sourceUrl,
         body.clockType,
@@ -774,8 +783,8 @@ async function saveRetentionPeriod(q, req, staff, pathParts) {
     return response(422, { success: false, error: "This program is not registered for the deployment." });
   }
   const schedule = await getDeploymentRetentionSchedule(q, deploymentId, programCode);
-  if (!schedule) {
-    return response(409, { success: false, error: "Configure this deployment's program retention schedule before opening a period." });
+  if (!isValidRetentionSchedule(schedule)) {
+    return response(409, { success: false, error: "Configure and classify this deployment's program retention schedule before opening a period." });
   }
   if (schedule.clockType === "month_of_origin") {
     const month = body.periodStartDate.slice(0, 7);
@@ -853,17 +862,19 @@ async function saveRetentionPeriod(q, req, staff, pathParts) {
       actor(staff),
     ],
   ))[0];
-  const expiry = computeRetentionExpiry(programCode, new Date().toISOString(), {
-    status: body.status,
-    periodEndDate: body.periodEndDate,
-    retentionAnchorDate: body.retentionAnchorDate,
-    scopeConfirmed: body.scopeConfirmed,
-  }, schedule);
-  await q(
-    `update platform_health_buckets set expires_at = $4
-     where deployment_id = $1 and program_code = $2 and period_key = $3`,
-    [deploymentId, programCode, periodKey, expiry],
-  );
+  if (schedule.clockType === "period_end" || schedule.clockType === "manual_anchor") {
+    const expiry = computeRetentionExpiry(programCode, new Date().toISOString(), {
+      status: body.status,
+      periodEndDate: body.periodEndDate,
+      retentionAnchorDate: body.retentionAnchorDate,
+      scopeConfirmed: body.scopeConfirmed,
+    }, schedule);
+    await q(
+      `update platform_health_buckets set expires_at = $4
+       where deployment_id = $1 and program_code = $2 and period_key = $3`,
+      [deploymentId, programCode, periodKey, expiry],
+    );
+  }
   await audit(q, actor(staff), "PLATFORM_RETENTION_PERIOD_UPDATED", {
     deploymentId,
     programCode,
@@ -896,8 +907,8 @@ async function ingestHealthBucket(q, req, rateCheck) {
   }
   const policy = getRetentionPolicy(body.programCode);
   const schedule = await getDeploymentRetentionSchedule(q, deployment.id, body.programCode);
-  if (!policy || !schedule) {
-    return response(409, { success: false, error: "The deployment has no configured retention schedule for this program." });
+  if (!policy || !isValidRetentionSchedule(schedule)) {
+    return response(409, { success: false, error: "The deployment has no classified retention schedule for this program." });
   }
   const periods = await q(
     `select status, period_start_date, period_end_date, retention_anchor_date,
@@ -1033,7 +1044,7 @@ async function acknowledgeAlert(q, req, staff, alertId) {
 
 async function getAudit(q) {
   const rows = await q(
-    `select id, at, actor, action, detail, entry_hash from audit_log
+    `select id, at, actor, action, detail, entry_hash as "entryHash" from audit_log
      where actor like 'platform-user:%' or action like 'PLATFORM_%'
      order by at desc limit 100`,
   );

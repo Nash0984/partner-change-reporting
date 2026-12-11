@@ -100,8 +100,10 @@ test("retention coverage enumerates programs without creating deployment default
   const body = await result.json();
   assert.equal(body.coverage.total, 41);
   assert.equal(body.programs.length, 41);
-  assert.ok(body.programs.some((program) => program.programCode === "SNAP" && program.status === "verified"));
-  assert.ok(body.programs.some((program) => program.programCode === "SSI" && program.status === "schedule_unverified"));
+  assert.ok(body.programs.some((program) => program.programCode === "SNAP" && program.status === "verified" && program.authorityType === "binding_law"));
+  assert.ok(body.programs.some((program) => program.programCode === "WIC" && program.authority === "7 CFR 246.25(a)(2)" && program.authorityType === "binding_law"));
+  assert.ok(body.programs.some((program) => program.programCode === "CA_CALEITC" && program.authorityType === "agency_guidance"));
+  assert.ok(body.programs.some((program) => program.programCode === "SSI" && program.status === "schedule_unverified" && program.authorityType === "unverified"));
   assert.ok(body.programs.every((program) => program.deploymentSchedules.length === 0));
   assert.equal(listRetentionPolicies().length, 41);
 });
@@ -127,12 +129,18 @@ test("platform admins register deployments without storing their ingest token in
 test("service events require a verified period and reject extra identifiers", async () => {
   const schedule = {
     recordScope: "Agency-defined program health checks",
+    authorityType: "agency_guidance",
     authorityReference: "Agency records schedule, section 4",
     sourceUrl: null,
     clockType: "month_of_origin",
     retentionMonths: 36,
     applyToExisting: false,
   };
+  const rejectedUnverified = await request(
+    "/v1/platform-health/deployments/phila-benefits/programs/SNAP/retention",
+    { method: "PUT", cookie: adminCookie, body: { ...schedule, authorityType: "unverified" } },
+  );
+  assert.equal(rejectedUnverified.status, 422);
   const configured = await request(
     "/v1/platform-health/deployments/phila-benefits/programs/SNAP/retention",
     { method: "PUT", cookie: adminCookie, body: schedule },
@@ -206,6 +214,10 @@ test("service events require a verified period and reject extra identifiers", as
   const afterExpiry = (await query("select expires_at from platform_health_buckets where program_code = 'SNAP'"))[0].expires_at;
   assert.ok(new Date(afterExpiry).getTime() > new Date(beforeExpiry).getTime());
 
+  await query(
+    "update platform_health_buckets set expires_at = now() - interval '1 day' where program_code = 'SNAP'",
+  );
+  const expiredBeforeHold = (await query("select expires_at from platform_health_buckets where program_code = 'SNAP'"))[0].expires_at;
   const heldPeriod = await request("/v1/platform-health/periods/phila-benefits/SNAP/2026-12", {
       method: "PUT",
       cookie: adminCookie,
@@ -220,11 +232,41 @@ test("service events require a verified period and reject extra identifiers", as
       },
   });
   assert.equal(heldPeriod.status, 200);
-  await query(
-    "update platform_health_buckets set expires_at = now() - interval '1 day' where program_code = 'SNAP'",
-  );
+  const expiredDuringHold = (await query("select expires_at from platform_health_buckets where program_code = 'SNAP'"))[0].expires_at;
+  assert.equal(new Date(expiredDuringHold).getTime(), new Date(expiredBeforeHold).getTime());
   assert.equal(await purgeExpiredHealthData(query), 0);
   assert.equal((await query("select count(*)::int as count from platform_health_buckets where program_code = 'SNAP'"))[0].count, 1);
+
+  const releasedPeriod = await request("/v1/platform-health/periods/phila-benefits/SNAP/2026-12", {
+      method: "PUT",
+      cookie: adminCookie,
+      body: {
+        periodStartDate: "2026-12-01",
+        periodEndDate: null,
+        status: "active",
+        retentionAnchorDate: null,
+        scopeConfirmed: true,
+        holdActive: false,
+        holdReasonCode: null,
+      },
+  });
+  assert.equal(releasedPeriod.status, 200);
+  const expiredAfterRelease = (await query("select expires_at from platform_health_buckets where program_code = 'SNAP'"))[0].expires_at;
+  assert.equal(new Date(expiredAfterRelease).getTime(), new Date(expiredBeforeHold).getTime());
+  assert.equal(await purgeExpiredHealthData(query), 1);
+  assert.equal((await query("select count(*)::int as count from platform_health_buckets where program_code = 'SNAP'"))[0].count, 0);
+
+  const reaccepted = await request("/v1/platform-health/ingest", {
+    method: "POST",
+    authorization: `Bearer ${token}`,
+    body: event,
+  });
+  assert.equal(reaccepted.status, 202);
+
+  const auditResponse = await request("/v1/platform-health/audit", { cookie: adminCookie });
+  assert.equal(auditResponse.status, 200);
+  const auditBody = await auditResponse.json();
+  assert.ok(auditBody.entries.length > 0 && typeof auditBody.entries[0].entryHash === "string" && auditBody.entries[0].entryHash.length > 0);
 
   const extra = await request("/v1/platform-health/ingest", {
     method: "POST",
@@ -278,6 +320,34 @@ test("service events require a verified period and reject extra identifiers", as
     body: { ...event, programCode: "SSI" },
   });
   assert.equal(configuredUnknownEvent.status, 202);
+
+  await query(
+    `update platform_program_retention_schedules set authority_type = 'unverified'
+     where deployment_id = 'phila-benefits' and program_code = 'SSI'`,
+  );
+  const blockedLegacy = await request("/v1/platform-health/ingest", {
+    method: "POST",
+    authorization: `Bearer ${token}`,
+    body: { ...event, programCode: "SSI" },
+  });
+  assert.equal(blockedLegacy.status, 409);
+  const reclassified = await request(
+    "/v1/platform-health/deployments/phila-benefits/programs/SSI/retention",
+    {
+      method: "PUT",
+      cookie: adminCookie,
+      body: {
+        ...schedule,
+        recordScope: "Agency-defined SSI health checks",
+        authorityType: "procurement_or_contract",
+        authorityReference: "Agency schedule, SSI section",
+        clockType: "event_date",
+        retentionMonths: 24,
+        applyToExisting: true,
+      },
+    },
+  );
+  assert.equal(reclassified.status, 200);
 });
 
 test("the same program can use different schedules across agency deployments", async () => {
@@ -300,6 +370,7 @@ test("the same program can use different schedules across agency deployments", a
       cookie: adminCookie,
       body: {
         recordScope: "Maryland agency-defined SNAP health checks",
+        authorityType: "binding_law",
         authorityReference: "Maryland schedule section 8",
         sourceUrl: null,
         clockType: "event_date",
@@ -387,6 +458,7 @@ test("retention expiry uses each deployment's configured clock and duration", ()
       status: "active",
       scopeConfirmed: true,
     }, {
+      authorityType: "binding_law",
       clockType: "month_of_origin",
       retentionMonths: 36,
       recordScope: "Agency-defined program records",
@@ -399,11 +471,24 @@ test("retention expiry uses each deployment's configured clock and duration", ()
       periodEndDate: "2024-12-31",
       scopeConfirmed: true,
     }, {
+      authorityType: "agency_guidance",
       clockType: "period_end",
       retentionMonths: 24,
       recordScope: "Agency-defined program records",
     }),
     "2027-01-01T00:00:00.000Z",
+  );
+  assert.equal(
+    computeRetentionExpiry("SNAP", "2024-01-15T12:00:00.000Z", {
+      status: "active",
+      scopeConfirmed: true,
+    }, {
+      authorityType: "unverified",
+      clockType: "month_of_origin",
+      retentionMonths: 36,
+      recordScope: "Agency-defined program records",
+    }),
+    null,
   );
 });
 

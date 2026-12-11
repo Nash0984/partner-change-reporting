@@ -1,8 +1,18 @@
 import { PROGRAM_CATALOG } from "../eligibility/program-catalog.js";
 
+export const RETENTION_AUTHORITY_TYPES = Object.freeze([
+  "binding_law",
+  "agency_guidance",
+  "agency_safeguard_guidance",
+  "procurement_or_contract",
+  "voluntary_standard",
+  "unverified",
+]);
+
 const policies = {
   SNAP: {
     status: "verified",
+    authorityType: "binding_law",
     authority: "7 CFR 272.1(f)",
     sourceUrl: "https://www.ecfr.gov/current/title-7/section-272.1",
     recordScope: "State-agency SNAP Program records",
@@ -10,6 +20,7 @@ const policies = {
   },
   MEDICAID: {
     status: "verified",
+    authorityType: "binding_law",
     authority: "42 CFR 431.17(c)(1)",
     sourceUrl: "https://www.ecfr.gov/current/title-42/section-431.17",
     recordScope: "Medicaid agency records necessary for proper administration",
@@ -17,6 +28,7 @@ const policies = {
   },
   CHIP: {
     status: "verified",
+    authorityType: "binding_law",
     authority: "42 CFR 457.965(c)",
     sourceUrl: "https://www.ecfr.gov/current/title-42/section-457.965",
     recordScope: "Applicant/enrollee, statistical, and fiscal CHIP records",
@@ -24,6 +36,7 @@ const policies = {
   },
   TANF: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "2 CFR 200.334",
     sourceUrl: "https://www.ecfr.gov/current/title-2/section-200.334",
     recordScope: "Records supporting a Federal award",
@@ -31,6 +44,7 @@ const policies = {
   },
   LIHEAP: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "2 CFR 200.334",
     sourceUrl: "https://www.ecfr.gov/current/title-2/section-200.334",
     recordScope: "Records supporting a Federal award",
@@ -38,13 +52,15 @@ const policies = {
   },
   WIC: {
     status: "verified",
-    authority: "7 CFR 246.25(b)",
+    authorityType: "binding_law",
+    authority: "7 CFR 246.25(a)(2)",
     sourceUrl: "https://www.ecfr.gov/current/title-7/section-246.25",
     recordScope: "WIC Program operation records",
     conditions: "A covered audit, claim, litigation, or other action can extend retention.",
   },
   CCDF: {
     status: "verified",
+    authorityType: "binding_law",
     authority: "45 CFR 98.90(d)",
     sourceUrl: "https://www.ecfr.gov/current/title-45/section-98.90",
     recordScope: "CCDF records needed to substantiate compliance",
@@ -52,6 +68,7 @@ const policies = {
   },
   SEBT: {
     status: "verified",
+    authorityType: "binding_law",
     authority: "7 CFR 292.23(b)",
     sourceUrl: "https://www.ecfr.gov/current/title-7/section-292.23",
     recordScope: "Summer EBT agency records",
@@ -59,6 +76,7 @@ const policies = {
   },
   SECTION8: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "24 CFR 982.158",
     sourceUrl: "https://www.ecfr.gov/current/title-24/section-982.158",
     recordScope: "Specified Housing Choice Voucher PHA records",
@@ -66,6 +84,7 @@ const policies = {
   },
   EITC: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "26 CFR 1.6695-2(b)(4)",
     sourceUrl: "https://www.ecfr.gov/current/title-26/section-1.6695-2",
     recordScope: "Covered tax-preparer due-diligence records",
@@ -73,6 +92,7 @@ const policies = {
   },
   CTC: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "26 CFR 1.6695-2(b)(4)",
     sourceUrl: "https://www.ecfr.gov/current/title-26/section-1.6695-2",
     recordScope: "Covered tax-preparer due-diligence records",
@@ -80,6 +100,7 @@ const policies = {
   },
   AOTC: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "26 CFR 1.6695-2(b)(4)",
     sourceUrl: "https://www.ecfr.gov/current/title-26/section-1.6695-2",
     recordScope: "Covered tax-preparer due-diligence records",
@@ -87,6 +108,7 @@ const policies = {
   },
   TAX_AOC: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "26 CFR 1.6695-2(b)(4)",
     sourceUrl: "https://www.ecfr.gov/current/title-26/section-1.6695-2",
     recordScope: "Covered tax-preparer due-diligence records",
@@ -94,6 +116,7 @@ const policies = {
   },
   LIFELINE: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "47 CFR 54.417(a)",
     sourceUrl: "https://www.ecfr.gov/current/title-47/section-54.417",
     recordScope: "Eligible telecommunications carrier Lifeline compliance records",
@@ -101,6 +124,7 @@ const policies = {
   },
   CA_CALEITC: {
     status: "conditional",
+    authorityType: "agency_guidance",
     authority: "California Franchise Tax Board, Keeping your tax records",
     sourceUrl: "https://www.ftb.ca.gov/file/after-you-file/keeping-your-tax-records.html",
     recordScope: "Taxpayer records supporting a California return",
@@ -108,6 +132,7 @@ const policies = {
   },
   VA_EITC: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "23VAC10-20-90(A)",
     sourceUrl: "https://law.lis.virginia.gov/admincode/title23/agency10/chapter20/section90/",
     recordScope: "Taxpayer records substantiating a Virginia return",
@@ -115,6 +140,7 @@ const policies = {
   },
   MI_EITC: {
     status: "conditional",
+    authorityType: "binding_law",
     authority: "MCL 206.455",
     sourceUrl: "https://www.legislature.mi.gov/documents/mcl/pdf/mcl-206-455.pdf",
     recordScope: "Records needed to determine Michigan income-tax liability",
@@ -180,6 +206,7 @@ export function getRetentionPolicy(programCode) {
       programCode: program.code,
       programName: program.fullName,
       status: "schedule_unverified",
+      authorityType: "unverified",
       authority: null,
       sourceUrl: null,
       recordScope: null,
@@ -226,6 +253,8 @@ export function computeRetentionExpiry(programCode, eventAt, anchor, schedule) {
 export function isValidRetentionSchedule(schedule) {
   return schedule !== null &&
     typeof schedule === "object" &&
+    RETENTION_AUTHORITY_TYPES.includes(schedule.authorityType) &&
+    schedule.authorityType !== "unverified" &&
     RETENTION_CLOCK_TYPES.includes(schedule.clockType) &&
     Number.isInteger(schedule.retentionMonths) &&
     schedule.retentionMonths >= 1 &&

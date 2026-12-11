@@ -148,6 +148,17 @@ const MIGRATIONS = [
        )`,
     ],
   },
+  {
+    id: "0003_retention_schedule_authority_type",
+    statements: [
+      `alter table platform_program_retention_schedules
+         add column if not exists authority_type text not null default 'unverified'
+         check (authority_type in (
+           'binding_law','agency_guidance','agency_safeguard_guidance',
+           'procurement_or_contract','voluntary_standard','unverified'
+         ))`,
+    ],
+  },
 ];
 
 const checksum = (statements) =>

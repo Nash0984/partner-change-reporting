@@ -492,10 +492,18 @@ export type PlatformDeployment = {
   createdAt?: string;
   updatedAt?: string;
 };
+export type RetentionAuthorityType =
+  | "binding_law"
+  | "agency_guidance"
+  | "agency_safeguard_guidance"
+  | "procurement_or_contract"
+  | "voluntary_standard"
+  | "unverified";
 export type RetentionPolicy = {
   programCode: string;
   programName: string;
   status: "verified" | "conditional" | "schedule_unverified";
+  authorityType: RetentionAuthorityType;
   authority: string | null;
   sourceUrl: string | null;
   recordScope: string | null;
@@ -508,6 +516,7 @@ export type DeploymentRetentionSchedule = {
   deploymentId: string;
   programCode: string;
   recordScope: string;
+  authorityType: RetentionAuthorityType;
   authorityReference: string;
   sourceUrl: string | null;
   clockType: RetentionClockType;
@@ -675,6 +684,7 @@ export const api = {
     programCode: string,
     body: {
       recordScope: string;
+      authorityType: Exclude<RetentionAuthorityType, "unverified">;
       authorityReference: string;
       sourceUrl: string | null;
       clockType: RetentionClockType;
