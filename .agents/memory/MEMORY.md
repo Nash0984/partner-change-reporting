@@ -5,5 +5,6 @@
 - [Partner policy rules stay out of live Z3](partner-policy-rules-no-z3.md) — owner decided not to move partner-reporting rules into live Z3; keep fast deterministic code and database checks.
 - [VITA/ERO decision was answered earlier](irs-consent-research.md) — owner says the assistant already answered this e-file model question in prior sessions; retrieve that answer instead of asking again.
 - [Tax and VITA source ownership](tax-vita-source-ownership.md) — owner authorizes reuse of their related tax/VITA projects; inspect shared sources and verify behavior.
+- [VITA seasonal data retention](vita-seasonal-retention.md) — IRS VITA/TCE electronic return data is deleted after local filing-season preparation ends; no blanket seven-year period.
 - [API routing versioning](api-routing-versioning.md) — keep shared authentication scope independent of arbitrary `/v1` and `/v2` prefixes.
 - [Current FTI scope](current-fti-scope.md) — no FTI is handled now; IRS-sourced FTI is planned for future use and needs a separate readiness decision.

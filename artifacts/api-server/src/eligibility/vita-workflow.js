@@ -1,7 +1,7 @@
 // VITA tax preparation, calculation, IRS Link & Learn certification gate,
 // quality-review separation of duties, consent/signature, and e-file queue.
 // Ported from jawn_vita_efile_diy into this app's single Neon PostgreSQL database
-// with IRS Publication 1075 FTI redaction and 7-year retention tagging (IRS Pub 4600).
+// with IRS Publication 1075 FTI redaction and filing-season data deletion.
 import crypto from 'node:crypto';
 import {audit} from '../partner-reporting/audit-log.js';
 import {isStorableText} from '../partner-reporting/rules.js';
@@ -13,6 +13,7 @@ import {
 import {evaluatePolicyDecision} from './policy-engine.js';
 import {generateMefPreviewPayloads} from './mef-xml.js';
 import {runZ3} from './z3-engine.js';
+import {VITA_RETENTION_TAG} from './vita-retention.js';
 
 export const VITA_CERT_TIERS = [
   'basic',
@@ -123,6 +124,8 @@ function buildTaxFacts(row) {
 export const VITA_EFILE_AUTHORITIES = ['irs', 'state_md'];
 export const VITA_ACK_STATUSES = ['accepted', 'rejected'];
 
+// These schema defaults are historical migration inputs. Migration 0014 changes them
+// to VITA_RETENTION_TAG without rewriting the already-applied migration checksums.
 export const VITA_SCHEMA = [
   `create table if not exists vita_certifications (
      id serial primary key,
@@ -398,32 +401,74 @@ export async function createVitaReturn(q, body, staff) {
       details: inputCheck.errors,
     };
   }
-  const rows = await q(
-    `insert into vita_returns (case_id, jurisdiction_code, tax_year, filing_status, return_data, prepared_by, retention_tag)
-     values ($1,$2,$3,$4,$5::jsonb,$6,'tax_7yr') returning *`,
+  if (typeof q.tx !== 'function') {
+    throw new TypeError('Creating a VITA return requires transaction support.');
+  }
+  const results = await q.tx([
     [
-      body.caseId.trim(),
-      jurisdictionCode,
-      taxYear,
-      body.filingStatus,
-      JSON.stringify(returnData),
-      staff.username,
+      `select pg_advisory_xact_lock(
+         hashtextextended(
+           coalesce(current_setting('app.agency_key', true), '') || ':vita:' || $1::text,
+           0
+         )
+       )`,
+      [taxYear],
     ],
-  );
-  const row = rows[0];
-  await audit(
-    q,
-    'staff:' + staff.username,
-    'VITA_RETURN_CREATED',
-    redactAuditDetail({
-      id: 'TR-' + row.id,
-      caseId: row.case_id,
-      taxYear: row.tax_year,
-      jurisdictionCode: row.jurisdiction_code,
-      retentionTag: 'tax_7yr',
-      fieldsProvided: Object.keys(returnData),
-    }),
-  );
+    [
+      `with inserted as (
+         insert into vita_returns
+           (case_id, jurisdiction_code, tax_year, filing_status, return_data, prepared_by, retention_tag)
+         select $1, $2, $3, $4, $5::jsonb, $6, $7
+          where not exists (
+            select 1 from vita_filing_season_closures where tax_year = $3
+          )
+         returning *
+       ),
+       audit_event as (
+         insert into audit_log (actor, action, detail)
+         select 'staff:' || $6, 'VITA_RETURN_CREATED',
+                jsonb_build_object(
+                  'taxYear', tax_year,
+                  'jurisdictionCode', jurisdiction_code,
+                  'fieldsProvided', $8::jsonb,
+                  'retentionTag', $7
+                )
+           from inserted
+         returning id
+       )
+       select inserted.*
+         from inserted
+         cross join (select count(*) from audit_event) audit_written`,
+      [
+        body.caseId.trim(),
+        jurisdictionCode,
+        taxYear,
+        body.filingStatus,
+        JSON.stringify(returnData),
+        staff.username,
+        VITA_RETENTION_TAG,
+        JSON.stringify(Object.keys(returnData)),
+      ],
+    ],
+  ]);
+  const row = results[1][0];
+  if (!row) {
+    const closed = await q(
+      'select 1 from vita_filing_season_closures where tax_year = $1',
+      [taxYear],
+    );
+    if (closed.length) {
+      return {
+        errorStatus: 409,
+        code: 'VITA_SEASON_CLOSED',
+        error:
+          'This VITA filing season is closed and no new return data can be recorded.',
+      };
+    }
+    throw new Error(
+      'VITA return insert returned no row without a closed filing season.',
+    );
+  }
   return {taxReturn: formatReturn(row)};
 }
 
@@ -489,8 +534,6 @@ export async function calculateVitaReturn(q, idRaw, staff, solver = runZ3) {
       'staff:' + staff.username,
       'VITA_RETURN_CALCULATION_UNRESOLVED',
       {
-        id: 'TR-' + id,
-        caseId: row.case_id,
         taxYear: row.tax_year,
         jurisdictionCode: row.jurisdiction_code,
         reasonCode: decision.reasonCode,
@@ -560,8 +603,6 @@ export async function calculateVitaReturn(q, idRaw, staff, solver = runZ3) {
   )[0];
 
   await audit(q, 'staff:' + staff.username, 'VITA_RETURN_CALCULATED', {
-    id: 'TR-' + id,
-    caseId: row.case_id,
     taxYear: row.tax_year,
     rulePackageId: decision.package.id,
     contentDigest: decision.package.contentDigest,
@@ -578,7 +619,6 @@ export async function qualityReviewVitaReturn(q, idRaw, body, staff) {
   const cert = await checkActiveVitaCert(q, staff.username, 'advanced');
   if (!cert.allowed) {
     await audit(q, 'staff:' + staff.username, 'VITA_QR_CERT_REFUSED', {
-      id: 'TR-' + id,
       reason: cert.reason,
     });
     return {errorStatus: 403, code: 'IRS_CERT_REQUIRED', error: cert.reason};
@@ -608,8 +648,6 @@ export async function qualityReviewVitaReturn(q, idRaw, body, staff) {
   // Separation of duties (IRS Pub 5101): preparer cannot quality-review their own return.
   if (row.prepared_by === staff.username) {
     await audit(q, 'staff:' + staff.username, 'VITA_SOD_VIOLATION_DENIED', {
-      id: 'TR-' + id,
-      caseId: row.case_id,
       reason: 'quality_reviewer_equals_preparer',
     });
     return {
@@ -633,8 +671,6 @@ export async function qualityReviewVitaReturn(q, idRaw, body, staff) {
     )
   )[0];
   await audit(q, 'staff:' + staff.username, 'VITA_QUALITY_REVIEW_APPROVED', {
-    id: 'TR-' + id,
-    caseId: row.case_id,
     preparedBy: row.prepared_by,
     reviewedBy: staff.username,
   });
@@ -698,11 +734,7 @@ export async function queueVitaReturnForEfile(q, idRaw, body, staff) {
     )
   )[0];
   await audit(q, 'staff:' + staff.username, 'VITA_RETURN_QUEUED_EFILE', {
-    id: 'TR-' + id,
-    caseId: row.case_id,
     taxYear: row.tax_year,
-    signatureHashPrefix: sigHash.slice(0, 16),
-    retentionTag: row.retention_tag,
   });
   return {taxReturn: formatReturn(updated)};
 }
@@ -767,7 +799,6 @@ export async function generateVitaMefXml(q, idRaw, body, staff, env = {}) {
   if (!cert.allowed) {
     await audit(q, 'staff:' + staff.username, 'VITA_CERT_REFUSED', {
       action: 'generate_mef_xml',
-      id: 'TR-' + id,
       reason: cert.reason,
     });
     return {errorStatus: 403, code: 'IRS_CERT_REQUIRED', error: cert.reason};
@@ -849,12 +880,8 @@ export async function generateVitaMefXml(q, idRaw, body, staff, env = {}) {
     'staff:' + staff.username,
     'VITA_MEF_XML_GENERATED',
     redactAuditDetail({
-      id: 'TR-' + id,
-      caseId: row.case_id,
       taxYear: row.tax_year,
       formTypes: saved.map(p => p.formType),
-      submissionIds: saved.map(p => p.submissionId),
-      xmlSha256Prefixes: saved.map(p => p.xmlSha256.slice(0, 16)),
       schemaVersion: saved[0]?.schemaVersion || null,
       previewGenerated: true,
       validationPassed: false,
@@ -931,10 +958,7 @@ export async function recordVitaTransmission(q, idRaw, body, staff) {
       'staff:' + staff.username,
       'VITA_EFILE_REPEAT_TRANSMISSION_REFUSED',
       {
-        id: 'TR-' + id,
-        transmissionId: 'TX-' + existingRows[0].id,
         authority,
-        batchId: existingRows[0].batch_id,
         reason:
           existingRows[0].ack_status === 'accepted'
             ? 'authority_already_accepted'
@@ -1010,7 +1034,6 @@ export async function recordVitaTransmission(q, idRaw, body, staff) {
       'staff:' + staff.username,
       'VITA_EFILE_REPEAT_TRANSMISSION_REFUSED',
       {
-        id: 'TR-' + id,
         authority,
         reason: 'concurrent_transmission_requires_manual_review',
         retentionTag: row.retention_tag,
@@ -1039,14 +1062,8 @@ export async function recordVitaTransmission(q, idRaw, body, staff) {
     'staff:' + staff.username,
     'VITA_EFILE_TRANSMITTED',
     redactAuditDetail({
-      id: 'TR-' + id,
-      caseId: row.case_id,
       taxYear: row.tax_year,
-      transmissionId: 'TX-' + txRow.id,
       authority,
-      batchId,
-      submissionId: payload.submission_id,
-      retentionTag: row.retention_tag,
     }),
   );
 
@@ -1164,10 +1181,7 @@ export async function recordVitaAcknowledgement(q, idRaw, body, staff) {
       'staff:' + staff.username,
       'VITA_EFILE_REPEAT_ACKNOWLEDGEMENT_REFUSED',
       {
-        id: 'TR-' + id,
-        transmissionId: 'TX-' + target.id,
         authority: target.authority,
-        batchId: target.batch_id,
         existingAckStatus: target.ack_status,
         reason: 'acknowledgement_already_recorded',
         retentionTag: row.retention_tag,
@@ -1203,10 +1217,7 @@ export async function recordVitaAcknowledgement(q, idRaw, body, staff) {
       'staff:' + staff.username,
       'VITA_EFILE_REPEAT_ACKNOWLEDGEMENT_REFUSED',
       {
-        id: 'TR-' + id,
-        transmissionId: 'TX-' + target.id,
         authority: target.authority,
-        batchId: target.batch_id,
         reason: 'acknowledgement_recorded_concurrently',
         retentionTag: row.retention_tag,
       },
@@ -1252,18 +1263,10 @@ export async function recordVitaAcknowledgement(q, idRaw, body, staff) {
     'staff:' + staff.username,
     'VITA_EFILE_ACKNOWLEDGED',
     redactAuditDetail({
-      id: 'TR-' + id,
-      caseId: row.case_id,
       taxYear: row.tax_year,
-      transmissionId: 'TX-' + updatedTx.id,
       authority: updatedTx.authority,
-      batchId: updatedTx.batch_id,
-      submissionId: updatedTx.submission_id,
       ackStatus,
-      ackCode,
-      ackMessage,
       returnStatus: nextReturnStatus,
-      retentionTag: row.retention_tag,
     }),
   );
 

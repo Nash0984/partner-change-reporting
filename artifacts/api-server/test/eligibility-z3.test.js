@@ -214,7 +214,7 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
     username: 'vitareviewer', certificationTier: 'advanced', expiresOn: '2027-04-15',
   }, adminCookie)).status, 201);
 
-  // Create return (tagged tax_7yr).
+  // Create return with the IRS VITA filing-season deletion policy.
   const created = await call('POST', '/v1/staff/vita/returns', {
     caseId: 'C-1001',
     jurisdictionCode: 'US-MD',
@@ -223,7 +223,10 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
     returnData: { wages: 24000, federalWithholding: 1800, qualifyingChildren: 1, marylandCounty: 'baltimore_city' },
   }, adminCookie);
   assert.equal(created.status, 201);
-  assert.equal(created.body.taxReturn.retentionTag, 'tax_7yr');
+  assert.equal(
+    created.body.taxReturn.retentionTag,
+    'irs_vita_after_preparation_season',
+  );
   const returnId = created.body.taxReturn.id;
 
   // Before a verified VITA rule package is published, calculation pauses with 409.

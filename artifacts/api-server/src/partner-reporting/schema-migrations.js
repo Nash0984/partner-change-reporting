@@ -12,8 +12,9 @@ import {SHARED_RULE_RELEASES_SCHEMA} from '../eligibility/shared-rule-schema.js'
 import {NOTICE_WEBHOOK_SCHEMA} from './notice-webhooks.js';
 import {CASE_CORRESPONDENCE_SCHEMA} from './case-correspondence.js';
 import {PLATFORM_HEALTH_TABLES_SCHEMA} from '../platform-health/schema.js';
+import {VITA_RETENTION_SCHEMA} from '../eligibility/vita-retention.js';
 
-import { AGENCY_TENANCY_SCHEMA } from '../eligibility/agency-tenancy.js';
+import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-tenancy.js';
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -114,6 +115,18 @@ const MIGRATIONS = [
   {
     id: '0013_agency_tenancy_and_isolation',
     statements: AGENCY_TENANCY_SCHEMA,
+  },
+  {
+    id: '0014_vita_seasonal_tax_data_retention',
+    statements: [
+      "alter table vita_returns alter column retention_tag set default 'irs_vita_after_preparation_season'",
+      "alter table vita_mef_payloads alter column retention_tag set default 'irs_vita_after_preparation_season'",
+      "alter table vita_efile_transmissions alter column retention_tag set default 'irs_vita_after_preparation_season'",
+      "update vita_returns set retention_tag = 'irs_vita_after_preparation_season' where retention_tag = 'tax_7yr'",
+      "update vita_mef_payloads set retention_tag = 'irs_vita_after_preparation_season' where retention_tag = 'tax_7yr'",
+      "update vita_efile_transmissions set retention_tag = 'irs_vita_after_preparation_season' where retention_tag = 'tax_7yr'",
+      ...VITA_RETENTION_SCHEMA,
+    ],
   },
 ];
 

@@ -1905,7 +1905,7 @@ export function openApiSpec(origin) {
       },
       '/v1/staff/vita/returns': {
         get: {
-          summary: 'List VITA tax returns (tagged tax_7yr per IRS Pub 4600)',
+          summary: 'List VITA tax returns with filing-season deletion policy',
           security: [{staffSession: []}],
           responses: {200: {description: 'Tax returns'}},
         },
@@ -1934,6 +1934,85 @@ export function openApiSpec(origin) {
           responses: {
             201: {description: 'Return created'},
             403: err('IRS certification required'),
+          },
+        },
+      },
+      '/v1/staff/vita/retention/seasons/{taxYear}': {
+        get: {
+          summary:
+            'Preview VITA return data scheduled for deletion after season close',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'taxYear',
+              in: 'path',
+              required: true,
+              schema: {type: 'integer', minimum: 2024, maximum: 2030},
+            },
+          ],
+          responses: {
+            200: {
+              description:
+                'Tenant-scoped record counts and IRS retention sources',
+            },
+            403: err('VITA program access required'),
+            422: err('Unsupported tax year'),
+          },
+        },
+      },
+      '/v1/staff/vita/retention/seasons/{taxYear}/close': {
+        post: {
+          summary:
+            'Close a VITA filing season and delete its taxpayer return data',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'taxYear',
+              in: 'path',
+              required: true,
+              schema: {type: 'integer', minimum: 2024, maximum: 2030},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['confirmDeletion', 'expectedCounts'],
+                  properties: {
+                    confirmDeletion: {type: 'boolean', const: true},
+                    expectedCounts: {
+                      type: 'object',
+                      required: [
+                        'returnCount',
+                        'mefPayloadCount',
+                        'transmissionCount',
+                        'legalHoldCount',
+                      ],
+                      properties: {
+                        returnCount: {type: 'integer', minimum: 0},
+                        mefPayloadCount: {type: 'integer', minimum: 0},
+                        transmissionCount: {type: 'integer', minimum: 0},
+                        legalHoldCount: {type: 'integer', minimum: 0},
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {
+              description: 'Season closed and tenant-scoped tax data deleted',
+            },
+            403: err('Admin or VITA site coordinator required'),
+            409: err(
+              'Counts changed, an active legal hold exists, or the season already closed',
+            ),
+            422: err(
+              'Explicit deletion confirmation and preview counts required',
+            ),
           },
         },
       },

@@ -315,10 +315,157 @@ test('repeat transmission and acknowledgement requests require staff review', as
   assert.equal(transmissions[0].ack_status, 'rejected');
   const acknowledgementAudit = await q(
     `select detail from audit_log
-     where action = 'VITA_EFILE_ACKNOWLEDGED' and detail->>'ackCode' = 'IND-031-04'`,
+     where action = 'VITA_EFILE_ACKNOWLEDGED'`,
   );
   assert.equal(acknowledgementAudit.length, 1);
-  assert.match(acknowledgementAudit[0].detail.ackMessage, /\[REDACTED_TIN\]/);
+  assert.equal(acknowledgementAudit[0].detail.ackCode, undefined);
+  assert.equal(acknowledgementAudit[0].detail.ackMessage, undefined);
+  assert.equal(JSON.stringify(acknowledgementAudit[0].detail).includes('123-45-6789'), false);
+});
+
+test('VITA season closure previews, locks creation, and deletes only that season tenant data', async () => {
+  const currentSeason = await call('POST', '/v1/staff/vita/returns', {
+    caseId: 'C-SEASON-2024',
+    jurisdictionCode: 'US-MD',
+    taxYear: 2024,
+    filingStatus: 'single',
+    returnData: { wages: 2000 },
+  }, adminCookie);
+  assert.equal(currentSeason.status, 201, JSON.stringify(currentSeason.body));
+  const currentReturnId = Number(currentSeason.body.taxReturn.id.replace('TR-', ''));
+
+  const previousSeason = await call('POST', '/v1/staff/vita/returns', {
+    caseId: 'C-SEASON-2025',
+    jurisdictionCode: 'US-MD',
+    taxYear: 2025,
+    filingStatus: 'single',
+    returnData: { wages: 1000 },
+  }, adminCookie);
+  assert.equal(previousSeason.status, 201, JSON.stringify(previousSeason.body));
+
+  const [payload] = await q(
+    `insert into vita_mef_payloads
+       (return_id, form_type, jurisdiction_code, tax_year, submission_id, schema_version,
+        xml_payload, xml_sha256, validation_status, generated_by)
+     values ($1, 'federal_1040', 'US-MD', 2024, 'VITA-RETENTION-2024', null,
+       '<Return/>', $2, 'preview', 'director')
+     returning id`,
+    [currentReturnId, 'c'.repeat(64)],
+  );
+  await q(
+    `insert into vita_efile_transmissions
+       (return_id, payload_id, authority, batch_id, submission_id, transmitted_by)
+     values ($1, $2, 'irs', 'VITA-RETENTION-BATCH', 'VITA-RETENTION-2024', 'director')`,
+    [currentReturnId, payload.id],
+  );
+
+  const preview = await call(
+    'GET',
+    '/v1/staff/vita/retention/seasons/2024',
+    undefined,
+    adminCookie,
+  );
+  assert.equal(preview.status, 200, JSON.stringify(preview.body));
+  assert.deepEqual(preview.body.counts, {
+    returnCount: 1,
+    mefPayloadCount: 1,
+    transmissionCount: 1,
+    legalHoldCount: 0,
+  });
+  assert.equal(preview.body.retentionPolicy.sources.length, 2);
+  assert.match(preview.body.retentionPolicy.description, /filing-season/);
+
+  const expectedCounts = preview.body.counts;
+  const reviewerDenied = await call(
+    'POST',
+    '/v1/staff/vita/retention/seasons/2024/close',
+    {confirmDeletion: true, expectedCounts},
+    reviewerCookie,
+  );
+  assert.equal(reviewerDenied.status, 403);
+
+  const confirmationRequired = await call(
+    'POST',
+    '/v1/staff/vita/retention/seasons/2024/close',
+    {expectedCounts},
+    adminCookie,
+  );
+  assert.equal(confirmationRequired.status, 422);
+
+  const stalePreview = await call(
+    'POST',
+    '/v1/staff/vita/retention/seasons/2024/close',
+    {
+      confirmDeletion: true,
+      expectedCounts: {...expectedCounts, returnCount: 0},
+    },
+    adminCookie,
+  );
+  assert.equal(stalePreview.status, 409, JSON.stringify(stalePreview.body));
+  assert.equal(stalePreview.body.code, 'VITA_SEASON_COUNTS_CHANGED');
+
+  const closed = await call(
+    'POST',
+    '/v1/staff/vita/retention/seasons/2024/close',
+    {confirmDeletion: true, expectedCounts},
+    adminCookie,
+  );
+  assert.equal(closed.status, 200, JSON.stringify(closed.body));
+  assert.deepEqual(closed.body.deletedCounts, expectedCounts);
+  assert.equal((await q('select id from vita_returns where tax_year = 2024')).length, 0);
+  assert.equal((await q("select id from vita_mef_payloads where submission_id = 'VITA-RETENTION-2024'")).length, 0);
+  assert.equal((await q("select id from vita_efile_transmissions where batch_id = 'VITA-RETENTION-BATCH'")).length, 0);
+  assert.equal((await q('select id from vita_returns where tax_year = 2025')).length, 1);
+  assert.equal((await q("select id from vita_efile_transmissions where batch_id = 'BATCH-MANUAL-REVIEW'")).length, 1);
+
+  const closure = await q(
+    'select tax_year, deleted_return_count, deleted_mef_payload_count, deleted_transmission_count from vita_filing_season_closures where tax_year = 2024',
+  );
+  assert.deepEqual(closure, [{
+    tax_year: 2024,
+    deleted_return_count: 1,
+    deleted_mef_payload_count: 1,
+    deleted_transmission_count: 1,
+  }]);
+
+  const createAfterClose = await call('POST', '/v1/staff/vita/returns', {
+    caseId: 'C-SEASON-2024-LATE',
+    jurisdictionCode: 'US-MD',
+    taxYear: 2024,
+    filingStatus: 'single',
+    returnData: { wages: 3000 },
+  }, adminCookie);
+  assert.equal(createAfterClose.status, 409);
+  assert.equal(createAfterClose.body.code, 'VITA_SEASON_CLOSED');
+
+  const closureAudit = await q(
+    `select detail from audit_log where action = 'VITA_SEASON_TAX_DATA_DELETED'`,
+  );
+  assert.equal(closureAudit.length, 1);
+  assert.deepEqual(closureAudit[0].detail.deletedReturns, 1);
+  assert.equal(closureAudit[0].detail.caseId, undefined);
+
+  const [previousYearReturn] = await q(
+    'select id from vita_returns where tax_year = 2025',
+  );
+  await q('update vita_returns set legal_hold = true where id = $1', [previousYearReturn.id]);
+  const heldPreview = await call(
+    'GET',
+    '/v1/staff/vita/retention/seasons/2025',
+    undefined,
+    adminCookie,
+  );
+  assert.equal(heldPreview.body.counts.legalHoldCount, 1);
+  const heldClose = await call(
+    'POST',
+    '/v1/staff/vita/retention/seasons/2025/close',
+    {confirmDeletion: true, expectedCounts: heldPreview.body.counts},
+    adminCookie,
+  );
+  assert.equal(heldClose.status, 409);
+  assert.equal(heldClose.body.code, 'VITA_LEGAL_HOLD_PRESENT');
+  assert.equal((await q('select id from vita_returns where tax_year = 2025')).length, 1);
+  await q('update vita_returns set legal_hold = false where id = $1', [previousYearReturn.id]);
 });
 
 test('queued US-MD VITA return generates previews but cannot transmit them as filing-ready', async () => {
@@ -494,11 +641,13 @@ test('non-Maryland VITA return generates a Federal preview only, and SNAP-only s
   assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/transmissions`, { authority: 'irs', batchId: 'B1' }, snapOnlyCookie)).status, 403);
   assert.equal((await call('POST', `/v1/staff/vita/returns/${returnId}/acknowledgements`, { ackStatus: 'accepted' }, snapOnlyCookie)).status, 403);
 
-  // OpenAPI spec documents the new MeF XML, transmission, and acknowledgement endpoints.
+  // OpenAPI spec documents the VITA retention, MeF XML, transmission, and acknowledgement endpoints.
   const spec = await call('GET', '/openapi.json');
   assert.equal(spec.status, 200);
   assert.ok(spec.body.paths['/v1/staff/vita/returns/{id}/mef-xml']);
   assert.ok(spec.body.paths['/v1/staff/vita/returns/{id}/transmissions']);
   assert.ok(spec.body.paths['/v1/staff/vita/returns/{id}/acknowledgements']);
+  assert.ok(spec.body.paths['/v1/staff/vita/retention/seasons/{taxYear}']);
+  assert.ok(spec.body.paths['/v1/staff/vita/retention/seasons/{taxYear}/close']);
 });
 

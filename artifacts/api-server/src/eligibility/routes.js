@@ -35,6 +35,10 @@ import {
   recordVitaTransmission,
 } from './vita-workflow.js';
 import {
+  closeVitaFilingSeason,
+  previewVitaFilingSeason,
+} from './vita-retention.js';
+import {
   listStaffApplications,
   screenPublicEligibility,
   submitPublicApplication,
@@ -266,6 +270,46 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
     if (!vitaAllowed) {
       await audit(q, 'staff:' + staff.username, 'ACCESS_REFUSED', { path, reason: 'no vita access' });
       return json(403, { success: false, error: 'You do not have access to VITA tax workflows. Ask an admin.' });
+    }
+
+    m = path.match(
+      /^\/v1\/staff\/vita\/retention\/seasons\/([^/]+)(?:\/(close))?$/,
+    );
+    if (m) {
+      const year = decodeSegment(m[1]);
+      if (!year) return json(400, {success: false, error: 'Invalid tax year.'});
+      if (method === 'GET' && !m[2]) {
+        const out = await previewVitaFilingSeason(q, year);
+        if (out.errorStatus) {
+          return json(out.errorStatus, {success: false, error: out.error});
+        }
+        return json(200, {success: true, ...out});
+      }
+      if (method === 'POST' && m[2] === 'close') {
+        if (!['admin', 'vita_site_coordinator'].includes(staff.role)) {
+          return json(403, {
+            success: false,
+            error:
+              'Only an admin or VITA site coordinator can close a filing season.',
+          });
+        }
+        const out = await closeVitaFilingSeason(
+          q,
+          year,
+          req.body,
+          'staff:' + staff.username,
+        );
+        if (out.errorStatus) {
+          return json(out.errorStatus, {
+            success: false,
+            code: out.code,
+            error: out.error,
+            ...(out.counts ? {counts: out.counts} : {}),
+            ...(out.closedAt ? {closedAt: out.closedAt} : {}),
+          });
+        }
+        return json(200, {success: true, ...out});
+      }
     }
 
     if (path === '/v1/staff/vita/certifications') {

@@ -20,6 +20,7 @@ import {
   Panel,
 } from '../components';
 import {caseIdValid, responseError, useRemote} from '../useRemote';
+import {VitaRetentionPanel} from './VitaRetentionPanel';
 
 const CERTIFICATION_TIERS: Array<{
   value: VitaCertificationTier;
@@ -107,6 +108,13 @@ function ActionError({error}: {error: unknown}) {
           {' '}
           Record taxpayer consent and enter the taxpayer's e-signature name
           before queueing.
+        </>
+      )}
+      {code === 'VITA_SEASON_CLOSED' && (
+        <>
+          {' '}
+          This tax year has been closed. No new return data can be entered for
+          that filing season.
         </>
       )}
     </Notice>
@@ -650,6 +658,8 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
         </Notice>
       )}
       {error && <ActionError error={error} />}
+
+      <VitaRetentionPanel user={user} onClosed={remote.reload} />
 
       <Panel
         title="Create a tax return"

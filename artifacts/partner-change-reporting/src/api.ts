@@ -125,6 +125,35 @@ export type VitaTaxReturn = {
   createdAt: string;
   updatedAt: string;
 };
+export type VitaRetentionCounts = {
+  returnCount: number;
+  mefPayloadCount: number;
+  transmissionCount: number;
+  legalHoldCount: number;
+};
+export type VitaRetentionSource = {
+  title: string;
+  url: string;
+};
+export type VitaRetentionPreview = {
+  success: true;
+  taxYear: number;
+  closedAt: string | null;
+  counts: VitaRetentionCounts;
+  deletedCounts: VitaRetentionCounts | null;
+  retentionPolicy: {
+    id: string;
+    description: string;
+    sources: VitaRetentionSource[];
+    notes: string[];
+  };
+};
+export type VitaRetentionCloseResult = {
+  success: true;
+  taxYear: number;
+  closedAt: string;
+  deletedCounts: VitaRetentionCounts;
+};
 export type StaffUser = {
   username: string;
   displayName: string;
@@ -1024,6 +1053,19 @@ export const api = {
   vitaReturns: () =>
     request<{success: true; returns: VitaTaxReturn[]}>(
       '/v1/staff/vita/returns',
+    ),
+  vitaFilingSeasonRetention: (taxYear: number) =>
+    request<VitaRetentionPreview>(
+      `/v1/staff/vita/retention/seasons/${taxYear}`,
+    ),
+  closeVitaFilingSeason: (
+    taxYear: number,
+    expectedCounts: VitaRetentionCounts,
+  ) =>
+    request<VitaRetentionCloseResult>(
+      `/v1/staff/vita/retention/seasons/${taxYear}/close`,
+      'POST',
+      {confirmDeletion: true, expectedCounts},
     ),
   createVitaReturn: (body: {
     caseId: string;

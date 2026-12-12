@@ -170,8 +170,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0011_vita_mef_production_validation',
         '0012_platform_health_unified',
         '0013_agency_tenancy_and_isolation',
+        '0014_vita_seasonal_tax_data_retention',
       ],
-      current: '0013_agency_tenancy_and_isolation',
+      current: '0014_vita_seasonal_tax_data_retention',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -246,6 +247,21 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
        order by table_name`,
     );
     assert.deepEqual(efileTables.map((row) => row.table_name), ['vita_efile_transmissions', 'vita_mef_payloads']);
+    const retentionTagDefaults = await q(
+      `select table_name, column_default
+         from information_schema.columns
+        where table_schema = 'public'
+          and table_name in ('vita_returns', 'vita_mef_payloads', 'vita_efile_transmissions')
+          and column_name = 'retention_tag'
+        order by table_name`,
+    );
+    assert.equal(retentionTagDefaults.length, 3);
+    assert.ok(retentionTagDefaults.every(row => row.column_default.includes('irs_vita_after_preparation_season')));
+    assert.deepEqual(
+      await q(`select table_name from information_schema.tables
+                where table_schema = 'public' and table_name = 'vita_filing_season_closures'`),
+      [{table_name: 'vita_filing_season_closures'}],
+    );
 
     const vitaStatusConstraint = await q(
       `select pg_get_constraintdef(oid) as definition
@@ -271,12 +287,13 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0011_vita_mef_production_validation',
         '0012_platform_health_unified',
         '0013_agency_tenancy_and_isolation',
+        '0014_vita_seasonal_tax_data_retention',
       ],
     );
 
     const legacyMef = await q(
       `select validation_status, schema_version, validation_summary->>'validationLevel' as validation_level,
-              validation_release_status
+              validation_release_status, retention_tag
        from vita_mef_payloads`,
     );
     assert.deepEqual(legacyMef, [{
@@ -284,6 +301,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
       schema_version: null,
       validation_level: 'preview',
       validation_release_status: 'not_available',
+      retention_tag: 'irs_vita_after_preparation_season',
     }]);
     await assert.rejects(
       q(
