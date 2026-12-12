@@ -44,11 +44,11 @@ export async function provisionTestAgency(q, options = {}) {
     [hostname, agencyKey, crypto.randomBytes(32).toString('base64url')],
   );
 
-  const tenantQuery = createAgencyScopedQuery(q, agencyKey);
+  const agencyQuery = createAgencyScopedQuery(q, agencyKey);
   if (options.seedDemo !== false) {
-    await resetDemo(q, tenantQuery);
+    await resetDemo(q, agencyQuery);
   }
-  return { agencyKey, hostname, tenantQuery };
+  return { agencyKey, hostname, agencyQuery };
 }
 
 export async function provisionAgencyAdmin(q, {
@@ -79,7 +79,7 @@ export async function provisionAgencyAdmin(q, {
   return { userId, username, password };
 }
 
-export async function signInAgencyAdmin(tenantQuery, env, {
+export async function signInAgencyAdmin(agencyQuery, env, {
   agencyKey = DEFAULT_TEST_AGENCY.agencyKey,
   username = 'owner',
   password = 'river lantern copper meadow',
@@ -95,7 +95,7 @@ export async function signInAgencyAdmin(tenantQuery, env, {
       ip,
       agencyKey,
     },
-    tenantQuery,
+    agencyQuery,
     { ...env, AGENCY_KEY: agencyKey },
   );
   if (res.status !== 200) {

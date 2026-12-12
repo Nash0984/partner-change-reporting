@@ -216,16 +216,12 @@ async function partnerStanding(q, req, partner, checks) {
       'Your organization is not approved yet. The agency must approve it before it can send reports.',
       'The agency has not approved this partner.',
     );
-  if (!partner.partner_type)
-    return refuse(
-      PARTNER_ERROR_CODES.PARTNER_TYPE_REQUIRED,
-      'Your organization has no partner type on file. Contact the agency.',
-      'No partner type is set.',
-    );
   checks.push({
     check: 'Partner approval',
     result: 'pass',
-    detail: `Approved ${partner.partner_type} partner.`,
+    detail: partner.partner_type
+      ? `Approved ${partner.partner_type} partner.`
+      : 'Approved partner.',
   });
   return null;
 }
@@ -233,6 +229,17 @@ async function partnerStanding(q, req, partner, checks) {
 // The partner type must be one the activity or exemption basis names. A code the agency approved for this
 // one partner (allowed_activity_codes) is the agency's own decision and is not limited by type.
 function partnerTypeCheck(partner, item, what, checks) {
+  // A partner added before partner types existed has no type yet. It keeps sending, as it could before, and the
+  // check says so until an admin sets a type. Every partner added since then has a type.
+  if (!partner.partner_type) {
+    checks.push({
+      check: 'Partner type',
+      result: 'flag',
+      detail:
+        'No partner type is set for your organization, so this report is not limited by type. The agency will set one.',
+    });
+    return null;
+  }
   if (partnerTypeMayReport(partner.partner_type, item)) {
     checks.push({
       check: 'Partner type',
@@ -375,6 +382,17 @@ async function replacementTarget(q, partner, kind, caseId, body) {
         error: 'That report was already replaced by a newer one.',
       }),
     };
+  // Staff approved it and its hours count. A replacement would take them away until staff review again, so the
+  // partner asks the agency to correct an approved report instead.
+  if (old.status === 'approved')
+    return {
+      stop: json(409, {
+        success: false,
+        code: PARTNER_ERROR_CODES.REPORT_ALREADY_APPROVED,
+        error:
+          'Staff already approved that report, so it cannot be replaced. Contact the agency to correct it.',
+      }),
+    };
   return {old};
 }
 
@@ -442,7 +460,8 @@ async function storeReport(
     ins = await q(
       `with old as (
          select id, status from submissions
-         where partner_id = $1 and report_id = $12 and superseded_by is null for update),
+         where partner_id = $1 and report_id = $12 and superseded_by is null
+           and status in ('pending', 'returned') for update),
        sub as (
          insert into submissions (partner_id, kind, case_id, body, hours, citation, partner_key_id, signature,
                                   report_id, record_sha256, replaces_submission_id)
@@ -778,7 +797,7 @@ async function getQueue(q, staff) {
      union all
      (select s.*, p.name as partner_name, 1 as part, null::date as response_due
        from submissions s join partners p on p.id = s.partner_id
-       where s.status not in ('pending', 'superseded') and coalesce(s.body->>'program', 'snap') = any($1) order by s.reviewed_at desc limit 20)) queue
+       where s.status <> 'pending' and not (s.status = 'superseded' and s.reviewed_at is null) and coalesce(s.body->>'program', 'snap') = any($1) order by s.reviewed_at desc limit 20)) queue
      order by part, response_due nulls last,
        case when part = 0 then extract(epoch from created_at) else -extract(epoch from reviewed_at) end, id`,
     [staff.programs],

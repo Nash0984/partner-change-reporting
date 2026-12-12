@@ -340,20 +340,42 @@ const EXEMPTION_FIELDS = [
   'certifyingOfficialName',
   'certifyingOfficialTitle',
 ];
-// A Social Security number written into free text: nine digits, alone or in the 3-2-4 grouping, with a
-// hyphen or space between groups. A longer run of digits is not one. The agency never asks a partner for
-// the number, so any match is refused (SSA numbers go through the agency's own verified systems).
-const SOCIAL_SECURITY_NUMBER = /(?<!\d)\d{3}[- ]?\d{2}[- ]?\d{4}(?!\d)/;
+// A Social Security number written into text: nine digits, as 9 digits, 3-2-4 with hyphens, or 3-2-4 with
+// spaces, and not part of a longer run of digits. A mix of separators, or a 5-4 grouping such as the ZIP+4
+// 19103-1234, is not one. Digits and dashes of other scripts are folded to plain ones first, so full-width
+// and Arabic-Indic digits do not slip past. The agency never asks a partner for the number, so any match is
+// refused.
+const SOCIAL_SECURITY_NUMBER =
+  /(?<!\d)(?:\d{3}-\d{2}-\d{4}|\d{3} \d{2} \d{4}|\d{9})(?!\d)/;
+const DASHES = /[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g;
+// Every decimal digit script comes in runs of ten that start at zero, so a digit is its distance from the start
+// of its run.
+function plainDigit(char) {
+  let start = char.codePointAt(0);
+  while (/^\p{Nd}$/u.test(String.fromCodePoint(start - 1))) start -= 1;
+  return String((char.codePointAt(0) - start) % 10);
+}
+export function foldToPlainDigits(text) {
+  return text
+    .normalize('NFKC')
+    .replace(DASHES, '-')
+    .replace(/\p{Nd}/gu, char =>
+      /^[0-9]$/.test(char) ? char : plainDigit(char),
+    );
+}
 export const hasSocialSecurityNumber = s =>
-  typeof s === 'string' && SOCIAL_SECURITY_NUMBER.test(s);
+  typeof s === 'string' && SOCIAL_SECURITY_NUMBER.test(foldToPlainDigits(s));
 
-// The free-text fields of a report, and of a staff note. Names the fields that hold a number; never
-// repeats the number itself.
+// The free-text fields of a report, and of a staff note, plus the identifiers a partner chooses. Names the
+// fields that hold a number; never repeats the number itself.
 const FREE_TEXT_FIELDS = [
   'certifyingOfficialName',
   'certifyingOfficialTitle',
   'supportingEvidence',
   'confirmingContact',
+  'clientCaseId',
+  'reportId',
+  'replacesReportId',
 ];
 export function socialSecurityNumberProblems(b, fields = FREE_TEXT_FIELDS) {
   const found = fields.filter(f => hasSocialSecurityNumber(b[f]));

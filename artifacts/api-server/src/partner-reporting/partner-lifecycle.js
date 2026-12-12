@@ -25,20 +25,25 @@ const quoted = list => list.map(x => `'${x}'`).join(',');
 export const PARTNER_LIFECYCLE_SCHEMA = [
   `alter table partners add column partner_type text
      check (partner_type in (${quoted(PARTNER_TYPE_IDS)}))`,
+  // Partners added before approval existed were already allowed to send, so they start as approved. The
+  // columns are added with a default so every existing row is filled by the ALTER itself. An UPDATE would
+  // change 0 rows when the migration role cannot bypass row-level security (no agency is set for it).
   `alter table partners add column status text not null default 'approved'
      check (status in (${quoted(PARTNER_STATUSES)}))`,
-  'alter table partners add column status_changed_at timestamptz',
-  'alter table partners add column status_changed_by text',
-  'alter table partners add column status_reason text',
+  'alter table partners add column status_changed_at timestamptz default now()',
+  "alter table partners add column status_changed_by text default 'system'",
+  "alter table partners add column status_reason text default 'Active before partner approval was added.'",
   "alter table partners alter column status set default 'pending'",
-  // Partners added before approval existed were already allowed to send, so they start as approved.
-  `update partners set status_changed_at = now(), status_changed_by = 'system',
-     status_reason = 'Active before partner approval was added.'`,
+  'alter table partners alter column status_changed_at drop default',
+  'alter table partners alter column status_changed_by drop default',
+  'alter table partners alter column status_reason drop default',
   'alter table partner_keys add column revoked_reason text',
+  // Best effort: under forced row-level security this may change no rows. The constraint below is NOT VALID, so
+  // rows revoked earlier stay as they are and every new or changed row must carry a reason.
   `update partner_keys set revoked_reason = 'Revoked before reasons were recorded.'
      where status = 'revoked' and revoked_reason is null`,
   `alter table partner_keys add constraint partner_keys_revoked_reason_check
-     check (status <> 'revoked' or (revoked_reason is not null and char_length(revoked_reason) between 1 and 200))`,
+     check (status <> 'revoked' or (revoked_reason is not null and char_length(revoked_reason) between 1 and 200)) not valid`,
   'alter table submissions drop constraint if exists submissions_status_check',
   `alter table submissions add constraint submissions_status_check
      check (status in (${quoted(SUBMISSION_STATUSES)}))`,

@@ -150,7 +150,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       error: 'Use a verified agency domain to access tenant data.',
     });
   }
-  const tenantQuery = tenant
+  const agencyQuery = tenant
     ? createAgencyScopedQuery(query, tenant.agency_key)
     : query;
   const rawBody =
@@ -178,7 +178,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       agencyKey: tenant?.agency_key || null,
       platformHealthMode: !tenant,
     },
-    tenantQuery,
+    agencyQuery,
     {
       NODE_ENV: runtimeEnv.NODE_ENV,
       OWNER_SETUP_CODE: runtimeEnv.OWNER_SETUP_CODE,

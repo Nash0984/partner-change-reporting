@@ -133,6 +133,7 @@ type Partner = {
   name: string;
   dataSharingAgreement: boolean;
   partnerType: string | null;
+  partnerTypeNeeded?: boolean;
   status: 'pending' | 'approved' | 'suspended';
   statusChangedAt?: string | null;
   statusChangedBy?: string | null;
@@ -207,6 +208,7 @@ export function PartnersPage() {
     : [];
   const typeLabel = (id: string | null) =>
     partnerTypes.find(t => t.id === id)?.label ?? 'No type set';
+  const partnersNeedingType = partners.filter(p => p.partnerTypeNeeded).length;
   async function addPartner(e: React.FormEvent) {
     e.preventDefault();
     setMessage('');
@@ -311,6 +313,15 @@ export function PartnersPage() {
       </PageIntro>
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
+      {partnersNeedingType > 0 && (
+        <Notice tone="warning">
+          {partnersNeedingType === 1
+            ? '1 partner has no partner type.'
+            : `${partnersNeedingType} partners have no partner type.`}{' '}
+          They can still send reports, with no limit by type, until you set one
+          under Change the partner type.
+        </Notice>
+      )}
       <Panel
         title="Registered partners"
         subtitle="A revoked key is refused on the next request and cannot be added back."
@@ -362,6 +373,14 @@ export function PartnersPage() {
                   >
                     {STATUS_WORDS[partner.status]}
                   </span>
+                  {partner.partnerTypeNeeded && (
+                    <span
+                      className={tagClass('warning')}
+                      data-testid={`tag-partner-type-needed-${partner.id}`}
+                    >
+                      Needs a partner type
+                    </span>
+                  )}
                 </div>
                 <ul className="usa-button-group">
                   {partner.status !== 'approved' && (

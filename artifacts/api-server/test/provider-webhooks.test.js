@@ -28,7 +28,7 @@ before(async () => {
     for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
     return out;
   });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
 });
 
 async function newDelivery(channel, provider, status, messageId) {
