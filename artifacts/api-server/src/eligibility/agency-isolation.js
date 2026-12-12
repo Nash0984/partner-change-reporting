@@ -465,7 +465,7 @@ function normalizeAgencyPrograms(rawPrograms) {
     seen.add(prog.code);
     normalized.push(prog.code);
   }
-  return normalized.sort();
+  return normalized.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 function validateAgencyInput(body, {requireInitialAdmin = false} = {}) {

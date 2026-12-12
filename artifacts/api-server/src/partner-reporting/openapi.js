@@ -378,6 +378,44 @@ const exemptionExamples = {
   ),
 };
 
+// The approve and suspend routes take the same path parameter and body: a reason, 1 to 200 characters.
+const partnerDecisionPath = (action, summary) => ({
+  [`/v1/staff/partners/{partnerId}/${action}`]: {
+    post: {
+      summary,
+      security: [{staffSession: []}],
+      parameters: [
+        {
+          name: 'partnerId',
+          in: 'path',
+          required: true,
+          schema: {type: 'integer'},
+        },
+      ],
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: {
+              type: 'object',
+              required: ['reason'],
+              properties: {
+                reason: {type: 'string', minLength: 1, maxLength: 200},
+              },
+            },
+          },
+        },
+      },
+      responses: {
+        200: {description: 'Status changed; who, when and why are kept'},
+        404: err('No partner with that id'),
+        409: err('The partner already has that status'),
+        422: err('A reason is required, or the partner has no type yet'),
+      },
+    },
+  },
+});
+
 export const CONTRACT_CHANGE_HISTORY = Object.freeze([
   Object.freeze({
     version: '0.8.0',
@@ -783,76 +821,14 @@ export function openApiSpec(origin) {
           },
         },
       },
-      '/v1/staff/partners/{partnerId}/approve': {
-        post: {
-          summary:
-            'Admin: approve a pending or suspended partner so it can send reports. A reason is kept with who and when.',
-          security: [{staffSession: []}],
-          parameters: [
-            {
-              name: 'partnerId',
-              in: 'path',
-              required: true,
-              schema: {type: 'integer'},
-            },
-          ],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['reason'],
-                  properties: {
-                    reason: {type: 'string', minLength: 1, maxLength: 200},
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            200: {description: 'Status changed; who, when and why are kept'},
-            404: err('No partner with that id'),
-            409: err('The partner already has that status'),
-            422: err('A reason is required, or the partner has no type yet'),
-          },
-        },
-      },
-      '/v1/staff/partners/{partnerId}/suspend': {
-        post: {
-          summary:
-            'Admin: suspend a partner. It cannot send reports until approved again. A reason is kept with who and when.',
-          security: [{staffSession: []}],
-          parameters: [
-            {
-              name: 'partnerId',
-              in: 'path',
-              required: true,
-              schema: {type: 'integer'},
-            },
-          ],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['reason'],
-                  properties: {
-                    reason: {type: 'string', minLength: 1, maxLength: 200},
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            200: {description: 'Status changed; who, when and why are kept'},
-            404: err('No partner with that id'),
-            409: err('The partner already has that status'),
-            422: err('A reason is required, or the partner has no type yet'),
-          },
-        },
-      },
+      ...partnerDecisionPath(
+        'approve',
+        'Admin: approve a pending or suspended partner so it can send reports. A reason is kept with who and when.',
+      ),
+      ...partnerDecisionPath(
+        'suspend',
+        'Admin: suspend a partner. It cannot send reports until approved again. A reason is kept with who and when.',
+      ),
       '/v1/staff/partners/{partnerId}/type': {
         post: {
           summary:
