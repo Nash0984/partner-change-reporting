@@ -64,7 +64,7 @@ export const AGENCY_REGISTRY_SCHEMA = [
      on staff_users (agency_key, username) where agency_key is not null`,
 ];
 
-const TENANT_DATA_TABLES = [
+const AGENCY_DATA_TABLES = [
   'agency_tenants',
   'agency_settings',
   'audit_log',
@@ -102,14 +102,14 @@ const TENANT_DATA_TABLES = [
   'policy_rule_validations',
 ];
 
-const AGENCY_KEY_TABLES = TENANT_DATA_TABLES.filter(
+const AGENCY_KEY_TABLES = AGENCY_DATA_TABLES.filter(
   name => name !== 'agency_tenants',
 );
 const AGENCY_WRITE_TABLES = AGENCY_KEY_TABLES.filter(
   name => name !== 'audit_log',
 );
 
-const tenantPolicyStatements = TENANT_DATA_TABLES.flatMap(table => [
+const agencyPolicyStatements = AGENCY_DATA_TABLES.flatMap(table => [
   `alter table ${table} enable row level security`,
   `alter table ${table} force row level security`,
   `drop policy if exists ${table}_agency_isolation on ${table}`,
@@ -118,7 +118,7 @@ const tenantPolicyStatements = TENANT_DATA_TABLES.flatMap(table => [
      with check (agency_key = nullif(current_setting('app.agency_key', true), ''))`,
 ]);
 
-const tenantColumnStatements = AGENCY_KEY_TABLES.flatMap(table => [
+const agencyColumnStatements = AGENCY_KEY_TABLES.flatMap(table => [
   `alter table ${table} add column if not exists agency_key text`,
   `alter table ${table}
      alter column agency_key set default nullif(current_setting('app.agency_key', true), '')`,
@@ -192,7 +192,7 @@ export const AGENCY_TENANCY_SCHEMA = [
      end
    $$`,
   ...jurisdictionFormatConstraintStatements,
-  ...tenantColumnStatements,
+  ...agencyColumnStatements,
   'alter table agency_settings drop constraint if exists agency_settings_pkey',
   `create unique index if not exists agency_settings_tenant_key_unique
      on agency_settings (agency_key, key)`,
@@ -261,7 +261,7 @@ export const AGENCY_TENANCY_SCHEMA = [
        end loop;
      end
    $$`,
-  ...tenantPolicyStatements,
+  ...agencyPolicyStatements,
 ];
 
 const SAFE_AGENCY_KEY = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
@@ -428,14 +428,14 @@ export function createAgencyScopedQuery(q, agencyKey) {
   }
   if (typeof agencyKey !== 'string' || !SAFE_AGENCY_KEY.test(agencyKey)) {
     throw new TypeError(
-      'A validated agency key is required for tenant-scoped database access.',
+      'A validated agency key is required for agency-scoped database access.',
     );
   }
   const preamble = [
     [`set local role ${RUNTIME_ROLE}`, []],
     ["select set_config('app.agency_key', $1, true)", [agencyKey]],
   ];
-  // Re-enter tenant context inside each transaction; pooled connections never retain it.
+  // Re-enter agency context inside each transaction; pooled connections never retain it.
   const scoped = async (text, params = []) => {
     const results = await q.tx([...preamble, [text, params]]);
     return results[2] || [];

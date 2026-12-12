@@ -112,7 +112,7 @@ async function handleAgencyAdministration(q, req, staff) {
       return response(503, {
         success: false,
         error:
-          'Apply the agency tenancy migration to the shared tenant database before provisioning agencies.',
+          'Apply the agency tenancy migration to the shared agency database before provisioning agencies.',
       });
     }
     const result = await createAgency(q, req.body, staff);
@@ -1577,7 +1577,7 @@ export async function handlePlatformHealth(req, q, _env, rateCheck) {
       return response(503, {
         success: false,
         error:
-          'Agency management requires the shared tenant schema, isolation role, policies, and privileged platform database connection.',
+          'Agency management requires the shared agency schema, isolation role, policies, and privileged platform database connection.',
       });
     }
     const agencyResponse = await handleAgencyAdministration(q, req, staff);
