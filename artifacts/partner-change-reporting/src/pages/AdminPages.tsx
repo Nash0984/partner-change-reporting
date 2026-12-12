@@ -1,4 +1,4 @@
-import {Fragment, useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {
   api,
   formatStaffRole,
@@ -8,6 +8,8 @@ import {
   type StaffRole,
 } from '../api';
 import {
+  AuditEntriesTable,
+  breakAfter,
   ConfirmDialog,
   Empty,
   ErrorState,
@@ -21,21 +23,6 @@ import {
   Card,
 } from '../components';
 import {formatDate, safeText, useRemote} from '../useRemote';
-
-/** A username with a line-break opportunity after each dot, so a narrow column wraps it between its parts. */
-function breakAfterDots(username: string) {
-  const parts = username.split('.');
-  return parts.map((part, i) => (
-    <Fragment key={i}>
-      {part}
-      {i < parts.length - 1 && (
-        <>
-          .<wbr />
-        </>
-      )}
-    </Fragment>
-  ));
-}
 
 export function AuditPage() {
   const remote = useRemote(() => api.audit(), []);
@@ -129,43 +116,11 @@ export function AuditPage() {
           ) : remote.error ? null : entries.length === 0 ? (
             <Empty title="No audit entries returned" />
           ) : (
-            <div className="usa-table-container--scrollable" tabIndex={0}>
-              <table
-                className="usa-table usa-table--borderless"
-                data-testid="table-audit"
-              >
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Actor</th>
-                    <th>Action</th>
-                    <th>Details</th>
-                    <th>Entry hash</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.map(entry => (
-                    <tr
-                      key={safeText(entry.id)}
-                      data-testid={`row-audit-${safeText(entry.id)}`}
-                    >
-                      <td>{formatDate(safeText(entry.at, ''))}</td>
-                      <td>{safeText(entry.actor)}</td>
-                      <td>{safeText(entry.action)}</td>
-                      <td>
-                        <details>
-                          <summary>View details</summary>
-                          <pre className="mono">
-                            {JSON.stringify(entry.detail, null, 2)}
-                          </pre>
-                        </details>
-                      </td>
-                      <td className="mono">{safeText(entry.entryHash)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <AuditEntriesTable
+              entries={entries}
+              detailsLabel="View details"
+              testId="table-audit"
+            />
           )}
         </div>
       </Panel>
@@ -699,8 +654,8 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                     <td data-label="Staff member">
                       {person.displayName}
                       <br />
-                      <span className="mono text-base-dark">
-                        {breakAfterDots(person.username)}
+                      <span className="mono parts text-base-dark">
+                        {breakAfter(person.username, '.')}
                       </span>
                     </td>
                     <td data-label="Role">
