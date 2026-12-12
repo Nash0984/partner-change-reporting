@@ -4,6 +4,7 @@ import {
   EXEMPTION_BASES,
   MEDICAID_ACTIVITIES,
   MEDICAID_EXEMPTION_BASES,
+  PARTNER_TYPE_IDS,
   PROGRAMS,
   RATE_LIMIT_PER_MINUTE,
 } from './rules.js';
@@ -383,6 +384,11 @@ export const CONTRACT_CHANGE_HISTORY = Object.freeze([
     summary:
       'Initial documented baseline for the current partner contract; earlier publication history has not been verified.',
   }),
+  Object.freeze({
+    version: '0.9.0',
+    summary:
+      'A partner must be approved by the agency and have a partner type before it can send reports; the type limits which activities and exemption bases it may send (403 codes PARTNER_NOT_APPROVED, PARTNER_SUSPENDED, PARTNER_TYPE_REQUIRED, PARTNER_TYPE_NOT_ALLOWED). Reports take an optional reportId; a repeated reportId or an identical record is refused with 409 DUPLICATE_REPORT, and replacesReportId lets a new report replace an earlier one. A Social Security number in a free-text field is refused with 422 SOCIAL_SECURITY_NUMBER.',
+  }),
 ]);
 
 const currentContractVersion = CONTRACT_CHANGE_HISTORY.at(-1)?.version;
@@ -481,12 +487,17 @@ export function openApiSpec(origin) {
               requestSignatureExamples,
             ),
             403: partnerErr(
-              'The organization has no active data sharing agreement or the person has not consented.',
+              'The organization has no active data sharing agreement, is not approved or is suspended, has no partner type or the wrong one for this report, or the person has not consented.',
               'PartnerForbiddenError',
               {
                 dsa_required: dsaErrorExample,
                 consent_required: consentErrorExample,
               },
+            ),
+            409: partnerErr(
+              'Your organization already sent this report, or the report it replaces was already replaced.',
+              'PartnerReportConflictError',
+              {},
             ),
             422: partnerErr(
               'The signed activity report record, fields, or activity code is not acceptable.',
@@ -537,12 +548,17 @@ export function openApiSpec(origin) {
               requestSignatureExamples,
             ),
             403: partnerErr(
-              'The organization has no active data sharing agreement or the person has not consented.',
+              'The organization has no active data sharing agreement, is not approved or is suspended, has no partner type or the wrong one for this report, or the person has not consented.',
               'PartnerForbiddenError',
               {
                 dsa_required: dsaErrorExample,
                 consent_required: consentErrorExample,
               },
+            ),
+            409: partnerErr(
+              'Your organization already sent this report, or the report it replaces was already replaced.',
+              'PartnerReportConflictError',
+              {},
             ),
             422: partnerErr(
               'The signed exemption claim record, basis, provider statement, or fields are not acceptable.',
@@ -592,7 +608,7 @@ export function openApiSpec(origin) {
               requestSignatureExamples,
             ),
             403: partnerErr(
-              'The organization has no active data sharing agreement or the person has not consented.',
+              'The organization has no active data sharing agreement, is not approved or is suspended, has no partner type or the wrong one for this report, or the person has not consented.',
               'PartnerForbiddenError',
               {
                 dsa_required: dsaErrorExample,
@@ -696,7 +712,7 @@ export function openApiSpec(origin) {
       },
       '/v1/staff/partners': {
         get: {
-          summary: 'Admin: partners and their keys',
+          summary: 'Admin: partners with their type, approval status and keys',
           security: [{staffSession: []}],
           responses: {
             200: {description: 'Partners'},
@@ -704,7 +720,8 @@ export function openApiSpec(origin) {
           },
         },
         post: {
-          summary: 'Admin: add a partner with its first signing key',
+          summary:
+            'Admin: add a partner with its first signing key. The partner starts pending and cannot send reports until an admin approves it.',
           security: [{staffSession: []}],
           requestBody: {
             required: true,
@@ -712,10 +729,16 @@ export function openApiSpec(origin) {
               'application/json': {
                 schema: {
                   type: 'object',
-                  required: ['name', 'dataSharingAgreement', 'publicKeyPem'],
+                  required: [
+                    'name',
+                    'dataSharingAgreement',
+                    'partnerType',
+                    'publicKeyPem',
+                  ],
                   properties: {
                     name: {type: 'string'},
                     dataSharingAgreement: {type: 'boolean'},
+                    partnerType: {type: 'string', enum: PARTNER_TYPE_IDS},
                     publicKeyPem: pem,
                   },
                 },
@@ -760,10 +783,114 @@ export function openApiSpec(origin) {
           },
         },
       },
+      '/v1/staff/partners/{partnerId}/approve': {
+        post: {
+          summary:
+            'Admin: approve a pending or suspended partner so it can send reports. A reason is kept with who and when.',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'partnerId',
+              in: 'path',
+              required: true,
+              schema: {type: 'integer'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['reason'],
+                  properties: {
+                    reason: {type: 'string', minLength: 1, maxLength: 200},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Status changed; who, when and why are kept'},
+            404: err('No partner with that id'),
+            409: err('The partner already has that status'),
+            422: err('A reason is required, or the partner has no type yet'),
+          },
+        },
+      },
+      '/v1/staff/partners/{partnerId}/suspend': {
+        post: {
+          summary:
+            'Admin: suspend a partner. It cannot send reports until approved again. A reason is kept with who and when.',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'partnerId',
+              in: 'path',
+              required: true,
+              schema: {type: 'integer'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['reason'],
+                  properties: {
+                    reason: {type: 'string', minLength: 1, maxLength: 200},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Status changed; who, when and why are kept'},
+            404: err('No partner with that id'),
+            409: err('The partner already has that status'),
+            422: err('A reason is required, or the partner has no type yet'),
+          },
+        },
+      },
+      '/v1/staff/partners/{partnerId}/type': {
+        post: {
+          summary:
+            'Admin: set the partner type, which limits the reports the partner may send',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'partnerId',
+              in: 'path',
+              required: true,
+              schema: {type: 'integer'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['partnerType'],
+                  properties: {
+                    partnerType: {type: 'string', enum: PARTNER_TYPE_IDS},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Type set'},
+            404: err('No partner with that id'),
+            422: err('Not a partner type'),
+          },
+        },
+      },
       '/v1/staff/partners/{partnerId}/keys/{keyId}/revoke': {
         post: {
           summary:
-            'Admin: revoke a signing key. It is refused from the next request on.',
+            'Admin: revoke a signing key and keep the reason. It is refused from the next request on.',
           security: [{staffSession: []}],
           parameters: [
             {
@@ -779,9 +906,24 @@ export function openApiSpec(origin) {
               schema: {type: 'integer'},
             },
           ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['reason'],
+                  properties: {
+                    reason: {type: 'string', minLength: 1, maxLength: 200},
+                  },
+                },
+              },
+            },
+          },
           responses: {
-            200: {description: 'Revoked'},
+            200: {description: 'Revoked, with the reason kept'},
             404: err('No active key with that id'),
+            422: err('A reason of 1 to 200 characters is required'),
           },
         },
       },
@@ -2361,6 +2503,12 @@ export function openApiSpec(origin) {
             success: {const: false},
             error: {type: 'string'},
             code: {type: 'string', enum: PARTNER_FORBIDDEN_ERROR_CODES},
+            allowedPartnerTypes: {
+              type: 'array',
+              items: {type: 'string', enum: PARTNER_TYPE_IDS},
+              description:
+                'With PARTNER_TYPE_NOT_ALLOWED: the partner types that may send this report.',
+            },
             checks: {
               type: 'array',
               items: {$ref: '#/components/schemas/PartnerErrorCheck'},
@@ -2400,6 +2548,11 @@ export function openApiSpec(origin) {
           required: ['success', 'error', 'details', 'checks'],
           properties: {
             success: {const: false},
+            code: {
+              const: PARTNER_ERROR_CODES.SOCIAL_SECURITY_NUMBER,
+              description:
+                'Present when a free-text field appears to hold a Social Security number.',
+            },
             error: {type: 'string'},
             details: {type: 'array', items: {type: 'string'}},
             checks: {
@@ -2493,6 +2646,26 @@ export function openApiSpec(origin) {
             },
           },
         },
+        PartnerReportConflictError: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['success', 'error', 'code'],
+          properties: {
+            success: {const: false},
+            error: {type: 'string'},
+            code: {
+              type: 'string',
+              enum: [
+                PARTNER_ERROR_CODES.DUPLICATE_REPORT,
+                PARTNER_ERROR_CODES.ALREADY_REPLACED,
+              ],
+            },
+            checks: {
+              type: 'array',
+              items: {$ref: '#/components/schemas/PartnerErrorCheck'},
+            },
+          },
+        },
         ActivityCertificationError: {
           oneOf: [
             {$ref: '#/components/schemas/PartnerRecordError'},
@@ -2579,6 +2752,17 @@ export function openApiSpec(origin) {
             'certifyingOfficialTitle',
           ],
           properties: {
+            reportId: {
+              type: 'string',
+              pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$',
+              description:
+                'Your own label for this report, 3 to 64 letters, digits, dashes or underscores. Sending the same reportId again, or an identical record, is refused as a repeat.',
+            },
+            replacesReportId: {
+              type: 'string',
+              description:
+                'The reportId of an earlier report from your organization, for the same case, program and kind, that this report replaces. Needs a reportId on this report. The earlier report is not reviewed once this one is accepted.',
+            },
             clientCaseId: {type: 'string', example: 'C-1001'},
             program,
             activityTypeCode: {
@@ -2628,6 +2812,17 @@ export function openApiSpec(origin) {
             'certifyingOfficialTitle',
           ],
           properties: {
+            reportId: {
+              type: 'string',
+              pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$',
+              description:
+                'Your own label for this report, 3 to 64 letters, digits, dashes or underscores. Sending the same reportId again, or an identical record, is refused as a repeat.',
+            },
+            replacesReportId: {
+              type: 'string',
+              description:
+                'The reportId of an earlier report from your organization, for the same case, program and kind, that this report replaces. Needs a reportId on this report. The earlier report is not reviewed once this one is accepted.',
+            },
             clientCaseId: {type: 'string', example: 'C-1003'},
             program,
             exemptionBasis: {

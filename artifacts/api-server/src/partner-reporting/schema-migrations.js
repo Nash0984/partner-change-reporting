@@ -18,6 +18,7 @@ import {CASE_CORRESPONDENCE_SCHEMA} from './case-correspondence.js';
 import {PLATFORM_HEALTH_TABLES_SCHEMA} from '../platform-health/schema.js';
 
 import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
+import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -122,6 +123,10 @@ const MIGRATIONS = [
   {
     id: '0014_vita_returns_no_default_jurisdiction',
     statements: VITA_JURISDICTION_DEFAULT_REMOVAL,
+  },
+  {
+    id: '0015_partner_lifecycle_and_report_replacement',
+    statements: PARTNER_LIFECYCLE_SCHEMA,
   },
 ];
 
