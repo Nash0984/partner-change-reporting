@@ -12,7 +12,7 @@ import {
   createAgencyScopedQuery,
   isAgencyTenancySchemaReady,
   resolveAgencyForHost,
-} from './eligibility/agency-tenancy.js';
+} from './eligibility/agency-isolation.js';
 
 export {resolveDatabaseUrl} from './database-url.js';
 export {checkOwnerBootstrapState, MINIMUM_OWNER_SETUP_CODE_LENGTH};

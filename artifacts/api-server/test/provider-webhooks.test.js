@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { listCaseNotices } from '../src/partner-reporting/notices.js';
-import { DEFAULT_TEST_AGENCY, provisionTestAgency } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionTestAgency } from './agency-fixture.js';
 
 const now = () => Math.floor(Date.now() / 1000).toString();
 const telnyxPair = crypto.generateKeyPairSync('ed25519');

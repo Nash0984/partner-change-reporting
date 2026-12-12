@@ -19,7 +19,7 @@ import {
   provisionAgencyAdmin,
   provisionTestAgency,
   signInAgencyAdmin,
-} from './tenant-fixture.js';
+} from './agency-fixture.js';
 
 // No network in tests. The fake list holds one breached password, in the Pwned Passwords range format.
 const BREACHED = 'autumn breeze silver morning';

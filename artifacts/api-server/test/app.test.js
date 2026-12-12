@@ -13,7 +13,7 @@ import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { signRequest, signRecord } from '../src/partner-reporting/partner-signatures.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import { signerFor } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = { OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef' };

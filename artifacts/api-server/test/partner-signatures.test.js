@@ -10,7 +10,7 @@ import {
   signatureBase, parseSignatureFields, signRequest, signRecord, verifyRecord, contentDigest, MAX_ACTIVE_PARTNER_KEYS,
 } from '../src/partner-reporting/partner-signatures.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {

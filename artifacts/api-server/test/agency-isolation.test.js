@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { migrateSchema } from '../src/partner-reporting/schema-migrations.js';
-import { createAgencyScopedQuery, verifyAgencyDomain } from '../src/eligibility/agency-tenancy.js';
+import { createAgencyScopedQuery, verifyAgencyDomain } from '../src/eligibility/agency-isolation.js';
 import { getAgencyScopeOptions } from '../src/eligibility/shared-rule-store.js';
 import { dispatchPartnerApi } from '../src/partner-api.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';

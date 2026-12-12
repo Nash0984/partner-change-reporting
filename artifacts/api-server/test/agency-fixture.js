@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { createAgencyScopedQuery } from '../src/eligibility/agency-tenancy.js';
+import { createAgencyScopedQuery } from '../src/eligibility/agency-isolation.js';
 import { PROGRAM_CATALOG } from '../src/eligibility/program-catalog.js';
 import { handle } from '../src/partner-reporting/routes.js';
 import { hashPassword } from '../src/partner-reporting/staff-accounts.js';

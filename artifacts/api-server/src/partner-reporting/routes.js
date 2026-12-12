@@ -74,7 +74,7 @@ import {
   isValidThemeId,
 } from '@workspace/design-tokens';
 import {PARTNER_ERROR_CODES} from './error-codes.js';
-import {getAgencyBranding} from '../eligibility/agency-tenancy.js';
+import {getAgencyBranding} from '../eligibility/agency-isolation.js';
 
 import {
   publicEligibilityRoutes,

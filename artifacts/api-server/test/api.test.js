@@ -12,7 +12,7 @@ import { resetDemo, DEMO_PARTNERS, UNREGISTERED_TEST_SEED } from '../src/partner
 import { privateKeyFromSeed } from '../src/partner-reporting/partner-signatures.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
 import { ledgerResult, expectedChange } from '../src/partner-reporting/rules.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 const env = {
   OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
