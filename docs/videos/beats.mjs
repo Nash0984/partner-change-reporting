@@ -135,26 +135,38 @@ export const videos = {
           await v.click('[data-testid="button-staff-sign-in"]');
           await v.page.waitForSelector('nav a:has-text("Partners and keys")');
         } },
-      { say: 'Open Partners and keys. Reports count only from partners with a data sharing agreement.',
+      { say: 'Open Partners and keys. Reports count only from approved partners with a data sharing agreement.',
         focus: 'nav a:has-text("Partners and keys")',
         do: async (v) => { await v.click('nav a:has-text("Partners and keys")'); await v.page.waitForSelector('[data-testid="input-partner-name"]'); },
         after: 'h1', spot: true },
-      { say: 'Enter the organization\'s name and the public key it sends. Never take a private key.',
+      { say: 'Enter the organization\'s name, choose its partner type, and paste the public key it sends. The type limits which reports it may send. Never take a private key.',
         focus: '[data-testid="input-partner-name"]',
         do: async (v) => {
           const { generateKeyPairSync } = await import('node:crypto');
           const pem = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
           await v.fill('[data-testid="input-partner-name"]', 'Riverside Training Collaborative');
+          await v.choose('[data-testid="select-partner-type"]', { label: 'Training or education provider' });
           await v.fill('[data-testid="input-partner-public-key"]', pem);
         } },
-      { say: 'Select Add partner. The page confirms it. Reports from this organization are refused until an agreement is on file.',
+      { say: 'Select Add partner. The page confirms it. The new partner is pending, and its reports are refused until you approve it.',
         focus: '[data-testid="button-add-partner"]',
         do: async (v) => { await v.click('[data-testid="button-add-partner"]'); await v.page.waitForSelector(success('Partner and initial public key added')); await settle(v); },
         after: success('Partner and initial public key added'), spot: true },
-      { say: 'To retire a key, select Revoke key, then confirm. A revoked key is refused at once and cannot be added back.',
+      { say: 'Select Approve partner, give a reason, and confirm. The page keeps your name, the date and the reason.',
+        focus: 'article:has-text("Riverside Training Collaborative") button:has-text("Approve partner")',
+        do: async (v) => {
+          await v.click('article:has-text("Riverside Training Collaborative") button:has-text("Approve partner")');
+          await v.fill('[data-testid="input-partner-reason"]', 'Data sharing agreement signed');
+          await v.click('[data-testid="button-confirm"]');
+          await v.page.waitForSelector(success('is approved'));
+          await settle(v);
+        },
+        after: success('is approved'), spot: true },
+      { say: 'To retire a key, select Revoke key, give a reason, then confirm. A revoked key is refused at once and cannot be added back.',
         focus: 'article:has-text("Riverside Training Collaborative") button:has-text("Revoke key")',
         do: async (v) => {
           await v.click('article:has-text("Riverside Training Collaborative") button:has-text("Revoke key")');
+          await v.fill('[data-testid="input-partner-reason"]', 'Key rotated');
           await v.click('[data-testid="button-confirm"]');
           await v.page.waitForSelector(success('revoked'));
         },

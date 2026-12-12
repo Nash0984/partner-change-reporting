@@ -68,6 +68,9 @@ export function keyFingerprint(publicKeyPem) {
 export function readEd25519PublicKey(pem) {
   if (typeof pem !== 'string' || pem.length > 1000 || !isStorableText(pem))
     return null;
+  // Node derives a public key from a private one, so refuse private key text before parsing: the agency
+  // never takes a private key.
+  if (pem.includes('PRIVATE KEY')) return null;
   try {
     const key = crypto.createPublicKey(pem);
     if (key.asymmetricKeyType !== 'ed25519') return null;

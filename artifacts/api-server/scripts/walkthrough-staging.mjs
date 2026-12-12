@@ -202,13 +202,18 @@ async function requireSchema(q) {
 
 async function findRecordingPartner(q, partnerName) {
   const rows = await q(
-    `select id, dsa_active from partners where name = $1 order by id`,
+    `select id, dsa_active, status, partner_type from partners where name = $1 order by id`,
     [partnerName],
   );
-  if (rows.length !== 1 || !rows[0].dsa_active) {
+  if (
+    rows.length !== 1 ||
+    !rows[0].dsa_active ||
+    rows[0].status !== "approved" ||
+    !rows[0].partner_type
+  ) {
     fail(
       "RECORDING_PARTNER_NOT_READY",
-      "RECORDING_PARTNER_NAME must match exactly one staging partner with an active data-sharing agreement.",
+      "RECORDING_PARTNER_NAME must match exactly one staging partner that is approved, has a partner type and has an active data-sharing agreement.",
     );
   }
   return rows[0];
