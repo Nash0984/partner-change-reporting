@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import {Fragment, useEffect, useMemo, useState} from 'react';
 import {
   api,
   formatStaffRole,
@@ -21,6 +21,21 @@ import {
   Card,
 } from '../components';
 import {formatDate, safeText, useRemote} from '../useRemote';
+
+/** A username with a line-break opportunity after each dot, so a narrow column wraps it between its parts. */
+function breakAfterDots(username: string) {
+  const parts = username.split('.');
+  return parts.map((part, i) => (
+    <Fragment key={i}>
+      {part}
+      {i < parts.length - 1 && (
+        <>
+          .<wbr />
+        </>
+      )}
+    </Fragment>
+  ));
+}
 
 export function AuditPage() {
   const remote = useRemote(() => api.audit(), []);
@@ -664,17 +679,15 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
             style={{marginTop: 14}}
           >
             <table
-              className="usa-table usa-table--borderless"
+              className="usa-table usa-table--borderless usa-table--stacked"
               data-testid="table-staff-accounts"
             >
               <thead>
                 <tr>
-                  <th>Username</th>
-                  <th>Name</th>
+                  <th>Staff member</th>
                   <th>Role</th>
                   <th>Program access</th>
-                  <th>Status</th>
-                  <th>Account action</th>
+                  <th>Status and action</th>
                 </tr>
               </thead>
               <tbody>
@@ -683,14 +696,19 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                     key={person.username}
                     data-testid={`row-user-${person.username}`}
                   >
-                    <td className="mono">{person.username}</td>
-                    <td>{person.displayName}</td>
-                    <td>
+                    <td data-label="Staff member">
+                      {person.displayName}
+                      <br />
+                      <span className="mono text-base-dark">
+                        {breakAfterDots(person.username)}
+                      </span>
+                    </td>
+                    <td data-label="Role">
                       {person.isOwner
                         ? 'Protected owner'
                         : formatStaffRole(person.role)}
                     </td>
-                    <td>
+                    <td data-label="Program access">
                       <div className="stack" style={{gap: 7}}>
                         {(['snap', 'medicaid'] as Program[]).map(p => (
                           <Check
@@ -759,7 +777,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                         )}
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Status and action">
                       <span
                         className={tagClass(
                           person.status === 'active' ? 'active' : 'inactive',
@@ -767,8 +785,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                       >
                         {person.status}
                       </span>
-                    </td>
-                    <td>
+                      <br />
                       {person.isOwner || person.username === currentUsername ? (
                         <span className="text-base-dark font-sans-3xs">
                           Protected account
