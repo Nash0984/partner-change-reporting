@@ -632,10 +632,12 @@ export function revokeAdminPartnerKey(
   token: string,
   partnerId: number,
   keyId: number,
+  reason: string,
 ): Promise<{success: boolean}> {
   return apiRequest(`/v1/staff/partners/${partnerId}/keys/${keyId}/revoke`, {
     method: 'POST',
     token,
+    body: {reason},
   });
 }
 

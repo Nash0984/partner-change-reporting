@@ -7,7 +7,7 @@ import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import { normalizeCode, PERSON_MAXIMUM_FAILED_TRIES, MAX_CONSENT_DAYS } from '../src/partner-reporting/person-consent.js';
 import { signerFor, partnerCall } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {

@@ -8,7 +8,7 @@ import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js
 import { monthResult } from '../src/partner-reporting/monthly-results.js';
 import { validateActivity } from '../src/partner-reporting/rules.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {

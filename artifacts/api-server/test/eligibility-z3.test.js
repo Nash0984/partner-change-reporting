@@ -14,7 +14,7 @@ import {
   monthlyFplDollars,
 } from '../src/eligibility/program-catalog.js';
 import { closeZ3Pool, runZ3 } from '../src/eligibility/z3-engine.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 let pg;
 let q;

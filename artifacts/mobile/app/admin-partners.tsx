@@ -99,12 +99,13 @@ export default function AdminPartnersScreen() {
     partnerId: number,
     keyId: number,
     orgName: string,
+    reason: string,
   ) => {
     if (!staffSession?.token) return;
     setError(null);
     setFeedback(null);
     try {
-      await revokeAdminPartnerKey(staffSession.token, partnerId, keyId);
+      await revokeAdminPartnerKey(staffSession.token, partnerId, keyId, reason);
       setFeedback(`Revoked signing key #${keyId} for ${orgName}.`);
       await loadPartners(true);
     } catch (err) {
@@ -119,8 +120,14 @@ export default function AdminPartnersScreen() {
     keyId: number,
     orgName: string,
   ) => {
+    // The agency keeps a reason with every revoked key.
     if (Platform.OS === 'web') {
-      void performRevokeKey(partnerId, keyId, orgName);
+      void performRevokeKey(
+        partnerId,
+        keyId,
+        orgName,
+        'Revoked from the mobile app',
+      );
       return;
     }
     Alert.alert(
@@ -129,9 +136,20 @@ export default function AdminPartnersScreen() {
       [
         {text: 'Cancel', style: 'cancel'},
         {
-          text: 'Revoke key',
+          text: 'Key rotated',
+          onPress: () =>
+            void performRevokeKey(partnerId, keyId, orgName, 'Key rotated'),
+        },
+        {
+          text: 'Key lost or exposed',
           style: 'destructive',
-          onPress: () => void performRevokeKey(partnerId, keyId, orgName),
+          onPress: () =>
+            void performRevokeKey(
+              partnerId,
+              keyId,
+              orgName,
+              'Key lost or exposed',
+            ),
         },
       ],
     );

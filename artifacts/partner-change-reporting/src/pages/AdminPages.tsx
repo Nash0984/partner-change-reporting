@@ -132,24 +132,68 @@ type Partner = {
   id: number;
   name: string;
   dataSharingAgreement: boolean;
+  partnerType: string | null;
+  status: 'pending' | 'approved' | 'suspended';
+  statusChangedAt?: string | null;
+  statusChangedBy?: string | null;
+  statusReason?: string | null;
   keys: Array<{
     id: number;
     fingerprint: string;
     status: string;
     addedAt: string;
     revokedAt?: string | null;
+    revokedReason?: string | null;
   }>;
 };
+type PartnerTypeOption = {id: string; label: string};
+const STATUS_WORDS: Record<Partner['status'], string> = {
+  pending: 'Pending approval',
+  approved: 'Approved',
+  suspended: 'Suspended',
+};
+// The reason kept with an approval, a suspension or a key revocation.
+function ReasonField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field
+      label="Reason"
+      hint="Kept with your name and the date. Up to 200 characters. Do not enter a Social Security number."
+    >
+      <textarea
+        id="partner-reason"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        maxLength={200}
+        required
+        data-testid="input-partner-reason"
+      />
+    </Field>
+  );
+}
+
 export function PartnersPage() {
   const remote = useRemote(() => api.partners(), []);
   const [name, setName] = useState('');
   const [agreement, setAgreement] = useState(false);
   const [pem, setPem] = useState('');
+  const [partnerType, setPartnerType] = useState('');
   const [newKey, setNewKey] = useState<Record<number, string>>({});
+  const [typeChoice, setTypeChoice] = useState<Record<number, string>>({});
+  const [reason, setReason] = useState('');
   const [confirm, setConfirm] = useState<{
     partner: Partner;
     keyId: number;
     fingerprint: string;
+  } | null>(null);
+  const [decision, setDecision] = useState<{
+    partner: Partner;
+    action: 'approve' | 'suspend';
   } | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -158,6 +202,11 @@ export function PartnersPage() {
   const partners = Array.isArray(data?.partners)
     ? (data.partners as Partner[])
     : [];
+  const partnerTypes = Array.isArray(data?.partnerTypes)
+    ? (data.partnerTypes as PartnerTypeOption[])
+    : [];
+  const typeLabel = (id: string | null) =>
+    partnerTypes.find(t => t.id === id)?.label ?? 'No type set';
   async function addPartner(e: React.FormEvent) {
     e.preventDefault();
     setMessage('');
@@ -167,12 +216,16 @@ export function PartnersPage() {
       await api.addPartner({
         name: name.trim(),
         dataSharingAgreement: agreement,
+        partnerType,
         publicKeyPem: pem.trim(),
       });
       setName('');
       setAgreement(false);
       setPem('');
-      setMessage('Partner and initial public key added.');
+      setPartnerType('');
+      setMessage(
+        'Partner and initial public key added. The partner is pending until you approve it.',
+      );
       remote.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Partner could not be added.');
@@ -199,22 +252,62 @@ export function PartnersPage() {
     if (!confirm) return;
     const selected = confirm;
     try {
-      await api.revokeKey(selected.partner.id, selected.keyId);
+      await api.revokeKey(selected.partner.id, selected.keyId, reason.trim());
       setMessage(
         `Key ${selected.fingerprint.slice(0, 12)}… revoked. It cannot be restored.`,
       );
       setConfirm(null);
+      setReason('');
       remote.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Key could not be revoked.');
       setConfirm(null);
     }
   }
+  async function changeStatus() {
+    if (!decision) return;
+    const selected = decision;
+    try {
+      await api.partnerStatus(
+        selected.partner.id,
+        selected.action,
+        reason.trim(),
+      );
+      setMessage(
+        selected.action === 'approve'
+          ? `${selected.partner.name} is approved and can send reports.`
+          : `${selected.partner.name} is suspended and cannot send reports.`,
+      );
+      setDecision(null);
+      setReason('');
+      remote.reload();
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : 'The partner status was not changed.',
+      );
+      setDecision(null);
+    }
+  }
+  async function saveType(partner: Partner) {
+    setError('');
+    setMessage('');
+    setBusy(true);
+    try {
+      await api.partnerType(partner.id, typeChoice[partner.id] || '');
+      setMessage(`Partner type saved for ${partner.name}.`);
+      remote.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Type could not be saved.');
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       <PageIntro eyebrow="Administration" title="Partners and signing keys">
-        Manage partner identities, agreement status at onboarding, and Ed25519
-        public keys. Private keys must never be collected.
+        Approve or suspend partners, set the partner type that limits which
+        reports a partner may send, and manage Ed25519 public keys. Private keys
+        must never be collected.
       </PageIntro>
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
@@ -246,22 +339,62 @@ export function PartnersPage() {
                   <div>
                     <h3>{partner.name}</h3>
                     <p className="report-meta">
-                      Partner {partner.id} · Data sharing agreement:{' '}
+                      Partner {partner.id} · {typeLabel(partner.partnerType)} ·
+                      Data sharing agreement:{' '}
                       <strong>
                         {partner.dataSharingAgreement ? 'Active' : 'Not active'}
                       </strong>
                     </p>
+                    {partner.statusChangedAt && (
+                      <p className="report-meta">
+                        {STATUS_WORDS[partner.status]} by{' '}
+                        {partner.statusChangedBy || 'staff'} on{' '}
+                        {formatDate(partner.statusChangedAt)}.
+                        {partner.statusReason
+                          ? ` Reason: ${partner.statusReason}`
+                          : ''}
+                      </p>
+                    )}
                   </div>
                   <span
-                    className={tagClass(
-                      partner.dataSharingAgreement ? 'active' : 'inactive',
-                    )}
+                    className={tagClass(partner.status)}
+                    data-testid={`tag-partner-status-${partner.id}`}
                   >
-                    {partner.dataSharingAgreement
-                      ? 'Agreement active'
-                      : 'Agreement inactive'}
+                    {STATUS_WORDS[partner.status]}
                   </span>
                 </div>
+                <ul className="usa-button-group">
+                  {partner.status !== 'approved' && (
+                    <li className="usa-button-group__item">
+                      <button
+                        type="button"
+                        className="usa-button"
+                        onClick={() => {
+                          setReason('');
+                          setDecision({partner, action: 'approve'});
+                        }}
+                        data-testid={`button-approve-partner-${partner.id}`}
+                      >
+                        Approve partner
+                      </button>
+                    </li>
+                  )}
+                  {partner.status !== 'suspended' && (
+                    <li className="usa-button-group__item">
+                      <button
+                        type="button"
+                        className="usa-button usa-button--secondary"
+                        onClick={() => {
+                          setReason('');
+                          setDecision({partner, action: 'suspend'});
+                        }}
+                        data-testid={`button-suspend-partner-${partner.id}`}
+                      >
+                        Suspend partner
+                      </button>
+                    </li>
+                  )}
+                </ul>
                 {partner.keys?.length ? (
                   <div className="usa-table-container--scrollable" tabIndex={0}>
                     <table className="usa-table usa-table--borderless">
@@ -309,7 +442,7 @@ export function PartnersPage() {
                                   Revoke key
                                 </button>
                               ) : key.revokedAt ? (
-                                `Revoked ${formatDate(key.revokedAt)}`
+                                `Revoked ${formatDate(key.revokedAt)}${key.revokedReason ? `. Reason: ${key.revokedReason}` : ''}`
                               ) : (
                                 'Revoked'
                               )}
@@ -324,6 +457,42 @@ export function PartnersPage() {
                     No keys were returned for this partner.
                   </p>
                 )}
+                <details className="report-detail">
+                  <summary>Change the partner type</summary>
+                  <div style={{marginTop: 10}}>
+                    <Field label="Partner type">
+                      <select
+                        id={`partner-type-${partner.id}`}
+                        value={
+                          typeChoice[partner.id] ?? partner.partnerType ?? ''
+                        }
+                        onChange={e =>
+                          setTypeChoice(old => ({
+                            ...old,
+                            [partner.id]: e.target.value,
+                          }))
+                        }
+                        data-testid={`select-partner-type-${partner.id}`}
+                      >
+                        <option value="">Choose a type</option>
+                        {partnerTypes.map(t => (
+                          <option key={t.id} value={t.id}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+                  <button
+                    className="usa-button usa-button--outline"
+                    type="button"
+                    disabled={busy || !(typeChoice[partner.id] || '')}
+                    onClick={() => void saveType(partner)}
+                    data-testid={`button-save-type-${partner.id}`}
+                  >
+                    Save partner type
+                  </button>
+                </details>
                 <details className="report-detail">
                   <summary>Add a public key</summary>
                   <div style={{marginTop: 10}}>
@@ -359,7 +528,7 @@ export function PartnersPage() {
       </Panel>
       <Panel
         title="Add a partner"
-        subtitle="Partner name and first key are saved together. The partner supplies only a public key."
+        subtitle="Partner name, type and first key are saved together. The new partner is pending until you approve it. The partner supplies only a public key."
       >
         <form onSubmit={addPartner} className="form-grid">
           <Field label="Organization name">
@@ -370,6 +539,25 @@ export function PartnersPage() {
               required
               data-testid="input-partner-name"
             />
+          </Field>
+          <Field
+            label="Partner type"
+            hint="The type limits which reports this partner may send."
+          >
+            <select
+              id="partner-type-new"
+              value={partnerType}
+              onChange={e => setPartnerType(e.target.value)}
+              required
+              data-testid="select-partner-type"
+            >
+              <option value="">Choose a type</option>
+              {partnerTypes.map(t => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
           </Field>
           <div>
             <Check
@@ -410,9 +598,37 @@ export function PartnersPage() {
           title="Revoke this public key?"
           description={`This action is irreversible. ${confirm.fingerprint} will be refused for partner ${confirm.partner.name} from the next request onward.`}
           confirmLabel="Revoke key permanently"
+          confirmDisabled={!reason.trim()}
           onCancel={() => setConfirm(null)}
           onConfirm={() => void revokeKey()}
-        />
+        >
+          <ReasonField value={reason} onChange={setReason} />
+        </ConfirmDialog>
+      )}
+      {decision && (
+        <ConfirmDialog
+          title={
+            decision.action === 'approve'
+              ? 'Approve this partner?'
+              : 'Suspend this partner?'
+          }
+          description={
+            decision.action === 'approve'
+              ? `${decision.partner.name} will be able to send reports for people who gave consent.`
+              : `${decision.partner.name} will be refused on its next request until you approve it again.`
+          }
+          confirmLabel={
+            decision.action === 'approve'
+              ? 'Approve partner'
+              : 'Suspend partner'
+          }
+          danger={decision.action === 'suspend'}
+          confirmDisabled={!reason.trim()}
+          onCancel={() => setDecision(null)}
+          onConfirm={() => void changeStatus()}
+        >
+          <ReasonField value={reason} onChange={setReason} />
+        </ConfirmDialog>
       )}
     </>
   );

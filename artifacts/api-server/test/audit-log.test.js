@@ -11,7 +11,7 @@ setBreachRangeLookup(async () => '');
 import { resetDemo, ensureSchema, DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { signerFor, partnerCall } from './partner-request.js';
 import { merkleRoot, checkpointIfDue, checkAuditLog, checkpointOrigin, readCheckpoint } from '../src/partner-reporting/audit-log.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
 const env = {

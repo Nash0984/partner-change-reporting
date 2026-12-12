@@ -697,6 +697,7 @@ const TAG_TONE: Record<string, string> = {
   active: 'bg-success-darker',
   ok: 'bg-success-darker',
   returned: 'bg-error-dark',
+  suspended: 'bg-error-dark',
   inactive: 'bg-error-dark',
   bad: 'bg-error-dark',
 };
@@ -712,6 +713,8 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   danger = true,
+  confirmDisabled = false,
+  children,
 }: {
   title: string;
   description: string;
@@ -719,11 +722,17 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   danger?: boolean;
+  /** Keeps the confirm button off until the form inside is filled in. */
+  confirmDisabled?: boolean;
+  /** Fields the person fills in before confirming, such as a reason. */
+  children?: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement;
-    ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    ref.current
+      ?.querySelector<HTMLElement>('textarea, input, select, button')
+      ?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();
     };
@@ -749,7 +758,7 @@ export function ConfirmDialog({
             if (e.key === 'Tab' && ref.current) {
               const controls = Array.from(
                 ref.current.querySelectorAll<HTMLElement>(
-                  'button:not([disabled])',
+                  'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled])',
                 ),
               );
               const first = controls[0];
@@ -771,6 +780,7 @@ export function ConfirmDialog({
                 {title}
               </h2>
               <p id="confirm-description">{description}</p>
+              {children}
               <div className="usa-modal__footer">
                 <ul className="usa-button-group">
                   <li className="usa-button-group__item">
@@ -788,6 +798,7 @@ export function ConfirmDialog({
                       className={`usa-button${danger ? ' usa-button--secondary' : ''}`}
                       onClick={onConfirm}
                       type="button"
+                      disabled={confirmDisabled}
                       data-testid="button-confirm"
                     >
                       {confirmLabel}

@@ -12,7 +12,7 @@ import {
   setAgencyStatus,
   updateAgency,
   verifyAgencyDomain,
-} from '../eligibility/agency-tenancy.js';
+} from '../eligibility/agency-isolation.js';
 import {
   computeRetentionExpiry,
   getRetentionPolicy,

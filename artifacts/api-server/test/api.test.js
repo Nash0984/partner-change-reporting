@@ -12,7 +12,7 @@ import { resetDemo, DEMO_PARTNERS, UNREGISTERED_TEST_SEED } from '../src/partner
 import { privateKeyFromSeed } from '../src/partner-reporting/partner-signatures.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
 import { ledgerResult, expectedChange } from '../src/partner-reporting/rules.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 const env = {
   OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
@@ -23,6 +23,9 @@ let q, tenantQuery;
 const asPartner = (name) => signerFor(DEMO_PARTNERS.find((p) => p.name.startsWith(name)).privateKey);
 const unregistered = signerFor(privateKeyFromSeed(UNREGISTERED_TEST_SEED));
 const asStaff = {};
+// The partner type limits which reports a partner may send. Most tests send employer reports; a test about
+// another kind of report switches the partner it uses to the matching type first.
+const setType = (name, type) => q('update partners set partner_type = $1 where name like $2', [type, name + '%']);
 function call(method, path, body = null, headers = {}) {
   if (headers.privateKey) return partnerCall(tenantQuery, env, headers, method, path, body);
   return handle({
@@ -44,6 +47,7 @@ before(async () => {
   q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   ({ tenantQuery } = await provisionTestAgency(q));
   for (const caseId of ['C-9999', 'C-5000', 'C-6000']) await grantConsent(tenantQuery, caseId);
+  await q(`update partners set partner_type = 'employer'`);
   await provisionAgencyAdmin(q, {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',
@@ -130,6 +134,7 @@ test('missing, unregistered and unauthorized keys are refused', async () => {
 });
 
 test('exemption rules follow the amended statute', async () => {
+  await setType('Eastside', 'medical_provider');
   assert.equal((await call('POST', '/v1/exemption-claims', exemption(), asPartner('Eastside'))).status, 201);
   for (const basis of ['homeless', 'veteran', 'former_foster_youth']) {
     const r = await call('POST', '/v1/exemption-claims', exemption({ exemptionBasis: basis }), asPartner('Eastside'));
@@ -143,7 +148,9 @@ test('exemption rules follow the amended statute', async () => {
   assert.deepEqual(unknown.body.allowedBases, EXEMPTION_BASES.filter(({ claimable }) => claimable).map(({ id }) => id));
   assert.ok(Array.isArray(unknown.body.checks));
   assert.equal((await call('POST', '/v1/exemption-claims', exemption({ providerStatementAttached: false }), asPartner('Eastside'))).body.code, 'STATEMENT_REQUIRED');
+  await setType('Eastside', 'case_manager');
   assert.equal((await call('POST', '/v1/exemption-claims', exemption({ exemptionBasis: 'child_under_14', providerStatementAttached: false }), asPartner('Eastside'))).status, 201);
+  await setType('Eastside', 'employer');
 });
 
 test('staff review: approval writes the ledger, a second decision is refused', async () => {
@@ -227,7 +234,7 @@ test('unknown keys cannot use up a real partner allowance', async () => {
 
 test('approved hours count every approved report, beyond the 50 listed', async () => {
   const ids = [];
-  for (let i = 0; i < 52; i++) ids.push((await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-5000', hoursCertified: 1 }), asPartner('Harbor'))).body.id);
+  for (let i = 0; i < 52; i++) ids.push((await call('POST', '/v1/activity-certifications', activity({ clientCaseId: 'C-5000', hoursCertified: 1, reportId: `bulk-${i}` }), asPartner('Harbor'))).body.id);
   for (const id of ids) await call('POST', `/v1/staff/submissions/${id}/decision`, { decision: 'approve' }, asStaff);
   const r = await call('GET', '/v1/cases/C-5000/compliance', null, asPartner('Harbor'));
   assert.equal(r.body.reports.length, 50);
@@ -235,14 +242,17 @@ test('approved hours count every approved report, beyond the 50 listed', async (
 });
 
 test('community service is accepted as unpaid work; long job search is flagged', async () => {
+  await setType('Eastside', 'volunteer_site');
   const csr = await call('POST', '/v1/activity-certifications', activity({ activityTypeCode: 'CSR', hoursCertified: 20 }), asPartner('Eastside'));
   assert.equal(csr.status, 201);
   assert.equal(csr.body.citation, '7 CFR 273.24(a)(2)(iii)');
+  await setType('Eastside', 'training_provider');
   const js = await call('POST', '/v1/activity-certifications', activity({ activityTypeCode: 'JSS', hoursCertified: 60 }), asPartner('Eastside'));
   assert.equal(js.status, 201);
   assert.ok(js.body.checks.some((c) => c.check === 'Time-limit hours' && c.result === 'flag'));
   const short = await call('POST', '/v1/activity-certifications', activity({ activityTypeCode: 'JSS', hoursCertified: 20 }), asPartner('Eastside'));
   assert.ok(!short.body.checks.some((c) => c.check === 'Time-limit hours'));
+  await setType('Eastside', 'employer');
 });
 
 test('Medicaid hours use the 42 CFR 435.552 activities and count apart from SNAP hours', async () => {
@@ -264,9 +274,11 @@ test('Medicaid hours use the 42 CFR 435.552 activities and count apart from SNAP
 });
 
 test('Medicaid exclusions use 42 CFR 435.554(c) bases; SNAP-only and removed bases are refused', async () => {
+  await setType('Eastside', 'tribal_office');
   const indian = await call('POST', '/v1/exemption-claims', exemption({ program: 'medicaid', exemptionBasis: 'indian', providerStatementAttached: false }), asPartner('Eastside'));
   assert.equal(indian.status, 201);
   assert.equal(indian.body.citation, '42 CFR 435.554(c)(2)');
+  await setType('Eastside', 'medical_provider');
   const frail = await call('POST', '/v1/exemption-claims', exemption({ program: 'medicaid', exemptionBasis: 'medically_frail', providerStatementAttached: false }), asPartner('Eastside'));
   assert.equal(frail.body.code, 'STATEMENT_REQUIRED');
   for (const exemptionBasis of ['unfit', 'homeless']) {
@@ -280,6 +292,7 @@ test('Medicaid exclusions use 42 CFR 435.554(c) bases; SNAP-only and removed bas
   const badProgram = await call('POST', '/v1/exemption-claims', exemption({ program: 'tanf' }), asPartner('Eastside'));
   assert.equal(badProgram.status, 422);
   assert.ok(badProgram.body.details.some((d) => d.startsWith('program must be')));
+  await setType('Eastside', 'employer');
 });
 
 test('only Medicaid reports carry a case notice deadline and they sort before other reports', async () => {

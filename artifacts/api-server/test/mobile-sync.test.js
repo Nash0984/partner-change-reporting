@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {
