@@ -47,11 +47,11 @@ test('agency role isolates cases, permits local case IDs, and cannot mutate shar
     assert.equal(scopeOptions.releaseTag, 'v-test');
     assert.deepEqual(scopeOptions.programsByJurisdiction['US-PA'], ['SNAP']);
 
-    const tenantRole = await q(
+    const agencyRole = await q(
       `select rolcanlogin, rolsuper, rolbypassrls, rolinherit
        from pg_roles where rolname = 'agency_tenant_runtime'`,
     );
-    assert.deepEqual(tenantRole[0], {
+    assert.deepEqual(agencyRole[0], {
       rolcanlogin: false,
       rolsuper: false,
       rolbypassrls: false,
@@ -157,11 +157,11 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
     await migrateSchema(q);
     const platformOwnerSetupCode = (await ensureOwnerSetupCode(q)).code;
 
-    // Seed a legacy unassigned case to prove it stays invisible to all tenants.
+    // Seed a legacy unassigned case to prove it stays invisible to all agencies.
     await q(`insert into tracked_cases (case_id, jurisdiction) values ('LEGACY-UNASSIGNED', 'US-PA')`);
 
     // Seed settled audit rows first so checkpointIfDue has settled entries to sign when
-    // verifying GET /v1/staff/audit under tenant RLS.
+    // verifying GET /v1/staff/audit under agency RLS.
     await q(
       `insert into audit_log (at, actor, action, detail)
        values (now() - interval '2 minutes', 'system', 'SETTLED_BOOT_1', '{}'::jsonb),
@@ -380,8 +380,8 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
     assert.equal(evalCounty.body.evaluation.status, 'resolved');
     assert.equal(evalCounty.body.evaluation.value, false);
 
-    // Multi-tenant GET /v1/staff/audit with checkpoint signing enabled:
-    // checkpoints sign and verify against the global audit_log without failing under tenant RLS,
+    // Multi-agency GET /v1/staff/audit with checkpoint signing enabled:
+    // checkpoints sign and verify against the global audit_log without failing under agency RLS,
     // while each agency sees only its own audit entries.
     const { privateKey } = crypto.generateKeyPairSync('ed25519');
     const signingKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -428,7 +428,7 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
       /shared_rule_records_program_format_check/,
     );
 
-    // Legacy unassigned case remains invisible to tenant queries.
+    // Legacy unassigned case remains invisible to agency queries.
     const paScoped = createAgencyScopedQuery(q, 'pa-dhs');
     const paCases = await paScoped('select case_id from tracked_cases');
     assert.deepEqual(paCases, []);

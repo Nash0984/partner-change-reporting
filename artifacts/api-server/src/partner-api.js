@@ -164,15 +164,15 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
         'Agency tenancy migrations or database-role permissions are not ready.',
     });
   }
-  const tenant = query ? await resolveAgencyForHost(query, req.headers) : null;
-  if (!routeAllowsPlatformScope && !tenant) {
+  const agency = query ? await resolveAgencyForHost(query, req.headers) : null;
+  if (!routeAllowsPlatformScope && !agency) {
     return res.status(421).set('Cache-Control', 'no-store').json({
       success: false,
-      error: 'Use a verified agency domain to access tenant data.',
+      error: 'Use a verified agency domain to access agency data.',
     });
   }
-  const agencyQuery = tenant
-    ? createAgencyScopedQuery(query, tenant.agency_key)
+  const agencyQuery = agency
+    ? createAgencyScopedQuery(query, agency.agency_key)
     : query;
   const rawBody =
     req.method === 'GET' || !Buffer.isBuffer(req.body)
@@ -196,8 +196,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       body,
       rawBody,
       ip: clientIp,
-      agencyKey: tenant?.agency_key || null,
-      platformHealthMode: !tenant,
+      agencyKey: agency?.agency_key || null,
+      platformHealthMode: !agency,
     },
     agencyQuery,
     {
@@ -225,7 +225,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       LOB_FROM_ZIP: runtimeEnv.LOB_FROM_ZIP,
       IRS_VITA_EFIN: runtimeEnv.IRS_VITA_EFIN,
       IRS_MEF_SOFTWARE_ID: runtimeEnv.IRS_MEF_SOFTWARE_ID,
-      AGENCY_KEY: tenant?.agency_key || null,
+      AGENCY_KEY: agency?.agency_key || null,
       AUDIT_CHECKPOINT_QUERY: query,
     },
   );
