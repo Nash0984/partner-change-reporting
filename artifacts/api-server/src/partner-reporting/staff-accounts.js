@@ -75,8 +75,13 @@ const json = (status, body, headers) =>
   headers ? {status, body, headers} : {status, body};
 const ADMIN_ROLES = ['admin', 'platform_admin'];
 export async function checkOwnerBootstrapState(q) {
+  // The platform owner only. An agency's owner does not close platform setup.
   const ownerExists =
-    (await q('select 1 from staff_users where is_owner limit 1')).length > 0;
+    (
+      await q(
+        'select 1 from staff_users where is_owner and agency_key is null limit 1',
+      )
+    ).length > 0;
   return {ownerExists};
 }
 

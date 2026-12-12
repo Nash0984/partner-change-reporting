@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { ensureSchema } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
+import { prepareOwnerSetup } from '../src/partner-api.js';
 import {
   OWNER_SETUP_CODE_HOURS,
   OWNER_SETUP_MAX_WRONG_TRIES,
@@ -199,4 +200,20 @@ test('an agency address cannot open owner setup, and reports an existing agency 
   assert.equal(refused.status, 403);
   assert.equal((await q('select count(*)::int as n from owner_setup_codes where closed_at is null'))[0].n, 1, 'the code is not used up');
   assert.equal((await q('select count(*)::int as n from staff_users'))[0].n, 0);
+});
+
+test('an agency owner does not close platform setup: status, startup and code creation agree', async () => {
+  await q(
+    `insert into agency_tenants (agency_key, display_name, jurisdiction_code, enabled_programs, theme_id, status, created_by)
+     values ('some-agency', 'Some Agency', 'US', array['snap'], 'uswds', 'active', 'test')`,
+  );
+  await q(
+    `insert into staff_users (username, display_name, role, password_hash, is_owner, must_change_password, agency_key)
+     values ('agency.owner', 'Agency Owner', 'admin', 'x', true, false, 'some-agency')`,
+  );
+  assert.deepEqual((await call('GET', '/v1/staff/owner-setup/status')).body, { success: true, ownerExists: false });
+  const notice = await prepareOwnerSetup(q, {});
+  assert.match(notice.message, /First owner setup code, shown once: [0-9A-Z-]{31}/, 'the code is printed');
+  const code = notice.message.match(/shown once: ([0-9A-Z-]{31})/)[1];
+  assert.equal((await setup(code)).status, 201, 'the platform owner can be made');
 });
