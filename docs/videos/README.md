@@ -21,6 +21,8 @@ Run the linked videos in this order: `caseworker`, then `person`. Before running
    pnpm --filter @workspace/api-server recording:setup
    ```
 
+   Each staging agency keeps its rows apart by `agency_key`. Run setup with that agency selected, for example `PGOPTIONS="-c app.agency_key=<agency key>"`, so the cases, consents and staff accounts it writes belong to the agency the recorder's site serves. Without it the rows have no agency and the site cannot see them.
+
    Setup creates or updates the three configured `WALKTHROUGH-*` cases, grants consent to the named staging partner on the SNAP case, and provisions the two dedicated staff accounts. It requires the partner to have an active data-sharing agreement. It returns an error before writing if the staging service, database schema, partner, or account inputs are not ready.
 5. Use the staging partner configured for walkthrough submissions. Do not copy a live partner key or create a browser-visible private key. Submit the walkthrough report through the signed API after setup and save its ID as `report-id.txt` inside `OUT_DIR`.
 6. Use separate non-owner staff accounts for the caseworker and administrator walkthroughs. Reserve the `walkthrough.` username prefix and all three configured case IDs for these fixtures. Generate passwords with a password manager and store them in the staging service's Secrets; setup checks the password rules and never prints the passwords.
@@ -36,7 +38,7 @@ Run the linked videos in this order: `caseworker`, then `person`. Before running
    node docs/videos/preflight.mjs
    ```
 
-   It checks every video target and named page label against the authored `index.html` and `public/consent.html` files. It does not open a browser, sign in, call the API, or change data. The recorder runs the same check before opening Chromium and stops if any target is stale.
+   It checks every video target and named page label against the app's authored source: `index.html`, `consent.html` and the React files under `src/`, including `data-testid` values set through a component's `testId` prop. It does not open a browser, sign in, call the API, or change data. The recorder runs the same check before opening Chromium and stops if any target is stale.
 9. If the check fails, update the affected selector or spoken label in `beats.mjs` to match the current page source, then rerun the check. If a target page or action no longer exists, remove or rewrite that beat to describe a supported page; do not change the product page merely to satisfy an old caption. Do not record until the check passes.
 10. Tools: Playwright with Chromium (`PW_PATH` points at its folder), ffmpeg built with libass, and the Inter font installed.
 
