@@ -2164,22 +2164,26 @@ export function OwnerSetupPage({
         eyebrow="Central platform · first access"
         title="Establish the platform owner"
       >
-        This one-time setup is available only while the platform reports that
-        owner setup is open.
+        This one-time setup works only while no owner account exists, and only
+        with the one-time setup code the service prints in its log when it
+        starts.
       </PageIntro>
       <Panel title="Initial owner setup">
         {status.loading ? (
           <Loading label="Checking owner setup availability" />
         ) : status.error ? (
           <ErrorState message={status.error} retry={status.reload} />
-        ) : status.data?.setupAvailable !== true ? (
+        ) : status.data?.ownerExists !== false ? (
           <Notice tone="warning">
             Owner setup is not available. Sign in with an existing platform
             account or ask the platform administrator for help.
           </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>
-            <Field label="One-time setup code">
+            <Field
+              label="One-time setup code"
+              hint="Printed once in the service log. It works once and expires after 24 hours. Five wrong tries lock setup for 15 minutes."
+            >
               <input
                 type="password"
                 value={code}

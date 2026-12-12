@@ -14,7 +14,6 @@ export interface PartnerApiEnv {
   DATABASE_URL?: string;
   PLATFORM_HEALTH_MODE?: string;
   PLATFORM_HEALTH_DATABASE_URL?: string;
-  PLATFORM_HEALTH_OWNER_SETUP_CODE?: string;
   PLATFORM_HEALTH_INGEST_URL?: string;
   PLATFORM_HEALTH_DEPLOYMENT_ID?: string;
   PLATFORM_HEALTH_INGEST_TOKEN?: string;
@@ -48,16 +47,13 @@ export interface PartnerApiRuntimeOptions {
 }
 
 export const MAX_REQUEST_BYTES: number;
-export const MINIMUM_OWNER_SETUP_CODE_LENGTH: number;
 export function checkOwnerBootstrapState(
   q: QueryFn,
+): Promise<{ownerExists: boolean}>;
+export function prepareOwnerSetup(
+  q: QueryFn,
   env?: PartnerApiEnv,
-): Promise<{
-  ownerExists: boolean;
-  setupCodeConfigured: boolean;
-  setupCodeLength: number;
-  setupAvailable: boolean;
-}>;
+): Promise<{level: 'warn'; message: string; extra?: string} | null>;
 export function resolveDatabaseUrl(env?: PartnerApiEnv): string;
 export function getPostgresQuery(connectionString: string): QueryFn;
 export function startPlatformHealthMaintenance(input: {

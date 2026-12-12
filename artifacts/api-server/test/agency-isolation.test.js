@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { migrateSchema } from '../src/partner-reporting/schema-migrations.js';
+import { ensureOwnerSetupCode } from '../src/partner-reporting/owner-setup-code.js';
 import { createAgencyScopedQuery, verifyAgencyDomain } from '../src/eligibility/agency-isolation.js';
 import { getAgencyScopeOptions } from '../src/eligibility/shared-rule-store.js';
 import { dispatchPartnerApi } from '../src/partner-api.js';
@@ -115,7 +116,6 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
   });
 
   const platformEnv = {
-    OWNER_SETUP_CODE: 'platform-owner-setup-code-for-tests-0123456789abcdef',
     PUBLIC_ORIGIN: 'https://admin.example.test',
   };
   const agencyEnv = {
@@ -155,6 +155,7 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
 
   try {
     await migrateSchema(q);
+    const platformOwnerSetupCode = (await ensureOwnerSetupCode(q)).code;
 
     // Seed a legacy unassigned case to prove it stays invisible to all tenants.
     await q(`insert into tracked_cases (case_id, jurisdiction) values ('LEGACY-UNASSIGNED', 'US-PA')`);
@@ -208,7 +209,7 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
     const platformOwner = await dispatchHttp('POST', '/v1/staff/owner-setup', {
       env: platformEnv,
       body: {
-        code: platformEnv.OWNER_SETUP_CODE,
+        code: platformOwnerSetupCode,
         username: 'platform.owner',
         displayName: 'Platform Owner',
         password: 'river lantern copper meadow quartz',

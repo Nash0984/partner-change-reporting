@@ -29,13 +29,13 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [ownerSetupAvailable, setOwnerSetupAvailable] = useState(false);
+  const [noOwnerYet, setNoOwnerYet] = useState(false);
   useEffect(() => {
     let active = true;
     api
       .ownerSetupStatus()
       .then(status => {
-        if (active) setOwnerSetupAvailable(status.setupAvailable);
+        if (active) setNoOwnerYet(!status.ownerExists);
       })
       .catch(() => {});
     return () => {
@@ -111,18 +111,11 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
           </div>
         </form>
       </Panel>
-      {ownerSetupAvailable && (
-        <Panel
-          title="First-time setup"
-          subtitle="No owner account has been established yet."
-        >
-          <Link
-            className="usa-button usa-button--outline"
-            href="/staff/owner-setup"
-          >
-            Set up the first owner
-          </Link>
-        </Panel>
+      {noOwnerYet && (
+        <Notice tone="info">
+          No owner account has been set up yet. The person who runs this service
+          finishes setup with a one-time code from the service log.
+        </Notice>
       )}
       <Panel
         title="Applying for benefits?"

@@ -15,6 +15,7 @@
 // (NIST SP 800-63B-4 AAL2 reauthentication).
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
+import {checkOwnerSetupCode} from './owner-setup-code.js';
 import {audit} from './audit-log.js';
 import {isStorableText} from './rules.js';
 import {ALL_PROGRAM_KEYS} from '../eligibility/program-catalog.js';
@@ -73,20 +74,10 @@ const sha256hex = text =>
 const json = (status, body, headers) =>
   headers ? {status, body, headers} : {status, body};
 const ADMIN_ROLES = ['admin', 'platform_admin'];
-export const MINIMUM_OWNER_SETUP_CODE_LENGTH = 32;
-
-export async function checkOwnerBootstrapState(q, env = {}) {
+export async function checkOwnerBootstrapState(q) {
   const ownerExists =
     (await q('select 1 from staff_users where is_owner limit 1')).length > 0;
-  const code =
-    typeof env.OWNER_SETUP_CODE === 'string' ? env.OWNER_SETUP_CODE : '';
-  const setupCodeConfigured = code.length >= MINIMUM_OWNER_SETUP_CODE_LENGTH;
-  return {
-    ownerExists,
-    setupCodeConfigured,
-    setupCodeLength: code.length,
-    setupAvailable: setupCodeConfigured && !ownerExists,
-  };
+  return {ownerExists};
 }
 
 // Async scrypt runs on the thread pool, so a sign-in does not stall other requests on the same instance.
@@ -453,33 +444,64 @@ async function changePassword(q, req, staff) {
   return json(200, {success: true});
 }
 
-function sameSecret(given, expected) {
-  const a = crypto.createHash('sha256').update(String(given)).digest();
-  const b = crypto.createHash('sha256').update(String(expected)).digest();
-  return crypto.timingSafeEqual(a, b);
-}
-
-// First administrator, once, with the OWNER_SETUP_CODE setting. The code stops working once an owner exists.
-async function ownerSetup(q, req, env) {
+// First administrator, once, with the one-time code the server printed (owner-setup-code.js). The code is not
+// used up by a typing mistake: it is used up in the same statement that creates the owner.
+async function ownerSetup(q, req) {
   const b = req.body || {};
-  const code = env.OWNER_SETUP_CODE;
-  if (!code || code.length < MINIMUM_OWNER_SETUP_CODE_LENGTH)
-    return json(503, {
-      success: false,
-      error: `Owner setup is not turned on. Set OWNER_SETUP_CODE to at least ${MINIMUM_OWNER_SETUP_CODE_LENGTH} random characters.`,
-    });
-  if (
-    (await q('select 1 from staff_users where is_owner and agency_key is null'))
-      .length
-  )
+  // An agency address looks only at its own agency's owner. The platform address looks at the platform owner.
+  const ownerRows = req.agencyKey
+    ? await q(
+        'select 1 from staff_users where is_owner and agency_key = $1 limit 1',
+        [req.agencyKey],
+      )
+    : await q(
+        'select 1 from staff_users where is_owner and agency_key is null limit 1',
+      );
+  if (ownerRows.length)
     return json(409, {
       success: false,
       error: 'An owner is already set up. Sign in with that account.',
     });
-  if (typeof b.code !== 'string' || !sameSecret(b.code, code)) {
-    await audit(q, 'staff:unknown', 'OWNER_SETUP_REFUSED', {ip: req.ip});
-    return json(401, {success: false, error: 'The setup code is not right.'});
+  // The setup code belongs to the platform. An agency's first administrator is made by the platform administrator.
+  if (req.agencyKey)
+    return json(403, {
+      success: false,
+      error:
+        'Owner setup is open only on the platform address. The platform administrator creates an agency administrator.',
+    });
+  let check;
+  try {
+    check = await checkOwnerSetupCode(q, b.code, req);
+  } catch (err) {
+    // 42P01: the schema update that adds the code table has not been applied to this database yet.
+    if (err && err.code === '42P01')
+      return json(503, {
+        success: false,
+        error:
+          'Owner setup is not ready: the database needs its latest schema update. Ask the operator.',
+      });
+    throw err;
   }
+  if (check.status === 'none')
+    return json(503, {
+      success: false,
+      error:
+        'There is no setup code right now. Restart the service, or ask the operator to run the owner-setup:issue script.',
+    });
+  if (check.status === 'expired')
+    return json(410, {
+      success: false,
+      error:
+        'The setup code has expired. Restart the service, or ask the operator to run the owner-setup:issue script.',
+    });
+  if (check.status === 'locked')
+    return json(429, {
+      success: false,
+      error: `Owner setup is locked for ${Math.ceil(check.retryAfterSeconds / 60)} more minutes after too many wrong codes.`,
+      retryAfterSeconds: check.retryAfterSeconds,
+    });
+  if (check.status !== 'ok')
+    return json(401, {success: false, error: 'The setup code is not right.'});
   const fields = accountFields(b);
   if (fields.problems.length)
     return json(422, {
@@ -495,15 +517,22 @@ async function ownerSetup(q, req, env) {
     return json(422, {success: false, error: problems[0], details: problems});
   let row;
   try {
+    // The code is used up in the same statement that creates the owner, so one code makes one owner.
     row = (
       await q(
-        `insert into staff_users (username, display_name, role, password_hash, is_owner, must_change_password)
-       values ($1, $2, $3, $4, true, false) returning *`,
+        `with used as (
+           update owner_setup_codes set closed_at = now(), closed_reason = 'used'
+           where id = $5 and closed_at is null and expires_at > now()
+             and (locked_until is null or locked_until <= now())
+           returning id)
+         insert into staff_users (username, display_name, role, password_hash, is_owner, must_change_password)
+         select $1, $2, $3, $4, true, false from used returning *`,
         [
           fields.username,
           fields.displayName,
           req.agencyKey ? 'admin' : 'platform_admin',
           await hashPassword(b.password),
+          check.id,
         ],
       )
     )[0];
@@ -515,6 +544,12 @@ async function ownerSetup(q, req, env) {
       });
     throw err;
   }
+  if (!row)
+    return json(410, {
+      success: false,
+      error:
+        'The setup code was already used or has just expired. Ask the operator for a new one.',
+    });
   for (const program of DEFAULT_OWNER_PROGRAMS)
     await q(
       'insert into staff_program_assignments (user_id, program) values ($1, $2)',
@@ -750,14 +785,10 @@ async function setProgramAccess(q, req, staff, username) {
 export async function staffAccountRoutes(q, req, env, rateCheck) {
   const {method, path} = req;
   if (method === 'GET' && path === '/v1/staff/owner-setup/status') {
-    const state = await checkOwnerBootstrapState(q, env);
+    // Only whether an owner exists. Whether a code is open, and when it ends, is not for visitors to read.
+    const state = await checkOwnerBootstrapState(q);
     return {
-      response: json(200, {
-        success: true,
-        ownerExists: state.ownerExists,
-        setupCodeConfigured: state.setupCodeConfigured,
-        setupAvailable: state.setupAvailable,
-      }),
+      response: json(200, {success: true, ownerExists: state.ownerExists}),
     };
   }
   if (
@@ -776,7 +807,7 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
       response:
         path === '/v1/staff/sign-in'
           ? await signIn(q, req)
-          : await ownerSetup(q, req, env),
+          : await ownerSetup(q, req),
     };
   }
   const staff = await currentStaff(q, req);

@@ -1563,10 +1563,35 @@ export function openApiSpec(origin) {
           },
         },
       },
+      '/v1/staff/owner-setup/status': {
+        get: {
+          summary:
+            'Whether an owner account exists. Nothing about setup codes is shown.',
+          security: [],
+          responses: {
+            200: {
+              description: 'Owner status',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: ['success', 'ownerExists'],
+                    additionalProperties: false,
+                    properties: {
+                      success: {const: true},
+                      ownerExists: {type: 'boolean'},
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
       '/v1/staff/owner-setup': {
         post: {
           summary:
-            'Create the first administrator, once, with the OWNER_SETUP_CODE setting. Signs that person in.',
+            'Create the first administrator, once, with the one-time code the server printed in its log (24 hours, one use, 5 wrong tries lock setup for 15 minutes). Signs that person in. Open on the platform address only.',
           requestBody: {
             required: true,
             content: {
@@ -1590,8 +1615,12 @@ export function openApiSpec(origin) {
                 'Owner created and signed in; sets the staff_session cookie',
             },
             401: err('Setup code not right'),
+            403: err('Not the platform address'),
             409: err('An owner already exists'),
+            410: err('The setup code expired or was already used'),
             422: err('Fields or password not acceptable'),
+            429: err('Locked for 15 minutes after 5 wrong codes'),
+            503: err('No setup code is open, or the schema update is missing'),
           },
         },
       },
