@@ -19,6 +19,7 @@ import {PLATFORM_HEALTH_TABLES_SCHEMA} from '../platform-health/schema.js';
 
 import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
+import {OWNER_SETUP_SCHEMA} from './owner-setup-code.js';
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -133,6 +134,7 @@ const MIGRATIONS = [
       '08d610e8a5bc9715bcd9d1034022a6cd32cdaa447a49356767bf4fe2b74c45f0',
     ],
   },
+  {id: '0016_owner_setup_codes', statements: OWNER_SETUP_SCHEMA},
 ];
 
 const migrationChecksum = statements =>

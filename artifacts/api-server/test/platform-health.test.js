@@ -5,6 +5,7 @@ import {after, before, test} from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
 import {createApp} from '../src/app.ts';
 import {migrateSchema} from '../src/partner-reporting/schema-migrations.js';
+import {ensureOwnerSetupCode} from '../src/partner-reporting/owner-setup-code.js';
 import {
   computeRetentionExpiry,
   listRetentionPolicies,
@@ -12,9 +13,8 @@ import {
 import {purgeExpiredHealthData} from '../src/platform-health/routes.js';
 import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
 
-const env = {
-  OWNER_SETUP_CODE: 'platform-owner-setup-code-for-tests-0123456789',
-};
+const env = {};
+let ownerSetupCode;
 const ownerPassword = 'river lantern copper meadow';
 let db;
 let query;
@@ -58,6 +58,7 @@ before(async () => {
       return output;
     });
   await migrateSchema(query);
+  ownerSetupCode = (await ensureOwnerSetupCode(query)).code;
   const app = createApp({query, env, serveStatic: false});
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -78,14 +79,12 @@ test('unified owner setup creates a server-backed platform admin session with pl
   assert.deepEqual(await statusBefore.json(), {
     success: true,
     ownerExists: false,
-    setupCodeConfigured: true,
-    setupAvailable: true,
   });
 
   const result = await request('/v1/staff/owner-setup', {
     method: 'POST',
     body: {
-      code: env.OWNER_SETUP_CODE,
+      code: ownerSetupCode,
       username: 'platform-owner',
       displayName: 'Platform Owner',
       password: ownerPassword,

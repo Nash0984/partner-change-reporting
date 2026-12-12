@@ -172,8 +172,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0013_agency_tenancy_and_isolation',
         '0014_vita_returns_no_default_jurisdiction',
         '0015_partner_lifecycle_and_report_replacement',
+        '0016_owner_setup_codes',
       ],
-      current: '0015_partner_lifecycle_and_report_replacement',
+      current: '0016_owner_setup_codes',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -275,6 +276,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0013_agency_tenancy_and_isolation',
         '0014_vita_returns_no_default_jurisdiction',
         '0015_partner_lifecycle_and_report_replacement',
+        '0016_owner_setup_codes',
       ],
     );
 
