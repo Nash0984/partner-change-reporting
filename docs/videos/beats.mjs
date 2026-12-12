@@ -137,7 +137,7 @@ export const videos = {
         } },
       { say: 'Open Partners and keys. Reports count only from partners with a data sharing agreement.',
         focus: 'nav a:has-text("Partners and keys")',
-        do: async (v) => { await v.click('nav a:has-text("Partners and keys")'); await v.page.waitForSelector('[data-testid="card-partner-1"]'); },
+        do: async (v) => { await v.click('nav a:has-text("Partners and keys")'); await v.page.waitForSelector('[data-testid="input-partner-name"]'); },
         after: 'h1', spot: true },
       { say: 'Enter the organization\'s name and the public key it sends. Never take a private key.',
         focus: '[data-testid="input-partner-name"]',
