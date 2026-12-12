@@ -322,4 +322,8 @@ details > summary { cursor: pointer; }
 .usa-table-container--scrollable { max-width: 100%; margin-top: 0; margin-bottom: 0; }
 .usa-card, .usa-card__container, .usa-card__body, .usa-card__header { min-width: 0; max-width: 100%; }
 .usa-table-container--scrollable { overflow-x: auto; }
+/* USWDS keeps every cell of a scrollable table on one line. These tables hold names, citations, hashes and key
+   fingerprints, so the cells wrap and the table fits its panel; the scrollbar stays for a table that still cannot. */
+.usa-table-container--scrollable td { white-space: normal; }
+.usa-table td .usa-button { margin-top: 0.5rem; white-space: nowrap; }
 summary:focus-visible { outline: 0.25rem solid var(--focus); outline-offset: 0; }
