@@ -13,6 +13,7 @@ import {
   type StaffUser,
 } from '../api';
 import {
+  AuditEntriesTable,
   ConfirmDialog,
   Empty,
   ErrorState,
@@ -2099,41 +2100,10 @@ export function PlatformAuditPage() {
         ) : entries.length === 0 ? (
           <Empty title="No platform audit entries returned" />
         ) : (
-          <div className="usa-table-container--scrollable" tabIndex={0}>
-            <table className="usa-table usa-table--borderless">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Actor</th>
-                  <th>Action</th>
-                  <th>Details</th>
-                  <th>Entry hash</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry, index) => {
-                  const item = entry as Record<string, unknown>;
-                  const id = safeText(item.id, String(index));
-                  return (
-                    <tr key={id}>
-                      <td>{formatDate(safeText(item.at, ''))}</td>
-                      <td>{safeText(item.actor)}</td>
-                      <td>{safeText(item.action)}</td>
-                      <td>
-                        <details className="platform-audit-detail">
-                          <summary>Inspect returned details</summary>
-                          <pre className="mono">
-                            {JSON.stringify(item.detail ?? item, null, 2)}
-                          </pre>
-                        </details>
-                      </td>
-                      <td className="mono">{safeText(item.entryHash)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <AuditEntriesTable
+            entries={entries as Array<Record<string, unknown>>}
+            detailsLabel="Inspect returned details"
+          />
         )}
       </Panel>
     </>

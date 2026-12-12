@@ -49,6 +49,16 @@ export function formatDate(value?: string | null) {
     return value;
   return date.toLocaleDateString(undefined, {dateStyle: 'medium'});
 }
+/** A timestamp with its date and time of day, for records such as audit entries where the hour matters. */
+export function formatDateTime(value?: string | null) {
+  if (!value) return 'Not recorded';
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return value;
+  return date.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
 export function safeText(value: unknown, fallback = 'Not provided'): string {
   return typeof value === 'string' || typeof value === 'number'
     ? String(value)

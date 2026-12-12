@@ -241,8 +241,6 @@ details > summary { cursor: pointer; }
 .health-subnav { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 20px; border-bottom:1px solid var(--line); }
 .health-subnav a { padding:10px 13px; color:#48635d; font-size:13px; font-weight:700; text-decoration:none; border-bottom:3px solid transparent; }
 .health-subnav a[aria-current="page"] { color:#18584e; border-color:#286f61; }
-.platform-audit-detail { max-width:420px; }
-.platform-audit-detail summary { cursor:pointer; color:#23584f; font-weight:700; }
 .tenant-list { display:grid; gap:16px; }
 .tenant-card { display:grid; gap:15px; padding:18px; border:1px solid var(--line); border-top:3px solid var(--teal); border-radius:var(--card-radius); background:var(--paper); }
 .tenant-card-heading,.tenant-domain-heading,.tenant-section-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
@@ -326,4 +324,9 @@ details > summary { cursor: pointer; }
    fingerprints, so the cells wrap and the table fits its panel; the scrollbar stays for a table that still cannot. */
 .usa-table-container--scrollable td { white-space: normal; }
 .usa-table td .usa-button { margin-top: 0.5rem; white-space: nowrap; }
+/* Audit tables: the hash wraps in a narrow column and the details open below the action. */
+@media (min-width: 30em) { .audit-table .audit-hash { width: 12rem; } }
+.audit-table .audit-detail { margin-top: 0.5rem; }
+/* Usernames, actors and codes break between their parts (see breakAfter in components.tsx), not inside a word. */
+.mono.parts, td.parts { overflow-wrap: break-word; }
 summary:focus-visible { outline: 0.25rem solid var(--focus); outline-offset: 0; }
