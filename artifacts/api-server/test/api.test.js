@@ -19,7 +19,7 @@ const env = {
   PUBLIC_ORIGIN: 'http://test',
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
-let q, tenantQuery;
+let q, agencyQuery;
 const asPartner = (name) => signerFor(DEMO_PARTNERS.find((p) => p.name.startsWith(name)).privateKey);
 const unregistered = signerFor(privateKeyFromSeed(UNREGISTERED_TEST_SEED));
 const asStaff = {};
@@ -27,7 +27,7 @@ const asStaff = {};
 // another kind of report switches the partner it uses to the matching type first.
 const setType = (name, type) => q('update partners set partner_type = $1 where name like $2', [type, name + '%']);
 function call(method, path, body = null, headers = {}) {
-  if (headers.privateKey) return partnerCall(tenantQuery, env, headers, method, path, body);
+  if (headers.privateKey) return partnerCall(agencyQuery, env, headers, method, path, body);
   return handle({
     method,
     path,
@@ -36,7 +36,7 @@ function call(method, path, body = null, headers = {}) {
     headers,
     ip: '127.0.0.1',
     agencyKey: env.AGENCY_KEY,
-  }, tenantQuery, env);
+  }, agencyQuery, env);
 }
 const activity = (o = {}) => ({ clientCaseId: 'C-1001', activityTypeCode: 'WEX', hoursCertified: 40, activityStartDate: '2026-11-01', activityEndDate: '2026-11-30', certifyingOfficialName: 'A. Rivera', certifyingOfficialTitle: 'Manager', ...o });
 const exemption = (o = {}) => ({ clientCaseId: 'C-1003', exemptionBasis: 'unfit', providerStatementAttached: true, appliesFrom: '2026-11-01', certifyingOfficialName: 'A', certifyingOfficialTitle: 'B', ...o });
@@ -45,8 +45,8 @@ before(async () => {
   const pg = new PGlite();
   q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  ({ tenantQuery } = await provisionTestAgency(q));
-  for (const caseId of ['C-9999', 'C-5000', 'C-6000']) await grantConsent(tenantQuery, caseId);
+  ({ agencyQuery } = await provisionTestAgency(q));
+  for (const caseId of ['C-9999', 'C-5000', 'C-6000']) await grantConsent(agencyQuery, caseId);
   await q(`update partners set partner_type = 'employer'`);
   await provisionAgencyAdmin(q, {
     agencyKey: env.AGENCY_KEY,
@@ -55,7 +55,7 @@ before(async () => {
     password: 'river lantern copper meadow',
     programs: ['snap', 'medicaid'],
   });
-  const signedIn = await signInAgencyAdmin(tenantQuery, env, {
+  const signedIn = await signInAgencyAdmin(agencyQuery, env, {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',
     password: 'river lantern copper meadow',
@@ -313,9 +313,9 @@ test('only Medicaid reports carry a case notice deadline and they sort before ot
 });
 
 test('queue explains when a pending monthly report is redundant or would resolve a shortfall', async () => {
-  await tenantQuery(`insert into tracked_cases (case_id, jurisdiction) values ('C-7001', 'Demo County')`);
-  await grantConsent(tenantQuery, 'C-7001');
-  await tenantQuery(`insert into agency_records (case_id, month, program, kind, hours, source, added_by)
+  await agencyQuery(`insert into tracked_cases (case_id, jurisdiction) values ('C-7001', 'Demo County')`);
+  await grantConsent(agencyQuery, 'C-7001');
+  await agencyQuery(`insert into agency_records (case_id, month, program, kind, hours, source, added_by)
            values ('C-7001', '2027-01', 'snap', 'hours', 80, 'agency record', 'test'),
                   ('C-7001', '2027-01', 'medicaid', 'hours', 40, 'agency record', 'test')`);
 

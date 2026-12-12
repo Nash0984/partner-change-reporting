@@ -94,10 +94,6 @@ export function ApiPage() {
             Ask the agency; reports are accepted again once it approves you.
           </li>
           <li>
-            <code>PARTNER_TYPE_REQUIRED</code>: the agency has not set a partner
-            type for your organization. Ask the agency to set one.
-          </li>
-          <li>
             <code>PARTNER_TYPE_NOT_ALLOWED</code>: your partner type may not
             send this activity or exemption basis.{' '}
             <code>allowedPartnerTypes</code> lists the types that may.
@@ -122,6 +118,11 @@ export function ApiPage() {
           <li>
             <code>ALREADY_REPLACED</code>: a newer report already replaced the
             one you named. Replace the newest one instead.
+          </li>
+          <li>
+            <code>REPORT_ALREADY_APPROVED</code>: staff already approved the
+            report you named, so it cannot be replaced. Contact the agency to
+            correct it.
           </li>
         </ul>
 

@@ -393,8 +393,10 @@ async function listPartners(q) {
   return json(200, {
     success: true,
     partnerTypes: PARTNER_TYPES,
+    partnersNeedingType: partners.filter(p => !p.partner_type).length,
     partners: partners.map(p => ({
       ...partnerView(p),
+      partnerTypeNeeded: !p.partner_type,
       keys: keys
         .filter(k => k.partner_id === p.id)
         .map(k => ({

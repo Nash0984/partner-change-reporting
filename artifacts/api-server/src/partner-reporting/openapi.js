@@ -427,6 +427,11 @@ export const CONTRACT_CHANGE_HISTORY = Object.freeze([
     summary:
       'A partner must be approved by the agency and have a partner type before it can send reports; the type limits which activities and exemption bases it may send (403 codes PARTNER_NOT_APPROVED, PARTNER_SUSPENDED, PARTNER_TYPE_REQUIRED, PARTNER_TYPE_NOT_ALLOWED). Reports take an optional reportId; a repeated reportId or an identical record is refused with 409 DUPLICATE_REPORT, and replacesReportId lets a new report replace an earlier one. A Social Security number in a free-text field is refused with 422 SOCIAL_SECURITY_NUMBER.',
   }),
+  Object.freeze({
+    version: '0.9.1',
+    summary:
+      'PARTNER_TYPE_REQUIRED is removed. A partner added before partner types existed and approved at upgrade keeps sending, with a "Partner type" flag in the checks, until the agency sets its type. Replacing a report staff already approved is refused with 409 REPORT_ALREADY_APPROVED. The 422 CANNOT_REPLACE_REPORT body and the replaces field of an accepted report are documented. reportId, replacesReportId and clientCaseId are checked for Social Security numbers, and a ZIP+4 such as 19103-1234 is no longer taken for one.',
+  }),
 ]);
 
 const currentContractVersion = CONTRACT_CHANGE_HISTORY.at(-1)?.version;
@@ -533,7 +538,7 @@ export function openApiSpec(origin) {
               },
             ),
             409: partnerErr(
-              'Your organization already sent this report, or the report it replaces was already replaced.',
+              'Your organization already sent this report, the report it replaces was already replaced, or staff already approved the report it replaces.',
               'PartnerReportConflictError',
               {},
             ),
@@ -594,7 +599,7 @@ export function openApiSpec(origin) {
               },
             ),
             409: partnerErr(
-              'Your organization already sent this report, or the report it replaces was already replaced.',
+              'Your organization already sent this report, the report it replaces was already replaced, or staff already approved the report it replaces.',
               'PartnerReportConflictError',
               {},
             ),
@@ -2634,6 +2639,7 @@ export function openApiSpec(origin) {
               enum: [
                 PARTNER_ERROR_CODES.DUPLICATE_REPORT,
                 PARTNER_ERROR_CODES.ALREADY_REPLACED,
+                PARTNER_ERROR_CODES.REPORT_ALREADY_APPROVED,
               ],
             },
             checks: {
@@ -2642,11 +2648,28 @@ export function openApiSpec(origin) {
             },
           },
         },
+        PartnerReplaceReportError: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['success', 'error', 'code'],
+          properties: {
+            success: {const: false},
+            error: {type: 'string'},
+            code: {const: PARTNER_ERROR_CODES.CANNOT_REPLACE_REPORT},
+            checks: {
+              type: 'array',
+              items: {$ref: '#/components/schemas/PartnerErrorCheck'},
+            },
+          },
+          description:
+            'replacesReportId does not name an earlier report from your organization for the same case, program and kind of report.',
+        },
         ActivityCertificationError: {
           oneOf: [
             {$ref: '#/components/schemas/PartnerRecordError'},
             {$ref: '#/components/schemas/PartnerFieldValidationError'},
             {$ref: '#/components/schemas/ActivityCodeError'},
+            {$ref: '#/components/schemas/PartnerReplaceReportError'},
           ],
         },
         ExemptionClaimError: {
@@ -2656,6 +2679,7 @@ export function openApiSpec(origin) {
             {$ref: '#/components/schemas/ExemptionBasisError'},
             {$ref: '#/components/schemas/ExemptionUnavailableError'},
             {$ref: '#/components/schemas/ProviderStatementRequiredError'},
+            {$ref: '#/components/schemas/PartnerReplaceReportError'},
           ],
         },
         StaffQueue: {
@@ -2853,6 +2877,12 @@ export function openApiSpec(origin) {
             status: {type: 'string', enum: ['pending_review']},
             citation: {type: 'string'},
             receivedAt: {type: 'string', format: 'date-time'},
+            replaces: {
+              type: 'string',
+              example: 'S-30',
+              description:
+                'Present when the report replaced an earlier one: the id of the earlier report. Staff review only this one.',
+            },
             checks: {type: 'array', items: check},
           },
         },

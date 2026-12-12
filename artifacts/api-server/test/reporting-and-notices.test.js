@@ -115,7 +115,7 @@ before(async () => {
     for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
     return out;
   });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: baseEnv.AGENCY_KEY,
     username: 'opsadmin',

@@ -44,7 +44,7 @@ before(async () => {
   const pg = new PGlite();
   const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',

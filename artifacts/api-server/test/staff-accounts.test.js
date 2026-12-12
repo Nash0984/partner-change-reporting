@@ -101,7 +101,7 @@ before(async () => {
         out.push((await tx.query(text, params)).rows);
       return out;
     });
-  ({tenantQuery: q} = await provisionTestAgency(rawQ));
+  ({agencyQuery: q} = await provisionTestAgency(rawQ));
   await grantConsent(q, 'C-7000');
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,

@@ -20,10 +20,10 @@ const env = {
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
 const sha256 = (...parts) => crypto.createHash('sha256').update(Buffer.concat(parts)).digest();
-let q, tenantQuery;
+let q, agencyQuery;
 const call = (method, path, body = null, headers = {}) => handle(
   { method, path, body, headers, ip: '203.0.113.7', agencyKey: env.AGENCY_KEY },
-  tenantQuery,
+  agencyQuery,
   { ...env, AUDIT_CHECKPOINT_QUERY: q },
 );
 
@@ -33,13 +33,13 @@ before(async () => {
   q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
   // Five entries from two minutes ago, before anything else, so a checkpoint has settled entries to cover.
   await ensureSchema(q);
-  ({ tenantQuery } = await provisionTestAgency(q, { seedDemo: false }));
+  ({ agencyQuery } = await provisionTestAgency(q, { seedDemo: false }));
   await q(
     `insert into audit_log (agency_key, at, actor, action)
      select $1, now() - interval '2 minutes', 'system', 'SETTLED_' || g from generate_series(1, 5) g`,
     [env.AGENCY_KEY],
   );
-  await resetDemo(q, tenantQuery);
+  await resetDemo(q, agencyQuery);
   await provisionAgencyAdmin(q, {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',
@@ -79,7 +79,7 @@ test('the database refuses to change, delete or empty the audit log', async () =
 test('refused partner keys and staff tokens are logged without the secret', async () => {
   await call('POST', '/v1/activity-certifications', {}, { 'signature-input': 'sig1=("@method");keyid="wrongwrongwrong"', signature: 'sig1=:AAAA:' });
   await call('GET', '/v1/staff/queue', null, { cookie: 'staff_session=guessguessguessguessguessguessguessguess123' });
-  await partnerCall(tenantQuery, env, signerFor(DEMO_PARTNERS.find((p) => !p.dsa).privateKey), 'POST', '/v1/activity-certifications', {}, '203.0.113.7');
+  await partnerCall(agencyQuery, env, signerFor(DEMO_PARTNERS.find((p) => !p.dsa).privateKey), 'POST', '/v1/activity-certifications', {}, '203.0.113.7');
   const rows = await q(`select actor, action, detail::text as detail from audit_log
     where action in ('PARTNER_SIGNATURE_REFUSED', 'STAFF_ACCESS_REFUSED', 'DSA_REFUSED')`);
   assert.deepEqual(rows.map((r) => r.action).sort(), ['DSA_REFUSED', 'PARTNER_SIGNATURE_REFUSED', 'STAFF_ACCESS_REFUSED']);
@@ -135,7 +135,7 @@ test('an edit made around the triggers is caught by the entry hash and the check
   assert.deepEqual(rehashed.changedEntryIds, [], 'a rewritten hash hides the edit from the row check');
   assert.equal(rehashed.checkpointMatches, false, 'but the signed checkpoint no longer matches');
 
-  const signedIn = await signInAgencyAdmin(tenantQuery, env, {
+  const signedIn = await signInAgencyAdmin(agencyQuery, env, {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',
     password: 'river lantern copper meadow',

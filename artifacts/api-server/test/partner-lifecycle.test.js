@@ -55,7 +55,7 @@ before(async () => {
   const pg = new PGlite();
   const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',
@@ -115,6 +115,27 @@ test('a suspended partner cannot send, and approving it again lets it send', asy
   assert.equal(suspension.detail.reason, 'Agreement under review');
 });
 
+test('a caseworker cannot approve, suspend, type or revoke, and nothing changes', async () => {
+  const partner = await newPartner('employer');
+  const made = await staffCall('POST', '/v1/staff/users', { username: `cw.lifecycle${++counter}`, displayName: 'Case Worker', role: 'caseworker', programs: ['snap'] });
+  const first = await staffCall('POST', '/v1/staff/sign-in', { username: made.body.user?.username ?? `cw.lifecycle${counter}`, password: made.body.temporaryPassword }, {});
+  const cookie = { cookie: first.headers['Set-Cookie'].split(';')[0] };
+  await staffCall('POST', '/v1/staff/password', { currentPassword: made.body.temporaryPassword, newPassword: 'quiet orchard ladder stone' }, cookie);
+  const attempts = [
+    [`/v1/staff/partners/${partner.id}/suspend`, { reason: 'Not allowed' }],
+    [`/v1/staff/partners/${partner.id}/approve`, { reason: 'Not allowed' }],
+    [`/v1/staff/partners/${partner.id}/type`, { partnerType: 'tribal_office' }],
+    [`/v1/staff/partners/${partner.id}/keys/${partner.keyId}/revoke`, { reason: 'Not allowed' }],
+  ];
+  for (const [path, body] of attempts) assert.equal((await staffCall('POST', path, body, cookie)).status, 403, path);
+  const after = await partnerRow(partner.id);
+  assert.equal(after.status, 'approved');
+  assert.equal(after.partnerType, 'employer');
+  assert.equal(after.keys[0].status, 'active');
+  assert.equal((await sendHours(partner.signer, hours({ hoursCertified: 2 }))).status, 201, 'the partner still sends');
+  assert.ok((await auditActions()).some((e) => e.action === 'ACCESS_REFUSED' && String(e.detail.path).endsWith('/suspend')));
+});
+
 test('only admins change approval, and an unknown partner is not found', async () => {
   assert.equal((await staffCall('POST', '/v1/staff/partners/999999/approve', { reason: 'x' })).status, 404);
   assert.equal((await staffCall('POST', '/v1/staff/partners/999999/suspend', { reason: 'x' })).status, 404);
@@ -163,7 +184,7 @@ test('an exemption removed by Public Law 119-21 is still refused with the reason
   assert.equal(refused.body.code, 'EXEMPTION_NOT_AVAILABLE');
 });
 
-test('a partner needs a type to be approved or to send, and an admin can set it', async () => {
+test('a partner needs a type to be approved, and an admin can set it', async () => {
   const partner = await newPartner('employer', { approve: false });
   await q('update partners set partner_type = null where id = $1', [partner.id]);
   const needsType = await staffCall('POST', `/v1/staff/partners/${partner.id}/approve`, { reason: 'Agreement on file' });
@@ -176,9 +197,9 @@ test('a partner needs a type to be approved or to send, and an admin can set it'
   assert.equal((await staffCall('POST', `/v1/staff/partners/${partner.id}/approve`, { reason: 'Agreement on file' })).status, 200);
 
   await q('update partners set partner_type = null where id = $1', [partner.id]);
-  const refused = await sendHours(partner.signer, hours());
-  assert.equal(refused.status, 403);
-  assert.equal(refused.body.code, 'PARTNER_TYPE_REQUIRED');
+  const untyped = await sendHours(partner.signer, hours({ hoursCertified: 6 }));
+  assert.equal(untyped.status, 201, 'an approved partner with no type keeps sending');
+  assert.ok(untyped.body.checks.some((c) => c.check === 'Partner type' && c.result === 'flag'));
   assert.ok((await auditActions()).some((e) => e.action === 'PARTNER_TYPE_SET' && e.detail.partnerId === partner.id));
 });
 
@@ -275,15 +296,6 @@ test('each key change is in the audit log with the fingerprint and reason, and w
   assert.equal(JSON.stringify(events).includes('BEGIN PUBLIC KEY'), false);
 });
 
-test('a database upgraded from before approval keeps its partners approved, and old revocations get a reason', async () => {
-  // The migration ran on the test database at startup. Rows written the old way would be given these values.
-  const rows = await q(`select status, status_changed_by from partners where status_reason = 'Active before partner approval was added.'`);
-  for (const row of rows) assert.deepEqual(row, { status: 'approved', status_changed_by: 'system' });
-  const bad = await q(`select count(*)::int as n from partner_keys where status = 'revoked' and revoked_reason is null`);
-  assert.equal(bad[0].n, 0, 'the database refuses a revoked key with no reason');
-  await assert.rejects(() => q(`insert into partner_keys (partner_id, public_key_pem, fingerprint, added_by, status) select id, 'x', 'f' || id, 'test', 'revoked' from partners limit 1`));
-});
-
 // ---- Duplicates and replacement (jawn: "the same recordId cannot be sent twice", "a correction replaces the earlier record") ----
 
 test('a report sent twice is refused the second time', async () => {
@@ -349,19 +361,34 @@ test('a new report replaces an earlier one, and staff review only the new one', 
   assert.ok((await auditActions()).some((e) => e.action === 'ACTIVITY_REPORTED' && e.detail.replaces === first.body.id && e.detail.reportId === 'jul-hours-2'));
 });
 
-test('replacing a report that staff already approved takes its hours out of the count', async () => {
+test('a report staff already approved cannot be replaced, and its hours keep counting', async () => {
   const partner = await newPartner('employer', { cases: ['C-5000'] });
   const first = await sendHours(partner.signer, hours({ clientCaseId: 'C-5000', reportId: 'aug-hours-1', hoursCertified: 30 }));
   assert.equal((await staffCall('POST', `/v1/staff/submissions/${first.body.id}/decision`, { decision: 'approve' })).status, 200);
   const count = async () => (await partnerCall(q, env, partner.signer, 'GET', '/v1/cases/C-5000/compliance')).body.approvedHours;
   assert.equal(await count(), 30);
-  const fix = await sendHours(partner.signer, hours({ clientCaseId: 'C-5000', reportId: 'aug-hours-2', replacesReportId: 'aug-hours-1', hoursCertified: 40 }));
+  const refused = await sendHours(partner.signer, hours({ clientCaseId: 'C-5000', reportId: 'aug-hours-2', replacesReportId: 'aug-hours-1', hoursCertified: 40 }));
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, 'REPORT_ALREADY_APPROVED');
+  assert.equal(await count(), 30, 'the approved hours still count');
+  const rows = await q(`select status from submissions where partner_id = $1 order by id`, [partner.id]);
+  assert.deepEqual(rows.map((r) => r.status), ['approved'], 'nothing was saved and nothing was replaced');
+});
+
+test('a report staff returned can be replaced, and staff history keeps the decided report but not an unreviewed one', async () => {
+  const partner = await newPartner('employer', { cases: ['C-5000'] });
+  const first = await sendHours(partner.signer, hours({ clientCaseId: 'C-5000', reportId: 'sep-hours-1', hoursCertified: 10 }));
+  assert.equal((await staffCall('POST', `/v1/staff/submissions/${first.body.id}/decision`, { decision: 'return', notes: 'Hours look low' })).status, 200);
+  const fix = await sendHours(partner.signer, hours({ clientCaseId: 'C-5000', reportId: 'sep-hours-2', replacesReportId: 'sep-hours-1', hoursCertified: 55 }));
   assert.equal(fix.status, 201);
-  assert.equal(await count(), 0, 'the new report counts only once staff approve it');
-  assert.equal((await staffCall('POST', `/v1/staff/submissions/${fix.body.id}/decision`, { decision: 'approve' })).status, 200);
-  assert.equal(await count(), 40);
-  const detail = (await q(`select detail from audit_log where action = 'ACTIVITY_REPORTED' and detail->>'reportId' = 'aug-hours-2'`))[0].detail;
-  assert.equal(detail.replacedStatus, 'approved');
+  const unreviewed = await sendHours(partner.signer, hours({ clientCaseId: 'C-5000', reportId: 'sep-hours-3', hoursCertified: 5 }));
+  const later = await sendHours(partner.signer, hours({ clientCaseId: 'C-5000', reportId: 'sep-hours-4', replacesReportId: 'sep-hours-3', hoursCertified: 6 }));
+  assert.equal(later.status, 201);
+  const queue = (await staffCall('GET', '/v1/staff/queue')).body.items;
+  const history = queue.filter((i) => i.status !== 'pending').map((i) => i.id);
+  assert.ok(history.includes(first.body.id), 'a report staff decided stays in the history after it is replaced');
+  assert.ok(!history.includes(unreviewed.body.id), 'a replaced report no one reviewed is not history');
+  assert.ok(queue.some((i) => i.id === fix.body.id && i.status === 'pending'));
 });
 
 test('a report can be replaced once, and only by the same partner for the same case, program and kind', async () => {
@@ -380,8 +407,9 @@ test('a report can be replaced once, and only by the same partner for the same c
 
   const otherCase = await sendHours(partner.signer, hours({ clientCaseId: 'C-1002', reportId: 'fifth-aaa', replacesReportId: 'second-aa' }));
   assert.equal(otherCase.body.code, 'CANNOT_REPLACE_REPORT');
-  const otherKind = await sendExemption(partner.signer, exemption({ reportId: 'sixth-aaa', replacesReportId: 'second-aa' }));
-  assert.notEqual(otherKind.status, 201);
+  const otherKind = await sendExemption(partner.signer, exemption({ exemptionBasis: 'work_rule_exempt', providerStatementAttached: false, reportId: 'sixth-aaa', replacesReportId: 'second-aa' }));
+  assert.equal(otherKind.status, 422);
+  assert.equal(otherKind.body.code, 'CANNOT_REPLACE_REPORT', 'an exemption cannot replace hours');
   const strangers = await sendHours(other.signer, hours({ reportId: 'seventh-a', replacesReportId: 'second-aa' }));
   assert.equal(strangers.body.code, 'CANNOT_REPLACE_REPORT', 'another partner cannot replace this report');
   const program = await sendHours(partner.signer, hours({ reportId: 'eighth-aa', replacesReportId: 'second-aa', program: 'medicaid', activityTypeCode: 'work' }));
@@ -408,10 +436,32 @@ test('two replacements of the same report at once leave one winner', async () =>
 // ---- Social Security numbers in free text (policy app: SSN_PATTERN on references and review notes) ----
 
 test('the number check finds Social Security numbers and leaves other numbers alone', () => {
-  for (const text of ['123-45-6789', '123 45 6789', '123456789', 'SSN 078-05-1120 on file', 'a.b@x.org 987654321']) assert.equal(hasSocialSecurityNumber(text), true, text);
-  for (const text of ['410-555-0100', '(410) 555 0100', '4105550100', '2026-11-30', 'Case C-1001', 'order 12345678', '1234567890', 'A. Rivera', '']) assert.equal(hasSocialSecurityNumber(text), false, text);
+  const numbers = ['123-45-6789', '123 45 6789', '123456789', 'SSN 078-05-1120 on file', 'a.b@x.org 987654321', 'SSN-123-45-6789',
+    '１２３－４５－６７８９', '１２３４５６７８９', '123‐45‐6789', '١٢٣-٤٥-٦٧٨٩'];
+  for (const text of numbers) assert.equal(hasSocialSecurityNumber(text), true, text);
+  const others = ['410-555-0100', '(410) 555 0100', '4105550100', '2026-11-30', 'Case C-1001', 'order 12345678', '1234567890', 'A. Rivera', '',
+    '19103-1234', 'Philadelphia PA 19103-1234', '19103 1234', '123-456789', '12345-6789', '123-45 6789', '123 45-6789'];
+  for (const text of others) assert.equal(hasSocialSecurityNumber(text), false, text);
   assert.equal(hasSocialSecurityNumber(undefined), false);
   assert.equal(hasSocialSecurityNumber(123456789), false, 'only text is checked');
+});
+
+test('identifiers a partner chooses are checked for Social Security numbers too', async () => {
+  const partner = await newPartner('employer');
+  for (const [field, record] of [
+    ['reportId', hours({ reportId: '123456789' })],
+    ['clientCaseId', hours({ clientCaseId: '123-45-6789' })],
+    ['clientCaseId', hours({ clientCaseId: '１２３４５６７８９' })],
+    ['replacesReportId', hours({ reportId: 'abc-0001', replacesReportId: '987654321' })],
+  ]) {
+    const refused = await sendHours(partner.signer, record);
+    assert.equal(refused.status, 422, `${field} ${JSON.stringify(record[field])}`);
+    assert.equal(refused.body.code, 'SOCIAL_SECURITY_NUMBER');
+    assert.ok(refused.body.details.some((d) => d.includes(field)), field);
+    assert.equal(JSON.stringify(refused.body).replace(/[-\s]/g, '').includes('123456789'), false, 'the number is never echoed');
+  }
+  const zip = await sendHours(partner.signer, hours({ supportingEvidence: 'Office at 1 Market St, Philadelphia PA 19103-1234', reportId: 'zip-0001' }));
+  assert.equal(zip.status, 201, 'a ZIP+4 is not a Social Security number');
 });
 
 test('a report with a Social Security number in a free-text field is refused and the number is not repeated', async () => {

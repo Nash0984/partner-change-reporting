@@ -371,3 +371,18 @@ test('rolls back a failed initial schema migration and retries it safely', async
     await pg.close();
   }
 });
+
+test('a database that applied the first text of migration 0015 still starts', async () => {
+  const pg = new PGlite();
+  const q = async (text, params = []) => (await pg.query(text, params)).rows;
+  q.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
+  try {
+    await migrateSchema(q);
+    await q(`update schema_migrations set checksum = '08d610e8a5bc9715bcd9d1034022a6cd32cdaa447a49356767bf4fe2b74c45f0' where migration_id like '0015_%'`);
+    assert.deepEqual((await migrateSchema(q)).applied, [], 'the first text of 0015 is accepted');
+    await q(`update schema_migrations set checksum = repeat('0', 64) where migration_id like '0015_%'`);
+    await assert.rejects(() => migrateSchema(q), /changed after application/, 'any other text is refused');
+  } finally {
+    await pg.close();
+  }
+});
