@@ -1,8 +1,9 @@
 import {handle} from './partner-reporting/routes.js';
+import {checkOwnerBootstrapState} from './partner-reporting/staff-accounts.js';
 import {
-  checkOwnerBootstrapState,
-  MINIMUM_OWNER_SETUP_CODE_LENGTH,
-} from './partner-reporting/staff-accounts.js';
+  describeOwnerSetupAtStartup,
+  ensureOwnerSetupCode,
+} from './partner-reporting/owner-setup-code.js';
 import {resolveDatabaseUrl} from './database-url.js';
 import {startPlatformHealthMaintenance} from './platform-health/routes.js';
 
@@ -12,10 +13,30 @@ import {
   createAgencyScopedQuery,
   isAgencyTenancySchemaReady,
   resolveAgencyForHost,
-} from './eligibility/agency-tenancy.js';
+} from './eligibility/agency-isolation.js';
 
 export {resolveDatabaseUrl} from './database-url.js';
-export {checkOwnerBootstrapState, MINIMUM_OWNER_SETUP_CODE_LENGTH};
+export {checkOwnerBootstrapState};
+
+// At start: makes the one-time owner setup code when no owner exists, and says what the operator needs to know.
+// Returns { level, message, extra? } to log, or null. A database without the code table yet is reported, not fatal.
+export async function prepareOwnerSetup(query, env = {}) {
+  const envCodeSet =
+    typeof env.OWNER_SETUP_CODE === 'string' && env.OWNER_SETUP_CODE !== '';
+  try {
+    const {ownerExists} = await checkOwnerBootstrapState(query);
+    const issued = await ensureOwnerSetupCode(query);
+    return describeOwnerSetupAtStartup({ownerExists, issued, envCodeSet});
+  } catch (err) {
+    if (err && err.code === '42P01')
+      return {
+        level: 'warn',
+        message:
+          'No owner setup code could be made: the database needs its latest schema update (migration 0016_owner_setup_codes).',
+      };
+    throw err;
+  }
+}
 
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
@@ -143,15 +164,15 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
         'Agency tenancy migrations or database-role permissions are not ready.',
     });
   }
-  const tenant = query ? await resolveAgencyForHost(query, req.headers) : null;
-  if (!routeAllowsPlatformScope && !tenant) {
+  const agency = query ? await resolveAgencyForHost(query, req.headers) : null;
+  if (!routeAllowsPlatformScope && !agency) {
     return res.status(421).set('Cache-Control', 'no-store').json({
       success: false,
-      error: 'Use a verified agency domain to access tenant data.',
+      error: 'Use a verified agency domain to access agency data.',
     });
   }
-  const tenantQuery = tenant
-    ? createAgencyScopedQuery(query, tenant.agency_key)
+  const agencyQuery = agency
+    ? createAgencyScopedQuery(query, agency.agency_key)
     : query;
   const rawBody =
     req.method === 'GET' || !Buffer.isBuffer(req.body)
@@ -175,13 +196,12 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       body,
       rawBody,
       ip: clientIp,
-      agencyKey: tenant?.agency_key || null,
-      platformHealthMode: !tenant,
+      agencyKey: agency?.agency_key || null,
+      platformHealthMode: !agency,
     },
-    tenantQuery,
+    agencyQuery,
     {
       NODE_ENV: runtimeEnv.NODE_ENV,
-      OWNER_SETUP_CODE: runtimeEnv.OWNER_SETUP_CODE,
       RECORDING_ENVIRONMENT: runtimeEnv.RECORDING_ENVIRONMENT,
       RECORDING_DATABASE_URL: runtimeEnv.RECORDING_DATABASE_URL,
       AUDIT_CHECKPOINT_SIGNING_KEY: runtimeEnv.AUDIT_CHECKPOINT_SIGNING_KEY,
@@ -205,7 +225,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       LOB_FROM_ZIP: runtimeEnv.LOB_FROM_ZIP,
       IRS_VITA_EFIN: runtimeEnv.IRS_VITA_EFIN,
       IRS_MEF_SOFTWARE_ID: runtimeEnv.IRS_MEF_SOFTWARE_ID,
-      AGENCY_KEY: tenant?.agency_key || null,
+      AGENCY_KEY: agency?.agency_key || null,
       AUDIT_CHECKPOINT_QUERY: query,
     },
   );

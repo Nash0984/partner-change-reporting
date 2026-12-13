@@ -13,7 +13,7 @@ import {
   MEF_OUTPUT_CONTRACT,
 } from '../src/eligibility/mef-xml.js';
 import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 let pg;
 let q;
@@ -162,7 +162,7 @@ before(async () => {
       for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await resetDemo(rawQ, q);
 
   await provisionAgencyAdmin(rawQ, {

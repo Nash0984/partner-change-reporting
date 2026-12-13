@@ -241,31 +241,29 @@ details > summary { cursor: pointer; }
 .health-subnav { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 20px; border-bottom:1px solid var(--line); }
 .health-subnav a { padding:10px 13px; color:#48635d; font-size:13px; font-weight:700; text-decoration:none; border-bottom:3px solid transparent; }
 .health-subnav a[aria-current="page"] { color:#18584e; border-color:#286f61; }
-.platform-audit-detail { max-width:420px; }
-.platform-audit-detail summary { cursor:pointer; color:#23584f; font-weight:700; }
-.tenant-list { display:grid; gap:16px; }
-.tenant-card { display:grid; gap:15px; padding:18px; border:1px solid var(--line); border-top:3px solid var(--teal); border-radius:var(--card-radius); background:var(--paper); }
-.tenant-card-heading,.tenant-domain-heading,.tenant-section-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
-.tenant-card-heading h2 { margin:0; overflow-wrap:anywhere; }
-.tenant-card-heading .eyebrow { margin-bottom:4px; }
-.tenant-key { margin:5px 0 0; color:var(--muted); }
-.tenant-summary { margin:0; }
-.tenant-section { border-top:1px solid var(--line); padding-top:13px; }
-.tenant-section > summary { cursor:pointer; font-weight:700; }
-.tenant-section-head { align-items:center; margin-bottom:10px; }
-.tenant-section-head h3 { margin:0; }
-.tenant-form { margin-top:14px; }
-.tenant-form-heading { margin:4px 0 -4px; }
-.tenant-form-actions { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.agency-list { display:grid; gap:16px; }
+.agency-card { display:grid; gap:15px; padding:18px; border:1px solid var(--line); border-top:3px solid var(--teal); border-radius:var(--card-radius); background:var(--paper); }
+.agency-card-heading,.agency-domain-heading,.agency-section-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+.agency-card-heading h2 { margin:0; overflow-wrap:anywhere; }
+.agency-card-heading .eyebrow { margin-bottom:4px; }
+.agency-key { margin:5px 0 0; color:var(--muted); }
+.agency-summary { margin:0; }
+.agency-section { border-top:1px solid var(--line); padding-top:13px; }
+.agency-section > summary { cursor:pointer; font-weight:700; }
+.agency-section-head { align-items:center; margin-bottom:10px; }
+.agency-section-head h3 { margin:0; }
+.agency-form { margin-top:14px; }
+.agency-form-heading { margin:4px 0 -4px; }
+.agency-form-actions { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
 .program-choices { min-width:0; margin:0; padding:12px; border:1px solid var(--line); border-radius:var(--card-radius); }
 .program-choices legend { padding:0 5px; }
 .program-choice-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 14px; }
-.tenant-domain-form { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; margin:12px 0; }
-.tenant-domain-list { display:grid; gap:10px; }
-.tenant-domain { min-width:0; padding:12px; border:1px solid var(--line); background:var(--wash); }
-.tenant-domain-heading { align-items:center; }
-.tenant-domain-heading strong { min-width:0; overflow-wrap:anywhere; }
-.tenant-domain p { margin:8px 0; }
+.agency-domain-form { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; margin:12px 0; }
+.agency-domain-list { display:grid; gap:10px; }
+.agency-domain { min-width:0; padding:12px; border:1px solid var(--line); background:var(--wash); }
+.agency-domain-heading { align-items:center; }
+.agency-domain-heading strong { min-width:0; overflow-wrap:anywhere; }
+.agency-domain p { margin:8px 0; }
 .dns-challenge { margin-top:10px; }
 .dns-challenge dl { display:grid; gap:7px; margin:10px 0; }
 .dns-challenge dl > div { display:grid; grid-template-columns:minmax(110px,auto) minmax(0,1fr); gap:8px; }
@@ -285,10 +283,10 @@ details > summary { cursor: pointer; }
   .period-editor .wide { grid-column:auto; }
   .alert-row { grid-template-columns:auto minmax(0,1fr); }
   .alert-row > :last-child { grid-column:2; }
-  .tenant-domain-form { grid-template-columns:minmax(0,1fr); }
-  .tenant-card-heading,.tenant-domain-heading { align-items:flex-start; flex-direction:column; }
-  .tenant-form-actions { align-items:stretch; flex-direction:column; }
-  .tenant-form-actions .button { width:100%; }
+  .agency-domain-form { grid-template-columns:minmax(0,1fr); }
+  .agency-card-heading,.agency-domain-heading { align-items:flex-start; flex-direction:column; }
+  .agency-form-actions { align-items:stretch; flex-direction:column; }
+  .agency-form-actions .button { width:100%; }
 }
 @media (max-width: 860px) {
   .workspace { display: block; }
@@ -322,4 +320,13 @@ details > summary { cursor: pointer; }
 .usa-table-container--scrollable { max-width: 100%; margin-top: 0; margin-bottom: 0; }
 .usa-card, .usa-card__container, .usa-card__body, .usa-card__header { min-width: 0; max-width: 100%; }
 .usa-table-container--scrollable { overflow-x: auto; }
+/* USWDS keeps every cell of a scrollable table on one line. These tables hold names, citations, hashes and key
+   fingerprints, so the cells wrap and the table fits its panel; the scrollbar stays for a table that still cannot. */
+.usa-table-container--scrollable td { white-space: normal; }
+.usa-table td .usa-button { margin-top: 0.5rem; white-space: nowrap; }
+/* Audit tables: the hash wraps in a narrow column and the details open below the action. */
+@media (min-width: 30em) { .audit-table .audit-hash { width: 12rem; } }
+.audit-table .audit-detail { margin-top: 0.5rem; }
+/* Usernames, actors and codes break between their parts (see breakAfter in components.tsx), not inside a word. */
+.mono.parts, td.parts { overflow-wrap: break-word; }
 summary:focus-visible { outline: 0.25rem solid var(--focus); outline-offset: 0; }

@@ -12,6 +12,10 @@ import {
   isStorableText,
   parseHours,
   jobSearchNote,
+  partnerTypeMayReport,
+  socialSecurityNumberProblems,
+  hasSocialSecurityNumber,
+  PARTNER_TYPES,
   MEDICAID_ACTIVITIES,
   MEDICAID_EXEMPTION_BASES,
   MEDICAID_MONTHLY_HOURS_NEEDED,
@@ -20,6 +24,7 @@ import {
 import {
   verifyPartnerRequest,
   verifyRecord,
+  recordDigest,
   partnerAdminRoutes,
 } from './partner-signatures.js';
 import {
@@ -74,7 +79,7 @@ import {
   isValidThemeId,
 } from '@workspace/design-tokens';
 import {PARTNER_ERROR_CODES} from './error-codes.js';
-import {getAgencyBranding} from '../eligibility/agency-tenancy.js';
+import {getAgencyBranding} from '../eligibility/agency-isolation.js';
 
 import {
   publicEligibilityRoutes,
@@ -182,7 +187,81 @@ async function partnerGate(q, req, env, checks) {
     result: 'pass',
     detail: 'Active partner data sharing agreement on file.',
   });
+  const standing = await partnerStanding(q, req, partner, checks);
+  if (standing) return {stop: standing};
   return {partner, key};
+}
+
+// A partner sends reports only after an admin approves it, only while it is not suspended, and only with a
+// partner type, because the type decides which reports it may send.
+async function partnerStanding(q, req, partner, checks) {
+  const refuse = async (code, error, detail) => {
+    await audit(q, 'partner:' + partner.name, 'PARTNER_STANDING_REFUSED', {
+      code,
+      ip: req.ip,
+      path: req.path.slice(0, 100),
+    });
+    checks.push({check: 'Partner approval', result: 'fail', detail});
+    return json(403, {success: false, code, error, checks});
+  };
+  if (partner.status === 'suspended')
+    return refuse(
+      PARTNER_ERROR_CODES.PARTNER_SUSPENDED,
+      'Your organization is suspended and cannot send reports. Contact the agency.',
+      'The agency suspended this partner.',
+    );
+  if (partner.status !== 'approved')
+    return refuse(
+      PARTNER_ERROR_CODES.PARTNER_NOT_APPROVED,
+      'Your organization is not approved yet. The agency must approve it before it can send reports.',
+      'The agency has not approved this partner.',
+    );
+  checks.push({
+    check: 'Partner approval',
+    result: 'pass',
+    detail: partner.partner_type
+      ? `Approved ${partner.partner_type} partner.`
+      : 'Approved partner.',
+  });
+  return null;
+}
+
+// The partner type must be one the activity or exemption basis names. A code the agency approved for this
+// one partner (allowed_activity_codes) is the agency's own decision and is not limited by type.
+function partnerTypeCheck(partner, item, what, checks) {
+  // A partner added before partner types existed has no type yet. It keeps sending, as it could before, and the
+  // check says so until an admin sets a type. Every partner added since then has a type.
+  if (!partner.partner_type) {
+    checks.push({
+      check: 'Partner type',
+      result: 'flag',
+      detail:
+        'No partner type is set for your organization, so this report is not limited by type. The agency will set one.',
+    });
+    return null;
+  }
+  if (partnerTypeMayReport(partner.partner_type, item)) {
+    checks.push({
+      check: 'Partner type',
+      result: 'pass',
+      detail: `A ${partner.partner_type} partner may send this ${what}.`,
+    });
+    return null;
+  }
+  const label = PARTNER_TYPES.find(t => t.id === partner.partner_type)?.label;
+  const allowedTypes = (item.partnerTypes || []).map(t => t);
+  checks.push({
+    check: 'Partner type',
+    result: 'fail',
+    detail: `A ${partner.partner_type} partner may not send this ${what}.`,
+  });
+  return json(403, {
+    success: false,
+    code: PARTNER_ERROR_CODES.PARTNER_TYPE_NOT_ALLOWED,
+    error: `A partner of type "${label || partner.partner_type}" cannot send this ${what}. Allowed partner types: ${allowedTypes.join(', ')}.`,
+    allowedPartnerTypes: allowedTypes,
+    checks,
+  });
 }
 
 // A partner may send or read reports on a case only while the person on it has said yes to that partner.
@@ -262,7 +341,64 @@ function signedRecord(req, key, checks) {
   return {record: b.record, signature: b.signature};
 }
 
+// A repeat of a report the partner already sent: the same reportId, or an identical record.
+async function duplicateOf(q, partner, body, digest) {
+  const rows = await q(
+    `select id from submissions
+     where partner_id = $1 and (record_sha256 = $2 or ($3::text is not null and report_id = $3))
+     order by id limit 1`,
+    [partner.id, digest, body.reportId ?? null],
+  );
+  return rows.length ? rows[0].id : null;
+}
+
+// The earlier report a new one replaces. It must be the same partner's, for the same case, kind and program.
+async function replacementTarget(q, partner, kind, caseId, body) {
+  const rows = await q(
+    `select id, case_id, kind, status, superseded_by, coalesce(body->>'program', 'snap') as program
+     from submissions where partner_id = $1 and report_id = $2`,
+    [partner.id, body.replacesReportId],
+  );
+  const old = rows[0];
+  if (
+    !old ||
+    old.case_id !== caseId ||
+    old.kind !== kind ||
+    old.program !== programOf(body)
+  )
+    return {
+      stop: json(422, {
+        success: false,
+        code: PARTNER_ERROR_CODES.CANNOT_REPLACE_REPORT,
+        error:
+          'replacesReportId must name an earlier report from your organization for the same case, program and kind of report.',
+      }),
+    };
+  if (old.superseded_by)
+    return {
+      stop: json(409, {
+        success: false,
+        code: PARTNER_ERROR_CODES.ALREADY_REPLACED,
+        error: 'That report was already replaced by a newer one.',
+      }),
+    };
+  // Staff approved it and its hours count. A replacement would take them away until staff review again, so the
+  // partner asks the agency to correct an approved report instead.
+  if (old.status === 'approved')
+    return {
+      stop: json(409, {
+        success: false,
+        code: PARTNER_ERROR_CODES.REPORT_ALREADY_APPROVED,
+        error:
+          'Staff already approved that report, so it cannot be replaced. Contact the agency to correct it.',
+      }),
+    };
+  return {old};
+}
+
 // Store a report for staff review. Nothing here judges the person: staff decide every report.
+// A report is refused when the partner already sent it. A report with replacesReportId takes the place of an
+// earlier one: the earlier one is marked superseded in the same statement, so staff never review both.
 async function storeReport(
   q,
   partner,
@@ -275,6 +411,33 @@ async function storeReport(
   citation,
   checks,
 ) {
+  const digest = recordDigest(body);
+  const repeat = await duplicateOf(q, partner, body, digest);
+  if (repeat) {
+    checks.push({
+      check: 'Repeat report',
+      result: 'fail',
+      detail: `Already received as S-${repeat}.`,
+    });
+    return json(409, {
+      success: false,
+      code: PARTNER_ERROR_CODES.DUPLICATE_REPORT,
+      error: `Your organization already sent this report (S-${repeat}). To change it, send a new report with a new reportId and replacesReportId set to the old reportId.`,
+      checks,
+    });
+  }
+  let replaced = null;
+  if (body.replacesReportId !== undefined) {
+    const target = await replacementTarget(q, partner, kind, caseId, body);
+    if (target.stop)
+      return {...target.stop, body: {...target.stop.body, checks}};
+    replaced = target.old;
+    checks.push({
+      check: 'Replaces earlier report',
+      result: 'pass',
+      detail: `Replaces S-${replaced.id}. Staff will review only the new report.`,
+    });
+  }
   const tracked =
     (await q('select 1 from tracked_cases where case_id = $1', [caseId]))
       .length > 0;
@@ -292,31 +455,69 @@ async function storeReport(
             'No tracking record for this case. Accepted; staff will see that the case is not tracked.',
         },
   );
-  const ins = await q(
-    `with sub as (
-       insert into submissions (partner_id, kind, case_id, body, hours, citation, partner_key_id, signature)
-       select $1,$2,$3,$4::jsonb,$5,$6,$9,$10
-       -- The consent is checked again in the insert itself, so a yes stopped a moment ago cannot let a report in.
-       where exists (select 1 from partner_consents c where c.case_id = $3 and c.partner_id = $1 and c.status = 'active'
-                       and current_date between c.starts_on and c.ends_on)
-       returning id, created_at),
-     aud as (
-       insert into audit_log (actor, action, detail)
-       select $7, $8, jsonb_build_object('id', 'S-' || sub.id, 'caseId', $3::text) from sub returning 1)
-     select id, created_at from sub`,
-    [
-      partner.id,
-      kind,
-      caseId,
-      JSON.stringify(body),
-      hours,
-      citation,
-      'partner:' + partner.name,
-      kind === 'activity' ? 'ACTIVITY_REPORTED' : 'EXEMPTION_CLAIMED',
-      key.id,
-      signature,
-    ],
-  );
+  let ins;
+  try {
+    ins = await q(
+      `with old as (
+         select id, status from submissions
+         where partner_id = $1 and report_id = $12 and superseded_by is null
+           and status in ('pending', 'returned') for update),
+       sub as (
+         insert into submissions (partner_id, kind, case_id, body, hours, citation, partner_key_id, signature,
+                                  report_id, record_sha256, replaces_submission_id)
+         select $1,$2,$3,$4::jsonb,$5,$6,$9,$10,$11,$13,(select id from old)
+         -- The consent is checked again in the insert itself, so a yes stopped a moment ago cannot let a report in.
+         where exists (select 1 from partner_consents c where c.case_id = $3 and c.partner_id = $1 and c.status = 'active'
+                         and current_date between c.starts_on and c.ends_on)
+           and ($12::text is null or exists (select 1 from old))
+         returning id, created_at),
+       sup as (
+         update submissions set status = 'superseded', superseded_by = sub.id, superseded_at = now()
+         from sub where submissions.id in (select id from old) returning submissions.id),
+       aud as (
+         insert into audit_log (actor, action, detail)
+         select $7, $8, jsonb_build_object('id', 'S-' || sub.id, 'caseId', $3::text,
+                'reportId', $11::text, 'replaces', (select 'S-' || id from old),
+                'replacedStatus', (select status from old)) from sub returning 1)
+       select id, created_at from sub`,
+      [
+        partner.id,
+        kind,
+        caseId,
+        JSON.stringify(body),
+        hours,
+        citation,
+        'partner:' + partner.name,
+        kind === 'activity' ? 'ACTIVITY_REPORTED' : 'EXEMPTION_CLAIMED',
+        key.id,
+        signature,
+        body.reportId ?? null,
+        body.replacesReportId ?? null,
+        digest,
+      ],
+    );
+  } catch (err) {
+    // Two copies of one report sent at once: the unique index lets the first in and refuses the second.
+    if (err && err.code === '23505') {
+      const again = await duplicateOf(q, partner, body, digest);
+      checks.push({
+        check: 'Repeat report',
+        result: 'fail',
+        detail: again ? `Already received as S-${again}.` : 'Already received.',
+      });
+      return json(409, {
+        success: false,
+        code: PARTNER_ERROR_CODES.DUPLICATE_REPORT,
+        error: 'Your organization already sent this report.',
+        checks,
+      });
+    }
+    throw err;
+  }
+  if (!ins.length && replaced) {
+    const now = await replacementTarget(q, partner, kind, caseId, body);
+    if (now.stop) return {...now.stop, body: {...now.stop.body, checks}};
+  }
   if (!ins.length) {
     checks.push({
       check: 'Person consent',
@@ -338,6 +539,34 @@ async function storeReport(
     status: 'pending_review',
     citation,
     receivedAt: ins[0].created_at,
+    ...(replaced ? {replaces: 'S-' + replaced.id} : {}),
+    checks,
+  });
+}
+
+// The fields did not pass. A Social Security number in free text gets its own code and an audit entry that
+// names the fields and never the number.
+async function refuseShape(q, partner, b, problems, checks) {
+  checks.push({
+    check: 'Request shape',
+    result: 'fail',
+    detail: problems.join(' '),
+  });
+  const ssnFields = socialSecurityNumberProblems(b).length > 0;
+  if (ssnFields)
+    await audit(
+      q,
+      'partner:' + partner.name,
+      'SOCIAL_SECURITY_NUMBER_REFUSED',
+      {
+        path: 'report',
+      },
+    );
+  return json(422, {
+    success: false,
+    ...(ssnFields ? {code: PARTNER_ERROR_CODES.SOCIAL_SECURITY_NUMBER} : {}),
+    error: 'Fix the fields listed in details and send again.',
+    details: problems,
     checks,
   });
 }
@@ -350,19 +579,7 @@ async function postActivity(q, req, env) {
   if (signed.stop) return signed.stop;
   const b = signed.record;
   const problems = validateActivity(b);
-  if (problems.length) {
-    checks.push({
-      check: 'Request shape',
-      result: 'fail',
-      detail: problems.join(' '),
-    });
-    return json(422, {
-      success: false,
-      error: 'Fix the fields listed in details and send again.',
-      details: problems,
-      checks,
-    });
-  }
+  if (problems.length) return refuseShape(q, g.partner, b, problems, checks);
   checks.push({
     check: 'Request shape',
     result: 'pass',
@@ -398,6 +615,15 @@ async function postActivity(q, req, env) {
     result: 'pass',
     detail: `${b.activityTypeCode} is an approved activity. ${citation}`,
   });
+  if (component) {
+    const wrongType = partnerTypeCheck(
+      g.partner,
+      component,
+      'activity',
+      checks,
+    );
+    if (wrongType) return wrongType;
+  }
   const note =
     program === 'snap'
       ? jobSearchNote(b.activityTypeCode, parseHours(b.hoursCertified))
@@ -427,19 +653,7 @@ async function postExemption(q, req, env) {
   if (signed.stop) return signed.stop;
   const b = signed.record;
   const problems = validateExemption(b);
-  if (problems.length) {
-    checks.push({
-      check: 'Request shape',
-      result: 'fail',
-      detail: problems.join(' '),
-    });
-    return json(422, {
-      success: false,
-      error: 'Fix the fields listed in details and send again.',
-      details: problems,
-      checks,
-    });
-  }
+  if (problems.length) return refuseShape(q, g.partner, b, problems, checks);
   checks.push({
     check: 'Request shape',
     result: 'pass',
@@ -504,6 +718,13 @@ async function postExemption(q, req, env) {
       ? 'Provider statement attached.'
       : 'No statement needed for this basis.',
   });
+  const wrongType = partnerTypeCheck(
+    g.partner,
+    basis,
+    'exemption claim',
+    checks,
+  );
+  if (wrongType) return wrongType;
   return storeReport(
     q,
     g.partner,
@@ -576,7 +797,7 @@ async function getQueue(q, staff) {
      union all
      (select s.*, p.name as partner_name, 1 as part, null::date as response_due
        from submissions s join partners p on p.id = s.partner_id
-       where s.status <> 'pending' and coalesce(s.body->>'program', 'snap') = any($1) order by s.reviewed_at desc limit 20)) queue
+       where s.status <> 'pending' and not (s.status = 'superseded' and s.reviewed_at is null) and coalesce(s.body->>'program', 'snap') = any($1) order by s.reviewed_at desc limit 20)) queue
      order by part, response_due nulls last,
        case when part = 0 then extract(epoch from created_at) else -extract(epoch from reviewed_at) end, id`,
     [staff.programs],
@@ -628,6 +849,22 @@ async function decide(q, req, env, staff, idText) {
       success: false,
       error: 'Notes must be plain text of 500 characters or fewer.',
     });
+  if (hasSocialSecurityNumber(rawNotes)) {
+    await audit(
+      q,
+      'staff:' + staff.username,
+      'SOCIAL_SECURITY_NUMBER_REFUSED',
+      {
+        path: 'decision notes',
+      },
+    );
+    return json(422, {
+      success: false,
+      code: PARTNER_ERROR_CODES.SOCIAL_SECURITY_NUMBER,
+      error:
+        'The notes appear to contain a Social Security number. Remove it and save again.',
+    });
+  }
   const notes = rawNotes || null;
   const found = await q(
     `select s.id, s.kind, s.case_id, s.body, p.name as partner_name from submissions s join partners p on p.id = s.partner_id

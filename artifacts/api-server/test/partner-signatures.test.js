@@ -10,7 +10,7 @@ import {
   signatureBase, parseSignatureFields, signRequest, signRecord, verifyRecord, contentDigest, MAX_ACTIVE_PARTNER_KEYS,
 } from '../src/partner-reporting/partner-signatures.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {
@@ -44,7 +44,7 @@ before(async () => {
   const pg = new PGlite();
   const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',
@@ -138,9 +138,11 @@ test('a changed body, a missing digest, another address or another key is refuse
 test('admins add partners and up to 5 keys, revoke keys, and a revoked key stops at once', async () => {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
   const pem = publicKey.export({ type: 'spki', format: 'pem' });
-  const added = await staffCall('POST', '/v1/staff/partners', { name: 'Southside Tutoring', dataSharingAgreement: true, publicKeyPem: pem });
+  const added = await staffCall('POST', '/v1/staff/partners', { name: 'Southside Tutoring', dataSharingAgreement: true, partnerType: 'employer', publicKeyPem: pem });
   assert.equal(added.status, 201);
   const partnerId = added.body.partner.id;
+  assert.equal(added.body.partner.status, 'pending', 'a new partner waits for approval');
+  assert.equal((await staffCall('POST', `/v1/staff/partners/${partnerId}/approve`, { reason: 'Agreement signed' })).status, 200);
   await grantConsent(q, 'C-1001', ['Southside Tutoring']);
   const signer = signerFor(privateKey);
   assert.equal((await partnerCall(q, env, signer, 'POST', '/v1/activity-certifications', report())).status, 201);
@@ -156,7 +158,7 @@ test('admins add partners and up to 5 keys, revoke keys, and a revoked key stops
 
   const listed = (await staffCall('GET', '/v1/staff/partners')).body.partners.find((p) => p.id === partnerId);
   const first = listed.keys.find((k) => k.fingerprint === signer.keyid);
-  assert.equal((await staffCall('POST', `/v1/staff/partners/${partnerId}/keys/${first.id}/revoke`)).status, 200);
+  assert.equal((await staffCall('POST', `/v1/staff/partners/${partnerId}/keys/${first.id}/revoke`, { reason: 'Key rotated' })).status, 200);
   const refused = await partnerCall(q, env, signer, 'POST', '/v1/activity-certifications', report());
   assert.equal(refused.body.code, 'KEY_NOT_ACTIVE');
   assert.equal((await staffCall('POST', `/v1/staff/partners/${partnerId}/keys`, { publicKeyPem: pem })).status, 409, 'a revoked key cannot come back');
@@ -174,7 +176,7 @@ test('only admins manage partners', async () => {
 
 test('adds at once cannot pass 5 active keys, and a failed partner add leaves nothing behind', async () => {
   const first = crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' });
-  const added = await staffCall('POST', '/v1/staff/partners', { name: 'Bayview Volunteers', dataSharingAgreement: true, publicKeyPem: first });
+  const added = await staffCall('POST', '/v1/staff/partners', { name: 'Bayview Volunteers', dataSharingAgreement: true, partnerType: 'volunteer_site', publicKeyPem: first });
   const id = added.body.partner.id;
   const pems = Array.from({ length: 8 }, () => crypto.generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }));
   const results = await Promise.all(pems.map((publicKeyPem) => staffCall('POST', `/v1/staff/partners/${id}/keys`, { publicKeyPem })));
@@ -183,7 +185,7 @@ test('adds at once cannot pass 5 active keys, and a failed partner add leaves no
   assert.equal(active, MAX_ACTIVE_PARTNER_KEYS);
 
   const before = (await q('select count(*)::int as n from partners'))[0].n;
-  const dup = await staffCall('POST', '/v1/staff/partners', { name: 'Duplicate Key Org', dataSharingAgreement: true, publicKeyPem: first });
+  const dup = await staffCall('POST', '/v1/staff/partners', { name: 'Duplicate Key Org', dataSharingAgreement: true, partnerType: 'employer', publicKeyPem: first });
   assert.equal(dup.status, 409);
   assert.equal((await q('select count(*)::int as n from partners'))[0].n, before, 'no partner without a key');
 });

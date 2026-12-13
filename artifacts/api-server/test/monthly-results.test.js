@@ -8,7 +8,7 @@ import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js
 import { monthResult } from '../src/partner-reporting/monthly-results.js';
 import { validateActivity } from '../src/partner-reporting/rules.js';
 import { signerFor, partnerCall, grantConsent } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {
@@ -102,7 +102,7 @@ before(async () => {
   const pg = new PGlite();
   const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await grantConsent(q, 'C-9100');
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,

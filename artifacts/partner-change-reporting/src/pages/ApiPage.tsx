@@ -89,10 +89,40 @@ export function ApiPage() {
             sharing agreement in place for your organization.
           </li>
           <li>
+            <code>PARTNER_NOT_APPROVED</code> or <code>PARTNER_SUSPENDED</code>:
+            the agency has not approved your organization, or has suspended it.
+            Ask the agency; reports are accepted again once it approves you.
+          </li>
+          <li>
+            <code>PARTNER_TYPE_NOT_ALLOWED</code>: your partner type may not
+            send this activity or exemption basis.{' '}
+            <code>allowedPartnerTypes</code> lists the types that may.
+          </li>
+          <li>
             <code>CONSENT_REQUIRED</code>: the person has not given your
             organization consent, or that consent has ended. Ask the agency how
             the person can give or renew consent; send the report only after
             consent is active.
+          </li>
+        </ul>
+
+        <h3>409 — A report you already sent</h3>
+        <ul>
+          <li>
+            <code>DUPLICATE_REPORT</code>: the agency already has this report,
+            either the same <code>reportId</code> or an identical record. Do not
+            send it again. To change a report, send a new one with a new{' '}
+            <code>reportId</code> and set <code>replacesReportId</code> to the
+            old <code>reportId</code>.
+          </li>
+          <li>
+            <code>ALREADY_REPLACED</code>: a newer report already replaced the
+            one you named. Replace the newest one instead.
+          </li>
+          <li>
+            <code>REPORT_ALREADY_APPROVED</code>: staff already approved the
+            report you named, so it cannot be replaced. Contact the agency to
+            correct it.
           </li>
         </ul>
 
@@ -111,6 +141,16 @@ export function ApiPage() {
             official, and—for Medicaid community service—the confirming contact.
             Activity dates must be real dates in the same month, and hours must
             be above 0 and no more than 744.
+          </li>
+          <li>
+            <code>SOCIAL_SECURITY_NUMBER</code>: a free-text field appears to
+            hold a Social Security number. Remove it. The agency does not take
+            Social Security numbers from partners.
+          </li>
+          <li>
+            <code>CANNOT_REPLACE_REPORT</code>: <code>replacesReportId</code>{' '}
+            must name an earlier report from your organization for the same
+            case, program and kind of report.
           </li>
           <li>
             For an activity-code error, use a code accepted for the selected

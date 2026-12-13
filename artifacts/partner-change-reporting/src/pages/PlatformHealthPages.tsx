@@ -13,6 +13,7 @@ import {
   type StaffUser,
 } from '../api';
 import {
+  AuditEntriesTable,
   ConfirmDialog,
   Empty,
   ErrorState,
@@ -2099,41 +2100,10 @@ export function PlatformAuditPage() {
         ) : entries.length === 0 ? (
           <Empty title="No platform audit entries returned" />
         ) : (
-          <div className="usa-table-container--scrollable" tabIndex={0}>
-            <table className="usa-table usa-table--borderless">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Actor</th>
-                  <th>Action</th>
-                  <th>Details</th>
-                  <th>Entry hash</th>
-                </tr>
-              </thead>
-              <tbody>
-                {entries.map((entry, index) => {
-                  const item = entry as Record<string, unknown>;
-                  const id = safeText(item.id, String(index));
-                  return (
-                    <tr key={id}>
-                      <td>{formatDate(safeText(item.at, ''))}</td>
-                      <td>{safeText(item.actor)}</td>
-                      <td>{safeText(item.action)}</td>
-                      <td>
-                        <details className="platform-audit-detail">
-                          <summary>Inspect returned details</summary>
-                          <pre className="mono">
-                            {JSON.stringify(item.detail ?? item, null, 2)}
-                          </pre>
-                        </details>
-                      </td>
-                      <td className="mono">{safeText(item.entryHash)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <AuditEntriesTable
+            entries={entries as Array<Record<string, unknown>>}
+            detailsLabel="Inspect returned details"
+          />
         )}
       </Panel>
     </>
@@ -2194,22 +2164,26 @@ export function OwnerSetupPage({
         eyebrow="Central platform · first access"
         title="Establish the platform owner"
       >
-        This one-time setup is available only while the platform reports that
-        owner setup is open.
+        This one-time setup works only while no owner account exists, and only
+        with the one-time setup code the service prints in its log when it
+        starts.
       </PageIntro>
       <Panel title="Initial owner setup">
         {status.loading ? (
           <Loading label="Checking owner setup availability" />
         ) : status.error ? (
           <ErrorState message={status.error} retry={status.reload} />
-        ) : status.data?.setupAvailable !== true ? (
+        ) : status.data?.ownerExists !== false ? (
           <Notice tone="warning">
             Owner setup is not available. Sign in with an existing platform
             account or ask the platform administrator for help.
           </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>
-            <Field label="One-time setup code">
+            <Field
+              label="One-time setup code"
+              hint="Printed once in the service log. It works once and expires after 24 hours. Five wrong tries lock setup for 15 minutes."
+            >
               <input
                 type="password"
                 value={code}

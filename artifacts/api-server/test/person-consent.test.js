@@ -7,7 +7,7 @@ import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import { normalizeCode, PERSON_MAXIMUM_FAILED_TRIES, MAX_CONSENT_DAYS } from '../src/partner-reporting/person-consent.js';
 import { signerFor, partnerCall } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {
@@ -54,7 +54,7 @@ before(async () => {
   const pg = new PGlite();
   const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = (statements) => pg.transaction(async (tx) => { const out = []; for (const [text, params] of statements) out.push((await tx.query(text, params)).rows); return out; });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',

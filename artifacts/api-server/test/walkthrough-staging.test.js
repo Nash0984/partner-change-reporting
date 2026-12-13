@@ -120,7 +120,7 @@ test("setup provisions only walkthrough fixtures and cleanup returns and disable
   try {
     await resetDemo(q);
     await q(
-      "insert into partners (name, dsa_active) values ($1, true)",
+      "insert into partners (name, dsa_active, partner_type, status) values ($1, true, 'employer', 'approved')",
       ["Walkthrough Partner"],
     );
 

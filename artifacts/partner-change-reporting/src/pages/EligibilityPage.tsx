@@ -12,6 +12,7 @@ import {
   type StaffUser,
 } from '../api';
 import {
+  breakAfter,
   DateText,
   Empty,
   ErrorState,
@@ -1206,7 +1207,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
         ) : (
           <div className="usa-table-container--scrollable" tabIndex={0}>
             <table
-              className="usa-table usa-table--borderless"
+              className="usa-table usa-table--borderless usa-table--stacked"
               data-testid="table-program-catalog"
             >
               <caption>
@@ -1214,13 +1215,10 @@ export function EligibilityPage({user}: {user: StaffUser}) {
               </caption>
               <thead>
                 <tr>
-                  <th>Code</th>
                   <th>Program</th>
-                  <th>Agency</th>
-                  <th>Jurisdiction</th>
+                  <th>Agency and jurisdiction</th>
                   <th>Authority</th>
-                  <th>Your access</th>
-                  {caseId && <th>Action</th>}
+                  <th>{caseId ? 'Your access and action' : 'Your access'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1228,44 +1226,58 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                   const allowed = staffHasProgramAccess(user, p.key);
                   return (
                     <tr key={p.code} data-testid={`row-program-${p.code}`}>
-                      <td className="mono">{p.code}</td>
-                      <td>
-                        <strong>{p.label}</strong>
+                      <td data-label="Program">
+                        <strong>{breakAfter(p.label, '/')}</strong>
                         <div className="text-base-dark font-sans-3xs">
                           {p.fullName}
                         </div>
+                        <span className="mono parts text-base-dark">
+                          {breakAfter(p.code, '_')}
+                        </span>
                       </td>
-                      <td>{p.agency}</td>
-                      <td className="mono">{p.jurisdictionScope}</td>
-                      <td>{p.authority}</td>
-                      <td>
+                      <td data-label="Agency and jurisdiction">
+                        {p.agency}
+                        <br />
+                        <span className="mono text-base-dark">
+                          {p.jurisdictionScope}
+                        </span>
+                      </td>
+                      <td data-label="Authority" className="parts">
+                        {breakAfter(p.authority, '_')}
+                      </td>
+                      <td
+                        data-label={
+                          caseId ? 'Your access and action' : 'Your access'
+                        }
+                      >
                         <span
                           className={tagClass(allowed ? 'active' : 'inactive')}
                         >
                           {allowed ? 'Assigned' : 'Restricted'}
                         </span>
+                        {caseId && (
+                          <>
+                            <br />
+                            {allowed ? (
+                              <button
+                                type="button"
+                                className="usa-button usa-button--outline"
+                                disabled={screening}
+                                onClick={() => void runScreenForProgram(p.code)}
+                                data-testid={`button-screen-program-${p.code}`}
+                              >
+                                {screening && selectedProgram === p.code
+                                  ? 'Running…'
+                                  : 'Screen case'}
+                              </button>
+                            ) : (
+                              <span className="text-base-dark font-sans-3xs">
+                                Program access required
+                              </span>
+                            )}
+                          </>
+                        )}
                       </td>
-                      {caseId && (
-                        <td>
-                          {allowed ? (
-                            <button
-                              type="button"
-                              className="usa-button usa-button--outline"
-                              disabled={screening}
-                              onClick={() => void runScreenForProgram(p.code)}
-                              data-testid={`button-screen-program-${p.code}`}
-                            >
-                              {screening && selectedProgram === p.code
-                                ? 'Running…'
-                                : 'Screen case'}
-                            </button>
-                          ) : (
-                            <span className="text-base-dark font-sans-3xs">
-                              Program access required
-                            </span>
-                          )}
-                        </td>
-                      )}
                     </tr>
                   );
                 })}

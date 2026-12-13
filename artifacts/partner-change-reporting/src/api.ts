@@ -742,12 +742,9 @@ export const api = {
       password,
     }),
   ownerSetupStatus: () =>
-    request<{
-      success: true;
-      setupAvailable: boolean;
-      ownerExists?: boolean;
-      setupCodeConfigured?: boolean;
-    }>('/v1/staff/owner-setup/status'),
+    request<{success: true; ownerExists: boolean}>(
+      '/v1/staff/owner-setup/status',
+    ),
   ownerSetup: (body: {
     code: string;
     username: string;
@@ -854,8 +851,17 @@ export const api = {
   addPartner: (body: JsonRecord) => request('/v1/staff/partners', 'POST', body),
   addKey: (partnerId: number, publicKeyPem: string) =>
     request(`/v1/staff/partners/${partnerId}/keys`, 'POST', {publicKeyPem}),
-  revokeKey: (partnerId: number, keyId: number) =>
-    request(`/v1/staff/partners/${partnerId}/keys/${keyId}/revoke`, 'POST'),
+  revokeKey: (partnerId: number, keyId: number, reason: string) =>
+    request(`/v1/staff/partners/${partnerId}/keys/${keyId}/revoke`, 'POST', {
+      reason,
+    }),
+  partnerStatus: (
+    partnerId: number,
+    action: 'approve' | 'suspend',
+    reason: string,
+  ) => request(`/v1/staff/partners/${partnerId}/${action}`, 'POST', {reason}),
+  partnerType: (partnerId: number, partnerType: string) =>
+    request(`/v1/staff/partners/${partnerId}/type`, 'POST', {partnerType}),
   users: () => request<JsonRecord>('/v1/staff/users'),
   addUser: (body: JsonRecord) =>
     request<JsonRecord>('/v1/staff/users', 'POST', body),

@@ -14,7 +14,7 @@ import {
   monthlyFplDollars,
 } from '../src/eligibility/program-catalog.js';
 import { closeZ3Pool, runZ3 } from '../src/eligibility/z3-engine.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 let pg;
 let q;
@@ -60,7 +60,7 @@ before(async () => {
       for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,
     username: 'director',

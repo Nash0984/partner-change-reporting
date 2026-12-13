@@ -18,7 +18,9 @@ import {CASE_CORRESPONDENCE_SCHEMA} from './case-correspondence.js';
 import {PLATFORM_HEALTH_TABLES_SCHEMA} from '../platform-health/schema.js';
 import {VITA_RETENTION_SCHEMA} from '../eligibility/vita-retention.js';
 
-import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-tenancy.js';
+import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
+import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
+import {OWNER_SETUP_SCHEMA} from './owner-setup-code.js';
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -136,6 +138,15 @@ const MIGRATIONS = [
       ...VITA_RETENTION_SCHEMA,
     ],
   },
+    id: '0015_partner_lifecycle_and_report_replacement',
+    statements: PARTNER_LIFECYCLE_SCHEMA,
+    // The first text of this migration, merged in pull request 30 and revised before it reached a database
+    // that this project knows of. A database that applied that text ends in the same shape.
+    earlierChecksums: [
+      '08d610e8a5bc9715bcd9d1034022a6cd32cdaa447a49356767bf4fe2b74c45f0',
+    ],
+  },
+  {id: '0016_owner_setup_codes', statements: OWNER_SETUP_SCHEMA},
 ];
 
 const migrationChecksum = statements =>
@@ -172,7 +183,11 @@ export async function migrateSchema(q) {
         `Database contains an unknown schema migration: ${record.migration_id}`,
       );
     }
-    if (record.checksum !== migrationChecksum(migration.statements)) {
+    const accepted = [
+      migrationChecksum(migration.statements),
+      ...(migration.earlierChecksums ?? []),
+    ];
+    if (!accepted.includes(record.checksum)) {
       throw new Error(
         `Schema migration ${record.migration_id} changed after application. Add a new migration instead.`,
       );

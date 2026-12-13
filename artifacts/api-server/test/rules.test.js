@@ -111,3 +111,16 @@ test('a record with fields the agency does not take is refused, so no diagnosis 
   assert.equal(spec.ActivityCertification.additionalProperties, false);
   assert.equal(spec.ExemptionClaim.additionalProperties, false);
 });
+
+test('the report responses document the replace error, the approved-report conflict and the replaces field', () => {
+  const spec = openApiSpec('http://test');
+  const schemas = spec.components.schemas;
+  assert.deepEqual(schemas.PartnerReplaceReportError.properties.code, { const: 'CANNOT_REPLACE_REPORT' });
+  assert.ok(schemas.ActivityCertificationError.oneOf.some((x) => x.$ref === '#/components/schemas/PartnerReplaceReportError'));
+  assert.ok(schemas.ExemptionClaimError.oneOf.some((x) => x.$ref === '#/components/schemas/PartnerReplaceReportError'));
+  assert.ok(schemas.PartnerReportConflictError.properties.code.enum.includes('REPORT_ALREADY_APPROVED'));
+  assert.equal(schemas.Accepted.properties.replaces.type, 'string');
+  for (const path of ['/v1/activity-certifications', '/v1/exemption-claims']) {
+    assert.equal(spec.paths[path].post.responses[409].content['application/json'].schema.$ref, '#/components/schemas/PartnerReportConflictError');
+  }
+});

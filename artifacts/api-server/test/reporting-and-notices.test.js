@@ -9,7 +9,7 @@ import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
 import { PRIVACY_SAFE_SMS_TEXT } from '../src/partner-reporting/notices.js';
 import { signerFor, partnerCall } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 
@@ -115,7 +115,7 @@ before(async () => {
     for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
     return out;
   });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: baseEnv.AGENCY_KEY,
     username: 'opsadmin',

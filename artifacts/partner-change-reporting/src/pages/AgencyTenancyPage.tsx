@@ -220,12 +220,12 @@ function AgencyCard({
   }
 
   return (
-    <article className="tenant-card">
-      <div className="tenant-card-heading">
+    <article className="agency-card">
+      <div className="agency-card-heading">
         <div>
           <p className="eyebrow">Agency</p>
           <h2>{agency.displayName}</h2>
-          <p className="tenant-key mono">{agency.agencyKey}</p>
+          <p className="agency-key mono">{agency.agencyKey}</p>
         </div>
         <span
           className={tagClass(
@@ -235,7 +235,7 @@ function AgencyCard({
           {agency.status === 'active' ? 'Active' : 'Paused'}
         </span>
       </div>
-      <p className="tenant-summary">
+      <p className="agency-summary">
         <strong>{agency.jurisdictionCode}</strong> ·{' '}
         {agency.enabledPrograms.length} enabled programs ·{' '}
         {options?.themes.find(theme => theme.id === agency.themeId)?.name ||
@@ -249,10 +249,10 @@ function AgencyCard({
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
 
-      <details className="tenant-section">
+      <details className="agency-section">
         <summary>Agency settings</summary>
         <form
-          className="form-grid tenant-form"
+          className="form-grid agency-form"
           onSubmit={event => void saveConfiguration(event)}
         >
           <Field label="Agency display name">
@@ -308,7 +308,7 @@ function AgencyCard({
             selected={enabledPrograms}
             onChange={setEnabledPrograms}
           />
-          <div className="wide tenant-form-actions">
+          <div className="wide agency-form-actions">
             <button
               className="usa-button"
               disabled={
@@ -344,10 +344,10 @@ function AgencyCard({
       </details>
 
       <section
-        className="tenant-section"
+        className="agency-section"
         aria-labelledby={`domains-${agency.agencyKey}`}
       >
-        <div className="tenant-section-head">
+        <div className="agency-section-head">
           <h3 id={`domains-${agency.agencyKey}`}>Verified domains</h3>
           <button
             className="usa-button usa-button--outline"
@@ -359,7 +359,7 @@ function AgencyCard({
         </div>
         {showDomainForm && (
           <form
-            className="tenant-domain-form"
+            className="agency-domain-form"
             onSubmit={event => void addDomain(event)}
           >
             <Field
@@ -389,10 +389,10 @@ function AgencyCard({
             verified.
           </Empty>
         ) : (
-          <div className="tenant-domain-list">
+          <div className="agency-domain-list">
             {agency.domains.map(domain => (
-              <div className="tenant-domain" key={domain.hostname}>
-                <div className="tenant-domain-heading">
+              <div className="agency-domain" key={domain.hostname}>
+                <div className="agency-domain-heading">
                   <strong className="mono">{domain.hostname}</strong>
                   <span
                     className={tagClass(
@@ -650,7 +650,7 @@ export function AgencyTenancyPage() {
                   </Notice>
                 </div>
               )}
-            <h3 className="wide tenant-form-heading">
+            <h3 className="wide agency-form-heading">
               First agency administrator
             </h3>
             <Field
@@ -716,7 +716,7 @@ export function AgencyTenancyPage() {
         ) : agencies.error ? (
           <ErrorState message={agencies.error} retry={agencies.reload} />
         ) : agencies.data?.agencies.length ? (
-          <div className="tenant-list">
+          <div className="agency-list">
             {agencies.data.agencies.map(agency => (
               <AgencyCard
                 key={agency.agencyKey}

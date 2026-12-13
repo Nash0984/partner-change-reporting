@@ -17,7 +17,18 @@ import crypto from 'node:crypto';
 import canonicalize from 'canonicalize';
 import {audit} from './audit-log.js';
 import {PARTNER_ERROR_CODES} from './error-codes.js';
-import {isStorableText} from './rules.js';
+import {
+  isPartnerType,
+  isStorableText,
+  PARTNER_TYPE_IDS,
+  PARTNER_TYPES,
+} from './rules.js';
+import {
+  changePartnerStatus,
+  changePartnerType,
+  partnerView,
+  readReason,
+} from './partner-lifecycle.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows. store.js imports this module,
 // so this one does not import store.js back.
@@ -57,6 +68,9 @@ export function keyFingerprint(publicKeyPem) {
 export function readEd25519PublicKey(pem) {
   if (typeof pem !== 'string' || pem.length > 1000 || !isStorableText(pem))
     return null;
+  // Node derives a public key from a private one, so refuse private key text before parsing: the agency
+  // never takes a private key.
+  if (pem.includes('PRIVATE KEY')) return null;
   try {
     const key = crypto.createPublicKey(pem);
     if (key.asymmetricKeyType !== 'ed25519') return null;
@@ -77,6 +91,14 @@ export function privateKeyFromSeed(seedBase64url) {
 
 export function canonicalRecordBytes(record) {
   return Buffer.from(canonicalize(record), 'utf8');
+}
+
+// SHA-256 of the RFC 8785 form of a record. Two identical records have the same digest, whichever key signed them.
+export function recordDigest(record) {
+  return crypto
+    .createHash('sha256')
+    .update(canonicalRecordBytes(record))
+    .digest('hex');
 }
 
 export function signRecord(record, privateKey) {
@@ -293,7 +315,8 @@ export async function verifyPartnerRequest(q, req, env) {
   const keyid = typeof params.keyid === 'string' ? params.keyid : '';
   const rows = /^[0-9a-f]{64}$/.test(keyid)
     ? await q(
-        `select k.id as key_id, k.public_key_pem, k.status, p.id, p.name, p.dsa_active, p.allowed_activity_codes
+        `select k.id as key_id, k.public_key_pem, k.status, p.id, p.name, p.dsa_active, p.allowed_activity_codes,
+                      p.partner_type, p.status as partner_status
                from partner_keys k join partners p on p.id = k.partner_id where k.fingerprint = $1`,
         [keyid],
       )
@@ -349,6 +372,8 @@ export async function verifyPartnerRequest(q, req, env) {
       name: row.name,
       dsa_active: row.dsa_active,
       allowed_activity_codes: row.allowed_activity_codes,
+      partner_type: row.partner_type,
+      status: row.partner_status,
     },
     key: {id: row.key_id, fingerprint: keyid, publicKeyPem: row.public_key_pem},
   };
@@ -359,17 +384,19 @@ const json = (status, body) => ({status, body});
 
 async function listPartners(q) {
   const partners = await q(
-    'select id, name, dsa_active from partners order by id',
+    `select id, name, dsa_active, partner_type, status, status_changed_at, status_changed_by, status_reason
+     from partners order by id`,
   );
   const keys = await q(
-    'select id, partner_id, fingerprint, status, added_at, added_by, revoked_at, revoked_by from partner_keys order by id',
+    'select id, partner_id, fingerprint, status, added_at, added_by, revoked_at, revoked_by, revoked_reason from partner_keys order by id',
   );
   return json(200, {
     success: true,
+    partnerTypes: PARTNER_TYPES,
+    partnersNeedingType: partners.filter(p => !p.partner_type).length,
     partners: partners.map(p => ({
-      id: p.id,
-      name: p.name,
-      dataSharingAgreement: p.dsa_active,
+      ...partnerView(p),
+      partnerTypeNeeded: !p.partner_type,
       keys: keys
         .filter(k => k.partner_id === p.id)
         .map(k => ({
@@ -380,6 +407,7 @@ async function listPartners(q) {
           addedBy: k.added_by,
           revokedAt: k.revoked_at,
           revokedBy: k.revoked_by,
+          revokedReason: k.revoked_reason,
         })),
     })),
   });
@@ -451,6 +479,11 @@ async function addPartner(q, staff, b) {
       success: false,
       error: 'Send dataSharingAgreement as true or false.',
     });
+  if (!isPartnerType(b.partnerType))
+    return json(422, {
+      success: false,
+      error: `Send partnerType as one of: ${PARTNER_TYPE_IDS.join(', ')}.`,
+    });
   const publicKeyPem = readEd25519PublicKey(b.publicKeyPem);
   if (!publicKeyPem)
     return json(422, {
@@ -462,16 +495,20 @@ async function addPartner(q, staff, b) {
   try {
     results = await runAll(q, [
       [
-        `with partner as (insert into partners (name, dsa_active) values ($1, $2) returning id, name, dsa_active),
+        `with partner as (
+            insert into partners (name, dsa_active, partner_type, status, status_changed_at, status_changed_by, status_reason)
+            values ($1, $2, $6, 'pending', now(), $5, 'Added. Waiting for approval.')
+            returning id, name, dsa_active, partner_type, status, status_changed_at, status_changed_by, status_reason),
           k as (insert into partner_keys (partner_id, public_key_pem, fingerprint, added_by)
                 select id, $3, $4, $5 from partner returning id, fingerprint, status)
-        select partner.id, partner.name, partner.dsa_active, k.id as key_id, k.fingerprint, k.status from partner, k`,
+        select partner.*, k.id as key_id, k.fingerprint, k.status as key_status from partner, k`,
         [
           name,
           b.dataSharingAgreement,
           publicKeyPem,
           fingerprint,
           'staff:' + staff.username,
+          b.partnerType,
         ],
       ],
     ]);
@@ -489,20 +526,23 @@ async function addPartner(q, staff, b) {
     partnerId: row.id,
     name,
     dataSharingAgreement: b.dataSharingAgreement,
+    partnerType: b.partnerType,
     fingerprint,
   });
   return json(201, {
     success: true,
-    partner: {id: row.id, name: row.name, dataSharingAgreement: row.dsa_active},
-    key: {id: row.key_id, fingerprint: row.fingerprint, status: row.status},
+    partner: partnerView(row),
+    key: {id: row.key_id, fingerprint: row.fingerprint, status: row.key_status},
   });
 }
 
-async function revokeKey(q, staff, partnerId, keyId) {
+async function revokeKey(q, staff, partnerId, keyId, body) {
+  const read = readReason((body || {}).reason);
+  if (read.stop) return read.stop;
   const rows = await q(
-    `update partner_keys set status = 'revoked', revoked_at = now(), revoked_by = $3
+    `update partner_keys set status = 'revoked', revoked_at = now(), revoked_by = $3, revoked_reason = $4
      where id = $1 and partner_id = $2 and status = 'active' returning id, fingerprint`,
-    [keyId, partnerId, 'staff:' + staff.username],
+    [keyId, partnerId, 'staff:' + staff.username, read.reason],
   );
   if (!rows.length)
     return json(404, {
@@ -512,10 +552,16 @@ async function revokeKey(q, staff, partnerId, keyId) {
   await audit(q, 'staff:' + staff.username, 'PARTNER_KEY_REVOKED', {
     partnerId,
     fingerprint: rows[0].fingerprint,
+    reason: read.reason,
   });
   return json(200, {
     success: true,
-    key: {id: rows[0].id, fingerprint: rows[0].fingerprint, status: 'revoked'},
+    key: {
+      id: rows[0].id,
+      fingerprint: rows[0].fingerprint,
+      status: 'revoked',
+      revokedReason: read.reason,
+    },
   });
 }
 
@@ -546,7 +592,19 @@ export async function partnerAdminRoutes(q, req, staff) {
   }
   m = path.match(/^\/v1\/staff\/partners\/(\d{1,9})\/keys\/(\d{1,9})\/revoke$/);
   if (m && method === 'POST')
-    return revokeKey(q, staff, Number(m[1]), Number(m[2]));
+    return revokeKey(q, staff, Number(m[1]), Number(m[2]), req.body);
+  m = path.match(/^\/v1\/staff\/partners\/(\d{1,9})\/(approve|suspend)$/);
+  if (m && method === 'POST')
+    return changePartnerStatus(
+      q,
+      staff,
+      Number(m[1]),
+      m[2] === 'approve' ? 'approved' : 'suspended',
+      req.body,
+    );
+  m = path.match(/^\/v1\/staff\/partners\/(\d{1,9})\/type$/);
+  if (m && method === 'POST')
+    return changePartnerType(q, staff, Number(m[1]), req.body);
   return json(404, {
     success: false,
     error: `No route for ${method} ${path}. See /openapi.json.`,

@@ -1,21 +1,25 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { videos } from './beats.mjs';
 
 const appRoot = new URL('../../artifacts/partner-change-reporting/', import.meta.url);
-const pageFiles = new Map([
-  ['/', 'index.html'],
-  ['/consent.html', 'consent.html'],
-]);
+
+// The app is one React bundle: every route renders from the same authored pages and source files, so each route is
+// checked against all of them together. The routes are the two HTML entry points and every <Route path> in App.tsx.
+function sourceFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const url = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);
+    if (entry.isDirectory()) return sourceFiles(url);
+    return /\.(?:tsx?|html)$/.test(entry.name) ? [url] : [];
+  });
+}
 
 function readPageSources() {
-  return new Map(
-    [...pageFiles].map(([route, file]) => [
-      route,
-      readFileSync(new URL(file, appRoot), 'utf8'),
-    ]),
-  );
+  const files = [new URL('index.html', appRoot), new URL('consent.html', appRoot), ...sourceFiles(new URL('src/', appRoot))];
+  const source = files.map((file) => readFileSync(file, 'utf8')).join('\n');
+  const routes = ['/', '/consent.html', ...[...source.matchAll(/<Route\s+path="([^"]+)"/g)].map((match) => match[1])];
+  return new Map(routes.map((route) => [route, source]));
 }
 
 function pageSourceForChecks(source) {
@@ -86,6 +90,12 @@ function staticAttributeValues(source, name) {
     }
   }
   return values;
+}
+
+// The fixed start of attribute values built in a template, such as data-testid={`row-user-${user.username}`}.
+function templatePrefixes(source, name) {
+  const expression = new RegExp(`\\b${escapeRegExp(name)}\\s*=\\s*\\{\\s*\`([^\`$]+)\\$\\{`, 'g');
+  return [...source.matchAll(expression)].map((match) => match[1]).filter((prefix) => prefix.length >= 3);
 }
 
 function hasVisibleLabel(source, label) {
@@ -196,8 +206,9 @@ function checkSelector(selector, route, source) {
     }
 
     if (value === undefined) continue;
-    const values = staticAttributeValues(source, name);
-    if (values.length && !values.includes(value)) {
+    // Shared components take a testId prop and render it as data-testid.
+    const values = [...staticAttributeValues(source, name), ...(name === 'data-testid' ? staticAttributeValues(source, 'testId') : [])];
+    if (values.length && !values.includes(value) && !templatePrefixes(source, name).some((prefix) => value.startsWith(prefix))) {
       findings.push(`[${name}="${value}"] is missing from ${route}`);
     }
   }

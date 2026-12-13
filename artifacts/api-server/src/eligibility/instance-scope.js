@@ -50,14 +50,14 @@ function parseEnabledProgramList(raw) {
 }
 
 export async function resolveInstanceScope(q, env = {}) {
-  const tenantKey = typeof env?.AGENCY_KEY === 'string' ? env.AGENCY_KEY : '';
-  if (tenantKey) {
+  const agencyKey = typeof env?.AGENCY_KEY === 'string' ? env.AGENCY_KEY : '';
+  if (agencyKey) {
     const rows = await q(
       `select agency_key, display_name, jurisdiction_code, enabled_programs, theme_id
        from agency_tenants
        where agency_key = $1 and status = 'active'
        limit 1`,
-      [tenantKey],
+      [agencyKey],
     );
     const agency = rows[0];
     if (!agency)

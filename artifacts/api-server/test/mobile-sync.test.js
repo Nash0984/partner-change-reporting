@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 const env = {
@@ -13,7 +13,7 @@ const env = {
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
 
-let q, tenantQuery;
+let q, agencyQuery;
 let address = 0;
 const call = (method, path, body = null, headers = {}) => {
   address += 1;
@@ -27,7 +27,7 @@ const call = (method, path, body = null, headers = {}) => {
       ip: `10.11.${Math.floor(address / 250)}.${address % 250}`,
       agencyKey: env.AGENCY_KEY,
     },
-    tenantQuery,
+    agencyQuery,
     env,
   );
 };
@@ -41,7 +41,7 @@ before(async () => {
       for (const [text, params] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  ({ tenantQuery } = await provisionTestAgency(q));
+  ({ agencyQuery } = await provisionTestAgency(q));
   await provisionAgencyAdmin(q, {
     agencyKey: env.AGENCY_KEY,
     username: 'mobile.owner',

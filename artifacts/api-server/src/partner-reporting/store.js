@@ -16,13 +16,13 @@ export async function ensureSchema(q) {
 
 // Test partners receive fresh Ed25519 keys at module load. No signing key is stored in the repository.
 export const DEMO_PARTNERS = [
-  {name: 'Eastside Workforce Center', dsa: true},
-  {name: 'Lakeshore Job Club', dsa: true},
-  {name: 'Riverbend Food Pantry', dsa: false},
-  {name: 'Northgate Library Job Lab', dsa: true},
-  {name: 'Harbor Adult Education', dsa: true},
-  {name: 'St. Anne Community Kitchen', dsa: true},
-  {name: 'Westside Reentry Services', dsa: true},
+  {name: 'Eastside Workforce Center', dsa: true, type: 'employer'},
+  {name: 'Lakeshore Job Club', dsa: true, type: 'training_provider'},
+  {name: 'Riverbend Food Pantry', dsa: false, type: 'volunteer_site'},
+  {name: 'Northgate Library Job Lab', dsa: true, type: 'training_provider'},
+  {name: 'Harbor Adult Education', dsa: true, type: 'training_provider'},
+  {name: 'St. Anne Community Kitchen', dsa: true, type: 'volunteer_site'},
+  {name: 'Westside Reentry Services', dsa: true, type: 'case_manager'},
 ].map(p => {
   const {privateKey, publicKey} = crypto.generateKeyPairSync('ed25519');
   const publicKeyPem = publicKey.export({type: 'spki', format: 'pem'});
@@ -107,8 +107,9 @@ export async function resetDemo(q, insertQuery = q) {
   const st = [];
   for (const p of DEMO_PARTNERS) {
     st.push([
-      'insert into partners (name, dsa_active) values ($1, $2)',
-      [p.name, p.dsa],
+      `insert into partners (name, dsa_active, partner_type, status, status_changed_at, status_changed_by, status_reason)
+       values ($1, $2, $3, 'approved', now(), 'system', 'Demo partner.')`,
+      [p.name, p.dsa, p.type],
     ]);
     st.push([
       `insert into partner_keys (partner_id, public_key_pem, fingerprint, added_by)

@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { handle } from '../src/partner-reporting/routes.js';
 import { closeZ3Pool } from '../src/eligibility/z3-engine.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './tenant-fixture.js';
+import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
 
 let pg;
 let rawQ;
@@ -35,7 +35,7 @@ before(async () => {
       for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
       return out;
     });
-  ({ tenantQuery: q } = await provisionTestAgency(rawQ));
+  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,
     username: 'director',
@@ -265,7 +265,7 @@ test('public direct application persists, syncs case profile for staff ex parte 
 });
 
 test('white-label agency jurisdiction lock isolates catalog, screening, applications, and staff endpoints', async () => {
-  const { tenantQuery: mdQuery } = await provisionTestAgency(rawQ, {
+  const { agencyQuery: mdQuery } = await provisionTestAgency(rawQ, {
     agencyKey: 'maryland-dhs',
     displayName: 'Maryland DHS',
     hostname: 'md.example.test',
