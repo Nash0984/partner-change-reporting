@@ -138,6 +138,7 @@ const MIGRATIONS = [
       ...VITA_RETENTION_SCHEMA,
     ],
   },
+  {
     id: '0015_partner_lifecycle_and_report_replacement',
     statements: PARTNER_LIFECYCLE_SCHEMA,
     // The first text of this migration, merged in pull request 30 and revised before it reached a database
