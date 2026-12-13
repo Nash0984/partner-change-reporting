@@ -89,3 +89,8 @@ overrides:
   js-yaml: '4.3.2'
   # GTS 7.0.0's config and plugins pass on the current ESLint 10 runtime.
   'gts>eslint': 10.16.0
+  # Security CVE fixes (GHSA-2xp8-p559-r942, GHSA-4x64-245j-54h4, GHSA-9j36-46c5-8qff,
+  # GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4, GHSA-52f5-9888-hmc6, GHSA-ph9p-34f9-6g65)
+  "css-what@>=2.0.0 <8.1.0": ">=8.1.0"
+  "minimatch@>=7.0.0 <=11.0.7": ">=11.0.8"
+  "tmp@<0.2.6": ">=0.2.6"
