@@ -22,6 +22,8 @@ function requireServePort(): number {
 
 export default defineConfig(({command}) => {
   const basePath = process.env.BASE_PATH || '/';
+  const apiProxyTarget =
+    process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080';
 
   const config = {
     base: basePath,
@@ -62,6 +64,11 @@ export default defineConfig(({command}) => {
       strictPort: true,
       host: '0.0.0.0',
       allowedHosts: true as const,
+      proxy: {
+        '/api': {target: apiProxyTarget, changeOrigin: true},
+        '/v1': {target: apiProxyTarget, changeOrigin: true},
+        '/openapi.json': {target: apiProxyTarget, changeOrigin: true},
+      },
       headers: {
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
