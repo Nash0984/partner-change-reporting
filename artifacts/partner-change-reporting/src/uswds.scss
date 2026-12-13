@@ -1,0 +1,51 @@
+// Compiles the U.S. Web Design System (USWDS 3.14.0) packages the console uses.
+// Theme: the USWDS default theme (Public Sans, blue-60v primary), the same one qc_platform loads.
+// Per-agency theme colors are applied over it in index.css; see "Agency theme bridge" there.
+@use 'sass:meta';
+@use 'uswds-core' with (
+  $theme-font-path: '../node_modules/@uswds/uswds/dist/fonts',
+  $theme-image-path: '../node_modules/@uswds/uswds/dist/img',
+  // Public Sans for text and headings; Roboto Mono for code. No serif face is shipped.
+  $theme-font-type-sans: 'public-sans',
+  $theme-font-role-heading: 'sans',
+  $theme-font-role-alt: 'sans',
+  $theme-font-weight-light: false,
+  $theme-show-notifications: false,
+  // Utility families the console markup uses; every other family stays out of the bundle.
+  $output-these-utilities: (
+      'align-items',
+      'background-color',
+      'border',
+      'border-color',
+      'border-radius',
+      'border-width',
+      'box-shadow',
+      'color',
+      'cursor',
+      'display',
+      'flex',
+      'flex-direction',
+      'flex-wrap',
+      'font',
+      'font-family',
+      'font-weight',
+      'justify-content',
+      'letter-spacing',
+      'line-height',
+      'margin',
+      'margin-horizontal',
+      'margin-vertical',
+      'max-width',
+      'measure',
+      'min-width',
+      'overflow',
+      'padding',
+      'text-align',
+      'text-decoration',
+      'text-transform',
+      'whitespace',
+      'width',
+    )
+);
+
+@include meta.load-css('uswds-components');

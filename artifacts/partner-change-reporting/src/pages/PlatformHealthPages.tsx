@@ -21,6 +21,9 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
+  Card,
 } from '../components';
 import {formatDate, safeText, useRemote} from '../useRemote';
 
@@ -207,7 +210,7 @@ function TrendChart({series}: {series: PlatformHealthOverview['series']}) {
           <i className="legend-mark error" /> Probe errors
         </span>
       </div>
-      <p className="table-note" style={{marginTop: 12}}>
+      <p className="text-base-dark font-sans-3xs" style={{marginTop: 12}}>
         These are minute-level database availability probes, not user request or
         traffic logs.
       </p>
@@ -678,7 +681,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
           </select>
         </Field>
         <button
-          className="button secondary"
+          className="usa-button usa-button--outline"
           type="button"
           onClick={() => setRefresh(value => value + 1)}
         >
@@ -782,7 +785,10 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           unverified
                         </div>
                       </div>
-                      <p className="table-note" style={{marginTop: 12}}>
+                      <p
+                        className="text-base-dark font-sans-3xs"
+                        style={{marginTop: 12}}
+                      >
                         These counts describe program source references only,
                         not whether an agency configured a retention schedule.
                       </p>
@@ -798,8 +804,8 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
               {result.byProgram.length === 0 ? (
                 <Empty title="No program probe rows returned" />
               ) : (
-                <div className="table-wrap">
-                  <table>
+                <div className="usa-table-container--scrollable" tabIndex={0}>
+                  <table className="usa-table usa-table--borderless">
                     <thead>
                       <tr>
                         <th>Deployment</th>
@@ -870,7 +876,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                       </div>
                       {alert.status === 'open' && canAdmin && (
                         <button
-                          className="button secondary compact"
+                          className="usa-button usa-button--outline"
                           type="button"
                           disabled={saving === `alert-${alert.id}`}
                           onClick={() => void acknowledge(alert)}
@@ -897,8 +903,8 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   retry={deployments.reload}
                 />
               ) : deployments.data?.deployments.length ? (
-                <div className="table-wrap">
-                  <table>
+                <div className="usa-table-container--scrollable" tabIndex={0}>
+                  <table className="usa-table usa-table--borderless">
                     <thead>
                       <tr>
                         <th>Deployment</th>
@@ -921,7 +927,9 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           </td>
                           <td>
                             <span
-                              className={`badge ${deployment.active ? 'active' : 'inactive'}`}
+                              className={tagClass(
+                                deployment.active ? 'active' : 'inactive',
+                              )}
                             >
                               {deployment.active ? 'Active' : 'Paused'}
                             </span>
@@ -929,7 +937,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           <td>
                             {canAdmin && (
                               <button
-                                className={`button compact ${deployment.active ? 'danger' : 'secondary'}`}
+                                className={`usa-button ${deployment.active ? 'usa-button--secondary' : 'usa-button--outline'}`}
                                 type="button"
                                 disabled={saving === deployment.id}
                                 onClick={() =>
@@ -981,23 +989,22 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                       required
                     />
                   </Field>
-                  <fieldset className="field wide">
-                    <legend>Program codes</legend>
+                  <fieldset className="usa-fieldset app-field wide">
+                    <legend className="usa-legend">Program codes</legend>
                     {allPrograms.length ? (
                       <div className="form-grid">
                         {allPrograms.map(code => (
-                          <label className="checkline" key={code}>
-                            <input
-                              type="checkbox"
-                              checked={programCodes.includes(code)}
-                              onChange={() => toggleProgram(code)}
-                            />
-                            <span>{code}</span>
-                          </label>
+                          <Check
+                            key={code}
+                            checked={programCodes.includes(code)}
+                            onChange={() => toggleProgram(code)}
+                          >
+                            {code}
+                          </Check>
                         ))}
                       </div>
                     ) : (
-                      <p className="table-note">
+                      <p className="text-base-dark font-sans-3xs">
                         No program codes have been returned in the retention
                         catalog.
                       </p>
@@ -1016,16 +1023,18 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                       required
                     />
                   </Field>
-                  <div className="wide notice-quiet token-warning">
-                    Before saving: create and retain this token in a password
-                    manager. The submitted value is stored only as a server-side
-                    hash, cannot be recovered, and is cleared from this form
-                    after successful save. It is never stored in browser
-                    storage.
+                  <div className="wide">
+                    <Notice tone="warning" silent>
+                      Before saving: create and retain this token in a password
+                      manager. The submitted value is stored only as a
+                      server-side hash, cannot be recovered, and is cleared from
+                      this form after successful save. It is never stored in
+                      browser storage.
+                    </Notice>
                   </div>
                   <div className="wide">
                     <button
-                      className="button"
+                      className="usa-button"
                       disabled={saving === 'deployment' || !programCodes.length}
                     >
                       {saving === 'deployment'
@@ -1111,7 +1120,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                     </Field>
                     <div className="wide">
                       <button
-                        className="button"
+                        className="usa-button"
                         type="submit"
                         disabled={saving === 'settings'}
                       >
@@ -1120,12 +1129,12 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                     </div>
                   </form>
                 ) : (
-                  <p className="notice-quiet">
+                  <Notice tone="info" silent>
                     Current thresholds: error rate{' '}
                     {settings.data.settings.errorRatePercent}%, over{' '}
                     {settings.data.settings.errorWindowMinutes} minutes; stale
                     after {settings.data.settings.staleAfterMinutes} minutes.
-                  </p>
+                  </Notice>
                 ))
               )}
             </Panel>
@@ -1171,7 +1180,13 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                         </p>
                       </div>
                       <span
-                        className={`badge ${policy.status === 'verified' ? 'active' : policy.status === 'conditional' ? 'pending' : 'inactive'}`}
+                        className={tagClass(
+                          policy.status === 'verified'
+                            ? 'active'
+                            : policy.status === 'conditional'
+                              ? 'pending'
+                              : 'inactive',
+                        )}
                       >
                         {statusLabel(policy.status)}
                       </span>
@@ -1179,12 +1194,14 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   ))}
                 </div>
               )}
-              <p className="notice-quiet" style={{marginTop: 14}}>
-                A source-reference status is not approval of the service-health
-                record class. It does not establish a retention duration. Each
-                deployment/program schedule remains unconfigured until returned
-                by the API.
-              </p>
+              <div style={{marginTop: 14}}>
+                <Notice tone="info" silent>
+                  A source-reference status is not approval of the
+                  service-health record class. It does not establish a retention
+                  duration. Each deployment/program schedule remains
+                  unconfigured until returned by the API.
+                </Notice>
+              </div>
             </Panel>
             <Panel
               title="Deployment-specific retention schedules"
@@ -1217,7 +1234,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                       const disabled =
                         !canAdmin || saving === `schedule-${key}`;
                       return (
-                        <article className="report-card" key={key}>
+                        <Card key={key}>
                           <div className="report-top">
                             <div>
                               <h3>
@@ -1229,7 +1246,9 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                               </p>
                             </div>
                             <span
-                              className={`badge ${scheduleReady ? 'active' : 'inactive'}`}
+                              className={tagClass(
+                                scheduleReady ? 'active' : 'inactive',
+                              )}
                             >
                               {scheduleReady
                                 ? 'Schedule configured'
@@ -1239,7 +1258,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                             </span>
                           </div>
                           {schedule && (
-                            <p className="table-note">
+                            <p className="text-base-dark font-sans-3xs">
                               {authorityTypeLabels[schedule.authorityType]} ·{' '}
                               {schedule.recordScope} ·{' '}
                               {schedule.authorityReference} ·{' '}
@@ -1263,19 +1282,19 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                             </p>
                           )}
                           {schedule && !scheduleReady && (
-                            <p className="notice-quiet">
+                            <Notice tone="info" silent>
                               This schedule's source type is unverified.
                               Collection remains blocked until a platform
                               administrator classifies the governing source.
-                            </p>
+                            </Notice>
                           )}
                           {!schedule && (
-                            <p className="notice-quiet">
+                            <Notice tone="info" silent>
                               No deployment-specific schedule has been returned.
                               Program periods cannot be opened, and service
                               checks should not be collected, until a platform
                               administrator configures one.
-                            </p>
+                            </Notice>
                           )}
                           {canAdmin && (
                             <form
@@ -1414,7 +1433,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                               </Field>
                               <div className="wide">
                                 <button
-                                  className="button compact"
+                                  className="usa-button"
                                   disabled={disabled}
                                 >
                                   {saving === `schedule-${key}`
@@ -1427,12 +1446,12 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                             </form>
                           )}
                           {!canAdmin && (
-                            <p className="table-note">
+                            <p className="text-base-dark font-sans-3xs">
                               Platform operators can review this schedule but
                               cannot change it.
                             </p>
                           )}
-                        </article>
+                        </Card>
                       );
                     }),
                   )}
@@ -1530,34 +1549,34 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           required
                         />
                       </Field>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={newPeriod.scopeConfirmed}
-                          onChange={event =>
-                            setNewPeriod({
-                              ...newPeriod,
-                              scopeConfirmed: event.target.checked,
-                            })
-                          }
-                        />
-                        <span>Record scope confirmed</span>
-                      </label>
+                      <Check
+                        checked={newPeriod.scopeConfirmed}
+                        onChange={event =>
+                          setNewPeriod({
+                            ...newPeriod,
+                            scopeConfirmed: event.target.checked,
+                          })
+                        }
+                      >
+                        Record scope confirmed
+                      </Check>
                       {newPeriod.deploymentId &&
                         newPeriod.programCode &&
                         !scheduleConfigured(
                           newPeriod.deploymentId,
                           newPeriod.programCode,
                         ) && (
-                          <div className="wide notice-quiet token-warning">
-                            This deployment/program has no configured schedule.
-                            Configure it above before opening a period or
-                            collecting service checks.
+                          <div className="wide">
+                            <Notice tone="warning" silent>
+                              This deployment/program has no configured
+                              schedule. Configure it above before opening a
+                              period or collecting service checks.
+                            </Notice>
                           </div>
                         )}
                       <div className="wide">
                         <button
-                          className="button"
+                          className="usa-button"
                           disabled={
                             saving === 'new-period' ||
                             !scheduleConfigured(
@@ -1574,10 +1593,10 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                     </form>
                   ) : (
                     !canAdmin && (
-                      <p className="notice-quiet">
+                      <Notice tone="info" silent>
                         Platform operators have read-only access. Only
                         administrators can open periods or change holds.
-                      </p>
+                      </Notice>
                     )
                   )}
                   {policies.every(policy => policy.periods.length === 0) ? (
@@ -1604,7 +1623,9 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                                   {period.deploymentId}
                                 </span>
                                 <span
-                                  className={`badge ${period.holdActive ? 'pending' : 'active'}`}
+                                  className={tagClass(
+                                    period.holdActive ? 'pending' : 'active',
+                                  )}
                                 >
                                   {period.holdActive
                                     ? 'Legal hold active'
@@ -1680,41 +1701,37 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                                       }
                                     />
                                   </Field>
-                                  <label className="checkline">
-                                    <input
-                                      type="checkbox"
-                                      disabled={disabled}
-                                      checked={
-                                        edit.scopeConfirmed ??
-                                        period.scopeConfirmed
-                                      }
-                                      onChange={event =>
-                                        setEdit(period, {
-                                          scopeConfirmed: event.target.checked,
-                                        })
-                                      }
-                                    />
-                                    <span>Record scope confirmed</span>
-                                  </label>
-                                  <label className="checkline">
-                                    <input
-                                      type="checkbox"
-                                      disabled={disabled}
-                                      checked={
-                                        edit.holdActive ?? period.holdActive
-                                      }
-                                      onChange={event =>
-                                        setEdit(period, {
-                                          holdActive: event.target.checked,
-                                          holdReasonCode: event.target.checked
-                                            ? (edit.holdReasonCode ??
-                                              period.holdReasonCode)
-                                            : null,
-                                        })
-                                      }
-                                    />
-                                    <span>Active legal hold</span>
-                                  </label>
+                                  <Check
+                                    disabled={disabled}
+                                    checked={
+                                      edit.scopeConfirmed ??
+                                      period.scopeConfirmed
+                                    }
+                                    onChange={event =>
+                                      setEdit(period, {
+                                        scopeConfirmed: event.target.checked,
+                                      })
+                                    }
+                                  >
+                                    Record scope confirmed
+                                  </Check>
+                                  <Check
+                                    disabled={disabled}
+                                    checked={
+                                      edit.holdActive ?? period.holdActive
+                                    }
+                                    onChange={event =>
+                                      setEdit(period, {
+                                        holdActive: event.target.checked,
+                                        holdReasonCode: event.target.checked
+                                          ? (edit.holdReasonCode ??
+                                            period.holdReasonCode)
+                                          : null,
+                                      })
+                                    }
+                                  >
+                                    Active legal hold
+                                  </Check>
                                   {(edit.holdActive ?? period.holdActive) && (
                                     <Field label="Legal hold reason">
                                       <select
@@ -1751,7 +1768,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                                   {canAdmin && (
                                     <div className="wide">
                                       <button
-                                        className="button compact"
+                                        className="usa-button"
                                         type="button"
                                         disabled={disabled}
                                         onClick={() => void savePeriod(period)}
@@ -1765,7 +1782,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                                   )}
                                 </div>
                                 {!canAdmin && (
-                                  <p className="table-note">
+                                  <p className="text-base-dark font-sans-3xs">
                                     Platform operators can review period
                                     controls but cannot change them.
                                   </p>
@@ -1925,7 +1942,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
         subtitle="Only records returned by the live staff accounts service are shown."
         action={
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             type="button"
             onClick={remote.reload}
           >
@@ -1940,8 +1957,8 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
         ) : platformAccounts.length === 0 ? (
           <Empty title="No platform accounts returned" />
         ) : (
-          <div className="table-wrap">
-            <table>
+          <div className="usa-table-container--scrollable" tabIndex={0}>
+            <table className="usa-table usa-table--borderless">
               <thead>
                 <tr>
                   <th>Username</th>
@@ -1967,7 +1984,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                       </td>
                       <td>
                         <span
-                          className={`badge ${active ? 'active' : 'inactive'}`}
+                          className={tagClass(active ? 'active' : 'inactive')}
                         >
                           {active ? 'Active' : 'Disabled'}
                         </span>
@@ -1977,7 +1994,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                           'Protected account'
                         ) : active ? (
                           <button
-                            className="button danger compact"
+                            className="usa-button usa-button--secondary"
                             type="button"
                             disabled={busy === account.username}
                             onClick={() => void updateStatus(account, false)}
@@ -1986,7 +2003,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                           </button>
                         ) : (
                           <button
-                            className="button secondary compact"
+                            className="usa-button usa-button--outline"
                             type="button"
                             disabled={busy === account.username}
                             onClick={() => void updateStatus(account, true)}
@@ -2043,7 +2060,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
             </select>
           </Field>
           <div className="wide">
-            <button className="button" disabled={busy === 'create'}>
+            <button className="usa-button" disabled={busy === 'create'}>
               {busy === 'create' ? 'Creating…' : 'Create platform account'}
             </button>
           </div>
@@ -2067,7 +2084,7 @@ export function PlatformAuditPage() {
         subtitle="Entries are shown as returned. This view does not add or infer events."
         action={
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             type="button"
             onClick={remote.reload}
           >
@@ -2082,8 +2099,8 @@ export function PlatformAuditPage() {
         ) : entries.length === 0 ? (
           <Empty title="No platform audit entries returned" />
         ) : (
-          <div className="table-wrap">
-            <table>
+          <div className="usa-table-container--scrollable" tabIndex={0}>
+            <table className="usa-table usa-table--borderless">
               <thead>
                 <tr>
                   <th>Time</th>
@@ -2169,7 +2186,10 @@ export function OwnerSetupPage({
     }
   }
   return (
-    <div className="person-shell" style={{maxWidth: 650, paddingTop: 28}}>
+    <div
+      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
+      style={{maxWidth: 650, paddingTop: 28}}
+    >
       <PageIntro
         eyebrow="Central platform · first access"
         title="Establish the platform owner"
@@ -2246,7 +2266,7 @@ export function OwnerSetupPage({
             </Field>
             {error && <Notice tone="error">{error}</Notice>}
             <div>
-              <button className="button" disabled={busy}>
+              <button className="usa-button" disabled={busy}>
                 {busy ? 'Creating owner…' : 'Create platform owner'}
               </button>
             </div>

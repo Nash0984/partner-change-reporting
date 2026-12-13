@@ -26,6 +26,13 @@ export default defineConfig(({command}) => {
   const config = {
     base: basePath,
     plugins: [react()],
+    css: {
+      preprocessorOptions: {
+        scss: {
+          loadPaths: [resolve(__dirname, 'node_modules/@uswds/uswds/packages')],
+        },
+      },
+    },
     optimizeDeps: {
       esbuildOptions: {target: 'esnext'},
     },

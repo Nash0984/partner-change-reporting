@@ -7,6 +7,8 @@ import {
   Loading,
   Notice,
   Panel,
+  tagClass,
+  Masthead,
 } from '../components';
 import {caseIdValid, formatDate, safeText} from '../useRemote';
 
@@ -251,41 +253,36 @@ export function PersonPage() {
     data?.partners.filter(p => !active.some(c => c.partnerId === p.id)) || [];
   return (
     <div className="app-frame">
-      <a className="skip-link" href="#person-main">
+      <a className="usa-skipnav" href="#person-main">
         Skip to the main content
       </a>
-      <header className="masthead">
-        <div className="brand-lockup">
-          <span className="brand-mark" aria-hidden="true">
-            B
-          </span>
-          <span>
-            <span className="brand-title">Benefits agency</span>
-            <span className="brand-subtitle">Partner reporting service</span>
-          </span>
-        </div>
+      <Masthead
+        mark="B"
+        title="Benefits agency"
+        subtitle="Partner reporting service"
+      >
         {signedIn && (
           <button
             type="button"
             disabled={working}
-            className="user-button"
+            className="usa-button usa-button--outline usa-button--inverse margin-0"
             onClick={() => void signOut()}
             data-testid="button-person-sign-out"
           >
             Sign out
           </button>
         )}
-      </header>
+      </Masthead>
       <main
-        className="person-shell"
+        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
         id="person-main"
         tabIndex={-1}
         ref={mainRef}
       >
-        <header className="person-header">
-          <p className="eyebrow">Your information. Your choice.</p>
+        <header className="margin-y-4">
+          <p className="app-eyebrow">Your information. Your choice.</p>
           <h1>Who can send your information</h1>
-          <p className="person-intro">
+          <p className="measure-5 text-base-dark">
             Choose which organizations may send the agency your work hours,
             activities, or reason you are exempt.
           </p>
@@ -335,7 +332,7 @@ export function PersonPage() {
               {notice && <Notice>{notice}</Notice>}
               <div>
                 <button
-                  className="button"
+                  className="usa-button"
                   type="submit"
                   disabled={working}
                   data-testid="button-person-sign-in"
@@ -390,7 +387,7 @@ export function PersonPage() {
                     <div>
                       <strong>{item.partner}</strong>{' '}
                       <span
-                        className={`badge ${inEffect ? 'active' : 'inactive'}`}
+                        className={tagClass(inEffect ? 'active' : 'inactive')}
                       >
                         {inEffect
                           ? 'Sharing'
@@ -398,7 +395,7 @@ export function PersonPage() {
                             ? 'Ended'
                             : 'Stopped'}
                       </span>
-                      <p className="table-note">
+                      <p className="text-base-dark font-sans-3xs">
                         Since {formatDate(item.startsOn)} ·{' '}
                         {inEffect
                           ? `Until ${formatDate(item.endsOn)}`
@@ -409,7 +406,7 @@ export function PersonPage() {
                     </div>
                     {inEffect && (
                       <button
-                        className="button danger compact"
+                        className="usa-button usa-button--secondary"
                         type="button"
                         disabled={working}
                         onClick={() => setPending(item)}
@@ -463,7 +460,7 @@ export function PersonPage() {
                   </Field>
                   <div>
                     <button
-                      className="button"
+                      className="usa-button"
                       type="submit"
                       disabled={working}
                       data-testid="button-person-give-consent"
@@ -485,7 +482,7 @@ export function PersonPage() {
             )}
           </>
         )}
-        <footer className="person-foot">
+        <footer className="border-top-1px border-base-lighter margin-top-3 padding-top-2 font-sans-3xs text-base-dark">
           This page signs out after 15 minutes without activity or after 1 hour.
           On a shared device, sign out when you finish. No case information is
           saved in this browser.

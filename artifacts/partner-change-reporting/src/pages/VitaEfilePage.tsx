@@ -279,8 +279,11 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
             e-file to generate MeF XML payloads here.
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table className="data-table" data-testid="table-vita-returns">
+          <div className="usa-table-container--scrollable" tabIndex={0}>
+            <table
+              className="usa-table usa-table--borderless"
+              data-testid="table-vita-returns"
+            >
               <thead>
                 <tr>
                   <th>Return</th>
@@ -317,7 +320,11 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                       <td>
                         <button
                           type="button"
-                          className={active ? 'button' : 'button secondary'}
+                          className={
+                            active
+                              ? 'usa-button'
+                              : 'usa-button usa-button--outline'
+                          }
                           onClick={() => setSelectedId(ret.id)}
                           data-testid={`button-select-return-${ret.id}`}
                         >
@@ -399,7 +406,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                 <div>
                   <button
                     type="submit"
-                    className="button"
+                    className="usa-button"
                     disabled={busyAction !== ''}
                     data-testid="button-generate-mef"
                   >
@@ -455,7 +462,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                       <div className="page-actions">
                         <button
                           type="button"
-                          className="button secondary"
+                          className="usa-button usa-button--outline"
                           onClick={() =>
                             setExpandedPayloadId(
                               expandedPayloadId === p.id ? null : p.id,
@@ -469,7 +476,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                         </button>
                         <button
                           type="button"
-                          className="button secondary"
+                          className="usa-button usa-button--outline"
                           onClick={() => downloadXml(p)}
                           data-testid={`button-download-xml-${p.id}`}
                         >
@@ -547,7 +554,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                 <div>
                   <button
                     type="submit"
-                    className="button"
+                    className="usa-button"
                     disabled={
                       busyAction !== '' ||
                       !hasFilingReadyPayload ||
@@ -626,7 +633,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                 <div>
                   <button
                     type="submit"
-                    className="button"
+                    className="usa-button"
                     disabled={busyAction !== '' || transmissions.length === 0}
                     data-testid="button-record-ack"
                   >
@@ -650,9 +657,9 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                   been generated.
                 </Empty>
               ) : (
-                <div className="table-wrap">
+                <div className="usa-table-container--scrollable" tabIndex={0}>
                   <table
-                    className="data-table"
+                    className="usa-table usa-table--borderless"
                     data-testid="table-vita-transmissions"
                   >
                     <thead>

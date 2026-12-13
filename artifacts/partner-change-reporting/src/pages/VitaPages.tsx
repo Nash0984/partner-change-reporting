@@ -18,6 +18,9 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
+  Card,
 } from '../components';
 import {caseIdValid, responseError, useRemote} from '../useRemote';
 import {VitaRetentionPanel} from './VitaRetentionPanel';
@@ -34,6 +37,8 @@ const CERTIFICATION_TIERS: Array<{
   {value: 'puerto_rico', label: 'Puerto Rico'},
   {value: 'foreign_student', label: 'Foreign student'},
 ];
+
+const MARYLAND_JURISDICTION = 'US-MD';
 
 const FILING_STATUSES: Array<{value: VitaFilingStatus; label: string}> = [
   {value: 'single', label: 'Single'},
@@ -180,7 +185,7 @@ export function VitaCertificationsPage({user}: {user: StaffUser}) {
         subtitle="These records are returned by the VITA service. The service, not this screen, decides whether a certification meets an action's requirements."
         action={
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             type="button"
             onClick={remote.reload}
             data-testid="button-refresh-vita-certifications"
@@ -199,8 +204,11 @@ export function VitaCertificationsPage({user}: {user: StaffUser}) {
             the required IRS certification.
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table data-testid="table-vita-own-certifications">
+          <div className="usa-table-container--scrollable" tabIndex={0}>
+            <table
+              className="usa-table usa-table--borderless"
+              data-testid="table-vita-own-certifications"
+            >
               <caption>IRS certifications recorded for {user.username}</caption>
               <thead>
                 <tr>
@@ -243,8 +251,11 @@ export function VitaCertificationsPage({user}: {user: StaffUser}) {
         ) : remote.error ? null : certifications.length === 0 ? (
           <Empty title="No staff certifications have been recorded" />
         ) : (
-          <div className="table-wrap">
-            <table data-testid="table-vita-certifications">
+          <div className="usa-table-container--scrollable" tabIndex={0}>
+            <table
+              className="usa-table usa-table--borderless"
+              data-testid="table-vita-certifications"
+            >
               <caption>Staff certification records, newest first</caption>
               <thead>
                 <tr>
@@ -339,7 +350,7 @@ export function VitaCertificationsPage({user}: {user: StaffUser}) {
             </Field>
             <div className="wide">
               <button
-                className="button"
+                className="usa-button"
                 type="submit"
                 disabled={busy}
                 data-testid="button-record-vita-certification"
@@ -378,7 +389,7 @@ function CalculationDetails({taxReturn}: {taxReturn: VitaTaxReturn}) {
     >
       <summary>View server calculation and verification</summary>
       {calculation.rulePackage && (
-        <p className="table-note" style={{marginTop: 12}}>
+        <p className="text-base-dark font-sans-3xs" style={{marginTop: 12}}>
           Rule package:{' '}
           <strong className="mono">
             {calculation.rulePackage.packageKey}@
@@ -435,7 +446,7 @@ function CalculationDetails({taxReturn}: {taxReturn: VitaTaxReturn}) {
           </>
         )}
       </div>
-      <p className="table-note" style={{marginTop: 12}}>
+      <p className="text-base-dark font-sans-3xs" style={{marginTop: 12}}>
         These outputs are returned by the shared Z3 rule engine. This screen
         does not calculate tax or independently validate the result.
       </p>
@@ -468,7 +479,7 @@ function CalculationDetails({taxReturn}: {taxReturn: VitaTaxReturn}) {
         )}
       {taxReturn.reviewNotes && (
         <p
-          className="table-note"
+          className="text-base-dark font-sans-3xs"
           data-testid={`text-vita-review-notes-${taxReturn.id}`}
         >
           Quality review notes: {taxReturn.reviewNotes}
@@ -480,8 +491,10 @@ function CalculationDetails({taxReturn}: {taxReturn: VitaTaxReturn}) {
 
 export function VitaReturnsPage({user}: {user: StaffUser}) {
   const remote = useRemote(() => api.vitaReturns(), []);
+  const catalog = useRemote(() => api.eligibilityPrograms(), []);
+  const jurisdictionOptions = catalog.data?.jurisdictions || [];
   const [caseId, setCaseId] = useState('');
-  const [jurisdictionCode, setJurisdictionCode] = useState('US-MD');
+  const [jurisdictionCode, setJurisdictionCode] = useState('');
   const [taxYear, setTaxYear] = useState('2026');
   const [filingStatus, setFilingStatus] = useState<VitaFilingStatus>('single');
   const [money, setMoney] = useState<
@@ -560,17 +573,18 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
       return;
     }
     const jurisdiction = jurisdictionCode.trim();
-    if (!/^[A-Za-z0-9-]{2,50}$/.test(jurisdiction)) {
+    if (!jurisdiction) {
       setError(
         new Error(
-          'Enter a jurisdiction code using 2 to 50 letters, numbers, or dashes.',
+          'Choose a jurisdiction before saving. The list shows the places this service covers.',
         ),
       );
       return;
     }
     setCreateBusy(true);
     try {
-      const trimmedCounty = marylandCounty.trim();
+      const trimmedCounty =
+        jurisdiction === MARYLAND_JURISDICTION ? marylandCounty.trim() : '';
       const returnData: VitaReturnData = {
         ...parsedMoney,
         qualifyingChildren: children,
@@ -640,7 +654,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
         title="VITA tax returns"
         actions={
           <Link
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             href="/staff/vita/certifications"
             data-testid="link-vita-to-certifications"
           >
@@ -713,18 +727,28 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
             </select>
           </Field>
           <Field
-            label="Jurisdiction code"
-            hint="The service returns jurisdiction results supported by its current calculation."
+            label="Jurisdiction"
+            hint={
+              jurisdictionOptions.length > 0
+                ? `Choose where the return is filed. Covered: ${jurisdictionOptions
+                    .map(option => option.name)
+                    .join(', ')}.`
+                : 'Choose where the return is filed. The list of covered places is loading.'
+            }
           >
-            <input
+            <select
               value={jurisdictionCode}
               onChange={event => setJurisdictionCode(event.target.value)}
-              pattern="[A-Za-z0-9-]{2,50}"
-              title="Use 2 to 50 letters, numbers, or dashes."
-              maxLength={50}
               required
               data-testid="input-vita-jurisdiction"
-            />
+            >
+              <option value="">Choose a jurisdiction</option>
+              {jurisdictionOptions.map(option => (
+                <option key={option.code} value={option.code}>
+                  {option.name} ({option.code})
+                </option>
+              ))}
+            </select>
           </Field>
           {MONEY_FIELDS.map(([key, label]) => (
             <Field key={key} label={`${label} (whole dollars)`}>
@@ -755,33 +779,31 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
               data-testid="input-vita-qualifying-children"
             />
           </Field>
-          <Field
-            label="Maryland county"
-            hint="Used only when the jurisdiction is Maryland."
-          >
-            <input
-              value={marylandCounty}
-              onChange={event => setMarylandCounty(event.target.value)}
-              maxLength={80}
-              data-testid="input-vita-maryland-county"
-            />
-          </Field>
-          <div className="field wide">
-            <label className="checkline">
+          {jurisdictionCode === MARYLAND_JURISDICTION && (
+            <Field
+              label="Maryland county"
+              hint="Needed for the Maryland Form 502 preview."
+            >
               <input
-                type="checkbox"
-                checked={ssnVerified}
-                onChange={event => setSsnVerified(event.target.checked)}
-                data-testid="checkbox-vita-ssn-verified"
+                value={marylandCounty}
+                onChange={event => setMarylandCounty(event.target.value)}
+                maxLength={80}
+                data-testid="input-vita-maryland-county"
               />
-              <span>
-                Taxpayer SSN verification has been completed outside this screen
-              </span>
-            </label>
+            </Field>
+          )}
+          <div className="field wide">
+            <Check
+              checked={ssnVerified}
+              onChange={event => setSsnVerified(event.target.checked)}
+              data-testid="checkbox-vita-ssn-verified"
+            >
+              Taxpayer SSN verification has been completed outside this screen
+            </Check>
           </div>
           <div className="wide">
             <button
-              className="button"
+              className="usa-button"
               type="submit"
               disabled={createBusy}
               data-testid="button-vita-create-return"
@@ -797,7 +819,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
         subtitle="Returns and calculation details are loaded directly from the VITA service."
         action={
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             type="button"
             onClick={remote.reload}
             data-testid="button-refresh-vita-returns"
@@ -824,8 +846,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
                 taxReturn.status === 'transmitted';
               const ownReturn = taxReturn.preparedBy === user.username;
               return (
-                <article
-                  className="report-card"
+                <Card
                   key={taxReturn.id}
                   data-testid={`card-vita-return-${taxReturn.id}`}
                 >
@@ -848,7 +869,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
                       </div>
                     </div>
                     <span
-                      className={`badge ${returnStatusClass(taxReturn.status)}`}
+                      className={tagClass(returnStatusClass(taxReturn.status))}
                       data-testid={`status-vita-return-${taxReturn.id}`}
                     >
                       {formatStatus(taxReturn.status)}
@@ -869,7 +890,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
                     {!locked && taxReturn.status !== 'quality_reviewed' && (
                       <button
                         type="button"
-                        className="button secondary compact"
+                        className="usa-button usa-button--outline"
                         disabled={busy}
                         onClick={() =>
                           void performAction(taxReturn, 'calculate')
@@ -915,7 +936,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
                           </Field>
                           <button
                             type="submit"
-                            className="button compact"
+                            className="usa-button"
                             disabled={busy}
                             data-testid={`button-vita-quality-review-${taxReturn.id}`}
                           >
@@ -949,27 +970,23 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
                             data-testid={`input-vita-signer-name-${taxReturn.id}`}
                           />
                         </Field>
-                        <label className="checkline">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(consentByReturn[taxReturn.id])}
-                            onChange={event =>
-                              setConsentByReturn(current => ({
-                                ...current,
-                                [taxReturn.id]: event.target.checked,
-                              }))
-                            }
-                            required
-                            data-testid={`checkbox-vita-consent-${taxReturn.id}`}
-                          />
-                          <span>
-                            Taxpayer consent and e-signature have been obtained
-                            for this return
-                          </span>
-                        </label>
+                        <Check
+                          checked={Boolean(consentByReturn[taxReturn.id])}
+                          onChange={event =>
+                            setConsentByReturn(current => ({
+                              ...current,
+                              [taxReturn.id]: event.target.checked,
+                            }))
+                          }
+                          required
+                          data-testid={`checkbox-vita-consent-${taxReturn.id}`}
+                        >
+                          Taxpayer consent and e-signature have been obtained
+                          for this return
+                        </Check>
                         <button
                           type="submit"
-                          className="button compact"
+                          className="usa-button"
                           disabled={busy || !consentByReturn[taxReturn.id]}
                           data-testid={`button-vita-queue-efile-${taxReturn.id}`}
                         >
@@ -978,7 +995,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
                       </form>
                     )}
                   </div>
-                </article>
+                </Card>
               );
             })}
           </div>

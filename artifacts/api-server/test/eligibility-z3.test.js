@@ -214,7 +214,23 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
     username: 'vitareviewer', certificationTier: 'advanced', expiresOn: '2027-04-15',
   }, adminCookie)).status, 201);
 
-  // Create return with the IRS VITA filing-season deletion policy.
+  // A return without a jurisdiction is rejected, never defaulted to Maryland.
+  for (const jurisdictionCode of [undefined, '', '   ']) {
+    const missing = await call('POST', '/v1/staff/vita/returns', {
+      caseId: 'C-1001',
+      ...(jurisdictionCode === undefined ? {} : { jurisdictionCode }),
+      taxYear: 2026,
+      filingStatus: 'single',
+      returnData: { wages: 24000 },
+    }, adminCookie);
+    assert.equal(missing.status, 422);
+    assert.equal(
+      missing.body.error,
+      'Choose a jurisdiction for this return. No jurisdiction is assumed.',
+    );
+  }
+
+  // Create a return with the IRS VITA filing-season deletion policy.
   const created = await call('POST', '/v1/staff/vita/returns', {
     caseId: 'C-1001',
     jurisdictionCode: 'US-MD',

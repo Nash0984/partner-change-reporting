@@ -16,6 +16,9 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
+  Card,
 } from '../components';
 import {formatDate, safeText, useRemote} from '../useRemote';
 
@@ -50,7 +53,7 @@ export function AuditPage() {
         action={
           <button
             type="button"
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             onClick={remote.reload}
             data-testid="button-refresh-audit"
           >
@@ -111,8 +114,11 @@ export function AuditPage() {
           ) : remote.error ? null : entries.length === 0 ? (
             <Empty title="No audit entries returned" />
           ) : (
-            <div className="table-wrap">
-              <table data-testid="table-audit">
+            <div className="usa-table-container--scrollable" tabIndex={0}>
+              <table
+                className="usa-table usa-table--borderless"
+                data-testid="table-audit"
+              >
                 <thead>
                   <tr>
                     <th>Time</th>
@@ -248,7 +254,7 @@ export function PartnersPage() {
         action={
           <button
             type="button"
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             onClick={remote.reload}
             data-testid="button-refresh-partners"
           >
@@ -265,11 +271,7 @@ export function PartnersPage() {
         ) : (
           <div className="stack">
             {partners.map(partner => (
-              <article
-                className="report-card"
-                key={partner.id}
-                data-testid={`card-partner-${partner.id}`}
-              >
+              <Card key={partner.id} data-testid={`card-partner-${partner.id}`}>
                 <div className="report-top">
                   <div>
                     <h3>{partner.name}</h3>
@@ -281,7 +283,9 @@ export function PartnersPage() {
                     </p>
                   </div>
                   <span
-                    className={`badge ${partner.dataSharingAgreement ? 'active' : 'inactive'}`}
+                    className={tagClass(
+                      partner.dataSharingAgreement ? 'active' : 'inactive',
+                    )}
                   >
                     {partner.dataSharingAgreement
                       ? 'Agreement active'
@@ -289,8 +293,8 @@ export function PartnersPage() {
                   </span>
                 </div>
                 {partner.keys?.length ? (
-                  <div className="table-wrap">
-                    <table>
+                  <div className="usa-table-container--scrollable" tabIndex={0}>
+                    <table className="usa-table usa-table--borderless">
                       <thead>
                         <tr>
                           <th>Fingerprint</th>
@@ -308,7 +312,11 @@ export function PartnersPage() {
                             <td className="mono">{key.fingerprint}</td>
                             <td>
                               <span
-                                className={`badge ${key.status === 'active' ? 'active' : 'inactive'}`}
+                                className={tagClass(
+                                  key.status === 'active'
+                                    ? 'active'
+                                    : 'inactive',
+                                )}
                               >
                                 {key.status}
                               </span>
@@ -318,7 +326,7 @@ export function PartnersPage() {
                               {key.status === 'active' ? (
                                 <button
                                   type="button"
-                                  className="button danger compact"
+                                  className="usa-button usa-button--secondary"
                                   onClick={() =>
                                     setConfirm({
                                       partner,
@@ -342,31 +350,30 @@ export function PartnersPage() {
                     </table>
                   </div>
                 ) : (
-                  <p className="table-note">
+                  <p className="text-base-dark font-sans-3xs">
                     No keys were returned for this partner.
                   </p>
                 )}
                 <details className="report-detail">
                   <summary>Add a public key</summary>
-                  <div className="field" style={{marginTop: 10}}>
-                    <label htmlFor={`partner-key-${partner.id}`}>
-                      Ed25519 public key (PEM)
-                    </label>
-                    <textarea
-                      id={`partner-key-${partner.id}`}
-                      value={newKey[partner.id] || ''}
-                      onChange={e =>
-                        setNewKey(old => ({
-                          ...old,
-                          [partner.id]: e.target.value,
-                        }))
-                      }
-                      maxLength={1000}
-                      data-testid={`input-partner-key-${partner.id}`}
-                    />
+                  <div style={{marginTop: 10}}>
+                    <Field label="Ed25519 public key (PEM)">
+                      <textarea
+                        id={`partner-key-${partner.id}`}
+                        value={newKey[partner.id] || ''}
+                        onChange={e =>
+                          setNewKey(old => ({
+                            ...old,
+                            [partner.id]: e.target.value,
+                          }))
+                        }
+                        maxLength={1000}
+                        data-testid={`input-partner-key-${partner.id}`}
+                      />
+                    </Field>
                   </div>
                   <button
-                    className="button secondary compact"
+                    className="usa-button usa-button--outline"
                     type="button"
                     disabled={busy}
                     onClick={() => void addKey(partner)}
@@ -375,7 +382,7 @@ export function PartnersPage() {
                     Add public key
                   </button>
                 </details>
-              </article>
+              </Card>
             ))}
           </div>
         )}
@@ -394,16 +401,14 @@ export function PartnersPage() {
               data-testid="input-partner-name"
             />
           </Field>
-          <div className="field">
-            <label className="checkline">
-              <input
-                type="checkbox"
-                checked={agreement}
-                onChange={e => setAgreement(e.target.checked)}
-                data-testid="checkbox-partner-agreement"
-              />{' '}
-              <span>Active data sharing agreement is on file</span>
-            </label>
+          <div>
+            <Check
+              checked={agreement}
+              onChange={e => setAgreement(e.target.checked)}
+              data-testid="checkbox-partner-agreement"
+            >
+              Active data sharing agreement is on file
+            </Check>
           </div>
           <Field
             label="First Ed25519 public key (PEM)"
@@ -420,7 +425,7 @@ export function PartnersPage() {
           </Field>
           <div className="wide">
             <button
-              className="button"
+              className="usa-button"
               type="submit"
               disabled={busy}
               data-testid="button-add-partner"
@@ -640,7 +645,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
       >
         <button
           type="button"
-          className="button secondary compact"
+          className="usa-button usa-button--outline"
           onClick={remote.reload}
           data-testid="button-refresh-users"
         >
@@ -653,8 +658,15 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
         ) : users.length === 0 ? (
           <Empty title="No staff accounts returned" />
         ) : (
-          <div className="table-wrap" style={{marginTop: 14}}>
-            <table data-testid="table-staff-accounts">
+          <div
+            className="usa-table-container--scrollable"
+            tabIndex={0}
+            style={{marginTop: 14}}
+          >
+            <table
+              className="usa-table usa-table--borderless"
+              data-testid="table-staff-accounts"
+            >
               <thead>
                 <tr>
                   <th>Username</th>
@@ -681,29 +693,28 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                     <td>
                       <div className="stack" style={{gap: 7}}>
                         {(['snap', 'medicaid'] as Program[]).map(p => (
-                          <label className="checkline" key={p}>
-                            <input
-                              type="checkbox"
-                              checked={person.programs.includes(p)}
-                              disabled={
-                                person.isOwner || busy === person.username
-                              }
-                              onChange={e =>
-                                void savePrograms(
-                                  person,
-                                  e.target.checked
-                                    ? [...person.programs, p]
-                                    : person.programs.filter(x => x !== p),
-                                )
-                              }
-                              data-testid={`checkbox-program-${person.username}-${p}`}
-                            />
-                            <span>{p.toUpperCase()}</span>
-                          </label>
+                          <Check
+                            key={p}
+                            checked={person.programs.includes(p)}
+                            disabled={
+                              person.isOwner || busy === person.username
+                            }
+                            onChange={e =>
+                              void savePrograms(
+                                person,
+                                e.target.checked
+                                  ? [...person.programs, p]
+                                  : person.programs.filter(x => x !== p),
+                              )
+                            }
+                            data-testid={`checkbox-program-${person.username}-${p}`}
+                          >
+                            {p.toUpperCase()}
+                          </Check>
                         ))}
                         {additionalCatalogPrograms.length > 0 && (
                           <details>
-                            <summary className="table-note">
+                            <summary className="text-base-dark font-sans-3xs">
                               More programs (
                               {
                                 person.programs.filter(
@@ -722,29 +733,26 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                               }}
                             >
                               {additionalCatalogPrograms.map(prog => (
-                                <label className="checkline" key={prog.key}>
-                                  <input
-                                    type="checkbox"
-                                    checked={person.programs.includes(prog.key)}
-                                    disabled={
-                                      person.isOwner || busy === person.username
-                                    }
-                                    onChange={e =>
-                                      void savePrograms(
-                                        person,
-                                        e.target.checked
-                                          ? [...person.programs, prog.key]
-                                          : person.programs.filter(
-                                              x => x !== prog.key,
-                                            ),
-                                      )
-                                    }
-                                    data-testid={`checkbox-program-${person.username}-${prog.key}`}
-                                  />
-                                  <span>
-                                    {prog.code} — {prog.label}
-                                  </span>
-                                </label>
+                                <Check
+                                  key={prog.key}
+                                  checked={person.programs.includes(prog.key)}
+                                  disabled={
+                                    person.isOwner || busy === person.username
+                                  }
+                                  onChange={e =>
+                                    void savePrograms(
+                                      person,
+                                      e.target.checked
+                                        ? [...person.programs, prog.key]
+                                        : person.programs.filter(
+                                            x => x !== prog.key,
+                                          ),
+                                    )
+                                  }
+                                  data-testid={`checkbox-program-${person.username}-${prog.key}`}
+                                >
+                                  {prog.code} — {prog.label}
+                                </Check>
                               ))}
                             </div>
                           </details>
@@ -753,17 +761,21 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                     </td>
                     <td>
                       <span
-                        className={`badge ${person.status === 'active' ? 'active' : 'inactive'}`}
+                        className={tagClass(
+                          person.status === 'active' ? 'active' : 'inactive',
+                        )}
                       >
                         {person.status}
                       </span>
                     </td>
                     <td>
                       {person.isOwner || person.username === currentUsername ? (
-                        <span className="table-note">Protected account</span>
+                        <span className="text-base-dark font-sans-3xs">
+                          Protected account
+                        </span>
                       ) : person.status === 'active' ? (
                         <button
-                          className="button danger compact"
+                          className="usa-button usa-button--secondary"
                           type="button"
                           disabled={busy === person.username}
                           onClick={() => void updateStatus(person, false)}
@@ -773,7 +785,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                         </button>
                       ) : (
                         <button
-                          className="button secondary compact"
+                          className="usa-button usa-button--outline"
                           type="button"
                           disabled={busy === person.username}
                           onClick={() => void updateStatus(person, true)}
@@ -835,26 +847,22 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
               ))}
             </select>
           </Field>
-          <fieldset className="field">
-            <legend>Core reporting programs</legend>
-            <label className="checkline">
-              <input
-                type="checkbox"
-                checked={programs.includes('snap')}
-                onChange={() => toggleProgram('snap')}
-                data-testid="checkbox-new-snap"
-              />
-              <span>SNAP</span>
-            </label>
-            <label className="checkline">
-              <input
-                type="checkbox"
-                checked={programs.includes('medicaid')}
-                onChange={() => toggleProgram('medicaid')}
-                data-testid="checkbox-new-medicaid"
-              />
-              <span>Medicaid</span>
-            </label>
+          <fieldset className="usa-fieldset app-field">
+            <legend className="usa-legend">Core reporting programs</legend>
+            <Check
+              checked={programs.includes('snap')}
+              onChange={() => toggleProgram('snap')}
+              data-testid="checkbox-new-snap"
+            >
+              SNAP
+            </Check>
+            <Check
+              checked={programs.includes('medicaid')}
+              onChange={() => toggleProgram('medicaid')}
+              data-testid="checkbox-new-medicaid"
+            >
+              Medicaid
+            </Check>
           </fieldset>
           {additionalCatalogPrograms.length > 0 && (
             <details className="wide report-detail">
@@ -863,41 +871,37 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                 {programs.filter(k => k !== 'snap' && k !== 'medicaid').length}{' '}
                 selected)
               </summary>
-              <div className="field" style={{marginTop: 10}}>
-                <label htmlFor="new-account-program-filter">
-                  Filter programs
-                </label>
-                <input
-                  id="new-account-program-filter"
-                  value={programFilter}
-                  onChange={e => setProgramFilter(e.target.value)}
-                  placeholder="Code or program name"
-                  data-testid="input-new-program-filter"
-                />
+              <div style={{marginTop: 10}}>
+                <Field label="Filter programs">
+                  <input
+                    id="new-account-program-filter"
+                    value={programFilter}
+                    onChange={e => setProgramFilter(e.target.value)}
+                    placeholder="Code or program name"
+                    data-testid="input-new-program-filter"
+                  />
+                </Field>
               </div>
               <div
                 className="form-grid"
                 style={{marginTop: 10, maxHeight: 240, overflowY: 'auto'}}
               >
                 {filteredNewPrograms.map(prog => (
-                  <label className="checkline" key={prog.key}>
-                    <input
-                      type="checkbox"
-                      checked={programs.includes(prog.key)}
-                      onChange={() => toggleProgram(prog.key)}
-                      data-testid={`checkbox-new-${prog.key}`}
-                    />
-                    <span>
-                      {prog.code} — {prog.label}
-                    </span>
-                  </label>
+                  <Check
+                    key={prog.key}
+                    checked={programs.includes(prog.key)}
+                    onChange={() => toggleProgram(prog.key)}
+                    data-testid={`checkbox-new-${prog.key}`}
+                  >
+                    {prog.code} — {prog.label}
+                  </Check>
                 ))}
               </div>
             </details>
           )}
           <div className="wide">
             <button
-              className="button"
+              className="usa-button"
               type="submit"
               data-testid="button-create-account"
             >
@@ -952,13 +956,13 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                 disabled={Boolean(scopeRemote.data?.instanceScope.lockedByEnv)}
                 onChange={e => setScopeAgencyName(e.target.value)}
                 maxLength={120}
-                placeholder="e.g. Maryland Department of Human Services"
+                placeholder="e.g. Example State Department of Human Services"
                 data-testid="input-instance-agency-name"
               />
             </Field>
             <div className="wide">
               <button
-                className="button"
+                className="usa-button"
                 type="submit"
                 disabled={
                   scopeSaving ||

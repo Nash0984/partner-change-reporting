@@ -20,6 +20,8 @@ import {
   Notice,
   PageIntro,
   Panel,
+  Check,
+  tagClass,
 } from '../components';
 import {caseIdValid, responseError, useRemote} from '../useRemote';
 import {DeterminationCard} from './EligibilityShared';
@@ -431,7 +433,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
         actions={
           caseId ? (
             <Link
-              className="button secondary compact"
+              className="usa-button usa-button--outline"
               href={`/staff/ex-parte?caseId=${encodeURIComponent(caseId)}`}
               data-testid="link-eligibility-to-ex-parte"
             >
@@ -468,8 +470,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
           onSubmit={findCase}
           data-testid="form-eligibility-case-search"
         >
-          <div className="field">
-            <label htmlFor="eligibility-case">Case number</label>
+          <Field label="Case number">
             <input
               id="eligibility-case"
               value={entry}
@@ -479,9 +480,9 @@ export function EligibilityPage({user}: {user: StaffUser}) {
               required
               data-testid="input-eligibility-case"
             />
-          </div>
+          </Field>
           <button
-            className="button"
+            className="usa-button"
             type="submit"
             data-testid="button-eligibility-search"
           >
@@ -503,7 +504,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
             action={
               <button
                 type="button"
-                className="button secondary compact"
+                className="usa-button usa-button--outline"
                 onClick={profileRemote.reload}
                 data-testid="button-refresh-profile"
               >
@@ -522,7 +523,10 @@ export function EligibilityPage({user}: {user: StaffUser}) {
             ) : (
               <>
                 {savedProfile ? (
-                  <p className="table-note" style={{marginBottom: 14}}>
+                  <p
+                    className="text-base-dark font-sans-3xs"
+                    style={{marginBottom: 14}}
+                  >
                     Updated <DateText value={savedProfile.updatedAt} /> ·
                     Jurisdiction{' '}
                     <strong>{savedProfile.jurisdictionCode}</strong> · Pathway{' '}
@@ -776,132 +780,116 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                     />
                   </Field>
 
-                  <fieldset className="field wide">
-                    <legend>Household and statutory status flags</legend>
+                  <fieldset className="usa-fieldset app-field wide">
+                    <legend className="usa-legend">
+                      Household and statutory status flags
+                    </legend>
                     <div className="form-grid" style={{marginTop: 6}}>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.hasMinorChild}
-                          onChange={e =>
-                            setForm(f => ({
-                              ...f,
-                              hasMinorChild: e.target.checked,
-                            }))
-                          }
-                          data-testid="checkbox-profile-minor-child"
-                        />
-                        <span>Minor child in household</span>
-                      </label>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.isPregnant}
-                          onChange={e =>
-                            setForm(f => ({...f, isPregnant: e.target.checked}))
-                          }
-                          data-testid="checkbox-profile-pregnant"
-                        />
-                        <span>Pregnant</span>
-                      </label>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.hasDisability}
-                          onChange={e =>
-                            setForm(f => ({
-                              ...f,
-                              hasDisability: e.target.checked,
-                            }))
-                          }
-                          data-testid="checkbox-profile-disability"
-                        />
-                        <span>Verified disability</span>
-                      </label>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.medicareEnrolled}
-                          onChange={e =>
-                            setForm(f => ({
-                              ...f,
-                              medicareEnrolled: e.target.checked,
-                            }))
-                          }
-                          data-testid="checkbox-profile-medicare"
-                        />
-                        <span>Medicare Part A or B enrolled</span>
-                      </label>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.ssiRecipient}
-                          onChange={e =>
-                            setForm(f => ({
-                              ...f,
-                              ssiRecipient: e.target.checked,
-                            }))
-                          }
-                          data-testid="checkbox-profile-ssi"
-                        />
-                        <span>SSI recipient</span>
-                      </label>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.mandatoryGroup}
-                          onChange={e =>
-                            setForm(f => ({
-                              ...f,
-                              mandatoryGroup: e.target.checked,
-                            }))
-                          }
-                          data-testid="checkbox-profile-mandatory"
-                        />
-                        <span>Mandatory Medicaid eligibility group</span>
-                      </label>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.categoricallyEligible}
-                          onChange={e =>
-                            setForm(f => ({
-                              ...f,
-                              categoricallyEligible: e.target.checked,
-                            }))
-                          }
-                          data-testid="checkbox-profile-categorical"
-                        />
-                        <span>Categorically eligible (SNAP BBCE)</span>
-                      </label>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.ssnVerified}
-                          onChange={e =>
-                            setForm(f => ({
-                              ...f,
-                              ssnVerified: e.target.checked,
-                            }))
-                          }
-                          data-testid="checkbox-profile-ssn"
-                        />
-                        <span>SSN verified</span>
-                      </label>
-                      <label className="checkline">
-                        <input
-                          type="checkbox"
-                          checked={form.guardianConsentPresent}
-                          onChange={e =>
-                            setForm(f => ({
-                              ...f,
-                              guardianConsentPresent: e.target.checked,
-                            }))
-                          }
-                          data-testid="checkbox-profile-guardian"
-                        />
-                        <span>Guardian consent present (under-14 City ID)</span>
-                      </label>
+                      <Check
+                        checked={form.hasMinorChild}
+                        onChange={e =>
+                          setForm(f => ({
+                            ...f,
+                            hasMinorChild: e.target.checked,
+                          }))
+                        }
+                        data-testid="checkbox-profile-minor-child"
+                      >
+                        Minor child in household
+                      </Check>
+                      <Check
+                        checked={form.isPregnant}
+                        onChange={e =>
+                          setForm(f => ({...f, isPregnant: e.target.checked}))
+                        }
+                        data-testid="checkbox-profile-pregnant"
+                      >
+                        Pregnant
+                      </Check>
+                      <Check
+                        checked={form.hasDisability}
+                        onChange={e =>
+                          setForm(f => ({
+                            ...f,
+                            hasDisability: e.target.checked,
+                          }))
+                        }
+                        data-testid="checkbox-profile-disability"
+                      >
+                        Verified disability
+                      </Check>
+                      <Check
+                        checked={form.medicareEnrolled}
+                        onChange={e =>
+                          setForm(f => ({
+                            ...f,
+                            medicareEnrolled: e.target.checked,
+                          }))
+                        }
+                        data-testid="checkbox-profile-medicare"
+                      >
+                        Medicare Part A or B enrolled
+                      </Check>
+                      <Check
+                        checked={form.ssiRecipient}
+                        onChange={e =>
+                          setForm(f => ({
+                            ...f,
+                            ssiRecipient: e.target.checked,
+                          }))
+                        }
+                        data-testid="checkbox-profile-ssi"
+                      >
+                        SSI recipient
+                      </Check>
+                      <Check
+                        checked={form.mandatoryGroup}
+                        onChange={e =>
+                          setForm(f => ({
+                            ...f,
+                            mandatoryGroup: e.target.checked,
+                          }))
+                        }
+                        data-testid="checkbox-profile-mandatory"
+                      >
+                        Mandatory Medicaid eligibility group
+                      </Check>
+                      <Check
+                        checked={form.categoricallyEligible}
+                        onChange={e =>
+                          setForm(f => ({
+                            ...f,
+                            categoricallyEligible: e.target.checked,
+                          }))
+                        }
+                        data-testid="checkbox-profile-categorical"
+                      >
+                        Categorically eligible (SNAP BBCE)
+                      </Check>
+                      <Check
+                        checked={form.ssnVerified}
+                        onChange={e =>
+                          setForm(f => ({
+                            ...f,
+                            ssnVerified: e.target.checked,
+                          }))
+                        }
+                        data-testid="checkbox-profile-ssn"
+                      >
+                        SSN verified
+                      </Check>
+                      <Check
+                        checked={form.guardianConsentPresent}
+                        onChange={e =>
+                          setForm(f => ({
+                            ...f,
+                            guardianConsentPresent: e.target.checked,
+                          }))
+                        }
+                        data-testid="checkbox-profile-guardian"
+                      >
+                        Guardian consent present (under-14 City ID)
+                      </Check>
                     </div>
                   </fieldset>
 
@@ -984,7 +972,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                   <div className="wide">
                     <button
                       type="submit"
-                      className="button"
+                      className="usa-button"
                       disabled={saving}
                       data-testid="button-save-profile"
                     >
@@ -1017,10 +1005,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                 className="toolbar"
                 data-testid="form-run-eligibility-screen"
               >
-                <div className="field">
-                  <label htmlFor="screen-program">
-                    Program (assigned scope)
-                  </label>
+                <Field label="Program (assigned scope)">
                   <select
                     id="screen-program"
                     value={selectedProgram}
@@ -1033,10 +1018,10 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                       </option>
                     ))}
                   </select>
-                </div>
+                </Field>
                 <button
                   type="submit"
-                  className="button"
+                  className="usa-button"
                   disabled={screening || !selectedProgram}
                   data-testid="button-run-screen"
                 >
@@ -1063,7 +1048,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
         action={
           <button
             type="button"
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             onClick={applicationsRemote.reload}
             data-testid="button-refresh-applications"
           >
@@ -1085,8 +1070,11 @@ export function EligibilityPage({user}: {user: StaffUser}) {
             profile and Z3 screening findings appear here automatically.
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table data-testid="table-incoming-applications">
+          <div className="usa-table-container--scrollable" tabIndex={0}>
+            <table
+              className="usa-table usa-table--borderless"
+              data-testid="table-incoming-applications"
+            >
               <thead>
                 <tr>
                   <th>Application</th>
@@ -1113,7 +1101,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                       <div className="page-actions">
                         <button
                           type="button"
-                          className="button secondary compact"
+                          className="usa-button usa-button--outline"
                           onClick={() => {
                             setEntry(app.caseId);
                             setCaseId(app.caseId);
@@ -1126,7 +1114,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                           Load profile
                         </button>
                         <Link
-                          className="button secondary compact"
+                          className="usa-button usa-button--outline"
                           href={`/staff/ex-parte?caseId=${encodeURIComponent(app.caseId)}`}
                           data-testid={`link-app-ex-parte-${app.id}`}
                         >
@@ -1152,7 +1140,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
         action={
           <button
             type="button"
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             onClick={catalog.reload}
             data-testid="button-refresh-catalog"
           >
@@ -1162,8 +1150,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
         testId="panel-program-catalog"
       >
         <div className="toolbar">
-          <div className="field">
-            <label htmlFor="catalog-search">Filter programs</label>
+          <Field label="Filter programs">
             <input
               id="catalog-search"
               value={catalogFilter}
@@ -1171,9 +1158,8 @@ export function EligibilityPage({user}: {user: StaffUser}) {
               placeholder="Code, name, agency, or jurisdiction"
               data-testid="input-catalog-filter"
             />
-          </div>
-          <div className="field">
-            <label htmlFor="catalog-category">Category</label>
+          </Field>
+          <Field label="Category">
             <select
               id="catalog-category"
               value={categoryFilter}
@@ -1187,19 +1173,22 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                 </option>
               ))}
             </select>
-          </div>
+          </Field>
           {user.role !== 'admin' && (
-            <label className="checkline" style={{paddingBottom: 10}}>
-              <input
-                type="checkbox"
+            <div style={{paddingBottom: 10}}>
+              <Check
                 checked={assignedOnly}
                 onChange={e => setAssignedOnly(e.target.checked)}
                 data-testid="checkbox-catalog-assigned-only"
-              />
-              <span>Show assigned programs only</span>
-            </label>
+              >
+                Show assigned programs only
+              </Check>
+            </div>
           )}
-          <span className="table-note" data-testid="text-catalog-count">
+          <span
+            className="text-base-dark font-sans-3xs"
+            data-testid="text-catalog-count"
+          >
             {filteredCatalog.length}{' '}
             {filteredCatalog.length === 1 ? 'program' : 'programs'} shown
           </span>
@@ -1215,8 +1204,11 @@ export function EligibilityPage({user}: {user: StaffUser}) {
             the full catalog.
           </Empty>
         ) : (
-          <div className="table-wrap">
-            <table data-testid="table-program-catalog">
+          <div className="usa-table-container--scrollable" tabIndex={0}>
+            <table
+              className="usa-table usa-table--borderless"
+              data-testid="table-program-catalog"
+            >
               <caption>
                 Live programs returned by the eligibility engine
               </caption>
@@ -1239,14 +1231,16 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                       <td className="mono">{p.code}</td>
                       <td>
                         <strong>{p.label}</strong>
-                        <div className="table-note">{p.fullName}</div>
+                        <div className="text-base-dark font-sans-3xs">
+                          {p.fullName}
+                        </div>
                       </td>
                       <td>{p.agency}</td>
                       <td className="mono">{p.jurisdictionScope}</td>
                       <td>{p.authority}</td>
                       <td>
                         <span
-                          className={`badge ${allowed ? 'active' : 'inactive'}`}
+                          className={tagClass(allowed ? 'active' : 'inactive')}
                         >
                           {allowed ? 'Assigned' : 'Restricted'}
                         </span>
@@ -1256,7 +1250,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                           {allowed ? (
                             <button
                               type="button"
-                              className="button secondary compact"
+                              className="usa-button usa-button--outline"
                               disabled={screening}
                               onClick={() => void runScreenForProgram(p.code)}
                               data-testid={`button-screen-program-${p.code}`}
@@ -1266,7 +1260,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                                 : 'Screen case'}
                             </button>
                           ) : (
-                            <span className="table-note">
+                            <span className="text-base-dark font-sans-3xs">
                               Program access required
                             </span>
                           )}

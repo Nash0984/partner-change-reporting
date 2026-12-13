@@ -150,7 +150,7 @@ export function ApiPage() {
         }
         action={
           <a
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             href="/openapi.json"
             target="_blank"
             rel="noopener noreferrer"
@@ -179,7 +179,7 @@ export function ApiPage() {
                 <span className="api-method">{method}</span>
                 <div>
                   <div className="api-route">{path}</div>
-                  <p className="table-note">
+                  <p className="text-base-dark font-sans-3xs">
                     {safeText(operation.summary, 'No summary available.')}
                   </p>
                   <details>
@@ -193,7 +193,7 @@ export function ApiPage() {
             ))}
           </div>
         )}
-        <p className="table-note" style={{marginTop: 18}}>
+        <p className="text-base-dark font-sans-3xs" style={{marginTop: 18}}>
           This directory is informational. It does not send partner requests,
           store credentials, or sign reports.
         </p>

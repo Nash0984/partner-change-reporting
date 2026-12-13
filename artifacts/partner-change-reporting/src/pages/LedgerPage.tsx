@@ -7,6 +7,8 @@ import {
   Notice,
   PageIntro,
   Panel,
+  tagClass,
+  Field,
 } from '../components';
 import {caseIdValid, safeText, useRemote} from '../useRemote';
 
@@ -53,8 +55,7 @@ export function LedgerPage() {
         subtitle="Enter the case number from an agency notice."
       >
         <form className="toolbar" onSubmit={submit}>
-          <div className="field">
-            <label htmlFor="ledger-case">Case number</label>
+          <Field label="Case number">
             <input
               id="ledger-case"
               value={input}
@@ -64,9 +65,9 @@ export function LedgerPage() {
               required
               data-testid="input-ledger-case"
             />
-          </div>
+          </Field>
           <button
-            className="button"
+            className="usa-button"
             type="submit"
             data-testid="button-ledger-search"
           >
@@ -89,13 +90,13 @@ export function LedgerPage() {
             data && (
               <>
                 <div className="toolbar">
-                  <span className="badge" data-testid="text-ledger-balanced">
+                  <span className="usa-tag" data-testid="text-ledger-balanced">
                     {safeText(data.balanced, '0')} balanced rows
                   </span>
-                  <span className="badge" data-testid="text-ledger-review">
+                  <span className="usa-tag" data-testid="text-ledger-review">
                     {safeText(data.dollarsToReview, '0')} value to review
                   </span>
-                  <span className="badge" data-testid="text-ledger-hours">
+                  <span className="usa-tag" data-testid="text-ledger-hours">
                     {safeText(data.partnerHours, '0')} partner hours
                   </span>
                 </div>
@@ -104,8 +105,11 @@ export function LedgerPage() {
                     No case changes have been returned by the service.
                   </Empty>
                 ) : (
-                  <div className="table-wrap">
-                    <table data-testid="table-ledger">
+                  <div className="usa-table-container--scrollable" tabIndex={0}>
+                    <table
+                      className="usa-table usa-table--borderless"
+                      data-testid="table-ledger"
+                    >
                       <caption>Case ledger entries for {caseId}</caption>
                       <thead>
                         <tr>
@@ -140,7 +144,11 @@ export function LedgerPage() {
                             </td>
                             <td>
                               <span
-                                className={`badge ${row.result === 'balanced' ? 'approved' : 'pending'}`}
+                                className={tagClass(
+                                  row.result === 'balanced'
+                                    ? 'approved'
+                                    : 'pending',
+                                )}
                               >
                                 {safeText(row.result)}
                               </span>
