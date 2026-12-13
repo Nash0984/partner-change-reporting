@@ -22,8 +22,6 @@ function requireServePort(): number {
 
 export default defineConfig(({command}) => {
   const basePath = process.env.BASE_PATH || '/';
-  const apiProxyTarget =
-    process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080';
 
   const config = {
     base: basePath,
@@ -56,6 +54,12 @@ export default defineConfig(({command}) => {
   }
 
   const port = requireServePort();
+  const apiProxyTarget = process.env.API_PROXY_TARGET;
+  if (!apiProxyTarget) {
+    throw new Error(
+      'API_PROXY_TARGET is required to connect the development web server to the API.',
+    );
+  }
 
   return {
     ...config,
