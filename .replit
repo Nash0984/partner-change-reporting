@@ -8,6 +8,14 @@ externalPort = 8080
 localPort = 22930
 externalPort = 80
 
+[workflows]
+runButton = "Project"
+
+[[workflows.workflow]]
+name = "Project"
+mode = "parallel"
+author = "agent"
+
 [userenv]
 
 [userenv.development]
