@@ -1302,6 +1302,7 @@ export async function handle(req, q, env) {
       error: `No route for ${method} ${path}. See /openapi.json.`,
     });
   } catch (err) {
+    if (req.signal?.aborted) throw err;
     console.error('request failed', {
       method,
       errorType: err instanceof Error ? err.name : 'UnknownError',

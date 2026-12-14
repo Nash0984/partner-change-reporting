@@ -1,5 +1,15 @@
 import {Pool} from 'pg';
 
+function abortError() {
+  const error = new Error('The request was cancelled.');
+  error.name = 'AbortError';
+  return error;
+}
+
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw abortError();
+}
+
 export function createPgQuery(connectionString) {
   if (!connectionString) {
     throw new Error('Neither NEON_DATABASE_URL nor DATABASE_URL is configured');
@@ -11,8 +21,14 @@ export function createPgQuery(connectionString) {
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
   });
+  const cancellationPool = new Pool({
+    connectionString,
+    max: 2,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  });
 
-  pool.on('error', error => {
+  const reportPoolError = error => {
     console.error(
       JSON.stringify({
         level: 'error',
@@ -24,32 +40,88 @@ export function createPgQuery(connectionString) {
             : 'Idle PostgreSQL client error',
       }),
     );
-  });
-
-  const query = async (text, params = []) => {
-    const result = await pool.query(text, params);
-    return result.rows;
   };
+  pool.on('error', reportPoolError);
+  cancellationPool.on('error', reportPoolError);
 
-  query.tx = async statements => {
+  return createPgQueryFromPools(pool, cancellationPool);
+}
+
+export function createPgQueryFromPools(pool, cancellationPool = pool) {
+  const withClient = async (signal, operation) => {
+    throwIfAborted(signal);
     const client = await pool.connect();
+    let released = false;
+    let cancelPromise;
+    const release = error => {
+      if (released) return;
+      released = true;
+      client.release(error);
+    };
+    const cancel = () => {
+      if (!signal || cancelPromise) return;
+      cancelPromise = cancellationPool
+        .query('select pg_cancel_backend($1) as cancelled', [client.processID])
+        .then(result => {
+          if (result.rows[0]?.cancelled !== true) {
+            release(new Error('PostgreSQL did not cancel the active query.'));
+          }
+        })
+        .catch(error => {
+          release(error);
+        });
+    };
+
+    if (signal?.aborted) {
+      release();
+      throw abortError();
+    }
+    signal?.addEventListener('abort', cancel, {once: true});
     try {
-      await client.query('BEGIN');
-      const results = [];
-      for (const [text, params = []] of statements) {
-        const res = await client.query(text, params);
-        results.push(res.rows);
-      }
-      await client.query('COMMIT');
-      return results;
+      throwIfAborted(signal);
+      return await operation(client);
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (signal?.aborted) throw abortError();
       throw error;
     } finally {
-      client.release();
+      signal?.removeEventListener('abort', cancel);
+      if (cancelPromise) await cancelPromise;
+      release();
     }
   };
 
-  query.close = () => pool.end();
+  const queryForSignal = signal => {
+    const query = async (text, params = []) =>
+      withClient(signal, async client => {
+        const result = await client.query(text, params);
+        return result.rows;
+      });
+
+    query.tx = statements =>
+      withClient(signal, async client => {
+        await client.query('BEGIN');
+        try {
+          const results = [];
+          for (const [text, params = []] of statements) {
+            throwIfAborted(signal);
+            const result = await client.query(text, params);
+            results.push(result.rows);
+          }
+          await client.query('COMMIT');
+          return results;
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        }
+      });
+    query.withAbortSignal = nextSignal => queryForSignal(nextSignal);
+    return query;
+  };
+
+  const query = queryForSignal(undefined);
+  query.close = () =>
+    pool === cancellationPool
+      ? pool.end()
+      : Promise.all([pool.end(), cancellationPool.end()]);
   return query;
 }

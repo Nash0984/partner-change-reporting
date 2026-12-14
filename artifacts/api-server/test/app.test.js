@@ -26,6 +26,7 @@ setBreachRangeLookup(async () => '');
 const env = {OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef'};
 const AGENCY_HOST = DEFAULT_TEST_AGENCY.hostname;
 let server, base, port;
+let q;
 const eastside = signerFor(
   DEMO_PARTNERS.find(p => p.name.startsWith('Eastside')).privateKey,
 );
@@ -103,7 +104,7 @@ const report = {
 before(async () => {
   await prewarmZ3Pool();
   const pg = new PGlite();
-  const q = async (text, params = []) => (await pg.query(text, params)).rows;
+  q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = statements =>
     pg.transaction(async tx => {
       const out = [];
@@ -331,3 +332,139 @@ test('production mode serves built static UI with anti-framing and content-type 
     await fs.rm(tmpDir, {recursive: true, force: true});
   }
 });
+
+test(
+  'closing an in-flight staff user request aborts its database read',
+  async () => {
+    let staffReadStarted;
+    const started = new Promise(resolve => {
+      staffReadStarted = resolve;
+    });
+    let databaseWorkStopped;
+    const stopped = new Promise(resolve => {
+      databaseWorkStopped = resolve;
+    });
+    let queriesAfterCancellation = 0;
+    const abortedError = () => {
+      const error = new Error('Request cancelled.');
+      error.name = 'AbortError';
+      return error;
+    };
+    const cancellableQuery = Object.assign(
+      (text, params = []) => q(text, params),
+      {
+        tx: statements => q.tx(statements),
+        withAbortSignal(signal) {
+          const waitForDatabaseRead = async sql => {
+            if (
+              !sql.startsWith(
+                'select * from staff_users where agency_key is not distinct from',
+              )
+            )
+              return;
+            staffReadStarted();
+            await new Promise((resolve, reject) => {
+              signal.addEventListener(
+                'abort',
+                () => {
+                  databaseWorkStopped();
+                  reject(abortedError());
+                },
+                {once: true},
+              );
+            });
+          };
+          const ensureActive = () => {
+            if (!signal.aborted) return;
+            queriesAfterCancellation += 1;
+            throw abortedError();
+          };
+          const requestQuery = Object.assign(
+            async (text, params = []) => {
+              ensureActive();
+              await waitForDatabaseRead(text);
+              ensureActive();
+              return q(text, params);
+            },
+            {
+              async tx(statements) {
+                ensureActive();
+                await waitForDatabaseRead(statements.at(-1)?.[0] || '');
+                ensureActive();
+                return q.tx(statements);
+              },
+            },
+          );
+          requestQuery.withAbortSignal = nextSignal =>
+            cancellableQuery.withAbortSignal(nextSignal);
+          return requestQuery;
+        },
+      },
+    );
+    const cancellableServer = createApp({
+      query: cancellableQuery,
+      env,
+      serveStatic: false,
+    }).listen(0, '127.0.0.1');
+    await new Promise(resolve => cancellableServer.once('listening', resolve));
+
+    try {
+      const signedIn = await httpRequest('/v1/staff/sign-in', {
+        method: 'POST',
+        headers: {'content-type': 'application/json'},
+        body: JSON.stringify({
+          username: 'owner',
+          password: 'river lantern copper meadow',
+        }),
+      });
+      assert.equal(signedIn.status, 200);
+      const cookie = signedIn.headers.get('set-cookie').split(';')[0];
+      let responseStatus;
+      const request = http.request(
+        {
+          host: '127.0.0.1',
+          port: cancellableServer.address().port,
+          path: '/v1/staff/users',
+          headers: {host: AGENCY_HOST, cookie},
+        },
+        response => {
+          responseStatus = response.statusCode;
+          response.resume();
+        },
+      );
+      const disconnected = new Promise(resolve => {
+        request.once('error', resolve);
+        request.once('close', resolve);
+      });
+      const responseEnded = new Promise(resolve => {
+        request.once('response', response => response.once('end', resolve));
+      });
+      request.end();
+      let timeout;
+      const reachedRead = await Promise.race([
+        started.then(() => true),
+        responseEnded.then(() => false),
+        new Promise(resolve => {
+          timeout = setTimeout(() => resolve(null), 8_000);
+        }),
+      ]).finally(() => clearTimeout(timeout));
+      assert.equal(
+        reachedRead,
+        true,
+        `staff user read did not start (HTTP ${responseStatus})`,
+      );
+      request.destroy();
+      await disconnected;
+      await stopped;
+
+      assert.equal(
+        queriesAfterCancellation,
+        0,
+        'the handler must not start another database query after disconnect',
+      );
+    } finally {
+      await new Promise(resolve => cancellableServer.close(resolve));
+    }
+  },
+  {timeout: 15_000},
+);

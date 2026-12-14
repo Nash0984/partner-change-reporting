@@ -7,6 +7,7 @@ export type QueryFn = ((
   tx?: (
     statements: [string, unknown[]][],
   ) => Promise<Record<string, unknown>[][]>;
+  withAbortSignal?: (signal: AbortSignal) => QueryFn;
 };
 
 export interface PartnerApiEnv {
@@ -44,6 +45,7 @@ export interface PartnerApiEnv {
 export interface PartnerApiRuntimeOptions {
   query?: QueryFn;
   env?: PartnerApiEnv;
+  signal?: AbortSignal;
 }
 
 export const MAX_REQUEST_BYTES: number;

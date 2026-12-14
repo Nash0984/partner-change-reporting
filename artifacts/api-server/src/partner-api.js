@@ -130,7 +130,12 @@ export async function checkDatabaseReadiness(options = {}) {
 export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const runtimeEnv = options.env || process.env;
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
-  const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
+  const unscopedQuery =
+    options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
+  const query =
+    options.signal && typeof unscopedQuery?.withAbortSignal === 'function'
+      ? unscopedQuery.withAbortSignal(options.signal)
+      : unscopedQuery;
   const requiresDatabase =
     req.method !== 'OPTIONS' &&
     !(req.method === 'GET' && req.path === '/openapi.json');
@@ -191,6 +196,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     {
       method: req.method,
       path: req.path,
+      signal: options.signal,
       query: req.query || {},
       headers: req.headers,
       body,
@@ -229,6 +235,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       AUDIT_CHECKPOINT_QUERY: query,
     },
   );
+
+  if (options.signal?.aborted || res.destroyed) return;
 
   const headers = {
     'Cache-Control': 'no-store',

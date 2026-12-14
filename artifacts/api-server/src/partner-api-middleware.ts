@@ -25,8 +25,18 @@ export function createPartnerApiMiddleware(
       return next();
     }
 
-    return dispatchPartnerApi(req, res, resolveClientIp(req), options).catch(
-      err => {
+    const controller = new AbortController();
+    const abortOnDisconnect = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    res.once('close', abortOnDisconnect);
+
+    return dispatchPartnerApi(req, res, resolveClientIp(req), {
+      ...options,
+      signal: controller.signal,
+    })
+      .catch(err => {
+        if (controller.signal.aborted) return;
         logger.error(
           {
             requestId: req.id,
@@ -38,7 +48,7 @@ export function createPartnerApiMiddleware(
         if (!res.headersSent) {
           res.status(500).json({success: false, error: 'Internal error.'});
         }
-      },
-    );
+      })
+      .finally(() => res.off('close', abortOnDisconnect));
   };
 }
