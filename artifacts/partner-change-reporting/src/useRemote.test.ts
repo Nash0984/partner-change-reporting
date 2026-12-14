@@ -5,9 +5,120 @@ import {
   caseIdValid,
   formatDate,
   formatDateTime,
+  RemoteRequestRunner,
   responseError,
   safeText,
 } from './useRemote.ts';
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return {promise, resolve, reject};
+}
+
+async function flushPromises() {
+  await new Promise(resolve => setImmediate(resolve));
+}
+
+describe('RemoteRequestRunner', () => {
+  it('keeps an earlier delayed result from replacing the latest result', async () => {
+    const runner = new RemoteRequestRunner();
+    const first = deferred<string[]>();
+    const latest = deferred<string[]>();
+    const state = {data: null as string[] | null, error: '', loading: false};
+    const handlers = {
+      onStart: () => {
+        state.loading = true;
+        state.error = '';
+      },
+      onSuccess: (result: string[]) => {
+        state.data = result;
+      },
+      onFailure: (cause: unknown) => {
+        state.error =
+          cause instanceof Error ? cause.message : 'Could not load records.';
+      },
+      onSettled: () => {
+        state.loading = false;
+      },
+    };
+
+    let firstRequestCount = 0;
+    let latestRequestCount = 0;
+    const cancelFirst = runner.start(() => {
+      firstRequestCount += 1;
+      return first.promise;
+    }, handlers);
+    await flushPromises();
+    assert.equal(firstRequestCount, 1);
+
+    cancelFirst();
+    runner.start(() => {
+      latestRequestCount += 1;
+      return latest.promise;
+    }, handlers);
+    await flushPromises();
+    assert.equal(latestRequestCount, 1);
+    assert.equal(state.loading, true);
+
+    latest.resolve(['new staff record']);
+    await flushPromises();
+    assert.deepEqual(state.data, ['new staff record']);
+    assert.equal(state.loading, false);
+
+    first.resolve(['older staff record']);
+    await flushPromises();
+    assert.deepEqual(state.data, ['new staff record']);
+    assert.equal(state.loading, false);
+  });
+
+  it('starts another load after reload invalidation and clears prior errors', async () => {
+    const runner = new RemoteRequestRunner();
+    const requests = [deferred<string[]>(), deferred<string[]>()];
+    const state = {data: null as string[] | null, error: '', loading: false};
+    const handlers = {
+      onStart: () => {
+        state.loading = true;
+        state.error = '';
+      },
+      onSuccess: (result: string[]) => {
+        state.data = result;
+      },
+      onFailure: (cause: unknown) => {
+        state.error =
+          cause instanceof Error ? cause.message : 'Could not load records.';
+      },
+      onSettled: () => {
+        state.loading = false;
+      },
+    };
+    let requestCount = 0;
+    const load = () => requests[requestCount++].promise;
+
+    runner.start(load, handlers);
+    await flushPromises();
+    requests[0].reject(new Error('First request failed'));
+    await flushPromises();
+    assert.equal(state.error, 'First request failed');
+    assert.equal(state.loading, false);
+
+    runner.invalidate();
+    runner.start(load, handlers);
+    await flushPromises();
+    assert.equal(requestCount, 2);
+    assert.equal(state.error, '');
+    assert.equal(state.loading, true);
+
+    requests[1].reject(new Error('Latest request failed'));
+    await flushPromises();
+    assert.equal(state.error, 'Latest request failed');
+    assert.equal(state.loading, false);
+  });
+});
 
 describe('formatDate', () => {
   it('returns fallback text for missing or empty values', () => {

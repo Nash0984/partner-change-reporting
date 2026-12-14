@@ -1,30 +1,72 @@
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
+
+type RemoteRequestHandlers<T> = {
+  onStart: () => void;
+  onSuccess: (result: T) => void;
+  onFailure: (error: unknown) => void;
+  onSettled: () => void;
+};
+
+export class RemoteRequestRunner {
+  private requestId = 0;
+
+  invalidate() {
+    this.requestId += 1;
+  }
+
+  start<T>(
+    load: () => Promise<T>,
+    handlers: RemoteRequestHandlers<T>,
+  ): () => void {
+    const requestId = ++this.requestId;
+    const isCurrent = () => requestId === this.requestId;
+
+    handlers.onStart();
+    void Promise.resolve()
+      .then(load)
+      .then(result => {
+        if (isCurrent()) handlers.onSuccess(result);
+      })
+      .catch((error: unknown) => {
+        if (isCurrent()) handlers.onFailure(error);
+      })
+      .finally(() => {
+        if (isCurrent()) handlers.onSettled();
+      });
+
+    return () => {
+      if (isCurrent()) this.invalidate();
+    };
+  }
+}
 
 export function useRemote<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
-  const reload = useCallback(() => setVersion(v => v + 1), []);
+  const requests = useRef(new RemoteRequestRunner());
+  const reload = useCallback(() => {
+    requests.current.invalidate();
+    setVersion(v => v + 1);
+  }, []);
+
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    load()
-      .then(result => {
-        if (active) setData(result);
-      })
-      .catch((e: unknown) => {
-        if (active)
-          setError(e instanceof Error ? e.message : 'Could not load records.');
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    return requests.current.start(load, {
+      onStart: () => {
+        setLoading(true);
+        setError('');
+      },
+      onSuccess: setData,
+      onFailure: (cause: unknown) => {
+        setError(
+          cause instanceof Error ? cause.message : 'Could not load records.',
+        );
+      },
+      onSettled: () => setLoading(false),
+    });
   }, [...deps, version]);
+
   return {data, error, loading, reload, setData};
 }
 
