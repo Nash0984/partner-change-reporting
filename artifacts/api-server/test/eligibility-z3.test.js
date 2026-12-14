@@ -921,73 +921,149 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   assert.equal(loopLegacy.assessment_cap_dollars, 140000);
   assert.equal(loopLegacy.benefit_amount_dollars, 40000);
 
+  const tapRules = {
+    ...PHL_PROGRAM_RULES.tap,
+    monthlyFplDollars: phl.monthlyFplDollars,
+  };
+  const tapInputs = {
+    ...phl,
+    pwdAccountHolder: true,
+    monthlyWaterBillCents: 10000,
+  };
+  const tapScenarios = [
+    { incomeFplPercent: 25, tier: 1, shareBasisPoints: 200 },
+    { incomeFplPercent: 75, tier: 2, shareBasisPoints: 250 },
+    { incomeFplPercent: 125, tier: 3, shareBasisPoints: 300 },
+  ];
+  for (const scenario of tapScenarios) {
+    const annualIncomeCents =
+      phl.monthlyFplDollars * 12 * scenario.incomeFplPercent;
+    const tap = await prove(
+      'PHL_TAP',
+      { ...tapInputs, annualHouseholdIncomeCents: annualIncomeCents },
+      tapRules,
+    );
+    const customerPaymentCents = Math.min(
+      tapInputs.monthlyWaterBillCents,
+      Math.max(
+        tapRules.minimumMonthlyBillCents,
+        Math.floor((annualIncomeCents * scenario.shareBasisPoints + 60000) / 120000),
+      ),
+    );
+    assert.equal(tap.tap_tier, scenario.tier);
+    assert.equal(tap.tap_monthly_customer_payment_cents, customerPaymentCents);
+    assert.equal(
+      tap.tap_monthly_benefit_cents,
+      tapInputs.monthlyWaterBillCents - customerPaymentCents,
+    );
+  }
+
   for (const alias of ['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP']) {
     const tap = await prove(
       alias,
       {
-        ...phl,
-        annualHouseholdIncomeCents: 2347200,
-        pwdAccountHolder: true,
-        monthlyWaterBillCents: 10000,
+        ...tapInputs,
+        annualHouseholdIncomeCents: phl.monthlyFplDollars * 12 * 75,
       },
-      {...PHL_PROGRAM_RULES.tap, monthlyFplDollars: phl.monthlyFplDollars},
+      tapRules,
     );
-    assert.equal(tap.annual_income_limit_dollars, 23472);
-    assert.equal(tap.tap_tier, 5);
-    assert.equal(tap.tap_monthly_benefit_min_cents, 4132);
-    assert.equal(tap.tap_monthly_benefit_max_cents, 6088);
+    assert.equal(tap.tap_tier, 2);
+    assert.equal(tap.tap_monthly_customer_payment_cents, 2445);
+    assert.equal(tap.tap_monthly_benefit_cents, 7555);
   }
 
-  const peco = await prove(
-    'PHL_UESF',
+  const tapThresholds = [
+    { incomeCents: phl.monthlyFplDollars * 12 * 50, tier: 1, status: 0 },
+    { incomeCents: phl.monthlyFplDollars * 12 * 50 + 1, tier: 2, status: 0 },
+    { incomeCents: phl.monthlyFplDollars * 12 * 100, tier: 2, status: 0 },
+    { incomeCents: phl.monthlyFplDollars * 12 * 100 + 1, tier: 3, status: 0 },
+    { incomeCents: phl.monthlyFplDollars * 12 * 150, tier: 3, status: 0 },
+    { incomeCents: phl.monthlyFplDollars * 12 * 150 + 1, tier: 0, status: 2 },
+  ];
+  for (const threshold of tapThresholds) {
+    const tap = await prove(
+      'PHL_TAP',
+      { ...tapInputs, annualHouseholdIncomeCents: threshold.incomeCents },
+      tapRules,
+      threshold.status,
+    );
+    assert.equal(tap.tap_tier, threshold.tier);
+    assert.equal(tap.outcome_code, threshold.status);
+  }
+
+  const tapMinimumBill = await prove(
+    'PHL_TAP',
     {
+      ...tapInputs,
+      annualHouseholdIncomeCents: phl.monthlyFplDollars * 12 * 10,
+    },
+    tapRules,
+  );
+  assert.equal(
+    tapMinimumBill.tap_monthly_customer_payment_cents,
+    tapRules.minimumMonthlyBillCents,
+  );
+
+  const peco = await prove('PHL_UESF', {
+    ...phl,
+    monthlyHouseholdIncomeDollars: 1956,
+    utilityCode: 1,
+    hasTerminationNotice: true, serviceTerminated: false,
+    utilityArrearsDollars: 300,
+      grantInLast24Months: false,
+  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+  assert.equal(peco.income_limit_fpl_percent, 150);
+  assert.equal(peco.benefit_amount_dollars, 300);
+  const pwd = await prove('PHL_UESF', {
+    ...phl,
+    monthlyHouseholdIncomeDollars: 3912,
+    utilityCode: 2,
+    hasTerminationNotice: false, serviceTerminated: false,
+    utilityArrearsDollars: 75,
+    grantInLast24Months: false,
+  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+  assert.equal(pwd.income_limit_fpl_percent, 300);
+  assert.equal(pwd.benefit_amount_dollars, 75);
+  await prove('PHL_UESF', {
+    ...phl,
+    monthlyHouseholdIncomeDollars: 3912,
+    utilityCode: 2,
+    hasTerminationNotice: false, serviceTerminated: false,
+    utilityArrearsDollars: 74,
+    grantInLast24Months: false,
+  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars }, 1);
+
+  for (const scenario of [
+    { utilityCode: 1, limit: PHL_PROGRAM_RULES.uesf.pecoGrantLimitDollars, income: 1956 },
+    { utilityCode: 2, limit: PHL_PROGRAM_RULES.uesf.pwdGrantLimitDollars, income: 3912 },
+  ]) {
+    for (const arrears of [scenario.limit - 1, scenario.limit, scenario.limit + 1]) {
+      const grant = await prove('PHL_UESF', {
+        ...phl,
+        monthlyHouseholdIncomeDollars: scenario.income,
+        utilityCode: scenario.utilityCode,
+        hasTerminationNotice: true,
+        serviceTerminated: false,
+        utilityArrearsDollars: arrears,
+        grantInLast24Months: false,
+      }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+      assert.equal(grant.uesf_grant_limit_dollars, scenario.limit);
+      assert.equal(grant.benefit_amount_dollars, Math.min(arrears, scenario.limit));
+    }
+  }
+
+  for (const utilityCode of [1, 2]) {
+    const recentAward = await prove('PHL_UESF', {
       ...phl,
-      monthlyHouseholdIncomeDollars: 1956,
-      utilityCode: 1,
+      monthlyHouseholdIncomeDollars: utilityCode === 1 ? 1956 : 3912,
+      utilityCode,
       hasTerminationNotice: true,
       serviceTerminated: false,
       utilityArrearsDollars: 300,
-      grantInLast12Months: false,
-      grantInLast24Months: false,
-      approvedGrantLimitDollars: 250,
-    },
-    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
-  );
-  assert.equal(peco.income_limit_fpl_percent, 150);
-  assert.equal(peco.benefit_amount_dollars, 250);
-  const pwd = await prove(
-    'PHL_UESF',
-    {
-      ...phl,
-      monthlyHouseholdIncomeDollars: 3912,
-      utilityCode: 2,
-      hasTerminationNotice: false,
-      serviceTerminated: false,
-      utilityArrearsDollars: 75,
-      grantInLast12Months: false,
-      grantInLast24Months: false,
-      approvedGrantLimitDollars: 500,
-    },
-    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
-  );
-  assert.equal(pwd.income_limit_fpl_percent, 300);
-  assert.equal(pwd.benefit_amount_dollars, 75);
-  await prove(
-    'PHL_UESF',
-    {
-      ...phl,
-      monthlyHouseholdIncomeDollars: 3912,
-      utilityCode: 2,
-      hasTerminationNotice: false,
-      serviceTerminated: false,
-      utilityArrearsDollars: 74,
-      grantInLast12Months: false,
-      grantInLast24Months: false,
-      approvedGrantLimitDollars: 500,
-    },
-    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
-    1,
-  );
+      grantInLast24Months: true,
+    }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars }, 3);
+    assert.equal(recentAward.outcome_code, 3);
+  }
 
   const taxFreeze = await prove(
     'PHL_TAX_FREEZE',

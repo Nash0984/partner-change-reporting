@@ -1097,26 +1097,24 @@ async function solveJob(c, solver, solverVersion, job) {
         'monthly_water_bill_cents',
         facts.monthlyWaterBillCents,
       );
-      const incomePercent = derived(
-        'income_as_fpl_percent',
-        annualIncomeCents.div(monthlyFpl.mul(12)),
-      );
-      derived(
+      const tapTier = derived(
         'tap_tier',
         c.If(
-          incomePercent.le(rules.tierCutoffsFplPercent[0]),
+          annualIncomeCents.le(
+            monthlyFpl.mul(12).mul(rules.tierCutoffsFplPercent[0]),
+          ),
           1,
           c.If(
-            incomePercent.le(rules.tierCutoffsFplPercent[1]),
+            annualIncomeCents.le(
+              monthlyFpl.mul(12).mul(rules.tierCutoffsFplPercent[1]),
+            ),
             2,
             c.If(
-              incomePercent.le(rules.tierCutoffsFplPercent[2]),
-              3,
-              c.If(
-                incomePercent.le(rules.tierCutoffsFplPercent[3]),
-                4,
-                c.If(incomePercent.le(rules.tierCutoffsFplPercent[4]), 5, 0),
+              annualIncomeCents.le(
+                monthlyFpl.mul(12).mul(rules.tierCutoffsFplPercent[2]),
               ),
+              3,
+              0,
             ),
           ),
         ),
@@ -1132,44 +1130,49 @@ async function solveJob(c, solver, solverVersion, job) {
             c.If(
               accountHolder.eq(0),
               1,
-              c.If(annualIncomeCents.gt(annualIncomeLimit.mul(100)), 2, 0),
+              c.If(
+                annualIncomeCents.gt(
+                  monthlyFpl.mul(12).mul(rules.incomeLimitFplPercent),
+                ),
+                2,
+                0,
+              ),
             ),
           ),
         ),
       );
-      const minBillShare = annualIncomeCents
-        .mul(rules.billShareMinPercent)
-        .div(1200);
-      const maxBillShare = annualIncomeCents
-        .mul(rules.billShareMaxPercent)
-        .div(1200);
-      derived(
-        'tap_bill_share_min_cents',
-        c.If(status.eq(0), minExpr(monthlyBillCents, minBillShare), zero),
-      );
-      derived(
-        'tap_bill_share_max_cents',
-        c.If(status.eq(0), minExpr(monthlyBillCents, maxBillShare), zero),
-      );
-      derived(
-        'tap_monthly_benefit_min_cents',
+      const tierBillShareBasisPoints = c.If(
+        tapTier.eq(1),
+        rules.tierBillShareBasisPoints[0],
         c.If(
-          status.eq(0),
-          c.If(
-            monthlyBillCents.gt(maxBillShare),
-            monthlyBillCents.sub(maxBillShare),
-            zero,
-          ),
-          zero,
+          tapTier.eq(2),
+          rules.tierBillShareBasisPoints[1],
+          c.If(tapTier.eq(3), rules.tierBillShareBasisPoints[2], 0),
+        ),
+      );
+      const monthlyIncomeShareCents = annualIncomeCents
+        .mul(tierBillShareBasisPoints)
+        .add(60000)
+        .div(120000);
+      const monthlyCustomerPaymentCents = minExpr(
+        monthlyBillCents,
+        c.If(
+          monthlyIncomeShareCents.gt(rules.minimumMonthlyBillCents),
+          monthlyIncomeShareCents,
+          rules.minimumMonthlyBillCents,
         ),
       );
       derived(
-        'tap_monthly_benefit_max_cents',
+        'tap_monthly_customer_payment_cents',
+        c.If(status.eq(0), monthlyCustomerPaymentCents, zero),
+      );
+      derived(
+        'tap_monthly_benefit_cents',
         c.If(
           status.eq(0),
           c.If(
-            monthlyBillCents.gt(minBillShare),
-            monthlyBillCents.sub(minBillShare),
+            monthlyBillCents.gt(monthlyCustomerPaymentCents),
+            monthlyBillCents.sub(monthlyCustomerPaymentCents),
             zero,
           ),
           zero,
@@ -1180,10 +1183,8 @@ async function solveJob(c, solver, solverVersion, job) {
         'jurisdiction_matches',
         'annual_income_limit_dollars',
         'tap_tier',
-        'tap_bill_share_min_cents',
-        'tap_bill_share_max_cents',
-        'tap_monthly_benefit_min_cents',
-        'tap_monthly_benefit_max_cents',
+        'tap_monthly_customer_payment_cents',
+        'tap_monthly_benefit_cents',
       ];
     } else if (programCode === 'PHL_UESF') {
       const utility = integer('utility_code', facts.utilityCode);
@@ -1217,17 +1218,13 @@ async function solveJob(c, solver, solverVersion, job) {
         'utility_arrears_dollars',
         facts.utilityArrearsDollars,
       );
-      const grantInLast12 = integer(
-        'peco_grant_in_last_12_months',
-        facts.grantInLast12Months ? 1 : 0,
-      );
       const grantInLast24 = integer(
-        'pwd_grant_in_last_24_months',
+        'grant_in_last_24_months',
         facts.grantInLast24Months ? 1 : 0,
       );
-      const approvedGrantLimit = integer(
-        'approved_grant_limit_dollars',
-        facts.approvedGrantLimitDollars,
+      const grantLimit = derived(
+        'uesf_grant_limit_dollars',
+        c.If(isPeco, rules.pecoGrantLimitDollars, rules.pwdGrantLimitDollars),
       );
       const utilityKnown = c.Or(isPeco, isPwd);
       const emergency = c.Or(
@@ -1238,7 +1235,7 @@ async function solveJob(c, solver, solverVersion, job) {
         ),
       );
       const repeatOk = c.Or(
-        c.And(isPeco, grantInLast12.eq(0)),
+        c.And(isPeco, grantInLast24.eq(0)),
         c.And(isPwd, grantInLast24.eq(0)),
       );
       const status = derived(
@@ -1259,13 +1256,14 @@ async function solveJob(c, solver, solverVersion, job) {
       );
       derived(
         'benefit_amount_dollars',
-        c.If(status.eq(0), minExpr(arrears, approvedGrantLimit), zero),
+        c.If(status.eq(0), minExpr(arrears, grantLimit), zero),
       );
       outputs = [
         'outcome_code',
         'jurisdiction_matches',
         'income_limit_fpl_percent',
         'monthly_income_limit_dollars',
+        'uesf_grant_limit_dollars',
         'benefit_amount_dollars',
       ];
     } else if (

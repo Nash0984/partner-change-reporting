@@ -169,19 +169,22 @@ export const PHL_PROGRAM_RULES = {
   tap: {
     id: 'phl-tap-2026-z3',
     citation:
-      'Philadelphia Water Department TAP eligibility; Philadelphia Code § 19-1605',
+      'Philadelphia Water Department 2026 TAP-R Formal Notice and 2026 Rates and Charges (Group V); Philadelphia Code § 19-1605',
     incomeLimitFplPercent: 150,
-    tierCutoffsFplPercent: [25, 50, 75, 100, 150],
-    billShareMinPercent: 2,
-    billShareMaxPercent: 3,
+    tierCutoffsFplPercent: [50, 100, 150],
+    tierBillShareBasisPoints: [200, 250, 300],
+    minimumMonthlyBillCents: 1200,
   },
   uesf: {
     id: 'phl-uesf-2026-z3',
-    citation: 'UESF Utility Grant Program eligibility guidance (uesfacts.org)',
+    citation:
+      'UESF Utility Grant Program administrator page; reported benefit is the UESF-funded share only per owner direction; 24-month repeat interval for both utilities is owner-directed and differs from the published 12-month PECO interval',
     pecoIncomeLimitFplPercent: 150,
     pwdIncomeLimitFplPercent: 300,
     pwdArrearsMinimumDollars: 75,
-    pecoRepeatGrantMonths: 12,
+    pecoGrantLimitDollars: 1250,
+    pwdGrantLimitDollars: 3000,
+    pecoRepeatGrantMonths: 24,
     pwdRepeatGrantMonths: 24,
   },
   taxFreeze: {
@@ -1421,10 +1424,10 @@ const PROGRAM_SPECIFIC_PORTALS = {
     note: 'Official PWD water assistance portal.',
   },
   PHL_UESF: {
-    label: 'Utility Emergency Services Fund (UESF)',
-    url: 'https://www.phila.gov/services/payments-assistance-taxes/financial-assistance/',
-    agency: 'City of Philadelphia',
-    note: 'Official City of Philadelphia utility assistance directory.',
+    label: 'UESF Utility Grant Program',
+    url: 'https://uesfacts.org/our-programs/utility-grant-program',
+    agency: 'Utility Emergency Services Fund',
+    note: 'Current program eligibility and grant information from the administrator.',
   },
   PHL_TAX_FREEZE: {
     label: 'Philadelphia Low-Income Tax Freeze',

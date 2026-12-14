@@ -1460,9 +1460,7 @@ export async function runExParteDetermination(
         ['hasTerminationNotice', 'boolean'],
         ['serviceTerminated', 'boolean'],
         ['utilityArrearsDollars', 'number'],
-        ['grantInLast12Months', 'boolean'],
         ['grantInLast24Months', 'boolean'],
-        ['approvedGrantLimitDollars', 'number'],
       ],
       PHL_TAX_FREEZE: [
         ['annualGrossHouseholdIncomeDollars', 'number'],
@@ -1580,7 +1578,9 @@ export async function runExParteDetermination(
         prog.code === 'PHL_SPLASH' ||
         prog.code === 'PHL_WRAP'
       ) {
-        summary = `Philadelphia TAP rules eligible (Z3-proved): income tier ${z3Result.model.tap_tier}; estimated monthly bill relief $${(z3Result.model.tap_monthly_benefit_min_cents / 100).toFixed(2)}–$${(z3Result.model.tap_monthly_benefit_max_cents / 100).toFixed(2)}.`;
+        summary = `Philadelphia TAP rules eligible (Z3-proved): income tier ${z3Result.model.tap_tier}; monthly customer payment $${(z3Result.model.tap_monthly_customer_payment_cents / 100).toFixed(2)}; monthly bill relief $${(z3Result.model.tap_monthly_benefit_cents / 100).toFixed(2)}.`;
+      } else if (prog.code === 'PHL_UESF') {
+        summary = `UESF eligible (Z3-proved): UESF-funded grant $${z3Result.model.benefit_amount_dollars.toFixed(2)}; matching utility credit is not included.`;
       } else {
         const benefitCents =
           z3Result.model.benefit_amount_cents ??
