@@ -1,5 +1,7 @@
 import {Pool} from 'pg';
 
+export const APPLICATION_POOL_SIZE = 10;
+
 function abortError() {
   const error = new Error('The request was cancelled.');
   error.name = 'AbortError';
@@ -17,7 +19,7 @@ export function createPgQuery(connectionString) {
 
   const pool = new Pool({
     connectionString,
-    max: 10,
+    max: APPLICATION_POOL_SIZE,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
   });
