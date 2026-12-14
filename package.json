@@ -14,9 +14,9 @@
     "test:videos": "node --test docs/videos/preflight.test.mjs docs/videos/recording-safety.test.mjs",
     "lint": "pnpm run lint:ts && pnpm run lint:js",
     "lint:ts": "gts lint 'artifacts/**/*.ts' 'artifacts/**/*.tsx' 'lib/**/*.ts' 'scripts/**/*.ts'",
-    "lint:js": "eslint --max-warnings 0 'artifacts/api-server/src/**/*.js' 'artifacts/api-server/src/**/*.mjs'",
+    "lint:js": "eslint --max-warnings 0 'artifacts/api-server/src/**/*.js' 'artifacts/api-server/src/**/*.mjs' 'artifacts/api-server/test/**/*.js'",
     "format:ts": "gts fix",
-    "format:js": "eslint --fix 'artifacts/api-server/src/**/*.js' 'artifacts/api-server/src/**/*.mjs'",
+    "format:js": "eslint --fix 'artifacts/api-server/src/**/*.js' 'artifacts/api-server/src/**/*.mjs' 'artifacts/api-server/test/**/*.js'",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
   },

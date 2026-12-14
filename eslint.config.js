@@ -11,6 +11,7 @@ module.exports = [
     files: [
       'artifacts/api-server/src/**/*.js',
       'artifacts/api-server/src/**/*.mjs',
+      'artifacts/api-server/test/**/*.js',
     ],
     languageOptions: {
       sourceType: 'module',

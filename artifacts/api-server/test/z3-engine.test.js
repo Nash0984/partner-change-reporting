@@ -1,4 +1,4 @@
-import { after, test } from 'node:test';
+import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   closeZ3Pool,
@@ -10,25 +10,25 @@ import {
 after(closeZ3Pool);
 
 function ruleJob(monthlyIncome) {
-  const income = { op: 'fact', name: 'monthly_income' };
-  const limit = { op: 'const', type: 'integer', value: 100 };
-  const eligible = { op: 'lte', left: income, right: limit };
+  const income = {op: 'fact', name: 'monthly_income'};
+  const limit = {op: 'const', type: 'integer', value: 100};
+  const eligible = {op: 'lte', left: income, right: limit};
   return {
     kind: 'rule_package',
-    facts: { monthly_income: monthlyIncome },
+    facts: {monthly_income: monthlyIncome},
     definition: {
-      facts: [{ name: 'monthly_income', type: 'integer' }],
+      facts: [{name: 'monthly_income', type: 'integer'}],
       outputs: [
-        { name: 'eligible', type: 'boolean' },
-        { name: 'benefit_cents', type: 'integer' },
+        {name: 'eligible', type: 'boolean'},
+        {name: 'benefit_cents', type: 'integer'},
       ],
       expressions: {
         eligible,
         benefit_cents: {
           op: 'if',
           condition: eligible,
-          then: { op: 'const', type: 'integer', value: 500 },
-          else: { op: 'const', type: 'integer', value: 0 },
+          then: {op: 'const', type: 'integer', value: 500},
+          else: {op: 'const', type: 'integer', value: 0},
         },
       },
     },
@@ -41,7 +41,9 @@ test('persistent Z3 workers reuse initialized contexts across concurrent rule jo
 
   const restartsBefore = ready.workerRestarts;
   const inputs = [0, 100, 101, 250, 75, 99, 1000, 50];
-  const results = await Promise.all(inputs.map((income) => runZ3(ruleJob(income))));
+  const results = await Promise.all(
+    inputs.map(income => runZ3(ruleJob(income))),
+  );
 
   for (const [index, result] of results.entries()) {
     const expectedEligible = inputs[index] <= 100;

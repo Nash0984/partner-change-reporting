@@ -273,7 +273,7 @@ test('a breached password is refused; when the list cannot be read the change go
   );
   listReachable = true;
   const entry = await q(
-    `select detail from audit_log where action = 'PASSWORD_CHANGED' and actor = 'staff:breachtest' order by id desc limit 1`,
+    "select detail from audit_log where action = 'PASSWORD_CHANGED' and actor = 'staff:breachtest' order by id desc limit 1",
   );
   assert.equal(entry[0].detail.breachedPasswordCheck, 'unavailable');
 });
@@ -281,7 +281,7 @@ test('a breached password is refused; when the list cannot be read the change go
 test('wrong current passwords count toward the lockout, so a stolen session cannot guess freely', async () => {
   const cookie = await newStaff('guesstest', 'caseworker', ['snap']);
   await q(
-    `update staff_users set failed_sign_ins = $1 where username = 'guesstest'`,
+    "update staff_users set failed_sign_ins = $1 where username = 'guesstest'",
     [MAXIMUM_FAILED_SIGN_INS - 1],
   );
   assert.equal(
@@ -313,7 +313,7 @@ test('a temporary password stops working after 24 hours', async () => {
     owner,
   );
   await q(
-    `update staff_users set password_set_at = now() - interval '25 hours' where username = 'late.start'`,
+    "update staff_users set password_set_at = now() - interval '25 hours' where username = 'late.start'",
   );
   assert.equal(
     (await signIn('late.start', made.body.temporaryPassword)).status,
@@ -324,7 +324,7 @@ test('a temporary password stops working after 24 hours', async () => {
 test('100 failed sign-ins in a row lock the account until an admin turns it back on', async () => {
   const cookie = await newStaff('locktest', 'caseworker', ['snap']);
   await q(
-    `update staff_users set failed_sign_ins = $1 where username = 'locktest'`,
+    "update staff_users set failed_sign_ins = $1 where username = 'locktest'",
     [MAXIMUM_FAILED_SIGN_INS - 1],
   );
   assert.equal(
@@ -411,14 +411,14 @@ test('another admin cannot reset the owner or an active account to take it over'
 test('sessions end after 1 hour idle and after 24 hours', async () => {
   const idle = cookieOf(await signIn('owner', OWNER_PASSWORD));
   await q(
-    `update staff_sessions set last_seen_at = now() - interval '61 minutes' where user_id = (select id from staff_users where username = 'owner')`,
+    "update staff_sessions set last_seen_at = now() - interval '61 minutes' where user_id = (select id from staff_users where username = 'owner')",
   );
   assert.equal(
     (await call('GET', '/v1/staff/session', null, idle)).status,
     401,
   );
   const old = cookieOf(await signIn('owner', OWNER_PASSWORD));
-  await q(`update staff_sessions set created_at = now() - interval '25 hours'`);
+  await q("update staff_sessions set created_at = now() - interval '25 hours'");
   assert.equal((await call('GET', '/v1/staff/session', null, old)).status, 401);
   owner = cookieOf(await signIn('owner', OWNER_PASSWORD));
 });
@@ -489,7 +489,7 @@ test('caseworkers see and decide only their own programs, and cannot manage acco
     403,
   );
   const actor = await q(
-    `select actor from audit_log where action = 'REPORT_APPROVED' and detail->>'id' = $1`,
+    "select actor from audit_log where action = 'REPORT_APPROVED' and detail->>'id' = $1",
     [snap.body.id],
   );
   assert.equal(
@@ -525,7 +525,7 @@ test('only well-formed session cookies are logged as refused, at most 100 a minu
   const count = async () =>
     (
       await q(
-        `select count(*)::int as n from audit_log where action = 'STAFF_ACCESS_REFUSED'`,
+        "select count(*)::int as n from audit_log where action = 'STAFF_ACCESS_REFUSED'",
       )
     )[0].n;
   const start = await count();

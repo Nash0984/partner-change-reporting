@@ -1,20 +1,25 @@
 // Live Z3 unified rule-package engine, paused unverified defaults, agency-first source ordering,
 // program-access isolation, VITA tax workflows (IRS certification gate, published Z3 rule proof,
 // separation of duties, consent, FTI redaction), and audit-log integrity.
-import { test, before, after } from 'node:test';
+import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { PGlite } from '@electric-sql/pglite';
-import { handle } from '../src/partner-reporting/routes.js';
-import { checkAuditLog } from '../src/partner-reporting/audit-log.js';
+import {PGlite} from '@electric-sql/pglite';
+import {handle} from '../src/partner-reporting/routes.js';
+import {checkAuditLog} from '../src/partner-reporting/audit-log.js';
 import {
   PHL_PROGRAM_RULES,
   PROGRAM_CATALOG,
   STATE_EITC_RULES_2025,
   monthlyFplDollars,
 } from '../src/eligibility/program-catalog.js';
-import { closeZ3Pool, runZ3 } from '../src/eligibility/z3-engine.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
+import {closeZ3Pool, runZ3} from '../src/eligibility/z3-engine.js';
+import {
+  DEFAULT_TEST_AGENCY,
+  provisionAgencyAdmin,
+  provisionTestAgency,
+  signInAgencyAdmin,
+} from './agency-fixture.js';
 
 let pg;
 let q;
@@ -30,37 +35,88 @@ let reviewerCookie;
 async function call(method, path, body, cookie) {
   const headers = {};
   if (cookie) headers.cookie = cookie;
-  return handle({ method, path, body, headers, ip: '127.0.0.1', agencyKey: env.AGENCY_KEY }, q, env);
+  return handle(
+    {method, path, body, headers, ip: '127.0.0.1', agencyKey: env.AGENCY_KEY},
+    q,
+    env,
+  );
 }
 
 async function publishRulePackage(definition, source) {
-  const draft = await call('POST', '/v1/staff/vita/rule-packages', { definition }, adminCookie);
+  const draft = await call(
+    'POST',
+    '/v1/staff/vita/rule-packages',
+    {definition},
+    adminCookie,
+  );
   assert.equal(draft.status, 201);
   const pkgId = draft.body.package.id;
-  const src = await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/sources`, source, adminCookie);
+  const src = await call(
+    'POST',
+    `/v1/staff/vita/rule-packages/${pkgId}/sources`,
+    source,
+    adminCookie,
+  );
   assert.equal(src.status, 201);
-  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/sources/${src.body.source.id}/review`, {
-    status: 'verified',
-    reason: 'Verified against official primary statutory and regulatory text.',
-  }, adminCookie)).status, 200);
-  const validated = await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/validate`, {}, adminCookie);
+  assert.equal(
+    (
+      await call(
+        'POST',
+        `/v1/staff/vita/rule-packages/${pkgId}/sources/${src.body.source.id}/review`,
+        {
+          status: 'verified',
+          reason:
+            'Verified against official primary statutory and regulatory text.',
+        },
+        adminCookie,
+      )
+    ).status,
+    200,
+  );
+  const validated = await call(
+    'POST',
+    `/v1/staff/vita/rule-packages/${pkgId}/validate`,
+    {},
+    adminCookie,
+  );
   assert.equal(validated.status, 200);
   assert.equal(validated.body.validation.allPassed, true);
-  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/approve`, {}, adminCookie)).status, 200);
-  assert.equal((await call('POST', `/v1/staff/vita/rule-packages/${pkgId}/publish`, {}, adminCookie)).status, 200);
+  assert.equal(
+    (
+      await call(
+        'POST',
+        `/v1/staff/vita/rule-packages/${pkgId}/approve`,
+        {},
+        adminCookie,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await call(
+        'POST',
+        `/v1/staff/vita/rule-packages/${pkgId}/publish`,
+        {},
+        adminCookie,
+      )
+    ).status,
+    200,
+  );
   return pkgId;
 }
 
 before(async () => {
   pg = new PGlite();
   const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
-  rawQ.tx = (statements) =>
-    pg.transaction(async (tx) => {
+  rawQ.tx = statements =>
+    pg.transaction(async tx => {
       const out = [];
-      for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
+      for (const [text, params = []] of statements)
+        out.push((await tx.query(text, params)).rows);
       return out;
     });
-  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
+  ({agencyQuery: q} = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: env.AGENCY_KEY,
     username: 'director',
@@ -68,46 +124,68 @@ before(async () => {
     password: 'correct horse battery staple z3',
     programs: ['snap', 'medicaid'],
   });
-  adminCookie = (await signInAgencyAdmin(q, env, {
-    agencyKey: env.AGENCY_KEY,
-    username: 'director',
-    password: 'correct horse battery staple z3',
-  })).cookie;
+  adminCookie = (
+    await signInAgencyAdmin(q, env, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'director',
+      password: 'correct horse battery staple z3',
+    })
+  ).cookie;
 
-  const cw = await call('POST', '/v1/staff/users', {
-    username: 'snapworker',
-    displayName: 'SNAP Worker',
-    role: 'caseworker',
-    programs: ['snap'],
-  }, adminCookie);
+  const cw = await call(
+    'POST',
+    '/v1/staff/users',
+    {
+      username: 'snapworker',
+      displayName: 'SNAP Worker',
+      role: 'caseworker',
+      programs: ['snap'],
+    },
+    adminCookie,
+  );
   assert.equal(cw.status, 201);
   const cwSignIn = await call('POST', '/v1/staff/sign-in', {
     username: 'snapworker',
     password: cw.body.temporaryPassword,
   });
   snapOnlyCookie = cwSignIn.headers['Set-Cookie'].split(';')[0];
-  const cwPwd = await call('POST', '/v1/staff/password', {
-    currentPassword: cw.body.temporaryPassword,
-    newPassword: 'amber cedar harbor lantern quartz',
-  }, snapOnlyCookie);
+  const cwPwd = await call(
+    'POST',
+    '/v1/staff/password',
+    {
+      currentPassword: cw.body.temporaryPassword,
+      newPassword: 'amber cedar harbor lantern quartz',
+    },
+    snapOnlyCookie,
+  );
   assert.equal(cwPwd.status, 200);
 
-  const rev = await call('POST', '/v1/staff/users', {
-    username: 'vitareviewer',
-    displayName: 'VITA Quality Reviewer',
-    role: 'vita_quality_reviewer',
-    programs: ['vita'],
-  }, adminCookie);
+  const rev = await call(
+    'POST',
+    '/v1/staff/users',
+    {
+      username: 'vitareviewer',
+      displayName: 'VITA Quality Reviewer',
+      role: 'vita_quality_reviewer',
+      programs: ['vita'],
+    },
+    adminCookie,
+  );
   assert.equal(rev.status, 201);
   const revSignIn = await call('POST', '/v1/staff/sign-in', {
     username: 'vitareviewer',
     password: rev.body.temporaryPassword,
   });
   reviewerCookie = revSignIn.headers['Set-Cookie'].split(';')[0];
-  const revPwd = await call('POST', '/v1/staff/password', {
-    currentPassword: rev.body.temporaryPassword,
-    newPassword: 'velvet orchid compass meadow flint',
-  }, reviewerCookie);
+  const revPwd = await call(
+    'POST',
+    '/v1/staff/password',
+    {
+      currentPassword: rev.body.temporaryPassword,
+      newPassword: 'velvet orchid compass meadow flint',
+    },
+    reviewerCookie,
+  );
   assert.equal(revPwd.status, 200);
 });
 
@@ -122,72 +200,161 @@ test('public eligibility catalog exposes all 41 jawn_iee program codes, jurisdic
   assert.equal(res.body.programCount, 41);
   assert.equal(res.body.programs.length, 41);
   assert.equal(PROGRAM_CATALOG.length, 41);
-  const codes = new Set(res.body.programs.map((p) => p.code));
-  for (const required of ['MEDICAID', 'SNAP', 'VITA', 'EITC', 'CTC', 'CA_CALEITC', 'PHL_BSRP', 'PHL_CITY_ID', 'PHL_HOMESTEAD', 'PHL_BIRT_EXEMPT', 'PA_PACE', 'SSI']) {
+  const codes = new Set(res.body.programs.map(p => p.code));
+  for (const required of [
+    'MEDICAID',
+    'SNAP',
+    'VITA',
+    'EITC',
+    'CTC',
+    'CA_CALEITC',
+    'PHL_BSRP',
+    'PHL_CITY_ID',
+    'PHL_HOMESTEAD',
+    'PHL_BIRT_EXEMPT',
+    'PA_PACE',
+    'SSI',
+  ]) {
     assert.ok(codes.has(required), `missing program code ${required}`);
   }
-  const unitTypes = new Set(res.body.jurisdictions.map((j) => j.unitType));
+  const unitTypes = new Set(res.body.jurisdictions.map(j => j.unitType));
   assert.ok(unitTypes.has('municipality'));
   assert.ok(unitTypes.has('district'));
 });
 
 test('staff Medicaid renewal uses a unique Z3 proof and blocks conflicting facts', async () => {
-  await call('PUT', '/v1/staff/cases/C-1001/eligibility-profile', {
-    jurisdictionCode: 'US-MD',
-    pathway: 'magi',
-    medicaidCategory: 'adult_expansion',
-    householdSize: 1,
-    applicantAge: 34,
-    monthlyEarnedIncome: 1850,
-    monthlyUnearnedIncome: 0,
-  }, adminCookie);
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-1001/eligibility-profile',
+    {
+      jurisdictionCode: 'US-MD',
+      pathway: 'magi',
+      medicaidCategory: 'adult_expansion',
+      householdSize: 1,
+      applicantAge: 34,
+      monthlyEarnedIncome: 1850,
+      monthlyUnearnedIncome: 0,
+    },
+    adminCookie,
+  );
 
-  const run = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
+  const run = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/ex-parte-renewal',
+    {programCode: 'MEDICAID'},
+    adminCookie,
+  );
   assert.equal(run.status, 200);
   assert.equal(run.body.determination.outcome, 'ex_parte_renewed');
   assert.equal(run.body.determination.z3Proof.proofVerified, true);
   assert.equal(run.body.determination.z3Proof.uniqueness, 'unsat');
 
-  await call('PUT', '/v1/staff/cases/C-1001/eligibility-profile', { monthlyEarnedIncome: 1950 }, adminCookie);
-  const over = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-1001/eligibility-profile',
+    {monthlyEarnedIncome: 1950},
+    adminCookie,
+  );
+  const over = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/ex-parte-renewal',
+    {programCode: 'MEDICAID'},
+    adminCookie,
+  );
   assert.equal(over.status, 200);
   assert.equal(over.body.determination.outcome, 'ineligible');
   assert.equal(over.body.determination.z3Proof.proofVerified, true);
 
-  await call('PUT', '/v1/staff/cases/C-EX-1/eligibility-profile', {
-    jurisdictionCode: 'US-MD', pathway: 'magi', medicaidCategory: 'adult_expansion',
-    householdSize: 1, applicantAge: 40, monthlyEarnedIncome: 1100,
-  }, adminCookie);
-  await call('POST', '/v1/staff/cases/C-EX-1/agency-facts', {
-    factKind: 'admin_exclusion', factCode: 'mandatory_eligibility_group',
-    sourceName: 'State MMIS Eligibility Master', verificationStatus: 'verified',
-  }, adminCookie);
-  const excluded = await call('POST', '/v1/staff/cases/C-EX-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-EX-1/eligibility-profile',
+    {
+      jurisdictionCode: 'US-MD',
+      pathway: 'magi',
+      medicaidCategory: 'adult_expansion',
+      householdSize: 1,
+      applicantAge: 40,
+      monthlyEarnedIncome: 1100,
+    },
+    adminCookie,
+  );
+  await call(
+    'POST',
+    '/v1/staff/cases/C-EX-1/agency-facts',
+    {
+      factKind: 'admin_exclusion',
+      factCode: 'mandatory_eligibility_group',
+      sourceName: 'State MMIS Eligibility Master',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
+  const excluded = await call(
+    'POST',
+    '/v1/staff/cases/C-EX-1/ex-parte-renewal',
+    {programCode: 'MEDICAID'},
+    adminCookie,
+  );
   assert.equal(excluded.body.determination.outcome, 'excluded');
   assert.equal(excluded.body.determination.z3Proof.proofVerified, true);
 
-  await call('POST', '/v1/staff/cases/C-EX-1/agency-facts', {
-    factKind: 'income_verification', factCode: 'swica_wage_mismatch',
-    sourceName: 'State Wage Records (SWICA)', verificationStatus: 'conflicting',
-  }, adminCookie);
-  const conflict = await call('POST', '/v1/staff/cases/C-EX-1/ex-parte-renewal', { programCode: 'MEDICAID' }, adminCookie);
+  await call(
+    'POST',
+    '/v1/staff/cases/C-EX-1/agency-facts',
+    {
+      factKind: 'income_verification',
+      factCode: 'swica_wage_mismatch',
+      sourceName: 'State Wage Records (SWICA)',
+      verificationStatus: 'conflicting',
+    },
+    adminCookie,
+  );
+  const conflict = await call(
+    'POST',
+    '/v1/staff/cases/C-EX-1/ex-parte-renewal',
+    {programCode: 'MEDICAID'},
+    adminCookie,
+  );
   assert.equal(conflict.body.determination.outcome, 'additional_info_needed');
   assert.ok(conflict.body.determination.missingInformation.length >= 1);
   assert.equal(conflict.body.determination.z3Proof.proofVerified, true);
 });
 
 test('program-access isolation blocks SNAP-only staff from Medicaid renewals, Medicaid determinations, and VITA', async () => {
-  const medRefused = await call('POST', '/v1/staff/cases/C-1001/ex-parte-renewal', { programCode: 'MEDICAID' }, snapOnlyCookie);
+  const medRefused = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/ex-parte-renewal',
+    {programCode: 'MEDICAID'},
+    snapOnlyCookie,
+  );
   assert.equal(medRefused.status, 403);
 
-  const vitaRefused = await call('GET', '/v1/staff/vita/returns', null, snapOnlyCookie);
+  const vitaRefused = await call(
+    'GET',
+    '/v1/staff/vita/returns',
+    null,
+    snapOnlyCookie,
+  );
   assert.equal(vitaRefused.status, 403);
 
-  const dets = await call('GET', '/v1/staff/cases/C-1001/determinations', null, snapOnlyCookie);
+  const dets = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/determinations',
+    null,
+    snapOnlyCookie,
+  );
   assert.equal(dets.status, 200);
-  assert.equal(dets.body.determinations.filter((d) => d.programCode === 'MEDICAID').length, 0);
+  assert.equal(
+    dets.body.determinations.filter(d => d.programCode === 'MEDICAID').length,
+    0,
+  );
 
-  const record = await call('GET', '/v1/staff/cases/C-1001/months/2027-03/record', null, adminCookie);
+  const record = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/months/2027-03/record',
+    null,
+    adminCookie,
+  );
   assert.equal(record.status, 200);
   assert.ok(record.body.eligibilityProfile);
   assert.ok(Array.isArray(record.body.exParteDeterminations));
@@ -196,33 +363,72 @@ test('program-access isolation blocks SNAP-only staff from Medicaid renewals, Me
 
 test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax proof, separation of duties, consent, and FTI redaction', async () => {
   // Without IRS Link & Learn certification -> refused 403.
-  const blocked = await call('POST', '/v1/staff/vita/returns', {
-    caseId: 'C-1001',
-    jurisdictionCode: 'US-MD',
-    taxYear: 2026,
-    filingStatus: 'head_of_household',
-    returnData: { wages: 24000, federalWithholding: 1800, qualifyingChildren: 1, marylandCounty: 'baltimore_city' },
-  }, adminCookie);
+  const blocked = await call(
+    'POST',
+    '/v1/staff/vita/returns',
+    {
+      caseId: 'C-1001',
+      jurisdictionCode: 'US-MD',
+      taxYear: 2026,
+      filingStatus: 'head_of_household',
+      returnData: {
+        wages: 24000,
+        federalWithholding: 1800,
+        qualifyingChildren: 1,
+        marylandCounty: 'baltimore_city',
+      },
+    },
+    adminCookie,
+  );
   assert.equal(blocked.status, 403);
   assert.equal(blocked.body.code, 'IRS_CERT_REQUIRED');
 
   // Record Advanced certs for director (preparer) and vitareviewer.
-  assert.equal((await call('POST', '/v1/staff/vita/certifications', {
-    username: 'director', certificationTier: 'advanced', expiresOn: '2027-04-15',
-  }, adminCookie)).status, 201);
-  assert.equal((await call('POST', '/v1/staff/vita/certifications', {
-    username: 'vitareviewer', certificationTier: 'advanced', expiresOn: '2027-04-15',
-  }, adminCookie)).status, 201);
+  assert.equal(
+    (
+      await call(
+        'POST',
+        '/v1/staff/vita/certifications',
+        {
+          username: 'director',
+          certificationTier: 'advanced',
+          expiresOn: '2027-04-15',
+        },
+        adminCookie,
+      )
+    ).status,
+    201,
+  );
+  assert.equal(
+    (
+      await call(
+        'POST',
+        '/v1/staff/vita/certifications',
+        {
+          username: 'vitareviewer',
+          certificationTier: 'advanced',
+          expiresOn: '2027-04-15',
+        },
+        adminCookie,
+      )
+    ).status,
+    201,
+  );
 
   // A return without a jurisdiction is rejected, never defaulted to Maryland.
   for (const jurisdictionCode of [undefined, '', '   ']) {
-    const missing = await call('POST', '/v1/staff/vita/returns', {
-      caseId: 'C-1001',
-      ...(jurisdictionCode === undefined ? {} : { jurisdictionCode }),
-      taxYear: 2026,
-      filingStatus: 'single',
-      returnData: { wages: 24000 },
-    }, adminCookie);
+    const missing = await call(
+      'POST',
+      '/v1/staff/vita/returns',
+      {
+        caseId: 'C-1001',
+        ...(jurisdictionCode === undefined ? {} : {jurisdictionCode}),
+        taxYear: 2026,
+        filingStatus: 'single',
+        returnData: {wages: 24000},
+      },
+      adminCookie,
+    );
     assert.equal(missing.status, 422);
     assert.equal(
       missing.body.error,
@@ -231,13 +437,23 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
   }
 
   // Create a return with the IRS VITA filing-season deletion policy.
-  const created = await call('POST', '/v1/staff/vita/returns', {
-    caseId: 'C-1001',
-    jurisdictionCode: 'US-MD',
-    taxYear: 2026,
-    filingStatus: 'head_of_household',
-    returnData: { wages: 24000, federalWithholding: 1800, qualifyingChildren: 1, marylandCounty: 'baltimore_city' },
-  }, adminCookie);
+  const created = await call(
+    'POST',
+    '/v1/staff/vita/returns',
+    {
+      caseId: 'C-1001',
+      jurisdictionCode: 'US-MD',
+      taxYear: 2026,
+      filingStatus: 'head_of_household',
+      returnData: {
+        wages: 24000,
+        federalWithholding: 1800,
+        qualifyingChildren: 1,
+        marylandCounty: 'baltimore_city',
+      },
+    },
+    adminCookie,
+  );
   assert.equal(created.status, 201);
   assert.equal(
     created.body.taxReturn.retentionTag,
@@ -246,140 +462,342 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
   const returnId = created.body.taxReturn.id;
 
   // Before a verified VITA rule package is published, calculation pauses with 409.
-  const pausedCalc = await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie);
+  const pausedCalc = await call(
+    'POST',
+    `/v1/staff/vita/returns/${returnId}/calculate`,
+    {},
+    adminCookie,
+  );
   assert.equal(pausedCalc.status, 409);
   assert.equal(pausedCalc.body.code, 'RULE_PACKAGE_UNAVAILABLE');
 
   // Publish verified TY2026 US-MD VITA rule package.
-  const vitaPkgId = await publishRulePackage({
-    name: 'US-MD TY2026 VITA Federal and Maryland EITC Package',
-    packageKey: 'vita.us_md.ty2026',
-    family: 'tax_calculation',
-    programCode: 'VITA',
-    jurisdictionCode: 'US-MD',
-    version: '2026.1',
-    effectiveFrom: '2026-01-01',
-    effectiveTo: '2026-12-31',
-    precedence: 10,
-    facts: [
-      { name: 'tax_year', type: 'integer', unit: 'YEAR', description: 'Tax year' },
-      { name: 'wages_cents', type: 'integer', unit: 'USD_CENTS', description: 'W-2 wages in cents' },
-      { name: 'federal_withholding_cents', type: 'integer', unit: 'USD_CENTS', description: 'Federal withholding in cents' },
-      { name: 'qualifying_children', type: 'integer', unit: 'COUNT', description: 'Qualifying children' },
-    ],
-    outputs: [
-      { name: 'eitc_eligible', type: 'boolean', unit: 'BOOLEAN', description: 'Federal EITC eligibility' },
-      { name: 'eitc_cents', type: 'integer', unit: 'USD_CENTS', description: 'Federal EITC in cents' },
-      { name: 'maryland_eitc_cents', type: 'integer', unit: 'USD_CENTS', description: 'Maryland EITC in cents' },
-      { name: 'federal_refund_cents', type: 'integer', unit: 'USD_CENTS', description: 'Federal refund in cents' },
-    ],
-    expressions: {
-      eitc_eligible: {
-        op: 'and',
-        values: [
-          { op: 'gt', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 } },
-          { op: 'lte', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 5043400 } },
-          { op: 'gte', left: { op: 'fact', name: 'qualifying_children' }, right: { op: 'const', type: 'integer', unit: 'COUNT', value: 1 } },
-        ],
-      },
-      eitc_cents: {
-        op: 'if',
-        condition: {
+  const vitaPkgId = await publishRulePackage(
+    {
+      name: 'US-MD TY2026 VITA Federal and Maryland EITC Package',
+      packageKey: 'vita.us_md.ty2026',
+      family: 'tax_calculation',
+      programCode: 'VITA',
+      jurisdictionCode: 'US-MD',
+      version: '2026.1',
+      effectiveFrom: '2026-01-01',
+      effectiveTo: '2026-12-31',
+      precedence: 10,
+      facts: [
+        {
+          name: 'tax_year',
+          type: 'integer',
+          unit: 'YEAR',
+          description: 'Tax year',
+        },
+        {
+          name: 'wages_cents',
+          type: 'integer',
+          unit: 'USD_CENTS',
+          description: 'W-2 wages in cents',
+        },
+        {
+          name: 'federal_withholding_cents',
+          type: 'integer',
+          unit: 'USD_CENTS',
+          description: 'Federal withholding in cents',
+        },
+        {
+          name: 'qualifying_children',
+          type: 'integer',
+          unit: 'COUNT',
+          description: 'Qualifying children',
+        },
+      ],
+      outputs: [
+        {
+          name: 'eitc_eligible',
+          type: 'boolean',
+          unit: 'BOOLEAN',
+          description: 'Federal EITC eligibility',
+        },
+        {
+          name: 'eitc_cents',
+          type: 'integer',
+          unit: 'USD_CENTS',
+          description: 'Federal EITC in cents',
+        },
+        {
+          name: 'maryland_eitc_cents',
+          type: 'integer',
+          unit: 'USD_CENTS',
+          description: 'Maryland EITC in cents',
+        },
+        {
+          name: 'federal_refund_cents',
+          type: 'integer',
+          unit: 'USD_CENTS',
+          description: 'Federal refund in cents',
+        },
+      ],
+      expressions: {
+        eitc_eligible: {
           op: 'and',
           values: [
-            { op: 'gt', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 } },
-            { op: 'lte', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 5043400 } },
-            { op: 'gte', left: { op: 'fact', name: 'qualifying_children' }, right: { op: 'const', type: 'integer', unit: 'COUNT', value: 1 } },
+            {
+              op: 'gt',
+              left: {op: 'fact', name: 'wages_cents'},
+              right: {
+                op: 'const',
+                type: 'integer',
+                unit: 'USD_CENTS',
+                value: 0,
+              },
+            },
+            {
+              op: 'lte',
+              left: {op: 'fact', name: 'wages_cents'},
+              right: {
+                op: 'const',
+                type: 'integer',
+                unit: 'USD_CENTS',
+                value: 5043400,
+              },
+            },
+            {
+              op: 'gte',
+              left: {op: 'fact', name: 'qualifying_children'},
+              right: {op: 'const', type: 'integer', unit: 'COUNT', value: 1},
+            },
           ],
         },
-        then: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 422400 },
-        else: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 },
-      },
-      maryland_eitc_cents: {
-        op: 'scale',
-        value: {
+        eitc_cents: {
           op: 'if',
           condition: {
             op: 'and',
             values: [
-              { op: 'gt', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 } },
-              { op: 'lte', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 5043400 } },
-              { op: 'gte', left: { op: 'fact', name: 'qualifying_children' }, right: { op: 'const', type: 'integer', unit: 'COUNT', value: 1 } },
+              {
+                op: 'gt',
+                left: {op: 'fact', name: 'wages_cents'},
+                right: {
+                  op: 'const',
+                  type: 'integer',
+                  unit: 'USD_CENTS',
+                  value: 0,
+                },
+              },
+              {
+                op: 'lte',
+                left: {op: 'fact', name: 'wages_cents'},
+                right: {
+                  op: 'const',
+                  type: 'integer',
+                  unit: 'USD_CENTS',
+                  value: 5043400,
+                },
+              },
+              {
+                op: 'gte',
+                left: {op: 'fact', name: 'qualifying_children'},
+                right: {op: 'const', type: 'integer', unit: 'COUNT', value: 1},
+              },
             ],
           },
-          then: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 422400 },
-          else: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 },
-        },
-        numerator: 45,
-        denominator: 100,
-      },
-      federal_refund_cents: {
-        op: 'add',
-        left: { op: 'fact', name: 'federal_withholding_cents' },
-        right: {
-          op: 'if',
-          condition: {
-            op: 'and',
-            values: [
-              { op: 'gt', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 } },
-              { op: 'lte', left: { op: 'fact', name: 'wages_cents' }, right: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 5043400 } },
-              { op: 'gte', left: { op: 'fact', name: 'qualifying_children' }, right: { op: 'const', type: 'integer', unit: 'COUNT', value: 1 } },
-            ],
+          then: {
+            op: 'const',
+            type: 'integer',
+            unit: 'USD_CENTS',
+            value: 422400,
           },
-          then: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 422400 },
-          else: { op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0 },
+          else: {op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0},
+        },
+        maryland_eitc_cents: {
+          op: 'scale',
+          value: {
+            op: 'if',
+            condition: {
+              op: 'and',
+              values: [
+                {
+                  op: 'gt',
+                  left: {op: 'fact', name: 'wages_cents'},
+                  right: {
+                    op: 'const',
+                    type: 'integer',
+                    unit: 'USD_CENTS',
+                    value: 0,
+                  },
+                },
+                {
+                  op: 'lte',
+                  left: {op: 'fact', name: 'wages_cents'},
+                  right: {
+                    op: 'const',
+                    type: 'integer',
+                    unit: 'USD_CENTS',
+                    value: 5043400,
+                  },
+                },
+                {
+                  op: 'gte',
+                  left: {op: 'fact', name: 'qualifying_children'},
+                  right: {
+                    op: 'const',
+                    type: 'integer',
+                    unit: 'COUNT',
+                    value: 1,
+                  },
+                },
+              ],
+            },
+            then: {
+              op: 'const',
+              type: 'integer',
+              unit: 'USD_CENTS',
+              value: 422400,
+            },
+            else: {op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0},
+          },
+          numerator: 45,
+          denominator: 100,
+        },
+        federal_refund_cents: {
+          op: 'add',
+          left: {op: 'fact', name: 'federal_withholding_cents'},
+          right: {
+            op: 'if',
+            condition: {
+              op: 'and',
+              values: [
+                {
+                  op: 'gt',
+                  left: {op: 'fact', name: 'wages_cents'},
+                  right: {
+                    op: 'const',
+                    type: 'integer',
+                    unit: 'USD_CENTS',
+                    value: 0,
+                  },
+                },
+                {
+                  op: 'lte',
+                  left: {op: 'fact', name: 'wages_cents'},
+                  right: {
+                    op: 'const',
+                    type: 'integer',
+                    unit: 'USD_CENTS',
+                    value: 5043400,
+                  },
+                },
+                {
+                  op: 'gte',
+                  left: {op: 'fact', name: 'qualifying_children'},
+                  right: {
+                    op: 'const',
+                    type: 'integer',
+                    unit: 'COUNT',
+                    value: 1,
+                  },
+                },
+              ],
+            },
+            then: {
+              op: 'const',
+              type: 'integer',
+              unit: 'USD_CENTS',
+              value: 422400,
+            },
+            else: {op: 'const', type: 'integer', unit: 'USD_CENTS', value: 0},
+          },
         },
       },
+      examples: [
+        {
+          name: 'Eligible Maryland HOH return',
+          facts: {
+            tax_year: 2026,
+            wages_cents: 2400000,
+            federal_withholding_cents: 180000,
+            qualifying_children: 1,
+          },
+          expectedOutputs: {
+            eitc_eligible: true,
+            eitc_cents: 422400,
+            maryland_eitc_cents: 190080,
+            federal_refund_cents: 602400,
+          },
+        },
+      ],
     },
-    examples: [
-      {
-        name: 'Eligible Maryland HOH return',
-        facts: { tax_year: 2026, wages_cents: 2400000, federal_withholding_cents: 180000, qualifying_children: 1 },
-        expectedOutputs: { eitc_eligible: true, eitc_cents: 422400, maryland_eitc_cents: 190080, federal_refund_cents: 602400 },
-      },
-    ],
-  }, {
-    sourceUrl: 'https://www.irs.gov/pub/irs-drop/rp-25-32.pdf',
-    issuer: 'Internal Revenue Service & Comptroller of Maryland',
-    title: 'Rev. Proc. 2025-32 & Md. Code Tax-Gen. 10-704',
-    citation: '26 U.S.C. 32; Rev. Proc. 2025-32; Md. Code, Tax-Gen. 10-704',
-    exactExcerpt: 'Federal EITC and Maryland refundable EITC at 45 percent of the federal credit.',
-    effectiveFrom: '2026-01-01',
-    effectiveTo: '2026-12-31',
-  });
+    {
+      sourceUrl: 'https://www.irs.gov/pub/irs-drop/rp-25-32.pdf',
+      issuer: 'Internal Revenue Service & Comptroller of Maryland',
+      title: 'Rev. Proc. 2025-32 & Md. Code Tax-Gen. 10-704',
+      citation: '26 U.S.C. 32; Rev. Proc. 2025-32; Md. Code, Tax-Gen. 10-704',
+      exactExcerpt:
+        'Federal EITC and Maryland refundable EITC at 45 percent of the federal credit.',
+      effectiveFrom: '2026-01-01',
+      effectiveTo: '2026-12-31',
+    },
+  );
 
   // Calculate via published Z3 package.
-  const calc = await call('POST', `/v1/staff/vita/returns/${returnId}/calculate`, {}, adminCookie);
+  const calc = await call(
+    'POST',
+    `/v1/staff/vita/returns/${returnId}/calculate`,
+    {},
+    adminCookie,
+  );
   assert.equal(calc.status, 200);
   assert.equal(calc.body.taxReturn.status, 'calculated');
   assert.equal(calc.body.taxReturn.rulePackageId, vitaPkgId);
   assert.equal(calc.body.taxReturn.calculation.outputs.eitc_cents, 422400);
-  assert.equal(calc.body.taxReturn.calculation.outputs.maryland_eitc_cents, 190080);
+  assert.equal(
+    calc.body.taxReturn.calculation.outputs.maryland_eitc_cents,
+    190080,
+  );
   assert.equal(calc.body.taxReturn.z3CreditVerification.proofVerified, true);
   assert.equal(calc.body.taxReturn.z3CreditVerification.eligibleByZ3, true);
 
   // Separation of duties: preparer (director) cannot quality-review their own return.
-  const selfReview = await call('POST', `/v1/staff/vita/returns/${returnId}/quality-review`, { notes: 'self check' }, adminCookie);
+  const selfReview = await call(
+    'POST',
+    `/v1/staff/vita/returns/${returnId}/quality-review`,
+    {notes: 'self check'},
+    adminCookie,
+  );
   assert.equal(selfReview.status, 422);
   assert.equal(selfReview.body.code, 'SEPARATION_OF_DUTIES_VIOLATION');
 
   // Cannot queue for e-file before independent quality review.
-  const earlyQueue = await call('POST', `/v1/staff/vita/returns/${returnId}/queue-efile`, {
-    consentAccepted: true, signerName: 'Jane Taxpayer',
-  }, adminCookie);
+  const earlyQueue = await call(
+    'POST',
+    `/v1/staff/vita/returns/${returnId}/queue-efile`,
+    {
+      consentAccepted: true,
+      signerName: 'Jane Taxpayer',
+    },
+    adminCookie,
+  );
   assert.equal(earlyQueue.status, 409);
   assert.equal(earlyQueue.body.code, 'QUALITY_REVIEW_REQUIRED');
 
   // Independent reviewer approves quality review.
-  const qr = await call('POST', `/v1/staff/vita/returns/${returnId}/quality-review`, { notes: 'Verified W-2 and EITC' }, reviewerCookie);
+  const qr = await call(
+    'POST',
+    `/v1/staff/vita/returns/${returnId}/quality-review`,
+    {notes: 'Verified W-2 and EITC'},
+    reviewerCookie,
+  );
   assert.equal(qr.status, 200);
   assert.equal(qr.body.taxReturn.status, 'quality_reviewed');
   assert.equal(qr.body.taxReturn.reviewedBy, 'vitareviewer');
 
   // Queue for e-file with taxpayer consent + signature hash.
-  const queued = await call('POST', `/v1/staff/vita/returns/${returnId}/queue-efile`, {
-    consentAccepted: true, signerName: 'Jane Taxpayer',
-  }, adminCookie);
+  const queued = await call(
+    'POST',
+    `/v1/staff/vita/returns/${returnId}/queue-efile`,
+    {
+      consentAccepted: true,
+      signerName: 'Jane Taxpayer',
+    },
+    adminCookie,
+  );
   assert.equal(queued.status, 200);
   assert.equal(queued.body.taxReturn.status, 'queued_efile');
   assert.equal(queued.body.taxReturn.taxpayerSignatureHash.length, 64);
@@ -388,8 +806,8 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
   const auditCheck = await checkAuditLog(q);
   assert.equal(auditCheck.changedEntryIds.length, 0);
   const rawAudit = await q('select action, detail from audit_log');
-  assert.ok(rawAudit.some((r) => r.action === 'VITA_SOD_VIOLATION_DENIED'));
-  assert.ok(rawAudit.some((r) => r.action === 'EX_PARTE_DETERMINATION_RUN'));
+  assert.ok(rawAudit.some(r => r.action === 'VITA_SOD_VIOLATION_DENIED'));
+  assert.ok(rawAudit.some(r => r.action === 'EX_PARTE_DETERMINATION_RUN'));
   for (const entry of rawAudit) {
     assert.doesNotMatch(JSON.stringify(entry.detail), /24000/);
   }
@@ -397,178 +815,340 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
 
 test('all Philadelphia and Pennsylvania local rules prove boundary results and unique outputs in Z3', async () => {
   async function prove(programCode, facts, rules, expectedCode = 0) {
-    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
+    const program = PROGRAM_CATALOG.find(entry => entry.code === programCode);
     const jurisdictionScope = program.jurisdictionScope;
     const result = await runZ3({
       kind: 'phl_program',
       facts: {
-        jurisdictionCode: jurisdictionScope === 'US-PA' ? 'US-PA-PHL' : jurisdictionScope,
+        jurisdictionCode:
+          jurisdictionScope === 'US-PA' ? 'US-PA-PHL' : jurisdictionScope,
         agencyFactsVerified: true,
         conflictingOrStale: false,
         ...facts,
       },
-      rules: { ...rules, programCode, jurisdictionScope },
+      rules: {...rules, programCode, jurisdictionScope},
     });
-    assert.equal(result.status, 'sat', `${programCode} base model must be satisfiable`);
-    assert.equal(result.uniqueness, 'unsat', `${programCode} must have one output`);
-    assert.equal(result.model.outcome_code, expectedCode, `${programCode} boundary result`);
+    assert.equal(
+      result.status,
+      'sat',
+      `${programCode} base model must be satisfiable`,
+    );
+    assert.equal(
+      result.uniqueness,
+      'unsat',
+      `${programCode} must have one output`,
+    );
+    assert.equal(
+      result.model.outcome_code,
+      expectedCode,
+      `${programCode} boundary result`,
+    );
     return result.model;
   }
-  const phl = { householdSize: 1, monthlyFplDollars: monthlyFplDollars(1, 'US-PA-PHL') };
+  const phl = {
+    householdSize: 1,
+    monthlyFplDollars: monthlyFplDollars(1, 'US-PA-PHL'),
+  };
 
-  const bsrp = await prove('PHL_BSRP', {
-    annualHouseholdIncomeDollars: 85900,
-    isHomeowner: true, primaryResidence: true, noOtherResidentialProperty: true,
-    propertyTaxesCurrent: true, waterBillCurrent: true, eligibleRepairEmergency: true,
-    approvedRepairEstimateDollars: 4200,
-  }, PHL_PROGRAM_RULES.bsrp);
+  const bsrp = await prove(
+    'PHL_BSRP',
+    {
+      annualHouseholdIncomeDollars: 85900,
+      isHomeowner: true,
+      primaryResidence: true,
+      noOtherResidentialProperty: true,
+      propertyTaxesCurrent: true,
+      waterBillCurrent: true,
+      eligibleRepairEmergency: true,
+      approvedRepairEstimateDollars: 4200,
+    },
+    PHL_PROGRAM_RULES.bsrp,
+  );
   assert.equal(bsrp.annual_income_limit_dollars, 85900);
   assert.equal(bsrp.benefit_amount_dollars, 4200);
-  await prove('PHL_BSRP', {
-    ...{ annualHouseholdIncomeDollars: 85901 },
-    isHomeowner: true, primaryResidence: true, noOtherResidentialProperty: true,
-    propertyTaxesCurrent: true, waterBillCurrent: true, eligibleRepairEmergency: true,
-    approvedRepairEstimateDollars: 4200,
-  }, PHL_PROGRAM_RULES.bsrp, 2);
+  await prove(
+    'PHL_BSRP',
+    {
+      ...{annualHouseholdIncomeDollars: 85901},
+      isHomeowner: true,
+      primaryResidence: true,
+      noOtherResidentialProperty: true,
+      propertyTaxesCurrent: true,
+      waterBillCurrent: true,
+      eligibleRepairEmergency: true,
+      approvedRepairEstimateDollars: 4200,
+    },
+    PHL_PROGRAM_RULES.bsrp,
+    2,
+  );
 
-  const loop = await prove('PHL_LOOP', {
-    annualHouseholdIncomeDollars: 103050,
-    ownerOccupiedYears: 10, qualifyingPurchaseAssistance: false,
-    primaryResidence: true, propertyTaxesCurrentOrAgreement: true, enrolledBefore2023: false,
-    oneYearAssessmentIncreaseBps: 5000, fiveYearAssessmentIncreaseBps: 0,
-    priorYearAssessmentDollars: 100000, fiveYearLowAssessmentDollars: 90000,
-    currentAssessmentDollars: 180000,
-  }, PHL_PROGRAM_RULES.loop);
+  const loop = await prove(
+    'PHL_LOOP',
+    {
+      annualHouseholdIncomeDollars: 103050,
+      ownerOccupiedYears: 10,
+      qualifyingPurchaseAssistance: false,
+      primaryResidence: true,
+      propertyTaxesCurrentOrAgreement: true,
+      enrolledBefore2023: false,
+      oneYearAssessmentIncreaseBps: 5000,
+      fiveYearAssessmentIncreaseBps: 0,
+      priorYearAssessmentDollars: 100000,
+      fiveYearLowAssessmentDollars: 90000,
+      currentAssessmentDollars: 180000,
+    },
+    PHL_PROGRAM_RULES.loop,
+  );
   assert.equal(loop.assessment_cap_dollars, 150000);
   assert.equal(loop.benefit_amount_dollars, 30000);
-  const loopLegacy = await prove('PHL_LOOP', {
-    annualHouseholdIncomeDollars: 128850,
-    ownerOccupiedYears: 5, qualifyingPurchaseAssistance: true,
-    primaryResidence: true, propertyTaxesCurrentOrAgreement: true, enrolledBefore2023: true,
-    oneYearAssessmentIncreaseBps: 0, fiveYearAssessmentIncreaseBps: 7500,
-    priorYearAssessmentDollars: 100000, fiveYearLowAssessmentDollars: 80000,
-    currentAssessmentDollars: 180000,
-  }, PHL_PROGRAM_RULES.loop);
+  const loopLegacy = await prove(
+    'PHL_LOOP',
+    {
+      annualHouseholdIncomeDollars: 128850,
+      ownerOccupiedYears: 5,
+      qualifyingPurchaseAssistance: true,
+      primaryResidence: true,
+      propertyTaxesCurrentOrAgreement: true,
+      enrolledBefore2023: true,
+      oneYearAssessmentIncreaseBps: 0,
+      fiveYearAssessmentIncreaseBps: 7500,
+      priorYearAssessmentDollars: 100000,
+      fiveYearLowAssessmentDollars: 80000,
+      currentAssessmentDollars: 180000,
+    },
+    PHL_PROGRAM_RULES.loop,
+  );
   assert.equal(loopLegacy.assessment_cap_dollars, 140000);
   assert.equal(loopLegacy.benefit_amount_dollars, 40000);
 
   for (const alias of ['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP']) {
-    const tap = await prove(alias, {
-      ...phl,
-      annualHouseholdIncomeCents: 2347200,
-      pwdAccountHolder: true,
-      monthlyWaterBillCents: 10000,
-    }, { ...PHL_PROGRAM_RULES.tap, monthlyFplDollars: phl.monthlyFplDollars });
+    const tap = await prove(
+      alias,
+      {
+        ...phl,
+        annualHouseholdIncomeCents: 2347200,
+        pwdAccountHolder: true,
+        monthlyWaterBillCents: 10000,
+      },
+      {...PHL_PROGRAM_RULES.tap, monthlyFplDollars: phl.monthlyFplDollars},
+    );
     assert.equal(tap.annual_income_limit_dollars, 23472);
     assert.equal(tap.tap_tier, 5);
     assert.equal(tap.tap_monthly_benefit_min_cents, 4132);
     assert.equal(tap.tap_monthly_benefit_max_cents, 6088);
   }
 
-  const peco = await prove('PHL_UESF', {
-    ...phl,
-    monthlyHouseholdIncomeDollars: 1956,
-    utilityCode: 1,
-    hasTerminationNotice: true, serviceTerminated: false,
-    utilityArrearsDollars: 300, grantInLast12Months: false,
-    grantInLast24Months: false, approvedGrantLimitDollars: 250,
-  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+  const peco = await prove(
+    'PHL_UESF',
+    {
+      ...phl,
+      monthlyHouseholdIncomeDollars: 1956,
+      utilityCode: 1,
+      hasTerminationNotice: true,
+      serviceTerminated: false,
+      utilityArrearsDollars: 300,
+      grantInLast12Months: false,
+      grantInLast24Months: false,
+      approvedGrantLimitDollars: 250,
+    },
+    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+  );
   assert.equal(peco.income_limit_fpl_percent, 150);
   assert.equal(peco.benefit_amount_dollars, 250);
-  const pwd = await prove('PHL_UESF', {
-    ...phl,
-    monthlyHouseholdIncomeDollars: 3912,
-    utilityCode: 2,
-    hasTerminationNotice: false, serviceTerminated: false,
-    utilityArrearsDollars: 75, grantInLast12Months: false,
-    grantInLast24Months: false, approvedGrantLimitDollars: 500,
-  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+  const pwd = await prove(
+    'PHL_UESF',
+    {
+      ...phl,
+      monthlyHouseholdIncomeDollars: 3912,
+      utilityCode: 2,
+      hasTerminationNotice: false,
+      serviceTerminated: false,
+      utilityArrearsDollars: 75,
+      grantInLast12Months: false,
+      grantInLast24Months: false,
+      approvedGrantLimitDollars: 500,
+    },
+    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+  );
   assert.equal(pwd.income_limit_fpl_percent, 300);
   assert.equal(pwd.benefit_amount_dollars, 75);
-  await prove('PHL_UESF', {
-    ...phl,
-    monthlyHouseholdIncomeDollars: 3912,
-    utilityCode: 2,
-    hasTerminationNotice: false, serviceTerminated: false,
-    utilityArrearsDollars: 74, grantInLast12Months: false,
-    grantInLast24Months: false, approvedGrantLimitDollars: 500,
-  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars }, 1);
+  await prove(
+    'PHL_UESF',
+    {
+      ...phl,
+      monthlyHouseholdIncomeDollars: 3912,
+      utilityCode: 2,
+      hasTerminationNotice: false,
+      serviceTerminated: false,
+      utilityArrearsDollars: 74,
+      grantInLast12Months: false,
+      grantInLast24Months: false,
+      approvedGrantLimitDollars: 500,
+    },
+    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+    1,
+  );
 
-  const taxFreeze = await prove('PHL_TAX_FREEZE', {
-    annualHouseholdIncomeDollars: 33500,
-    age: 30, married: false, primaryResidence: true, ownerOccupied: true,
-    delinquentPropertyTaxes: false, currentAnnualPropertyTaxDollars: 1600,
-    frozenAnnualPropertyTaxDollars: 1200,
-  }, PHL_PROGRAM_RULES.taxFreeze);
+  const taxFreeze = await prove(
+    'PHL_TAX_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 33500,
+      age: 30,
+      married: false,
+      primaryResidence: true,
+      ownerOccupied: true,
+      delinquentPropertyTaxes: false,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.taxFreeze,
+  );
   assert.equal(taxFreeze.benefit_amount_dollars, 400);
-  const seniorFreeze = await prove('PHL_SENIOR_FREEZE', {
-    annualHouseholdIncomeDollars: 41500,
-    age: 65, married: true, primaryResidence: true, ownerOccupied: true,
-    delinquentPropertyTaxes: false, ownerOccupiedYears: 10,
-    qualifyingSurvivingSpouse: false, previouslyEnrolled: false,
-    currentAnnualPropertyTaxDollars: 1600, frozenAnnualPropertyTaxDollars: 1200,
-  }, PHL_PROGRAM_RULES.seniorFreeze);
+  const seniorFreeze = await prove(
+    'PHL_SENIOR_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 41500,
+      age: 65,
+      married: true,
+      primaryResidence: true,
+      ownerOccupied: true,
+      delinquentPropertyTaxes: false,
+      ownerOccupiedYears: 10,
+      qualifyingSurvivingSpouse: false,
+      previouslyEnrolled: false,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.seniorFreeze,
+  );
   assert.equal(seniorFreeze.benefit_amount_dollars, 400);
-  await prove('PHL_SENIOR_FREEZE', {
-    annualHouseholdIncomeDollars: 41500,
-    age: 50, married: true, primaryResidence: true, ownerOccupied: true,
-    delinquentPropertyTaxes: false, ownerOccupiedYears: 10,
-    qualifyingSurvivingSpouse: true, previouslyEnrolled: true,
-    currentAnnualPropertyTaxDollars: 1600, frozenAnnualPropertyTaxDollars: 1200,
-  }, PHL_PROGRAM_RULES.seniorFreeze);
+  await prove(
+    'PHL_SENIOR_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 41500,
+      age: 50,
+      married: true,
+      primaryResidence: true,
+      ownerOccupied: true,
+      delinquentPropertyTaxes: false,
+      ownerOccupiedYears: 10,
+      qualifyingSurvivingSpouse: true,
+      previouslyEnrolled: true,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.seniorFreeze,
+  );
 
-  const wageRefund = await prove('PHL_WAGE_TAX_REFUND', {
-    annualHouseholdIncomeDollars: 39120,
-    isPhiladelphiaResident: true, wageTaxPaidCents: 50000,
-    approvedRefundableTaxCents: 25000,
-  }, { ...PHL_PROGRAM_RULES.wageTaxRefund, monthlyFplDollars: phl.monthlyFplDollars });
+  const wageRefund = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    {
+      annualHouseholdIncomeDollars: 39120,
+      isPhiladelphiaResident: true,
+      wageTaxPaidCents: 50000,
+      approvedRefundableTaxCents: 25000,
+    },
+    {
+      ...PHL_PROGRAM_RULES.wageTaxRefund,
+      monthlyFplDollars: phl.monthlyFplDollars,
+    },
+  );
   assert.equal(wageRefund.benefit_amount_cents, 25000);
 
-  const pace = await prove('PA_PACE', {
-    annualHouseholdIncomeDollars: 14500, age: 65,
-    isPennsylvaniaResident: true, medicarePartDEnrolled: true,
-    hasDisabilityOrSsd: false, married: false,
-    prescriptionRetailCostCents: 1500, isBrandDrug: false,
-  }, PHL_PROGRAM_RULES.pace);
+  const pace = await prove(
+    'PA_PACE',
+    {
+      annualHouseholdIncomeDollars: 14500,
+      age: 65,
+      isPennsylvaniaResident: true,
+      medicarePartDEnrolled: true,
+      hasDisabilityOrSsd: false,
+      married: false,
+      prescriptionRetailCostCents: 1500,
+      isBrandDrug: false,
+    },
+    PHL_PROGRAM_RULES.pace,
+  );
   assert.equal(pace.pace_tier, 1);
   assert.equal(pace.prescription_copay_dollars, 6);
   assert.equal(pace.benefit_amount_cents, 900);
-  const pacenet = await prove('PA_PACE', {
-    annualHouseholdIncomeDollars: 31500, age: 65,
-    isPennsylvaniaResident: true, medicarePartDEnrolled: true,
-    hasDisabilityOrSsd: false, married: true,
-    prescriptionRetailCostCents: 5000, isBrandDrug: true,
-  }, PHL_PROGRAM_RULES.pace, 1);
+  const pacenet = await prove(
+    'PA_PACE',
+    {
+      annualHouseholdIncomeDollars: 31500,
+      age: 65,
+      isPennsylvaniaResident: true,
+      medicarePartDEnrolled: true,
+      hasDisabilityOrSsd: false,
+      married: true,
+      prescriptionRetailCostCents: 5000,
+      isBrandDrug: true,
+    },
+    PHL_PROGRAM_RULES.pace,
+    1,
+  );
   assert.equal(pacenet.pace_tier, 2);
   assert.equal(pacenet.prescription_copay_dollars, 15);
   assert.equal(pacenet.benefit_amount_cents, 3500);
 
   for (const programCode of [
-    'PHL_BSRP', 'PHL_LOOP', 'PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP',
-    'PHL_UESF', 'PHL_TAX_FREEZE', 'PHL_SENIOR_FREEZE',
-    'PHL_WAGE_TAX_REFUND', 'PA_PACE',
+    'PHL_BSRP',
+    'PHL_LOOP',
+    'PHL_TAP',
+    'PHL_SPLASH',
+    'PHL_WRAP',
+    'PHL_UESF',
+    'PHL_TAX_FREEZE',
+    'PHL_SENIOR_FREEZE',
+    'PHL_WAGE_TAX_REFUND',
+    'PA_PACE',
   ]) {
-    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
-    assert.equal(program?.ruleEngine, 'z3_phl_program', `${programCode} must route to the dedicated Z3 model`);
+    const program = PROGRAM_CATALOG.find(entry => entry.code === programCode);
+    assert.equal(
+      program?.ruleEngine,
+      'z3_phl_program',
+      `${programCode} must route to the dedicated Z3 model`,
+    );
   }
 
   const outOfScopeCodes = {
-    PHL_BSRP: 4, PHL_LOOP: 6, PHL_TAP: 4, PHL_SPLASH: 4, PHL_WRAP: 4,
-    PHL_UESF: 5, PHL_TAX_FREEZE: 5, PHL_SENIOR_FREEZE: 5,
-    PHL_WAGE_TAX_REFUND: 5, PA_PACE: 6,
+    PHL_BSRP: 4,
+    PHL_LOOP: 6,
+    PHL_TAP: 4,
+    PHL_SPLASH: 4,
+    PHL_WRAP: 4,
+    PHL_UESF: 5,
+    PHL_TAX_FREEZE: 5,
+    PHL_SENIOR_FREEZE: 5,
+    PHL_WAGE_TAX_REFUND: 5,
+    PA_PACE: 6,
   };
   for (const programCode of Object.keys(outOfScopeCodes)) {
-    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
-    const rules = programCode === 'PHL_TAP' || programCode === 'PHL_SPLASH' || programCode === 'PHL_WRAP'
-      ? { ...PHL_PROGRAM_RULES.tap, monthlyFplDollars: phl.monthlyFplDollars }
-      : programCode === 'PHL_UESF'
-        ? { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars }
-        : programCode === 'PHL_WAGE_TAX_REFUND'
-          ? { ...PHL_PROGRAM_RULES.wageTaxRefund, monthlyFplDollars: phl.monthlyFplDollars }
-          : PHL_PROGRAM_RULES[{
-            PHL_BSRP: 'bsrp', PHL_LOOP: 'loop', PHL_TAX_FREEZE: 'taxFreeze',
-            PHL_SENIOR_FREEZE: 'seniorFreeze', PA_PACE: 'pace',
-          }[programCode]];
+    const program = PROGRAM_CATALOG.find(entry => entry.code === programCode);
+    const rules =
+      programCode === 'PHL_TAP' ||
+      programCode === 'PHL_SPLASH' ||
+      programCode === 'PHL_WRAP'
+        ? {...PHL_PROGRAM_RULES.tap, monthlyFplDollars: phl.monthlyFplDollars}
+        : programCode === 'PHL_UESF'
+          ? {
+              ...PHL_PROGRAM_RULES.uesf,
+              monthlyFplDollars: phl.monthlyFplDollars,
+            }
+          : programCode === 'PHL_WAGE_TAX_REFUND'
+            ? {
+                ...PHL_PROGRAM_RULES.wageTaxRefund,
+                monthlyFplDollars: phl.monthlyFplDollars,
+              }
+            : PHL_PROGRAM_RULES[
+                {
+                  PHL_BSRP: 'bsrp',
+                  PHL_LOOP: 'loop',
+                  PHL_TAX_FREEZE: 'taxFreeze',
+                  PHL_SENIOR_FREEZE: 'seniorFreeze',
+                  PA_PACE: 'pace',
+                }[programCode]
+              ];
     const result = await runZ3({
       kind: 'phl_program',
       facts: {
@@ -579,10 +1159,22 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
         monthlyFplDollars: phl.monthlyFplDollars,
         ...phl,
       },
-      rules: { ...rules, programCode, jurisdictionScope: program.jurisdictionScope },
+      rules: {
+        ...rules,
+        programCode,
+        jurisdictionScope: program.jurisdictionScope,
+      },
     });
-    assert.equal(result.status, 'sat', `${programCode} out-of-scope model must be satisfiable`);
-    assert.equal(result.uniqueness, 'unsat', `${programCode} out-of-scope result must be unique`);
+    assert.equal(
+      result.status,
+      'sat',
+      `${programCode} out-of-scope model must be satisfiable`,
+    );
+    assert.equal(
+      result.uniqueness,
+      'unsat',
+      `${programCode} out-of-scope result must be unique`,
+    );
     assert.equal(result.model.jurisdiction_matches, 0);
     assert.equal(result.model.outcome_code, outOfScopeCodes[programCode]);
   }
@@ -591,7 +1183,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
 test('all state EITC schedules calculate boundary credits with unique Z3 results', async () => {
   async function prove(programCode, facts, expectedCreditCents) {
     const rules = STATE_EITC_RULES_2025[programCode];
-    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
+    const program = PROGRAM_CATALOG.find(entry => entry.code === programCode);
     const result = await runZ3({
       kind: 'state_eitc',
       facts: {
@@ -601,59 +1193,146 @@ test('all state EITC schedules calculate boundary credits with unique Z3 results
         marriedFilingJointly: false,
         ...facts,
       },
-      rules: { ...rules, programCode, jurisdictionScope: program.jurisdictionScope },
+      rules: {
+        ...rules,
+        programCode,
+        jurisdictionScope: program.jurisdictionScope,
+      },
     });
-    assert.equal(result.status, 'sat', `${programCode} base model must be satisfiable`);
-    assert.equal(result.uniqueness, 'unsat', `${programCode} must have one output`);
-    assert.equal(result.model.outcome_code, 0, `${programCode} eligibility boundary`);
-    assert.equal(result.model.state_credit_cents, expectedCreditCents, `${programCode} calculated credit`);
+    assert.equal(
+      result.status,
+      'sat',
+      `${programCode} base model must be satisfiable`,
+    );
+    assert.equal(
+      result.uniqueness,
+      'unsat',
+      `${programCode} must have one output`,
+    );
+    assert.equal(
+      result.model.outcome_code,
+      0,
+      `${programCode} eligibility boundary`,
+    );
+    assert.equal(
+      result.model.state_credit_cents,
+      expectedCreditCents,
+      `${programCode} calculated credit`,
+    );
     return result.model;
   }
 
-  const calEitc = await prove('CA_CALEITC', {
-    annualEarnedIncomeCents: 83600, annualAgiCents: 849000,
-    qualifyingChildren: 0, stateTaxLiabilityCents: 0,
-  }, 25498);
+  const calEitc = await prove(
+    'CA_CALEITC',
+    {
+      annualEarnedIncomeCents: 83600,
+      annualAgiCents: 849000,
+      qualifyingChildren: 0,
+      stateTaxLiabilityCents: 0,
+    },
+    25498,
+  );
   assert.equal(calEitc.annual_income_cap_cents, 3195000);
-  await prove('DC_EITC', {
-    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
-    federalEitcCents: 10000, federalEitcEligible: true,
-    qualifyingChildren: 1, stateTaxLiabilityCents: 0,
-  }, 7000);
-  await prove('DC_EITC', {
-    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
-    federalEitcCents: 10000, federalEitcEligible: true,
-    qualifyingChildren: 0, stateTaxLiabilityCents: 0,
-  }, 10000);
-  await prove('VA_EITC', {
-    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
-    federalEitcCents: 10000, federalEitcEligible: true,
-    qualifyingChildren: 1, stateTaxLiabilityCents: 0,
-  }, 1500);
-  await prove('IN_EITC', {
-    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
-    federalEitcCents: 10000, federalEitcEligible: true,
-    qualifyingChildren: 1, stateTaxLiabilityCents: 2000,
-  }, 900);
-  await prove('MI_EITC', {
-    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
-    federalEitcCents: 10000, federalEitcEligible: true,
-    qualifyingChildren: 1, stateTaxLiabilityCents: 0,
-  }, 3000);
-  await prove('NM_EITC', {
-    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
-    federalEitcCents: 10000, federalEitcEligible: true,
-    qualifyingChildren: 1, stateTaxLiabilityCents: 0,
-  }, 2500);
-  await prove('PA_EITC', {
-    annualEarnedIncomeCents: 100000, annualAgiCents: 100000,
-    federalEitcCents: 10000, federalEitcEligible: true,
-    qualifyingChildren: 1, stateTaxLiabilityCents: 1000,
-  }, 1000);
+  await prove(
+    'DC_EITC',
+    {
+      annualEarnedIncomeCents: 100000,
+      annualAgiCents: 100000,
+      federalEitcCents: 10000,
+      federalEitcEligible: true,
+      qualifyingChildren: 1,
+      stateTaxLiabilityCents: 0,
+    },
+    7000,
+  );
+  await prove(
+    'DC_EITC',
+    {
+      annualEarnedIncomeCents: 100000,
+      annualAgiCents: 100000,
+      federalEitcCents: 10000,
+      federalEitcEligible: true,
+      qualifyingChildren: 0,
+      stateTaxLiabilityCents: 0,
+    },
+    10000,
+  );
+  await prove(
+    'VA_EITC',
+    {
+      annualEarnedIncomeCents: 100000,
+      annualAgiCents: 100000,
+      federalEitcCents: 10000,
+      federalEitcEligible: true,
+      qualifyingChildren: 1,
+      stateTaxLiabilityCents: 0,
+    },
+    1500,
+  );
+  await prove(
+    'IN_EITC',
+    {
+      annualEarnedIncomeCents: 100000,
+      annualAgiCents: 100000,
+      federalEitcCents: 10000,
+      federalEitcEligible: true,
+      qualifyingChildren: 1,
+      stateTaxLiabilityCents: 2000,
+    },
+    900,
+  );
+  await prove(
+    'MI_EITC',
+    {
+      annualEarnedIncomeCents: 100000,
+      annualAgiCents: 100000,
+      federalEitcCents: 10000,
+      federalEitcEligible: true,
+      qualifyingChildren: 1,
+      stateTaxLiabilityCents: 0,
+    },
+    3000,
+  );
+  await prove(
+    'NM_EITC',
+    {
+      annualEarnedIncomeCents: 100000,
+      annualAgiCents: 100000,
+      federalEitcCents: 10000,
+      federalEitcEligible: true,
+      qualifyingChildren: 1,
+      stateTaxLiabilityCents: 0,
+    },
+    2500,
+  );
+  await prove(
+    'PA_EITC',
+    {
+      annualEarnedIncomeCents: 100000,
+      annualAgiCents: 100000,
+      federalEitcCents: 10000,
+      federalEitcEligible: true,
+      qualifyingChildren: 1,
+      stateTaxLiabilityCents: 1000,
+    },
+    1000,
+  );
 
-  for (const programCode of ['CA_CALEITC', 'DC_EITC', 'VA_EITC', 'IN_EITC', 'MI_EITC', 'NM_EITC', 'PA_EITC']) {
-    const program = PROGRAM_CATALOG.find((entry) => entry.code === programCode);
-    assert.equal(program?.ruleEngine, 'z3_state_eitc', `${programCode} must route to the dedicated Z3 model`);
+  for (const programCode of [
+    'CA_CALEITC',
+    'DC_EITC',
+    'VA_EITC',
+    'IN_EITC',
+    'MI_EITC',
+    'NM_EITC',
+    'PA_EITC',
+  ]) {
+    const program = PROGRAM_CATALOG.find(entry => entry.code === programCode);
+    assert.equal(
+      program?.ruleEngine,
+      'z3_state_eitc',
+      `${programCode} must route to the dedicated Z3 model`,
+    );
     const result = await runZ3({
       kind: 'state_eitc',
       facts: {
@@ -668,81 +1347,129 @@ test('all state EITC schedules calculate boundary credits with unique Z3 results
         qualifyingChildren: 1,
         stateTaxLiabilityCents: 5000,
       },
-      rules: { ...STATE_EITC_RULES_2025[programCode], programCode, jurisdictionScope: program.jurisdictionScope },
+      rules: {
+        ...STATE_EITC_RULES_2025[programCode],
+        programCode,
+        jurisdictionScope: program.jurisdictionScope,
+      },
     });
-    assert.equal(result.status, 'sat', `${programCode} out-of-scope model must be satisfiable`);
-    assert.equal(result.uniqueness, 'unsat', `${programCode} out-of-scope result must be unique`);
+    assert.equal(
+      result.status,
+      'sat',
+      `${programCode} out-of-scope model must be satisfiable`,
+    );
+    assert.equal(
+      result.uniqueness,
+      'unsat',
+      `${programCode} out-of-scope result must be unique`,
+    );
     assert.equal(result.model.jurisdiction_matches, 0);
     assert.equal(result.model.outcome_code, 4);
   }
 });
 
 test('staff determinations load verified program facts and send Philadelphia and PA EITC checks to Z3', async () => {
-  await call('PUT', '/v1/staff/cases/C-PHL-BSRP/eligibility-profile', {
-    jurisdictionCode: 'US-PA-PHL',
-    householdSize: 1,
-    monthlyEarnedIncome: 5000,
-    applicantAge: 35,
-  }, adminCookie);
-  const bsrpFact = await call('POST', '/v1/staff/cases/C-PHL-BSRP/agency-facts', {
-    programCode: 'PHL_BSRP',
-    factKind: 'income_verification',
-    factCode: 'phl_bsrp_rule_facts',
-    factValue: {
-      annualGrossHouseholdIncomeDollars: 85900,
-      isHomeowner: true,
-      primaryResidence: true,
-      noOtherResidentialProperty: true,
-      propertyTaxesCurrent: true,
-      waterBillCurrent: true,
-      eligibleRepairEmergency: true,
-      approvedRepairEstimateDollars: 4200,
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PHL-BSRP/eligibility-profile',
+    {
+      jurisdictionCode: 'US-PA-PHL',
+      householdSize: 1,
+      monthlyEarnedIncome: 5000,
+      applicantAge: 35,
     },
-    sourceName: 'PHDC Basic Systems Repair Program eligibility record',
-    verificationStatus: 'verified',
-  }, adminCookie);
+    adminCookie,
+  );
+  const bsrpFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-BSRP/agency-facts',
+    {
+      programCode: 'PHL_BSRP',
+      factKind: 'income_verification',
+      factCode: 'phl_bsrp_rule_facts',
+      factValue: {
+        annualGrossHouseholdIncomeDollars: 85900,
+        isHomeowner: true,
+        primaryResidence: true,
+        noOtherResidentialProperty: true,
+        propertyTaxesCurrent: true,
+        waterBillCurrent: true,
+        eligibleRepairEmergency: true,
+        approvedRepairEstimateDollars: 4200,
+      },
+      sourceName: 'PHDC Basic Systems Repair Program eligibility record',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
   assert.equal(bsrpFact.status, 201);
-  const bsrp = await call('POST', '/v1/staff/cases/C-PHL-BSRP/ex-parte-renewal', {
-    programCode: 'PHL_BSRP',
-  }, adminCookie);
+  const bsrp = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-BSRP/ex-parte-renewal',
+    {
+      programCode: 'PHL_BSRP',
+    },
+    adminCookie,
+  );
   assert.equal(bsrp.status, 200);
   assert.equal(bsrp.body.determination.outcome, 'eligible');
   assert.equal(bsrp.body.determination.z3Proof.proofVerified, true);
   assert.equal(bsrp.body.determination.z3Proof.uniqueness, 'unsat');
   assert.equal(bsrp.body.determination.z3Proof.model.jurisdiction_matches, 1);
-  assert.equal(bsrp.body.determination.z3Proof.model.benefit_amount_dollars, 4200);
+  assert.equal(
+    bsrp.body.determination.z3Proof.model.benefit_amount_dollars,
+    4200,
+  );
 
-  await call('PUT', '/v1/staff/cases/C-PA-EITC/eligibility-profile', {
-    jurisdictionCode: 'US-PA',
-    householdSize: 1,
-    monthlyEarnedIncome: 800,
-    applicantAge: 34,
-  }, adminCookie);
-  const taxFact = await call('POST', '/v1/staff/cases/C-PA-EITC/agency-facts', {
-    programCode: 'PA_EITC',
-    factKind: 'income_verification',
-    factCode: 'state_eitc_tax_return',
-    factValue: {
-      taxYear: 2025,
-      annualEarnedIncomeCents: 120000,
-      annualAgiCents: 120000,
-      qualifyingChildren: 1,
-      federalEitcEligible: true,
-      marriedFilingJointly: false,
-      federalEitcCents: 10000,
-      stateTaxLiabilityCents: 3000,
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PA-EITC/eligibility-profile',
+    {
+      jurisdictionCode: 'US-PA',
+      householdSize: 1,
+      monthlyEarnedIncome: 800,
+      applicantAge: 34,
     },
-    sourceName: 'Pennsylvania Department of Revenue tax return',
-    verificationStatus: 'verified',
-  }, adminCookie);
+    adminCookie,
+  );
+  const taxFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PA-EITC/agency-facts',
+    {
+      programCode: 'PA_EITC',
+      factKind: 'income_verification',
+      factCode: 'state_eitc_tax_return',
+      factValue: {
+        taxYear: 2025,
+        annualEarnedIncomeCents: 120000,
+        annualAgiCents: 120000,
+        qualifyingChildren: 1,
+        federalEitcEligible: true,
+        marriedFilingJointly: false,
+        federalEitcCents: 10000,
+        stateTaxLiabilityCents: 3000,
+      },
+      sourceName: 'Pennsylvania Department of Revenue tax return',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
   assert.equal(taxFact.status, 201);
-  const paEitc = await call('POST', '/v1/staff/cases/C-PA-EITC/ex-parte-renewal', {
-    programCode: 'PA_EITC',
-  }, adminCookie);
+  const paEitc = await call(
+    'POST',
+    '/v1/staff/cases/C-PA-EITC/ex-parte-renewal',
+    {
+      programCode: 'PA_EITC',
+    },
+    adminCookie,
+  );
   assert.equal(paEitc.status, 200);
   assert.equal(paEitc.body.determination.outcome, 'eligible');
   assert.equal(paEitc.body.determination.z3Proof.proofVerified, true);
   assert.equal(paEitc.body.determination.z3Proof.uniqueness, 'unsat');
   assert.equal(paEitc.body.determination.z3Proof.model.jurisdiction_matches, 1);
-  assert.equal(paEitc.body.determination.z3Proof.model.state_credit_cents, 1500);
+  assert.equal(
+    paEitc.body.determination.z3Proof.model.state_credit_cents,
+    1500,
+  );
 });

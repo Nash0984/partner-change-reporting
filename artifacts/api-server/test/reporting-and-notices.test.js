@@ -1,15 +1,20 @@
 // Operations reporting, plain-language client notices, contact preferences, zero-dependency
 // Telnyx/Lob delivery adapters, and resident portal verification status & notice history.
 import crypto from 'node:crypto';
-import { test, before } from 'node:test';
+import {test, before} from 'node:test';
 import assert from 'node:assert/strict';
-import { PGlite } from '@electric-sql/pglite';
-import { handle } from '../src/partner-reporting/routes.js';
-import { DEMO_PARTNERS } from '../src/partner-reporting/store.js';
-import { setBreachRangeLookup } from '../src/partner-reporting/staff-accounts.js';
-import { PRIVACY_SAFE_SMS_TEXT } from '../src/partner-reporting/notices.js';
-import { signerFor, partnerCall } from './partner-request.js';
-import { DEFAULT_TEST_AGENCY, provisionAgencyAdmin, provisionTestAgency, signInAgencyAdmin } from './agency-fixture.js';
+import {PGlite} from '@electric-sql/pglite';
+import {handle} from '../src/partner-reporting/routes.js';
+import {DEMO_PARTNERS} from '../src/partner-reporting/store.js';
+import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
+import {PRIVACY_SAFE_SMS_TEXT} from '../src/partner-reporting/notices.js';
+import {signerFor, partnerCall} from './partner-request.js';
+import {
+  DEFAULT_TEST_AGENCY,
+  provisionAgencyAdmin,
+  provisionTestAgency,
+  signInAgencyAdmin,
+} from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
 
@@ -19,18 +24,36 @@ const baseEnv = {
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
 const correspondenceKey = Buffer.alloc(32, 9).toString('base64');
-const correspondenceEnv = { CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: correspondenceKey };
+const correspondenceEnv = {
+  CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: correspondenceKey,
+};
 
 let q;
 let ownerCookie;
 let snapOnlyCookie;
 let medicaidOnlyCookie;
 
-function call(method, path, body = null, headers = ownerCookie, query = {}, envOverride = {}) {
+function call(
+  method,
+  path,
+  body = null,
+  headers = ownerCookie,
+  query = {},
+  envOverride = {},
+) {
   return handle(
-    { method, path, query, body, rawBody: '', headers, ip: '10.30.0.1', agencyKey: baseEnv.AGENCY_KEY },
+    {
+      method,
+      path,
+      query,
+      body,
+      rawBody: '',
+      headers,
+      ip: '10.30.0.1',
+      agencyKey: baseEnv.AGENCY_KEY,
+    },
     q,
-    { ...baseEnv, ...envOverride },
+    {...baseEnv, ...envOverride},
   );
 }
 
@@ -47,7 +70,7 @@ async function createStaffSession(username, displayName, programs) {
       method: 'POST',
       path: '/v1/staff/sign-in',
       query: {},
-      body: { username, password: created.body.temporaryPassword },
+      body: {username, password: created.body.temporaryPassword},
       rawBody: '',
       headers: {},
       ip: '10.30.0.2',
@@ -57,7 +80,7 @@ async function createStaffSession(username, displayName, programs) {
     baseEnv,
   );
   assert.equal(signIn.status, 200);
-  const cookie = { cookie: signIn.headers['Set-Cookie'].split(';')[0] };
+  const cookie = {cookie: signIn.headers['Set-Cookie'].split(';')[0]};
   const changed = await handle(
     {
       method: 'POST',
@@ -79,22 +102,38 @@ async function createStaffSession(username, displayName, programs) {
   return cookie;
 }
 
-async function addCorrespondence({ providerId, providerEventId, receivedAt, programs = [] }) {
+async function addCorrespondence({
+  providerId,
+  providerEventId,
+  receivedAt,
+  programs = [],
+}) {
   const nonce = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', Buffer.from(correspondenceKey, 'base64'), nonce);
-  cipher.setAAD(Buffer.from(JSON.stringify({
-    caseId: 'C-1001',
-    provider: 'telnyx',
-    providerMessageId: providerId,
-    providerEventId,
-    version: 1,
-  })));
+  const cipher = crypto.createCipheriv(
+    'aes-256-gcm',
+    Buffer.from(correspondenceKey, 'base64'),
+    nonce,
+  );
+  cipher.setAAD(
+    Buffer.from(
+      JSON.stringify({
+        caseId: 'C-1001',
+        provider: 'telnyx',
+        providerMessageId: providerId,
+        providerEventId,
+        version: 1,
+      }),
+    ),
+  );
   const contentCiphertext = Buffer.concat([
-    cipher.update(JSON.stringify({
-      senderEmail: 'private.sender@example.org',
-      subject: `Private subject ${providerId}`,
-      textBody: `Private body ${providerId}`,
-    }), 'utf8'),
+    cipher.update(
+      JSON.stringify({
+        senderEmail: 'private.sender@example.org',
+        subject: `Private subject ${providerId}`,
+        textBody: `Private body ${providerId}`,
+      }),
+      'utf8',
+    ),
     cipher.final(),
   ]);
   return q(
@@ -103,32 +142,50 @@ async function addCorrespondence({ providerId, providerEventId, receivedAt, prog
        content_ciphertext, content_nonce, content_auth_tag, encryption_key_version, programs
      ) values ('C-1001','telnyx',$1,$2,$3::timestamptz,$4,$5,$6,1,$7::text[])
      returning id`,
-    [providerId, providerEventId, receivedAt, contentCiphertext, nonce, cipher.getAuthTag(), programs],
-  ).then((rows) => rows[0].id);
+    [
+      providerId,
+      providerEventId,
+      receivedAt,
+      contentCiphertext,
+      nonce,
+      cipher.getAuthTag(),
+      programs,
+    ],
+  ).then(rows => rows[0].id);
 }
 
 before(async () => {
   const db = new PGlite();
-  const rawQ = (text, params = []) => db.query(text, params).then((r) => r.rows);
-  rawQ.tx = (statements) => db.transaction(async (tx) => {
-    const out = [];
-    for (const [text, params = []] of statements) out.push((await tx.query(text, params)).rows);
-    return out;
-  });
-  ({ agencyQuery: q } = await provisionTestAgency(rawQ));
+  const rawQ = (text, params = []) => db.query(text, params).then(r => r.rows);
+  rawQ.tx = statements =>
+    db.transaction(async tx => {
+      const out = [];
+      for (const [text, params = []] of statements)
+        out.push((await tx.query(text, params)).rows);
+      return out;
+    });
+  ({agencyQuery: q} = await provisionTestAgency(rawQ));
   await provisionAgencyAdmin(rawQ, {
     agencyKey: baseEnv.AGENCY_KEY,
     username: 'opsadmin',
     displayName: 'Operations Admin',
     password: 'amber river cedar stone meadow',
   });
-  ownerCookie = (await signInAgencyAdmin(q, baseEnv, {
-    agencyKey: baseEnv.AGENCY_KEY,
-    username: 'opsadmin',
-    password: 'amber river cedar stone meadow',
-  })).headers;
-  snapOnlyCookie = await createStaffSession('snapworker', 'SNAP Worker', ['snap']);
-  medicaidOnlyCookie = await createStaffSession('medworker', 'Medicaid Worker', ['medicaid']);
+  ownerCookie = (
+    await signInAgencyAdmin(q, baseEnv, {
+      agencyKey: baseEnv.AGENCY_KEY,
+      username: 'opsadmin',
+      password: 'amber river cedar stone meadow',
+    })
+  ).headers;
+  snapOnlyCookie = await createStaffSession('snapworker', 'SNAP Worker', [
+    'snap',
+  ]);
+  medicaidOnlyCookie = await createStaffSession(
+    'medworker',
+    'Medicaid Worker',
+    ['medicaid'],
+  );
 });
 
 test('operations reporting is program-scoped, aggregates verification rates, backlog impact, and Medicaid deadlines', async () => {
@@ -153,27 +210,41 @@ test('operations reporting is program-scoped, aggregates verification rates, bac
   assert.equal(a2.status, 201);
 
   const signer = signerFor(DEMO_PARTNERS[0].privateKey);
-  const p1 = await partnerCall(q, baseEnv, signer, 'POST', '/v1/activity-certifications', {
-    clientCaseId: 'C-1002',
-    activityTypeCode: 'WEX',
-    hoursCertified: 40,
-    activityStartDate: '2027-03-01',
-    activityEndDate: '2027-03-31',
-    certifyingOfficialName: 'Pat Supervisor',
-    certifyingOfficialTitle: 'Coordinator',
-  });
+  const p1 = await partnerCall(
+    q,
+    baseEnv,
+    signer,
+    'POST',
+    '/v1/activity-certifications',
+    {
+      clientCaseId: 'C-1002',
+      activityTypeCode: 'WEX',
+      hoursCertified: 40,
+      activityStartDate: '2027-03-01',
+      activityEndDate: '2027-03-31',
+      certifyingOfficialName: 'Pat Supervisor',
+      certifyingOfficialTitle: 'Coordinator',
+    },
+  );
   assert.equal(p1.status, 201);
 
   // C-1001 also gets a redundant pending SNAP report (already resolved by agency).
-  const p2 = await partnerCall(q, baseEnv, signer, 'POST', '/v1/activity-certifications', {
-    clientCaseId: 'C-1001',
-    activityTypeCode: 'WEX',
-    hoursCertified: 20,
-    activityStartDate: '2027-03-01',
-    activityEndDate: '2027-03-31',
-    certifyingOfficialName: 'Pat Supervisor',
-    certifyingOfficialTitle: 'Coordinator',
-  });
+  const p2 = await partnerCall(
+    q,
+    baseEnv,
+    signer,
+    'POST',
+    '/v1/activity-certifications',
+    {
+      clientCaseId: 'C-1001',
+      activityTypeCode: 'WEX',
+      hoursCertified: 20,
+      activityStartDate: '2027-03-01',
+      activityEndDate: '2027-03-31',
+      certifyingOfficialName: 'Pat Supervisor',
+      certifyingOfficialTitle: 'Coordinator',
+    },
+  );
   assert.equal(p2.status, 201);
 
   // C-1003: Medicaid resolved by agency income ($600 >= $580) in 2027-03.
@@ -187,12 +258,14 @@ test('operations reporting is program-scoped, aggregates verification rates, bac
   assert.equal(a3.status, 201);
 
   // Admin with both programs sees both SNAP and Medicaid plus C-1002's Medicaid deadline.
-  const both = await call('GET', '/v1/staff/reporting', null, ownerCookie, { month: '2027-03' });
+  const both = await call('GET', '/v1/staff/reporting', null, ownerCookie, {
+    month: '2027-03',
+  });
   assert.equal(both.status, 200);
   assert.equal(both.body.trackedCaseCount, 3);
   assert.equal(both.body.byProgram.length, 2);
 
-  const snap = both.body.byProgram.find((p) => p.program === 'snap');
+  const snap = both.body.byProgram.find(p => p.program === 'snap');
   assert.equal(snap.resolution.agencyOnly, 1);
   assert.equal(snap.resolution.agencyAndPartner, 0);
   assert.equal(snap.resolution.actionNeeded, 2);
@@ -203,17 +276,27 @@ test('operations reporting is program-scoped, aggregates verification rates, bac
   assert.equal(snap.pendingReviewImpact.wouldResolveShortfall, 1);
   assert.equal(snap.pendingReviewImpact.redundantWithAgency, 1);
 
-  const medicaid = both.body.byProgram.find((p) => p.program === 'medicaid');
+  const medicaid = both.body.byProgram.find(p => p.program === 'medicaid');
   assert.equal(medicaid.resolution.agencyOnly, 1);
   assert.equal(medicaid.byReason.agency_income, 1);
   assert.equal(both.body.upcomingDeadlines.length, 1);
   assert.equal(both.body.upcomingDeadlines[0].caseId, 'C-1002');
   // 42 CFR 435.558(a)(2), (c)(4): 5-day presumed receipt + 30-day response period starting on receipt day = notice date + 34 days.
-  const expectedDue = (await q(`select (noncompliance_notice_date + 34)::text as due from tracked_cases where case_id = 'C-1002'`))[0].due;
+  const expectedDue = (
+    await q(
+      "select (noncompliance_notice_date + 34)::text as due from tracked_cases where case_id = 'C-1002'",
+    )
+  )[0].due;
   assert.equal(both.body.upcomingDeadlines[0].responseDue, expectedDue);
 
   // Program isolation: SNAP-only worker sees only SNAP and no Medicaid deadlines.
-  const snapOnly = await call('GET', '/v1/staff/reporting', null, snapOnlyCookie, { month: '2027-03' });
+  const snapOnly = await call(
+    'GET',
+    '/v1/staff/reporting',
+    null,
+    snapOnlyCookie,
+    {month: '2027-03'},
+  );
   assert.equal(snapOnly.status, 200);
   assert.deepEqual(snapOnly.body.programs, ['snap']);
   assert.equal(snapOnly.body.byProgram.length, 1);
@@ -221,67 +304,99 @@ test('operations reporting is program-scoped, aggregates verification rates, bac
   assert.deepEqual(snapOnly.body.upcomingDeadlines, []);
 
   // Medicaid-only worker sees only Medicaid and Medicaid deadlines.
-  const medOnly = await call('GET', '/v1/staff/reporting', null, medicaidOnlyCookie, { month: '2027-03' });
+  const medOnly = await call(
+    'GET',
+    '/v1/staff/reporting',
+    null,
+    medicaidOnlyCookie,
+    {month: '2027-03'},
+  );
   assert.equal(medOnly.status, 200);
   assert.deepEqual(medOnly.body.programs, ['medicaid']);
   assert.equal(medOnly.body.byProgram.length, 1);
   assert.equal(medOnly.body.upcomingDeadlines.length, 1);
 
   // Bad month rejected with 422.
-  const bad = await call('GET', '/v1/staff/reporting', null, ownerCookie, { month: '2027-13' });
+  const bad = await call('GET', '/v1/staff/reporting', null, ownerCookie, {
+    month: '2027-13',
+  });
   assert.equal(bad.status, 422);
 });
 
 test('contact preferences validate inputs, keep PII out of audit log, and stay private from partners', async () => {
   // Missing phone when smsEnabled is true -> 422
-  const invalid = await call('POST', '/v1/staff/cases/C-1001/contact-preferences', {
-    smsEnabled: true,
-    smsPhone: 'not-a-phone',
-  });
+  const invalid = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/contact-preferences',
+    {
+      smsEnabled: true,
+      smsPhone: 'not-a-phone',
+    },
+  );
   assert.equal(invalid.status, 422);
 
   // Save valid preferences across SMS, email, and mail.
-  const saved = await call('POST', '/v1/staff/cases/C-1001/contact-preferences', {
-    smsEnabled: true,
-    smsPhone: '(215) 555-0142',
-    emailEnabled: true,
-    emailAddress: 'resident.test@example.org',
-    mailEnabled: true,
-    mailAddress: {
-      name: 'Jordan Resident',
-      addressLine1: '123 Market St',
-      addressLine2: 'Apt 4B',
-      city: 'Philadelphia',
-      state: 'pa',
-      zip: '19107',
+  const saved = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/contact-preferences',
+    {
+      smsEnabled: true,
+      smsPhone: '(215) 555-0142',
+      emailEnabled: true,
+      emailAddress: 'resident.test@example.org',
+      mailEnabled: true,
+      mailAddress: {
+        name: 'Jordan Resident',
+        addressLine1: '123 Market St',
+        addressLine2: 'Apt 4B',
+        city: 'Philadelphia',
+        state: 'pa',
+        zip: '19107',
+      },
     },
-  });
+  );
   assert.equal(saved.status, 200);
   assert.equal(saved.body.preferences.smsPhone, '+12155550142');
   assert.equal(saved.body.preferences.mailAddress.state, 'PA');
 
   // Audit log must never contain phone, email, or street address.
   const auditRows = await q(
-    `select detail from audit_log where action = 'CONTACT_PREFERENCES_UPDATED' order by id desc limit 1`,
+    "select detail from audit_log where action = 'CONTACT_PREFERENCES_UPDATED' order by id desc limit 1",
   );
   assert.equal(auditRows.length, 1);
   const serialized = JSON.stringify(auditRows[0].detail);
-  assert.doesNotMatch(serialized, /2155550142|resident\.test@example\.org|123 Market St|Jordan Resident/);
-  assert.deepEqual(auditRows[0].detail.channelsEnabled, ['sms', 'email', 'mail']);
+  assert.doesNotMatch(
+    serialized,
+    /2155550142|resident\.test@example\.org|123 Market St|Jordan Resident/,
+  );
+  assert.deepEqual(auditRows[0].detail.channelsEnabled, [
+    'sms',
+    'email',
+    'mail',
+  ]);
 
   // Partner compliance response never exposes contact details.
   const signer = signerFor(DEMO_PARTNERS[0].privateKey);
-  const comp = await partnerCall(q, baseEnv, signer, 'GET', '/v1/cases/C-1001/compliance');
+  const comp = await partnerCall(
+    q,
+    baseEnv,
+    signer,
+    'GET',
+    '/v1/cases/C-1001/compliance',
+  );
   assert.equal(comp.status, 200);
   const compText = JSON.stringify(comp.body);
-  assert.doesNotMatch(compText, /2155550142|resident\.test@example\.org|123 Market St/);
+  assert.doesNotMatch(
+    compText,
+    /2155550142|resident\.test@example\.org|123 Market St/,
+  );
 });
 
 test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed, and retention-gated', async () => {
   const forbiddenStatus = await call(
     'POST',
     '/v1/staff/cases/C-1001/program-status',
-    { program: 'medicaid', status: 'closed', closedAt: '2020-01-31' },
+    {program: 'medicaid', status: 'closed', closedAt: '2020-01-31'},
     snapOnlyCookie,
   );
   assert.equal(forbiddenStatus.status, 403);
@@ -289,19 +404,27 @@ test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed
   const snapStatus = await call(
     'POST',
     '/v1/staff/cases/C-1001/program-status',
-    { program: 'snap', status: 'closed', closedAt: '2020-02-01' },
+    {program: 'snap', status: 'closed', closedAt: '2020-02-01'},
     snapOnlyCookie,
   );
   assert.equal(snapStatus.status, 200);
   const medicaidStatus = await call(
     'POST',
     '/v1/staff/cases/C-1001/program-status',
-    { program: 'medicaid', status: 'closed', closedAt: '2020-01-31' },
+    {program: 'medicaid', status: 'closed', closedAt: '2020-01-31'},
     medicaidOnlyCookie,
   );
   assert.equal(medicaidStatus.status, 200);
-  const statusView = await call('GET', '/v1/staff/cases/C-1001/program-status', null, snapOnlyCookie);
-  assert.deepEqual(statusView.body.statuses.map((item) => item.program), ['snap']);
+  const statusView = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/program-status',
+    null,
+    snapOnlyCookie,
+  );
+  assert.deepEqual(
+    statusView.body.statuses.map(item => item.program),
+    ['snap'],
+  );
   assert.equal(statusView.body.statuses[0].status, 'closed');
 
   const snapMessageId = await addCorrespondence({
@@ -321,21 +444,34 @@ test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed
     providerEventId: 'telnyx-correspondence-event-unassigned',
     receivedAt: '2018-03-15T12:00:00.000Z',
   });
-  const encryptedRow = (await q(
-    `select case_id, provider, provider_message_id, provider_event_id, encryption_key_version,
+  const encryptedRow = (
+    await q(
+      `select case_id, provider, provider_message_id, provider_event_id, encryption_key_version,
             content_ciphertext, content_nonce, content_auth_tag
      from case_correspondence where id = $1`,
-    [snapMessageId],
-  ))[0];
-  assert.doesNotMatch(Buffer.from(encryptedRow.content_ciphertext).toString('utf8'), /private\.sender|Private subject|Private body/);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(correspondenceKey, 'base64'), Buffer.from(encryptedRow.content_nonce));
-  decipher.setAAD(Buffer.from(JSON.stringify({
-    caseId: encryptedRow.case_id,
-    provider: encryptedRow.provider,
-    providerMessageId: encryptedRow.provider_message_id,
-    providerEventId: encryptedRow.provider_event_id,
-    version: encryptedRow.encryption_key_version,
-  })));
+      [snapMessageId],
+    )
+  )[0];
+  assert.doesNotMatch(
+    Buffer.from(encryptedRow.content_ciphertext).toString('utf8'),
+    /private\.sender|Private subject|Private body/,
+  );
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    Buffer.from(correspondenceKey, 'base64'),
+    Buffer.from(encryptedRow.content_nonce),
+  );
+  decipher.setAAD(
+    Buffer.from(
+      JSON.stringify({
+        caseId: encryptedRow.case_id,
+        provider: encryptedRow.provider,
+        providerMessageId: encryptedRow.provider_message_id,
+        providerEventId: encryptedRow.provider_event_id,
+        version: encryptedRow.encryption_key_version,
+      }),
+    ),
+  );
   decipher.setAuthTag(Buffer.from(encryptedRow.content_auth_tag));
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(encryptedRow.content_ciphertext)),
@@ -349,15 +485,35 @@ test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed
     null,
     snapOnlyCookie,
     {},
-    { CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: Buffer.alloc(32, 8).toString('base64') },
+    {
+      CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: Buffer.alloc(32, 8).toString(
+        'base64',
+      ),
+    },
   );
   assert.equal(wrongKey.status, 503);
 
-  const snapView = await call('GET', '/v1/staff/cases/C-1001/correspondence', null, snapOnlyCookie, {}, correspondenceEnv);
+  const snapView = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/correspondence',
+    null,
+    snapOnlyCookie,
+    {},
+    correspondenceEnv,
+  );
   assert.equal(snapView.status, 200);
-  assert.deepEqual(snapView.body.messages.map((item) => item.id), [snapMessageId]);
-  assert.equal(snapView.body.messages[0].senderEmail, 'private.sender@example.org');
-  assert.equal(snapView.body.messages[0].subject, `Private subject telnyx-correspondence-snap`);
+  assert.deepEqual(
+    snapView.body.messages.map(item => item.id),
+    [snapMessageId],
+  );
+  assert.equal(
+    snapView.body.messages[0].senderEmail,
+    'private.sender@example.org',
+  );
+  assert.equal(
+    snapView.body.messages[0].subject,
+    'Private subject telnyx-correspondence-snap',
+  );
   assert.equal(snapView.body.messages[0].retentionReviewAfter, '2021-03-01');
   const hexKeyView = await call(
     'GET',
@@ -365,26 +521,56 @@ test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed
     null,
     snapOnlyCookie,
     {},
-    { CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: Buffer.alloc(32, 9).toString('hex') },
+    {
+      CASE_CORRESPONDENCE_ENCRYPTION_KEY_V1: Buffer.alloc(32, 9).toString(
+        'hex',
+      ),
+    },
   );
   assert.equal(hexKeyView.status, 200);
 
-  const adminView = await call('GET', '/v1/staff/cases/C-1001/correspondence', null, ownerCookie, {}, correspondenceEnv);
-  assert.deepEqual(new Set(adminView.body.messages.map((item) => item.id)), new Set([snapMessageId, medicaidMessageId, unassignedMessageId]));
-  const unassigned = adminView.body.messages.find((item) => item.id === unassignedMessageId);
+  const adminView = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/correspondence',
+    null,
+    ownerCookie,
+    {},
+    correspondenceEnv,
+  );
+  assert.deepEqual(
+    new Set(adminView.body.messages.map(item => item.id)),
+    new Set([snapMessageId, medicaidMessageId, unassignedMessageId]),
+  );
+  const unassigned = adminView.body.messages.find(
+    item => item.id === unassignedMessageId,
+  );
   assert.deepEqual(unassigned.programs, []);
   assert.equal(unassigned.reviewStatus, 'unreviewed');
 
   const assign = await call(
     'POST',
     `/v1/staff/cases/C-1001/correspondence/${unassignedMessageId}/programs`,
-    { programs: ['medicaid'] },
+    {programs: ['medicaid']},
     ownerCookie,
   );
   assert.equal(assign.status, 200);
-  const medicaidView = await call('GET', '/v1/staff/cases/C-1001/correspondence', null, medicaidOnlyCookie, {}, correspondenceEnv);
-  assert.deepEqual(new Set(medicaidView.body.messages.map((item) => item.id)), new Set([medicaidMessageId, unassignedMessageId]));
-  assert.equal(medicaidView.body.messages.find((item) => item.id === medicaidMessageId).retentionReviewAfter, '2023-02-01');
+  const medicaidView = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/correspondence',
+    null,
+    medicaidOnlyCookie,
+    {},
+    correspondenceEnv,
+  );
+  assert.deepEqual(
+    new Set(medicaidView.body.messages.map(item => item.id)),
+    new Set([medicaidMessageId, unassignedMessageId]),
+  );
+  assert.equal(
+    medicaidView.body.messages.find(item => item.id === medicaidMessageId)
+      .retentionReviewAfter,
+    '2023-02-01',
+  );
 
   const forbiddenReview = await call(
     'POST',
@@ -405,20 +591,33 @@ test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed
   const notConfirmed = await call(
     'DELETE',
     `/v1/staff/cases/C-1001/correspondence/${snapMessageId}`,
-    { retentionScheduleReviewed: false },
+    {retentionScheduleReviewed: false},
     ownerCookie,
   );
   assert.equal(notConfirmed.status, 422);
   const deleted = await call(
     'DELETE',
     `/v1/staff/cases/C-1001/correspondence/${snapMessageId}`,
-    { retentionScheduleReviewed: true },
+    {retentionScheduleReviewed: true},
     ownerCookie,
   );
   assert.equal(deleted.status, 200);
-  assert.equal((await q('select count(*)::int as n from case_correspondence where id = $1', [snapMessageId]))[0].n, 0);
-  const deletionAudit = await q(`select detail from audit_log where action = 'CASE_CORRESPONDENCE_DELETED'`);
-  assert.doesNotMatch(JSON.stringify(deletionAudit), /private\.sender|Private subject|Private body/);
+  assert.equal(
+    (
+      await q(
+        'select count(*)::int as n from case_correspondence where id = $1',
+        [snapMessageId],
+      )
+    )[0].n,
+    0,
+  );
+  const deletionAudit = await q(
+    "select detail from audit_log where action = 'CASE_CORRESPONDENCE_DELETED'",
+  );
+  assert.doesNotMatch(
+    JSON.stringify(deletionAudit),
+    /private\.sender|Private subject|Private body/,
+  );
 });
 
 test('plain-language notice preview enforces program access and privacy-safe SMS content', async () => {
@@ -428,7 +627,7 @@ test('plain-language notice preview enforces program access and privacy-safe SMS
     '/v1/staff/cases/C-1001/months/2027-03/notice-preview',
     null,
     snapOnlyCookie,
-    { program: 'medicaid' },
+    {program: 'medicaid'},
   );
   assert.equal(forbidden.status, 403);
 
@@ -438,31 +637,46 @@ test('plain-language notice preview enforces program access and privacy-safe SMS
     '/v1/staff/cases/C-1001/months/2027-03/notice-preview',
     null,
     snapOnlyCookie,
-    { program: 'snap' },
+    {program: 'snap'},
   );
   assert.equal(preview.status, 200);
   assert.equal(preview.body.notice.actionNeeded, false);
   assert.match(preview.body.notice.subject, /no extra paperwork needed/i);
-  assert.match(preview.body.notice.bodyText, /eligibility worker makes official benefit decisions/i);
+  assert.match(
+    preview.body.notice.bodyText,
+    /eligibility worker makes official benefit decisions/i,
+  );
   assert.equal(preview.body.notice.smsText, PRIVACY_SAFE_SMS_TEXT);
-  assert.doesNotMatch(preview.body.notice.smsText, /SNAP|Medicaid|C-1001|hours|exemption|medical/i);
+  assert.doesNotMatch(
+    preview.body.notice.smsText,
+    /SNAP|Medicaid|C-1001|hours|exemption|medical/i,
+  );
 });
 
 test('outbound delivery adapters use Telnyx and Lob, handle SMS opt-out, and report unconfigured providers', async () => {
   const calls = [];
   const mockFetch = async (url, init) => {
     const parsed = JSON.parse(init.body);
-    calls.push({ url, auth: init.headers.Authorization, idempotencyKey: init.headers['Idempotency-Key'], body: parsed });
+    calls.push({
+      url,
+      auth: init.headers.Authorization,
+      idempotencyKey: init.headers['Idempotency-Key'],
+      body: parsed,
+    });
     if (url === 'https://api.telnyx.com/v2/messages') {
-      return new Response(JSON.stringify({ data: { id: 'telnyx-msg-101' } }), { status: 200 });
+      return new Response(JSON.stringify({data: {id: 'telnyx-msg-101'}}), {
+        status: 200,
+      });
     }
     if (url === 'https://api.telnyx.com/v2/email_messages') {
-      return new Response(JSON.stringify({ data: { id: 'telnyx-email-202' } }), { status: 202 });
+      return new Response(JSON.stringify({data: {id: 'telnyx-email-202'}}), {
+        status: 202,
+      });
     }
     if (url === 'https://api.lob.com/v1/letters') {
-      return new Response(JSON.stringify({ id: 'ltr_lob_303' }), { status: 200 });
+      return new Response(JSON.stringify({id: 'ltr_lob_303'}), {status: 200});
     }
-    return new Response('{}', { status: 404 });
+    return new Response('{}', {status: 404});
   };
 
   const configuredEnv = {
@@ -483,14 +697,16 @@ test('outbound delivery adapters use Telnyx and Lob, handle SMS opt-out, and rep
   const sent = await call(
     'POST',
     '/v1/staff/cases/C-1001/months/2027-03/notices',
-    { program: 'snap' },
+    {program: 'snap'},
     ownerCookie,
     {},
     configuredEnv,
   );
   assert.equal(sent.status, 201);
   assert.equal(calls.length, 3);
-  const byCh = Object.fromEntries(sent.body.notice.deliveries.map((d) => [d.channel, d]));
+  const byCh = Object.fromEntries(
+    sent.body.notice.deliveries.map(d => [d.channel, d]),
+  );
   assert.equal(byCh.sms.provider, 'telnyx');
   assert.equal(byCh.sms.status, 'queued');
   assert.equal(byCh.sms.providerMessageId, 'telnyx-msg-101');
@@ -502,28 +718,43 @@ test('outbound delivery adapters use Telnyx and Lob, handle SMS opt-out, and rep
   assert.equal(byCh.mail.providerMessageId, 'ltr_lob_303');
 
   // Verify Telnyx received only generic privacy-safe SMS text.
-  const smsCall = calls.find((c) => c.url.includes('telnyx'));
+  const smsCall = calls.find(c => c.url.includes('telnyx'));
   assert.equal(smsCall.body.text, PRIVACY_SAFE_SMS_TEXT);
-  const emailCall = calls.find((c) => c.url.endsWith('/email_messages'));
+  const emailCall = calls.find(c => c.url.endsWith('/email_messages'));
   assert.equal(emailCall.body.text_body.length > 0, true);
   assert.equal(emailCall.body.reply_to, 'replies@agency.example.gov');
-  assert.equal(emailCall.idempotencyKey, `notice-${sent.body.notice.id.slice(2)}-email`);
+  assert.equal(
+    emailCall.idempotencyKey,
+    `notice-${sent.body.notice.id.slice(2)}-email`,
+  );
 
   // Telnyx STOP opt-out (40300) is recorded cleanly as OPTED_OUT.
   const optOutFetch = async () =>
-    new Response(JSON.stringify({ errors: [{ code: '40300', title: 'Blocked due to STOP message' }] }), { status: 403 });
+    new Response(
+      JSON.stringify({
+        errors: [{code: '40300', title: 'Blocked due to STOP message'}],
+      }),
+      {status: 403},
+    );
   const optOut = await call(
     'POST',
     '/v1/staff/cases/C-1001/months/2027-03/notices',
-    { program: 'snap', channels: ['sms'] },
+    {program: 'snap', channels: ['sms']},
     ownerCookie,
     {},
-    { TELNYX_API_KEY: 'k', TELNYX_FROM_NUMBER: '+12155550199', __fetch: optOutFetch },
+    {
+      TELNYX_API_KEY: 'k',
+      TELNYX_FROM_NUMBER: '+12155550199',
+      __fetch: optOutFetch,
+    },
   );
   assert.equal(optOut.status, 201);
   assert.equal(optOut.body.notice.deliveries[0].status, 'opted_out');
   assert.equal(optOut.body.notice.deliveries[0].errorCode, 'OPTED_OUT');
-  const optedOutPreferences = await call('GET', '/v1/staff/cases/C-1001/contact-preferences');
+  const optedOutPreferences = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/contact-preferences',
+  );
   assert.equal(optedOutPreferences.body.preferences.smsEnabled, false);
 
   // Unconfigured providers make zero network calls and record "unconfigured".
@@ -531,34 +762,54 @@ test('outbound delivery adapters use Telnyx and Lob, handle SMS opt-out, and rep
   const unconfigured = await call(
     'POST',
     '/v1/staff/cases/C-1001/months/2027-03/notices',
-    { program: 'snap' },
+    {program: 'snap'},
     ownerCookie,
     {},
-    { __fetch: async () => { networkTouched = true; throw new Error('should not fetch'); } },
+    {
+      __fetch: async () => {
+        networkTouched = true;
+        throw new Error('should not fetch');
+      },
+    },
   );
   assert.equal(unconfigured.status, 201);
   assert.equal(networkTouched, false);
-  assert.ok(unconfigured.body.notice.deliveries.every((d) => d.status === 'unconfigured'));
+  assert.ok(
+    unconfigured.body.notice.deliveries.every(d => d.status === 'unconfigured'),
+  );
 });
 
 test('approving a partner report that resolves a shortfall automatically triggers a client notice', async () => {
   // Enable email for C-1002 (no secrets configured, so delivery records as unconfigured cleanly).
-  const pref = await call('POST', '/v1/staff/cases/C-1002/contact-preferences', {
-    emailEnabled: true,
-    emailAddress: 'c1002@example.org',
-  });
+  const pref = await call(
+    'POST',
+    '/v1/staff/cases/C-1002/contact-preferences',
+    {
+      emailEnabled: true,
+      emailAddress: 'c1002@example.org',
+    },
+  );
   assert.equal(pref.status, 200);
 
   // Find C-1002's pending 40-hour SNAP report in the queue (created in the first test).
   const queue = await call('GET', '/v1/staff/queue');
-  const pending = queue.body.items.find((i) => i.clientCaseId === 'C-1002' && i.status === 'pending');
+  const pending = queue.body.items.find(
+    i => i.clientCaseId === 'C-1002' && i.status === 'pending',
+  );
   assert.ok(pending);
-  assert.equal(pending.monthlyVerification.approvalEffect, 'would_resolve_shortfall');
+  assert.equal(
+    pending.monthlyVerification.approvalEffect,
+    'would_resolve_shortfall',
+  );
 
-  const decided = await call('POST', `/v1/staff/submissions/${pending.id}/decision`, {
-    decision: 'approve',
-    notes: 'Verified hours',
-  });
+  const decided = await call(
+    'POST',
+    `/v1/staff/submissions/${pending.id}/decision`,
+    {
+      decision: 'approve',
+      notes: 'Verified hours',
+    },
+  );
   assert.equal(decided.status, 200);
   assert.ok(decided.body.noticeId);
   assert.equal(decided.body.noticeDeliveries.length, 1);
@@ -568,7 +819,12 @@ test('approving a partner report that resolves a shortfall automatically trigger
 
 test('signed-in resident on consent portal sees own verification status and notice history', async () => {
   // Unauthenticated calls are rejected with 401.
-  const unauthStatus = await call('GET', '/v1/person/verification-status', null, {});
+  const unauthStatus = await call(
+    'GET',
+    '/v1/person/verification-status',
+    null,
+    {},
+  );
   assert.equal(unauthStatus.status, 401);
   const unauthNotices = await call('GET', '/v1/person/notices', null, {});
   assert.equal(unauthNotices.status, 401);
@@ -581,7 +837,7 @@ test('signed-in resident on consent portal sees own verification status and noti
       method: 'POST',
       path: '/v1/person/sign-in',
       query: {},
-      body: { caseId: 'C-1001', code: issued.body.code },
+      body: {caseId: 'C-1001', code: issued.body.code},
       rawBody: '',
       headers: {},
       ip: '10.30.0.5',
@@ -590,30 +846,44 @@ test('signed-in resident on consent portal sees own verification status and noti
     baseEnv,
   );
   assert.equal(signedIn.status, 200);
-  const personCookie = { cookie: signedIn.headers['Set-Cookie'].split(';')[0] };
+  const personCookie = {cookie: signedIn.headers['Set-Cookie'].split(';')[0]};
 
   // Add a current-month SNAP agency record for C-1001 so it appears in the resident's 24-month window.
   const currentMonth = new Date().toISOString().slice(0, 7);
-  const currentRec = await call('POST', '/v1/staff/cases/C-1001/agency-records', {
-    month: currentMonth,
-    program: 'snap',
-    kind: 'hours',
-    hours: 80,
-    source: 'State wage records (SWICA)',
-  });
+  const currentRec = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/agency-records',
+    {
+      month: currentMonth,
+      program: 'snap',
+      kind: 'hours',
+      hours: 80,
+      source: 'State wage records (SWICA)',
+    },
+  );
   assert.equal(currentRec.status, 201);
 
-  const statusRes = await call('GET', '/v1/person/verification-status', null, personCookie);
+  const statusRes = await call(
+    'GET',
+    '/v1/person/verification-status',
+    null,
+    personCookie,
+  );
   assert.equal(statusRes.status, 200);
   assert.equal(statusRes.body.caseId, 'C-1001');
-  const shown = statusRes.body.months.find((m) => m.month === currentMonth);
+  const shown = statusRes.body.months.find(m => m.month === currentMonth);
   assert.ok(shown);
-  const snapMonth = shown.results.find((r) => r.program === 'snap');
+  const snapMonth = shown.results.find(r => r.program === 'snap');
   assert.equal(snapMonth.status, 'met');
   assert.equal(snapMonth.actionNeeded, false);
   assert.match(snapMonth.headline, /no extra paperwork needed/i);
 
-  const noticesRes = await call('GET', '/v1/person/notices', null, personCookie);
+  const noticesRes = await call(
+    'GET',
+    '/v1/person/notices',
+    null,
+    personCookie,
+  );
   assert.equal(noticesRes.status, 200);
   assert.equal(noticesRes.body.caseId, 'C-1001');
   assert.ok(noticesRes.body.notices.length >= 1);

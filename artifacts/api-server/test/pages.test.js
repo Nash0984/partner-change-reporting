@@ -1,12 +1,13 @@
 // Verify the React entry documents, route compatibility, privacy boundaries, and consent date limits.
-import { test } from 'node:test';
+import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { buildEndCardMarkup } from '../../../docs/videos/engine.mjs';
+import {existsSync, readFileSync} from 'node:fs';
+import {buildEndCardMarkup} from '../../../docs/videos/engine.mjs';
 
-const appPath = (file) => new URL(`../../partner-change-reporting/${file}`, import.meta.url);
-const readApp = (file) => readFileSync(appPath(file), 'utf8');
-const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+const appPath = file =>
+  new URL(`../../partner-change-reporting/${file}`, import.meta.url);
+const readApp = file => readFileSync(appPath(file), 'utf8');
+const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 
 for (const [file, title] of [
   ['index.html', 'Partner reporting | Benefits agency'],
@@ -17,9 +18,21 @@ for (const [file, title] of [
     assert.match(html, /<html lang="en">/);
     assert.match(html, /name="viewport"/);
     assert.match(html, /<div id="root"><\/div>/);
-    assert.match(html, /<script type="module" src="\/src\/main\.tsx"><\/script>/);
-    assert.match(html, new RegExp(`<title>${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</title>`));
-    assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/i, 'entry pages must not contain inline application scripts');
+    assert.match(
+      html,
+      /<script type="module" src="\/src\/main\.tsx"><\/script>/,
+    );
+    assert.match(
+      html,
+      new RegExp(
+        `<title>${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</title>`,
+      ),
+    );
+    assert.doesNotMatch(
+      html,
+      /<script(?![^>]*\bsrc=)/i,
+      'entry pages must not contain inline application scripts',
+    );
   });
 }
 
@@ -35,61 +48,122 @@ test('the person portal keeps its existing URL and uses the live consent flow', 
   assert.match(person, /api\s*\.giveConsent/);
   assert.match(person, /api\s*\.personRevoke/);
   assert.match(person, /api\s*\.personSignOut/);
-  assert.doesNotMatch(person, /monthly verification status|Medicaid status: met|no action needed/i,
-    'the API does not return monthly person status, so the portal must not invent it');
+  assert.doesNotMatch(
+    person,
+    /monthly verification status|Medicaid status: met|no action needed/i,
+    'the API does not return monthly person status, so the portal must not invent it',
+  );
 });
 
 test('temporary design previews and the old static consent page are removed', () => {
   assert.equal(existsSync(appPath('design-options.html')), false);
   assert.equal(existsSync(appPath('public/consent.html')), false);
   for (const file of ['data.js', 'dom.js', 'main.js', 'design-options.css']) {
-    assert.equal(existsSync(appPath(`src/design-options/${file}`)), false, `${file} should be removed`);
+    assert.equal(
+      existsSync(appPath(`src/design-options/${file}`)),
+      false,
+      `${file} should be removed`,
+    );
   }
 });
 
 test('the application has no browser partner signer, demo credentials, or unsafe HTML insertion', () => {
   const sourceFiles = [
-    'src/App.tsx', 'src/api.ts', 'src/components.tsx', 'src/useRemote.ts',
-    'src/pages/AdminPages.tsx', 'src/pages/ApiPage.tsx', 'src/pages/ConsentsPage.tsx',
-    'src/pages/LedgerPage.tsx', 'src/pages/MonthlyPage.tsx', 'src/pages/PersonPage.tsx', 'src/pages/QueuePage.tsx',
+    'src/App.tsx',
+    'src/api.ts',
+    'src/components.tsx',
+    'src/useRemote.ts',
+    'src/pages/AdminPages.tsx',
+    'src/pages/ApiPage.tsx',
+    'src/pages/ConsentsPage.tsx',
+    'src/pages/LedgerPage.tsx',
+    'src/pages/MonthlyPage.tsx',
+    'src/pages/PersonPage.tsx',
+    'src/pages/QueuePage.tsx',
   ];
   const source = sourceFiles.map(readApp).join('\n');
-  assert.doesNotMatch(source, /\/v1\/demo\/credentials|privateKeySeed|UNREGISTERED_TEST_SEED|signing tester/i);
-  assert.doesNotMatch(source, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|dangerouslySetInnerHTML/i);
-  assert.doesNotMatch(source, /C-100[123]|C-9999/, 'production UI must not suggest sample case numbers');
+  assert.doesNotMatch(
+    source,
+    /\/v1\/demo\/credentials|privateKeySeed|UNREGISTERED_TEST_SEED|signing tester/i,
+  );
+  assert.doesNotMatch(
+    source,
+    /innerHTML|outerHTML|insertAdjacentHTML|document\.write|dangerouslySetInnerHTML/i,
+  );
+  assert.doesNotMatch(
+    source,
+    /C-100[123]|C-9999/,
+    'production UI must not suggest sample case numbers',
+  );
   assert.match(readApp('src/pages/ApiPage.tsx'), /api\.openapi\(\)/);
   assert.match(readApp('src/pages/QueuePage.tsx'), /responseDue/);
 });
 
-const MISLEADING_STATUS = /\b(?:practice|test|demo)\s+(?:system|site|service|environment|mode)\b|\b(?:sample|test|demo)\s+(?:records?|data|content)\b|\b(?:every|all)\s+(?:case|record|organization|key)s?\b[\s\S]{0,80}\b(?:are|is|contain|contains|have|has)\b[\s\S]{0,40}\b(?:sample|test|demo)\b|\b(?:service|site|database)\b[\s\S]{0,80}\b(?:are|is|contain|contains|have|has)\b[\s\S]{0,40}\b(?:practice|sample|test|demo)\b/i;
+const MISLEADING_STATUS =
+  /\b(?:practice|test|demo)\s+(?:system|site|service|environment|mode)\b|\b(?:sample|test|demo)\s+(?:records?|data|content)\b|\b(?:every|all)\s+(?:case|record|organization|key)s?\b[\s\S]{0,80}\b(?:are|is|contain|contains|have|has)\b[\s\S]{0,40}\b(?:sample|test|demo)\b|\b(?:service|site|database)\b[\s\S]{0,80}\b(?:are|is|contain|contains|have|has)\b[\s\S]{0,40}\b(?:practice|sample|test|demo)\b/i;
 
 test('user-facing app copy avoids unsupported service or record status claims', () => {
-  for (const file of ['index.html', 'consent.html', 'src/App.tsx', 'src/pages/PersonPage.tsx']) {
-    assert.doesNotMatch(readApp(file), MISLEADING_STATUS, `${file} must not overstate service or record status`);
+  for (const file of [
+    'index.html',
+    'consent.html',
+    'src/App.tsx',
+    'src/pages/PersonPage.tsx',
+  ]) {
+    assert.doesNotMatch(
+      readApp(file),
+      MISLEADING_STATUS,
+      `${file} must not overstate service or record status`,
+    );
   }
   const instructions = read('../../../docs/videos/README.md');
-  assert.doesNotMatch(instructions, MISLEADING_STATUS, 'walkthrough instructions must not assert a service or database status');
+  assert.doesNotMatch(
+    instructions,
+    MISLEADING_STATUS,
+    'walkthrough instructions must not assert a service or database status',
+  );
 });
 
-test('person consent durations stay within the server 365-day limit', (t) => {
+test('person consent durations stay within the server 365-day limit', t => {
   const person = readApp('src/pages/PersonPage.tsx');
-  const match = person.match(/function datePlus\(months: number\) \{[\s\S]*?\n\}/);
+  const match = person.match(
+    /function datePlus\(months: number\) \{[\s\S]*?\n\}/,
+  );
   assert.ok(match, 'datePlus must exist in the person consent portal');
-  const source = match[0].replace('function datePlus(months: number)', 'function datePlus(months)');
-  const datePlus = new Function('months', `${source}\nreturn datePlus(months);`);
-  const days = (start, end) => (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000;
+  const source = match[0].replace(
+    'function datePlus(months: number)',
+    'function datePlus(months)',
+  );
+  const datePlus = new Function(
+    'months',
+    `${source}\nreturn datePlus(months);`,
+  );
+  const days = (start, end) =>
+    (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) /
+    86400000;
   const cases = [
-    ['2027-08-31T12:00:00Z', { 3: '2027-11-30', 6: '2028-02-29', 12: '2028-08-30' }],
-    ['2028-02-29T12:00:00Z', { 3: '2028-05-29', 6: '2028-08-29', 12: '2029-02-28' }],
-    ['2026-12-05T12:00:00Z', { 3: '2027-03-05', 6: '2027-06-05', 12: '2027-12-05' }],
+    [
+      '2027-08-31T12:00:00Z',
+      {3: '2027-11-30', 6: '2028-02-29', 12: '2028-08-30'},
+    ],
+    [
+      '2028-02-29T12:00:00Z',
+      {3: '2028-05-29', 6: '2028-08-29', 12: '2029-02-28'},
+    ],
+    [
+      '2026-12-05T12:00:00Z',
+      {3: '2027-03-05', 6: '2027-06-05', 12: '2027-12-05'},
+    ],
   ];
   for (const [now, expected] of cases) {
-    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+    t.mock.timers.enable({apis: ['Date'], now: Date.parse(now)});
     try {
       for (const months of [3, 6, 12]) {
         const end = datePlus(months);
         assert.equal(end, expected[months], `${now} plus ${months} months`);
-        assert.ok(days(now.slice(0, 10), end) <= 365, `${end} must stay within 365 days`);
+        assert.ok(
+          days(now.slice(0, 10), end) <= 365,
+          `${end} must stay within 365 days`,
+        );
       }
     } finally {
       t.mock.timers.reset();
@@ -98,7 +172,10 @@ test('person consent durations stay within the server 365-day limit', (t) => {
 });
 
 test('generated walkthrough end-card copy avoids unsupported service status claims', () => {
-  const markup = buildEndCardMarkup('https://example.org/path', 'Next walkthrough');
+  const markup = buildEndCardMarkup(
+    'https://example.org/path',
+    'Next walkthrough',
+  );
   assert.match(markup, /Try it yourself/);
   assert.match(markup, /example\.org\/path/);
   assert.match(markup, /Next walkthrough/);
