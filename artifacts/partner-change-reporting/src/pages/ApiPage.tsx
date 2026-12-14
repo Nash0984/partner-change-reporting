@@ -2,28 +2,118 @@ import {useRemote, safeText} from '../useRemote';
 import {api} from '../api';
 import {Empty, ErrorState, Loading, PageIntro, Panel} from '../components';
 
-type ApiOperation = {
-  summary?: string;
-  description?: string;
-  security?: unknown[];
-};
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
-export function ApiPage() {
-  const remote = useRemote(signal => api.openapi(signal), []);
-  const data = remote.data as Record<string, unknown> | null;
-  const paths =
-    data?.paths && typeof data.paths === 'object'
-      ? (data.paths as Record<string, Record<string, ApiOperation>>)
-      : {};
-  const rows = Object.entries(paths).flatMap(([path, methods]) =>
-    Object.entries(methods || {})
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function getOperations(data: unknown) {
+  const paths = asRecord(asRecord(data)?.paths);
+  if (!paths) return [];
+
+  return Object.entries(paths).flatMap(([path, rawMethods]) => {
+    const methods = asRecord(rawMethods);
+    if (!methods) return [];
+
+    return Object.entries(methods)
       .filter(([method]) => METHODS.includes(method.toLowerCase()))
-      .map(([method, operation]) => ({
+      .map(([method, rawOperation]) => ({
         path,
         method: method.toUpperCase(),
-        operation,
-      })),
+        operation: asRecord(rawOperation) ?? {},
+      }));
+  });
+}
+
+function operationDetails(operation: Record<string, unknown>) {
+  try {
+    return (
+      JSON.stringify(operation, null, 2) ?? 'Operation details unavailable.'
+    );
+  } catch {
+    return 'Operation details unavailable.';
+  }
+}
+
+export function ApiSpecificationPanel({
+  data,
+  loading = false,
+  error = '',
+  reload,
+}: {
+  data: unknown;
+  loading?: boolean;
+  error?: string;
+  reload: () => void;
+}) {
+  const specification = asRecord(data);
+  const info = asRecord(specification?.info);
+  const rows = getOperations(specification);
+
+  return (
+    <Panel
+      title={safeText(info?.title, 'Live API specification')}
+      subtitle={
+        specification
+          ? `OpenAPI ${safeText(specification.openapi)} · version ${safeText(info?.version)}`
+          : 'Loaded directly from the service.'
+      }
+      action={
+        <a
+          className="usa-button usa-button--outline"
+          href="/openapi.json"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="link-open-openapi"
+        >
+          Open raw specification
+        </a>
+      }
+    >
+      {loading ? (
+        <Loading />
+      ) : error ? (
+        <ErrorState message={error} retry={reload} />
+      ) : rows.length === 0 ? (
+        <Empty title="No API operations returned">
+          The live specification did not include any paths.
+        </Empty>
+      ) : (
+        <div data-testid="list-api-operations">
+          {rows.map(({path, method, operation}, index) => (
+            <article
+              className="api-path"
+              key={`${method}-${path}-${index}`}
+              data-testid={`api-operation-${index}`}
+            >
+              <span className="api-method">{method}</span>
+              <div>
+                <div className="api-route">{path}</div>
+                <p className="text-base-dark font-sans-3xs">
+                  {safeText(operation.summary, 'No summary available.')}
+                </p>
+                <details>
+                  <summary>Operation details</summary>
+                  <pre className="mono">{operationDetails(operation)}</pre>
+                </details>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+      <p className="text-base-dark font-sans-3xs" style={{marginTop: 18}}>
+        This directory is informational. It does not send partner requests,
+        store credentials, or sign reports.
+      </p>
+    </Panel>
   );
+}
+
+export function ApiPage() {
+  const remote = useRemote(signal => api.openapi(signal), []);
   return (
     <>
       <PageIntro eyebrow="For integrators" title="API directory">
@@ -178,66 +268,12 @@ export function ApiPage() {
           refused request's nonce has already been used.
         </p>
       </Panel>
-      <Panel
-        title={safeText(
-          (data?.info as Record<string, unknown> | undefined)?.title,
-          'Live API specification',
-        )}
-        subtitle={
-          data
-            ? `OpenAPI ${safeText(data.openapi)} · version ${safeText((data.info as Record<string, unknown> | undefined)?.version)}`
-            : 'Loaded directly from the service.'
-        }
-        action={
-          <a
-            className="usa-button usa-button--outline"
-            href="/openapi.json"
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="link-open-openapi"
-          >
-            Open raw specification
-          </a>
-        }
-      >
-        {remote.loading ? (
-          <Loading />
-        ) : remote.error ? (
-          <ErrorState message={remote.error} retry={remote.reload} />
-        ) : rows.length === 0 ? (
-          <Empty title="No API operations returned">
-            The live specification did not include any paths.
-          </Empty>
-        ) : (
-          <div data-testid="list-api-operations">
-            {rows.map(({path, method, operation}, index) => (
-              <article
-                className="api-path"
-                key={`${method}-${path}`}
-                data-testid={`api-operation-${index}`}
-              >
-                <span className="api-method">{method}</span>
-                <div>
-                  <div className="api-route">{path}</div>
-                  <p className="text-base-dark font-sans-3xs">
-                    {safeText(operation.summary, 'No summary available.')}
-                  </p>
-                  <details>
-                    <summary>Operation details</summary>
-                    <pre className="mono">
-                      {JSON.stringify(operation, null, 2)}
-                    </pre>
-                  </details>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-        <p className="text-base-dark font-sans-3xs" style={{marginTop: 18}}>
-          This directory is informational. It does not send partner requests,
-          store credentials, or sign reports.
-        </p>
-      </Panel>
+      <ApiSpecificationPanel
+        data={remote.data}
+        loading={remote.loading}
+        error={remote.error}
+        reload={remote.reload}
+      />
     </>
   );
 }

@@ -2,9 +2,18 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {buildEndCardMarkup} from '../../../docs/videos/engine.mjs';
 import {api} from '../../partner-change-reporting/src/api.ts';
+import {ApiSpecificationPanel} from '../../partner-change-reporting/src/pages/ApiPage.tsx';
 import {RemoteRequestRunner} from '../../partner-change-reporting/src/useRemote.ts';
+
+const requirePartner = createRequire(
+  new URL('../../partner-change-reporting/package.json', import.meta.url),
+);
+const React = requirePartner('react');
+const {createElement} = React;
+const {renderToStaticMarkup} = requirePartner('react-dom/server');
 
 const appPath = file =>
   new URL(`../../partner-change-reporting/${file}`, import.meta.url);
@@ -203,6 +212,59 @@ test('the API directory cancels an in-flight specification request', async () =>
   } finally {
     runner.invalidate();
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('the API directory renders malformed OpenAPI values as safe text', () => {
+  const markupLike =
+    '<img src=x onerror="alert(1)"><a href="javascript:alert(2)">Click</a>';
+  const cyclicOperation = {summary: 'Cycle-safe summary'};
+  cyclicOperation.details = cyclicOperation;
+  const originalReact = globalThis.React;
+  globalThis.React = React;
+  try {
+    const html = renderToStaticMarkup(
+      createElement(ApiSpecificationPanel, {
+        data: {
+          openapi: markupLike,
+          info: {title: markupLike, version: {unexpected: true}},
+          paths: {
+            [`/${markupLike}`]: {
+              get: {summary: markupLike, description: markupLike},
+              post: null,
+              put: 'unexpected operation',
+              patch: [markupLike],
+              delete: {summary: false, description: markupLike},
+              head: cyclicOperation,
+              options: {summary: Number.NaN, description: markupLike},
+            },
+            '/null-methods': null,
+            '/array-methods': [],
+            '/primitive-methods': 42,
+          },
+        },
+        reload: () => {},
+      }),
+    );
+
+    assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+    assert.match(html, /&lt;a href=&quot;javascript:alert\(2\)&quot;&gt;Click/);
+    assert.match(html, /version Not provided/);
+    assert.match(html, /No summary available\./);
+    assert.match(html, /Operation details unavailable\./);
+    assert.doesNotMatch(html, /<img\b|<svg\b|<script\b|<iframe\b/i);
+
+    const anchors = [...html.matchAll(/<a\b[^>]*>/gi)].map(
+      ([anchor]) => anchor,
+    );
+    assert.deepEqual(anchors, [
+      '<a class="usa-button usa-button--outline" href="/openapi.json" target="_blank" rel="noopener noreferrer" data-testid="link-open-openapi">',
+    ]);
+    assert.equal((html.match(/<article\b/g) ?? []).length, 7);
+    assert.equal((html.match(/<details\b/g) ?? []).length, 7);
+  } finally {
+    if (originalReact === undefined) delete globalThis.React;
+    else globalThis.React = originalReact;
   }
 });
 
