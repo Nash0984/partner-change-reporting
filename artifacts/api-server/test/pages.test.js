@@ -182,8 +182,13 @@ test('the API directory explains a failed load and retries the specification', a
   const page = readApp('src/pages/ApiPage.tsx');
   assert.match(
     page,
-    /remote\.error\s*\?\s*\(\s*<ErrorState\s+message=\{remote\.error\}\s+retry=\{remote\.reload\}\s*\/>/,
-    'the API page must show the request error and connect retry to reload',
+    /<ApiSpecificationPanel[\s\S]*?error=\{remote\.error\}[\s\S]*?reload=\{remote\.reload\}/,
+    'the API page must pass the request error and retry callback to its panel',
+  );
+  assert.match(
+    page,
+    /error\s*\?\s*\(\s*<ErrorState\s+message=\{error\}\s+retry=\{reload\}\s*\/>/,
+    'the API panel must show the request error and connect retry to reload',
   );
   assert.match(
     page,
@@ -201,6 +206,23 @@ test('the API directory explains a failed load and retries the specification', a
     /role=\{silent \? undefined : tone === 'error' \? 'alert' : 'status'\}/,
     'the error notice must be announced as an alert',
   );
+
+  const originalReact = globalThis.React;
+  globalThis.React = React;
+  try {
+    const errorMarkup = renderToStaticMarkup(
+      createElement(ApiSpecificationPanel, {
+        data: null,
+        error: 'API directory unavailable',
+        reload: () => {},
+      }),
+    );
+    assert.match(errorMarkup, /API directory unavailable/);
+    assert.match(errorMarkup, /data-testid="button-retry"/);
+  } finally {
+    if (originalReact === undefined) delete globalThis.React;
+    else globalThis.React = originalReact;
+  }
 
   const originalFetch = globalThis.fetch;
   const runner = new RemoteRequestRunner();

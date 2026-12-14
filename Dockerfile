@@ -1,8 +1,8 @@
 # Stage 1: Install web/API workspace dependencies and build API + frontend
-FROM node:24-slim AS builder
+FROM node:26-slim AS builder
 WORKDIR /app
 
-RUN corepack enable && corepack prepare pnpm@10.26.1 --activate
+RUN npm install --global pnpm@10.26.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc tsconfig.json tsconfig.base.json ./
 COPY artifacts/api-server/package.json artifacts/api-server/tsconfig.json ./artifacts/api-server/
@@ -21,14 +21,14 @@ COPY scripts/ ./scripts/
 RUN pnpm run build
 
 # Stage 2: Minimal production runtime
-FROM node:24-slim AS runner
+FROM node:26-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=8080
 
-RUN corepack enable && corepack prepare pnpm@10.26.1 --activate
+RUN npm install --global pnpm@10.26.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY artifacts/api-server/package.json ./artifacts/api-server/
