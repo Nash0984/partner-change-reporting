@@ -273,7 +273,10 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
     scopeConfirmed: false,
   });
   const result = overview.data;
-  const policies = retention.data?.programs || [];
+  const policies = useMemo(
+    () => retention.data?.programs ?? [],
+    [retention.data?.programs],
+  );
   const allPrograms = useMemo(
     () => Array.from(new Set(policies.map(policy => policy.programCode))),
     [policies],

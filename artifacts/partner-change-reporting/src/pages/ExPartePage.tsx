@@ -103,9 +103,18 @@ export function ExPartePage({user}: {user: StaffUser}) {
     [caseId],
   );
 
-  const programs = catalog.data?.programs || [];
-  const jurisdictions = catalog.data?.jurisdictions || [];
-  const adminExclusions = catalog.data?.agencyAdminExclusions || [];
+  const programs = useMemo(
+    () => catalog.data?.programs ?? [],
+    [catalog.data?.programs],
+  );
+  const jurisdictions = useMemo(
+    () => catalog.data?.jurisdictions ?? [],
+    [catalog.data?.jurisdictions],
+  );
+  const adminExclusions = useMemo(
+    () => catalog.data?.agencyAdminExclusions ?? [],
+    [catalog.data?.agencyAdminExclusions],
+  );
 
   const accessiblePrograms = useMemo(
     () => programs.filter(p => staffHasProgramAccess(user, p.key)),

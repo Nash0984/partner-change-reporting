@@ -90,7 +90,8 @@ describe('RemoteRequestRunner', () => {
       return new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener(
           'abort',
-          () => reject(new DOMException('The request was aborted.', 'AbortError')),
+          () =>
+            reject(new DOMException('The request was aborted.', 'AbortError')),
           {once: true},
         );
       });

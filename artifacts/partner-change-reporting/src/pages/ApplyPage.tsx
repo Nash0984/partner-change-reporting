@@ -103,8 +103,14 @@ function jurisdictionMatchesScope(
 
 export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
   const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
-  const programs = catalog.data?.programs || [];
-  const jurisdictions = catalog.data?.jurisdictions || [];
+  const programs = useMemo(
+    () => catalog.data?.programs ?? [],
+    [catalog.data?.programs],
+  );
+  const jurisdictions = useMemo(
+    () => catalog.data?.jurisdictions ?? [],
+    [catalog.data?.jurisdictions],
+  );
   const instanceScope = catalog.data?.instanceScope || null;
 
   const activeSingleProgram = useMemo(() => {
@@ -146,11 +152,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
           : {...prev, jurisdictionCode: instanceScope.jurisdictionCode!},
       );
     }
-  }, [
-    instanceScope?.locked,
-    instanceScope?.jurisdictionCode,
-    jurisdictions.length,
-  ]);
+  }, [instanceScope?.locked, instanceScope?.jurisdictionCode, jurisdictions]);
 
   useEffect(() => {
     if (activeSingleProgram) {
@@ -171,7 +173,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
     setScreenData(null);
     setSubmitted(null);
     setError('');
-  }, [activeSingleProgram?.code, initialProgramCode, instanceScope?.locked]);
+  }, [activeSingleProgram, initialProgramCode, instanceScope?.locked]);
 
   function buildProfilePayload(): Partial<EligibilityProfile> | null {
     const num = (

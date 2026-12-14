@@ -46,8 +46,7 @@ export function MonthlyPage({user}: {user: StaffUser}) {
   const [error, setError] = useState('');
   const [loadingRecord, setLoadingRecord] = useState('');
   const months = useRemote(
-    signal =>
-      caseId ? api.months(caseId, signal) : Promise.resolve(null),
+    signal => (caseId ? api.months(caseId, signal) : Promise.resolve(null)),
     [caseId],
   );
   const records = useRemote(

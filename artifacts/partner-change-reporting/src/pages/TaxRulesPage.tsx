@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {api, type PolicyRulePackage, type PolicyRuleSource} from '../api';
 import {
   DateText,
@@ -24,7 +24,10 @@ function statusBadgeClass(status: string): string {
 
 export function TaxRulesPage() {
   const listRemote = useRemote(signal => api.policyRulePackages(signal), []);
-  const packages = listRemote.data?.packages || [];
+  const packages = useMemo(
+    () => listRemote.data?.packages ?? [],
+    [listRemote.data?.packages],
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PolicyRulePackage | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);

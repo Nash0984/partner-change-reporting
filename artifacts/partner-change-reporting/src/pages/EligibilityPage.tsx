@@ -176,9 +176,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
 
   const profileRemote = useRemote(
     signal =>
-      caseId
-        ? api.eligibilityProfile(caseId, signal)
-        : Promise.resolve(null),
+      caseId ? api.eligibilityProfile(caseId, signal) : Promise.resolve(null),
     [caseId],
   );
   const applicationsRemote = useRemote(
@@ -186,8 +184,14 @@ export function EligibilityPage({user}: {user: StaffUser}) {
     [],
   );
 
-  const programs = catalog.data?.programs || [];
-  const jurisdictions = catalog.data?.jurisdictions || [];
+  const programs = useMemo(
+    () => catalog.data?.programs ?? [],
+    [catalog.data?.programs],
+  );
+  const jurisdictions = useMemo(
+    () => catalog.data?.jurisdictions ?? [],
+    [catalog.data?.jurisdictions],
+  );
 
   const accessiblePrograms = useMemo(
     () => programs.filter(p => staffHasProgramAccess(user, p.key)),

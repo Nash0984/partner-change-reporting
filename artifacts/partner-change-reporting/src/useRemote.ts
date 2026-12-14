@@ -7,6 +7,17 @@ type RemoteRequestHandlers<T> = {
   onSettled: () => void;
 };
 
+type RemoteDependency = string | number | boolean | undefined;
+
+function serializeDependencies(deps: readonly RemoteDependency[]) {
+  return JSON.stringify(
+    deps.map(value => [
+      typeof value,
+      typeof value === 'number' && Object.is(value, -0) ? '-0' : String(value),
+    ]),
+  );
+}
+
 export class RemoteRequestRunner {
   private requestId = 0;
   private activeController: AbortController | null = null;
@@ -55,20 +66,26 @@ export class RemoteRequestRunner {
 
 export function useRemote<T>(
   load: (signal: AbortSignal) => Promise<T>,
-  deps: unknown[] = [],
+  deps: readonly RemoteDependency[] = [],
 ) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
   const requests = useRef(new RemoteRequestRunner());
+  const latestLoad = useRef(load);
+  const dependencyKey = serializeDependencies(deps);
   const reload = useCallback(() => {
     requests.current.invalidate();
     setVersion(v => v + 1);
   }, []);
 
   useEffect(() => {
-    return requests.current.start(load, {
+    latestLoad.current = load;
+  }, [load]);
+
+  useEffect(() => {
+    return requests.current.start(signal => latestLoad.current(signal), {
       onStart: () => {
         setLoading(true);
         setError('');
@@ -81,7 +98,7 @@ export function useRemote<T>(
       },
       onSettled: () => setLoading(false),
     });
-  }, [...deps, version]);
+  }, [dependencyKey, version]);
 
   return {data, error, loading, reload, setData};
 }

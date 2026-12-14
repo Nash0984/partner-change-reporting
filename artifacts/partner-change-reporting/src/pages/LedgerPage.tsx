@@ -27,8 +27,7 @@ export function LedgerPage() {
   const [caseId, setCaseId] = useState('');
   const [validation, setValidation] = useState('');
   const remote = useRemote(
-    signal =>
-      caseId ? api.ledger(caseId, signal) : Promise.resolve(null),
+    signal => (caseId ? api.ledger(caseId, signal) : Promise.resolve(null)),
     [caseId],
   );
   function submit(e: React.FormEvent) {

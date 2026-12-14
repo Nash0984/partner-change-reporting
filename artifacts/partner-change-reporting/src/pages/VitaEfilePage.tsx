@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {
   api,
   staffHasProgramAccess,
@@ -74,8 +74,7 @@ function downloadXml(payload: VitaMefPayload) {
 export function VitaEfilePage({user}: {user: StaffUser}) {
   const allowed = hasVitaAccess(user);
   const returnsRemote = useRemote(
-    signal =>
-      allowed ? api.vitaReturns(signal) : Promise.resolve(null),
+    signal => (allowed ? api.vitaReturns(signal) : Promise.resolve(null)),
     [allowed],
   );
   const [selectedId, setSelectedId] = useState('');
@@ -96,7 +95,10 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const returns = returnsRemote.data?.returns || [];
+  const returns = useMemo(
+    () => returnsRemote.data?.returns ?? [],
+    [returnsRemote.data?.returns],
+  );
   const selectedReturn: VitaTaxReturn | null =
     returns.find(r => r.id === selectedId) || returns[0] || null;
 
@@ -122,7 +124,10 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
   );
 
   const payloads = payloadsRemote.data?.payloads || [];
-  const transmissions = txRemote.data?.transmissions || [];
+  const transmissions = useMemo(
+    () => txRemote.data?.transmissions ?? [],
+    [txRemote.data?.transmissions],
+  );
   const expectedFormType =
     batchAuthority === 'irs' ? 'federal_1040' : 'state_md_502';
   const todayIso = new Date().toISOString().slice(0, 10);

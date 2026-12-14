@@ -677,10 +677,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
       );
       setScopeAgencyName(scopeRemote.data.instanceScope.agencyName || '');
     }
-  }, [
-    scopeRemote.data?.instanceScope?.jurisdictionCode,
-    scopeRemote.data?.instanceScope?.agencyName,
-  ]);
+  }, [scopeRemote.data?.instanceScope]);
   async function saveScope(e: React.FormEvent) {
     e.preventDefault();
     setScopeSaving(true);
@@ -719,7 +716,10 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
   const users = Array.isArray(usersData?.users)
     ? (usersData.users as UserRow[])
     : [];
-  const allCatalogPrograms = catalog.data?.programs || [];
+  const allCatalogPrograms = useMemo(
+    () => catalog.data?.programs ?? [],
+    [catalog.data?.programs],
+  );
   const additionalCatalogPrograms = useMemo(
     () =>
       allCatalogPrograms.filter(p => p.key !== 'snap' && p.key !== 'medicaid'),
