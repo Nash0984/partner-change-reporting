@@ -155,7 +155,7 @@ function initialCaseFromSearch(): string {
 }
 
 export function EligibilityPage({user}: {user: StaffUser}) {
-  const catalog = useRemote(() => api.eligibilityPrograms(), []);
+  const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
   const initialCase = useMemo(() => initialCaseFromSearch(), []);
   const [entry, setEntry] = useState(initialCase);
   const [caseId, setCaseId] = useState(initialCase);
@@ -175,10 +175,16 @@ export function EligibilityPage({user}: {user: StaffUser}) {
   } | null>(null);
 
   const profileRemote = useRemote(
-    () => (caseId ? api.eligibilityProfile(caseId) : Promise.resolve(null)),
+    signal =>
+      caseId
+        ? api.eligibilityProfile(caseId, signal)
+        : Promise.resolve(null),
     [caseId],
   );
-  const applicationsRemote = useRemote(() => api.staffApplications(), []);
+  const applicationsRemote = useRemote(
+    signal => api.staffApplications(signal),
+    [],
+  );
 
   const programs = catalog.data?.programs || [];
   const jurisdictions = catalog.data?.jurisdictions || [];

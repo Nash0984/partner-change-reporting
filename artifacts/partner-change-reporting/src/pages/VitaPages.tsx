@@ -127,7 +127,7 @@ function ActionError({error}: {error: unknown}) {
 }
 
 export function VitaCertificationsPage({user}: {user: StaffUser}) {
-  const remote = useRemote(() => api.vitaCertifications(), []);
+  const remote = useRemote(signal => api.vitaCertifications(signal), []);
   const [username, setUsername] = useState('');
   const [tier, setTier] = useState<VitaCertificationTier>('basic');
   const [jurisdictionCode, setJurisdictionCode] = useState('US');
@@ -490,8 +490,8 @@ function CalculationDetails({taxReturn}: {taxReturn: VitaTaxReturn}) {
 }
 
 export function VitaReturnsPage({user}: {user: StaffUser}) {
-  const remote = useRemote(() => api.vitaReturns(), []);
-  const catalog = useRemote(() => api.eligibilityPrograms(), []);
+  const remote = useRemote(signal => api.vitaReturns(signal), []);
+  const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
   const jurisdictionOptions = catalog.data?.jurisdictions || [];
   const [caseId, setCaseId] = useState('');
   const [jurisdictionCode, setJurisdictionCode] = useState('');

@@ -35,7 +35,8 @@ export function ConsentsPage() {
   const [error, setError] = useState('');
   const [pending, setPending] = useState<Consent | null>(null);
   const remote = useRemote(
-    () => (caseId ? api.consents(caseId) : Promise.resolve(null)),
+    signal =>
+      caseId ? api.consents(caseId, signal) : Promise.resolve(null),
     [caseId],
   );
   const data = remote.data as Record<string, unknown> | null;

@@ -39,7 +39,7 @@ export function VitaRetentionPanel({
   const year = Number(taxYear);
   const validYear = Number.isInteger(year) && year >= 2024 && year <= 2030;
   const preview = useRemote(
-    () => api.vitaFilingSeasonRetention(validYear ? year : 0),
+    signal => api.vitaFilingSeasonRetention(validYear ? year : 0, signal),
     [validYear ? year : 0],
   );
   const isCurrentPreview = preview.data?.taxYear === year;

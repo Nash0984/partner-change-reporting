@@ -74,7 +74,8 @@ function downloadXml(payload: VitaMefPayload) {
 export function VitaEfilePage({user}: {user: StaffUser}) {
   const allowed = hasVitaAccess(user);
   const returnsRemote = useRemote(
-    () => (allowed ? api.vitaReturns() : Promise.resolve(null)),
+    signal =>
+      allowed ? api.vitaReturns(signal) : Promise.resolve(null),
     [allowed],
   );
   const [selectedId, setSelectedId] = useState('');
@@ -106,16 +107,16 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
   }, [returns, selectedId]);
 
   const payloadsRemote = useRemote(
-    () =>
+    signal =>
       allowed && selectedReturn
-        ? api.vitaMefPayloads(selectedReturn.id)
+        ? api.vitaMefPayloads(selectedReturn.id, signal)
         : Promise.resolve(null),
     [allowed, selectedReturn?.id],
   );
   const txRemote = useRemote(
-    () =>
+    signal =>
       allowed && selectedReturn
-        ? api.vitaTransmissions(selectedReturn.id)
+        ? api.vitaTransmissions(selectedReturn.id, signal)
         : Promise.resolve(null),
     [allowed, selectedReturn?.id],
   );

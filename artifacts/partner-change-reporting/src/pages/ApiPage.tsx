@@ -9,7 +9,7 @@ type ApiOperation = {
 };
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
 export function ApiPage() {
-  const remote = useRemote(() => api.openapi(), []);
+  const remote = useRemote(signal => api.openapi(signal), []);
   const data = remote.data as Record<string, unknown> | null;
   const paths =
     data?.paths && typeof data.paths === 'object'

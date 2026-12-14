@@ -46,14 +46,16 @@ export function MonthlyPage({user}: {user: StaffUser}) {
   const [error, setError] = useState('');
   const [loadingRecord, setLoadingRecord] = useState('');
   const months = useRemote(
-    () => (caseId ? api.months(caseId) : Promise.resolve(null)),
+    signal =>
+      caseId ? api.months(caseId, signal) : Promise.resolve(null),
     [caseId],
   );
   const records = useRemote(
-    () => (caseId ? api.agencyRecords(caseId) : Promise.resolve(null)),
+    signal =>
+      caseId ? api.agencyRecords(caseId, signal) : Promise.resolve(null),
     [caseId],
   );
-  const refData = useRemote(() => api.reference(), []);
+  const refData = useRemote(signal => api.reference(signal), []);
   const monthlyPrograms = useMemo(
     () =>
       user.programs.filter(

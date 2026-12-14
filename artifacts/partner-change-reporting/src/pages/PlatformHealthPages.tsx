@@ -224,16 +224,25 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
   const [refresh, setRefresh] = useState(0);
   const canAdmin = user.role === 'platform_admin';
   const overview = useRemote(
-    () => api.platformHealthOverview(window),
+    signal => api.platformHealthOverview(window, signal),
     [window, refresh],
   );
-  const retention = useRemote(() => api.platformHealthRetention(), [refresh]);
-  const deployments = useRemote(
-    () => api.platformHealthDeployments(),
+  const retention = useRemote(
+    signal => api.platformHealthRetention(signal),
     [refresh],
   );
-  const alerts = useRemote(() => api.platformHealthAlerts(), [refresh]);
-  const settings = useRemote(() => api.platformHealthSettings(), [refresh]);
+  const deployments = useRemote(
+    signal => api.platformHealthDeployments(signal),
+    [refresh],
+  );
+  const alerts = useRemote(
+    signal => api.platformHealthAlerts(signal),
+    [refresh],
+  );
+  const settings = useRemote(
+    signal => api.platformHealthSettings(signal),
+    [refresh],
+  );
   const [deploymentId, setDeploymentId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [programCodes, setProgramCodes] = useState<string[]>([]);
@@ -1830,7 +1839,7 @@ type Account = {
   isOwner?: boolean;
 };
 export function PlatformAccountsPage({user}: {user: StaffUser}) {
-  const remote = useRemote(() => api.users(), []);
+  const remote = useRemote(signal => api.users(signal), []);
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [role, setRole] = useState<'platform_operator' | 'platform_admin'>(
@@ -2072,7 +2081,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
 }
 
 export function PlatformAuditPage() {
-  const remote = useRemote(() => api.platformHealthAudit(), []);
+  const remote = useRemote(signal => api.platformHealthAudit(signal), []);
   const entries = remote.data?.entries || [];
   return (
     <>
@@ -2115,7 +2124,7 @@ export function OwnerSetupPage({
 }: {
   onComplete: (user: StaffUser) => void;
 }) {
-  const status = useRemote(() => api.ownerSetupStatus(), []);
+  const status = useRemote(signal => api.ownerSetupStatus(signal), []);
   const [code, setCode] = useState('');
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');

@@ -9,21 +9,31 @@ type RemoteRequestHandlers<T> = {
 
 export class RemoteRequestRunner {
   private requestId = 0;
+  private activeController: AbortController | null = null;
+
+  private abortActive() {
+    this.activeController?.abort();
+    this.activeController = null;
+  }
 
   invalidate() {
     this.requestId += 1;
+    this.abortActive();
   }
 
   start<T>(
-    load: () => Promise<T>,
+    load: (signal: AbortSignal) => Promise<T>,
     handlers: RemoteRequestHandlers<T>,
   ): () => void {
     const requestId = ++this.requestId;
+    this.abortActive();
+    const controller = new AbortController();
+    this.activeController = controller;
     const isCurrent = () => requestId === this.requestId;
 
     handlers.onStart();
     void Promise.resolve()
-      .then(load)
+      .then(() => load(controller.signal))
       .then(result => {
         if (isCurrent()) handlers.onSuccess(result);
       })
@@ -31,7 +41,10 @@ export class RemoteRequestRunner {
         if (isCurrent()) handlers.onFailure(error);
       })
       .finally(() => {
-        if (isCurrent()) handlers.onSettled();
+        if (isCurrent()) {
+          handlers.onSettled();
+          this.activeController = null;
+        }
       });
 
     return () => {
@@ -40,7 +53,10 @@ export class RemoteRequestRunner {
   }
 }
 
-export function useRemote<T>(load: () => Promise<T>, deps: unknown[] = []) {
+export function useRemote<T>(
+  load: (signal: AbortSignal) => Promise<T>,
+  deps: unknown[] = [],
+) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);

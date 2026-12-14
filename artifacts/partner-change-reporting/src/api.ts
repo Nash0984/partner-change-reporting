@@ -683,10 +683,12 @@ export async function request<T = JsonRecord>(
   path: string,
   method = 'GET',
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',
+    signal,
     headers:
       body === undefined
         ? {Accept: 'application/json'}
@@ -741,9 +743,12 @@ export const api = {
       username,
       password,
     }),
-  ownerSetupStatus: () =>
+  ownerSetupStatus: (signal?: AbortSignal) =>
     request<{success: true; ownerExists: boolean}>(
       '/v1/staff/owner-setup/status',
+      'GET',
+      undefined,
+      signal,
     ),
   ownerSetup: (body: {
     code: string;
@@ -759,20 +764,39 @@ export const api = {
   changePassword: (currentPassword: string, newPassword: string) =>
     request('/v1/staff/password', 'POST', {currentPassword, newPassword}),
   signOut: () => request('/v1/staff/sign-out', 'POST'),
-  queue: () => request<{success: true; items: QueueItem[]}>('/v1/staff/queue'),
+  queue: (signal?: AbortSignal) =>
+    request<{success: true; items: QueueItem[]}>(
+      '/v1/staff/queue',
+      'GET',
+      undefined,
+      signal,
+    ),
   decision: (id: string, decision: 'approve' | 'return', notes?: string) =>
     request(
       `/v1/staff/submissions/${encodeURIComponent(id)}/decision`,
       'POST',
       {decision, ...(notes?.trim() ? {notes: notes.trim()} : {})},
     ),
-  ledger: (caseId: string) =>
-    request<JsonRecord>(`/v1/staff/ledger/${encodeURIComponent(caseId)}`),
-  months: (caseId: string) =>
-    request<JsonRecord>(`/v1/staff/cases/${encodeURIComponent(caseId)}/months`),
-  agencyRecords: (caseId: string) =>
+  ledger: (caseId: string, signal?: AbortSignal) =>
+    request<JsonRecord>(
+      `/v1/staff/ledger/${encodeURIComponent(caseId)}`,
+      'GET',
+      undefined,
+      signal,
+    ),
+  months: (caseId: string, signal?: AbortSignal) =>
+    request<JsonRecord>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/months`,
+      'GET',
+      undefined,
+      signal,
+    ),
+  agencyRecords: (caseId: string, signal?: AbortSignal) =>
     request<JsonRecord>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records`,
+      'GET',
+      undefined,
+      signal,
     ),
   addAgencyRecord: (caseId: string, body: JsonRecord) =>
     request(
@@ -831,9 +855,12 @@ export const api = {
     request<JsonRecord>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/months/${encodeURIComponent(month)}/record`,
     ),
-  consents: (caseId: string) =>
+  consents: (caseId: string, signal?: AbortSignal) =>
     request<JsonRecord>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/consents`,
+      'GET',
+      undefined,
+      signal,
     ),
   revokeConsent: (caseId: string, partnerId: number) =>
     request(
@@ -846,8 +873,10 @@ export const api = {
       `/v1/staff/people/${encodeURIComponent(caseId)}/access-code`,
       'POST',
     ),
-  audit: () => request<JsonRecord>('/v1/staff/audit'),
-  partners: () => request<JsonRecord>('/v1/staff/partners'),
+  audit: (signal?: AbortSignal) =>
+    request<JsonRecord>('/v1/staff/audit', 'GET', undefined, signal),
+  partners: (signal?: AbortSignal) =>
+    request<JsonRecord>('/v1/staff/partners', 'GET', undefined, signal),
   addPartner: (body: JsonRecord) => request('/v1/staff/partners', 'POST', body),
   addKey: (partnerId: number, publicKeyPem: string) =>
     request(`/v1/staff/partners/${partnerId}/keys`, 'POST', {publicKeyPem}),
@@ -862,7 +891,8 @@ export const api = {
   ) => request(`/v1/staff/partners/${partnerId}/${action}`, 'POST', {reason}),
   partnerType: (partnerId: number, partnerType: string) =>
     request(`/v1/staff/partners/${partnerId}/type`, 'POST', {partnerType}),
-  users: () => request<JsonRecord>('/v1/staff/users'),
+  users: (signal?: AbortSignal) =>
+    request<JsonRecord>('/v1/staff/users', 'GET', undefined, signal),
   addUser: (body: JsonRecord) =>
     request<JsonRecord>('/v1/staff/users', 'POST', body),
   userStatus: (username: string, active: boolean) =>
@@ -877,11 +907,17 @@ export const api = {
       'POST',
       {programs},
     ),
-  platformHealthOverview: (window: HealthWindow = '24h') =>
+  platformHealthOverview: (
+    window: HealthWindow = '24h',
+    signal?: AbortSignal,
+  ) =>
     request<PlatformHealthOverview>(
       `/v1/platform-health/overview?window=${encodeURIComponent(window)}`,
+      'GET',
+      undefined,
+      signal,
     ),
-  platformHealthRetention: () =>
+  platformHealthRetention: (signal?: AbortSignal) =>
     request<{
       success: true;
       coverage: {
@@ -891,10 +927,13 @@ export const api = {
         scheduleUnverified: number;
       };
       programs: RetentionPolicy[];
-    }>('/v1/platform-health/retention'),
-  platformHealthDeployments: () =>
+    }>('/v1/platform-health/retention', 'GET', undefined, signal),
+  platformHealthDeployments: (signal?: AbortSignal) =>
     request<{success: true; deployments: PlatformDeployment[]}>(
       '/v1/platform-health/deployments',
+      'GET',
+      undefined,
+      signal,
     ),
   addPlatformHealthDeployment: (body: {
     id: string;
@@ -956,15 +995,21 @@ export const api = {
       'PUT',
       body,
     ),
-  platformHealthAlerts: () =>
+  platformHealthAlerts: (signal?: AbortSignal) =>
     request<{success: true; alerts: PlatformHealthAlert[]}>(
       '/v1/platform-health/alerts',
+      'GET',
+      undefined,
+      signal,
     ),
   acknowledgePlatformHealthAlert: (id: number) =>
     request(`/v1/platform-health/alerts/${id}/acknowledge`, 'POST', {}),
-  platformHealthSettings: () =>
+  platformHealthSettings: (signal?: AbortSignal) =>
     request<{success: true; settings: PlatformHealthSettings}>(
       '/v1/platform-health/settings',
+      'GET',
+      undefined,
+      signal,
     ),
   savePlatformHealthSettings: (
     body: Omit<PlatformHealthSettings, 'updatedAt'>,
@@ -974,17 +1019,26 @@ export const api = {
       'PUT',
       body,
     ),
-  platformHealthAudit: () =>
+  platformHealthAudit: (signal?: AbortSignal) =>
     request<{success: true; entries: JsonRecord[]}>(
       '/v1/platform-health/audit',
+      'GET',
+      undefined,
+      signal,
     ),
-  platformAgencyOptions: () =>
+  platformAgencyOptions: (signal?: AbortSignal) =>
     request<{success: true} & AgencyScopeOptions>(
       '/v1/platform-health/agencies/options',
+      'GET',
+      undefined,
+      signal,
     ),
-  platformAgencies: () =>
+  platformAgencies: (signal?: AbortSignal) =>
     request<{success: true; agencies: AgencyTenant[]}>(
       '/v1/platform-health/agencies',
+      'GET',
+      undefined,
+      signal,
     ),
   createPlatformAgency: (body: {
     agencyKey: string;
@@ -1038,12 +1092,21 @@ export const api = {
     }>(
       `/v1/staff/shared-rules/catalog?jurisdiction=${encodeURIComponent(jurisdiction)}`,
     ),
-  reference: () => request<JsonRecord>('/v1/reference-data'),
-  eligibilityPrograms: () =>
-    request<EligibilityCatalogResponse>('/v1/eligibility/programs'),
-  vitaCertifications: () =>
+  reference: (signal?: AbortSignal) =>
+    request<JsonRecord>('/v1/reference-data', 'GET', undefined, signal),
+  eligibilityPrograms: (signal?: AbortSignal) =>
+    request<EligibilityCatalogResponse>(
+      '/v1/eligibility/programs',
+      'GET',
+      undefined,
+      signal,
+    ),
+  vitaCertifications: (signal?: AbortSignal) =>
     request<{success: true; certifications: VitaCertification[]}>(
       '/v1/staff/vita/certifications',
+      'GET',
+      undefined,
+      signal,
     ),
   addVitaCertification: (body: {
     username: string;
@@ -1056,13 +1119,19 @@ export const api = {
       'POST',
       body,
     ),
-  vitaReturns: () =>
+  vitaReturns: (signal?: AbortSignal) =>
     request<{success: true; returns: VitaTaxReturn[]}>(
       '/v1/staff/vita/returns',
+      'GET',
+      undefined,
+      signal,
     ),
-  vitaFilingSeasonRetention: (taxYear: number) =>
+  vitaFilingSeasonRetention: (taxYear: number, signal?: AbortSignal) =>
     request<VitaRetentionPreview>(
       `/v1/staff/vita/retention/seasons/${taxYear}`,
+      'GET',
+      undefined,
+      signal,
     ),
   closeVitaFilingSeason: (
     taxYear: number,
@@ -1103,12 +1172,12 @@ export const api = {
       'POST',
       {consentAccepted: true, signerName},
     ),
-  instanceScope: () =>
+  instanceScope: (signal?: AbortSignal) =>
     request<{
       success: true;
       instanceScope: InstanceScope;
       allJurisdictions: JurisdictionOption[];
-    }>('/v1/staff/instance-scope'),
+    }>('/v1/staff/instance-scope', 'GET', undefined, signal),
   saveInstanceScope: (body: {
     jurisdictionCode: string | null;
     agencyName: string | null;
@@ -1143,25 +1212,36 @@ export const api = {
       'POST',
       body,
     ),
-  staffApplications: () =>
+  staffApplications: (signal?: AbortSignal) =>
     request<{success: true; applications: SubmittedBenefitApplication[]}>(
       '/v1/staff/applications',
+      'GET',
+      undefined,
+      signal,
     ),
-  eligibilityProfile: (caseId: string) =>
+  eligibilityProfile: (caseId: string, signal?: AbortSignal) =>
     request<{
       success: true;
       caseId: string;
       profile: EligibilityProfile | null;
-    }>(`/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`),
+    }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
+      'GET',
+      undefined,
+      signal,
+    ),
   saveEligibilityProfile: (caseId: string, body: Partial<EligibilityProfile>) =>
     request<{success: true; profile: EligibilityProfile}>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
       'PUT',
       body,
     ),
-  agencyFacts: (caseId: string) =>
+  agencyFacts: (caseId: string, signal?: AbortSignal) =>
     request<{success: true; caseId: string; facts: AgencyEligibilityFact[]}>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-facts`,
+      'GET',
+      undefined,
+      signal,
     ),
   addAgencyFact: (caseId: string, body: JsonRecord) =>
     request<{success: true; fact: AgencyEligibilityFact}>(
@@ -1187,18 +1267,23 @@ export const api = {
       'POST',
       body,
     ),
-  determinations: (caseId: string) =>
+  determinations: (caseId: string, signal?: AbortSignal) =>
     request<{
       success: true;
       caseId: string;
       determinations: EligibilityDetermination[];
-    }>(`/v1/staff/cases/${encodeURIComponent(caseId)}/determinations`),
-  policyRulePackages: () =>
+    }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/determinations`,
+      'GET',
+      undefined,
+      signal,
+    ),
+  policyRulePackages: (signal?: AbortSignal) =>
     request<{
       success: true;
       packages: PolicyRulePackage[];
       decisionsPausedWithoutPublishedRules: boolean;
-    }>('/v1/staff/vita/rule-packages'),
+    }>('/v1/staff/vita/rule-packages', 'GET', undefined, signal),
   policyRulePackage: (id: string) =>
     request<{success: true; package: PolicyRulePackage}>(
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}`,
@@ -1258,9 +1343,12 @@ export const api = {
       `/v1/staff/vita/rule-packages/${encodeURIComponent(id)}/publish`,
       'POST',
     ),
-  vitaMefPayloads: (returnId: string) =>
+  vitaMefPayloads: (returnId: string, signal?: AbortSignal) =>
     request<{success: true; payloads: VitaMefPayload[]}>(
       `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/mef-xml`,
+      'GET',
+      undefined,
+      signal,
     ),
   generateVitaMefXml: (
     returnId: string,
@@ -1275,9 +1363,12 @@ export const api = {
       'POST',
       body,
     ),
-  vitaTransmissions: (returnId: string) =>
+  vitaTransmissions: (returnId: string, signal?: AbortSignal) =>
     request<{success: true; transmissions: VitaEfileTransmission[]}>(
       `/v1/staff/vita/returns/${encodeURIComponent(returnId)}/transmissions`,
+      'GET',
+      undefined,
+      signal,
     ),
   recordVitaTransmission: (
     returnId: string,
@@ -1321,7 +1412,8 @@ export const api = {
       'POST',
       {reason},
     ),
-  openapi: () => request<JsonRecord>('/openapi.json'),
+  openapi: (signal?: AbortSignal) =>
+    request<JsonRecord>('/openapi.json', 'GET', undefined, signal),
   personSession: () => request<JsonRecord>('/v1/person/session'),
   personSignIn: (caseId: string, code: string) =>
     request<JsonRecord>('/v1/person/sign-in', 'POST', {caseId, code}),

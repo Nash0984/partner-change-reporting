@@ -471,8 +471,8 @@ function AgencyCard({
 }
 
 export function AgencyTenancyPage() {
-  const options = useRemote(() => api.platformAgencyOptions(), []);
-  const agencies = useRemote(() => api.platformAgencies(), []);
+  const options = useRemote(signal => api.platformAgencyOptions(signal), []);
+  const agencies = useRemote(signal => api.platformAgencies(signal), []);
   const [form, setForm] = useState(emptyCreateForm);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

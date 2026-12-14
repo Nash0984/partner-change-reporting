@@ -25,7 +25,7 @@ import {
 import {formatDate, safeText, useRemote} from '../useRemote';
 
 export function AuditPage() {
-  const remote = useRemote(() => api.audit(), []);
+  const remote = useRemote(signal => api.audit(signal), []);
   const data = remote.data as Record<string, unknown> | null;
   const entries = Array.isArray(data?.entries)
     ? (data.entries as Array<Record<string, unknown>>)
@@ -179,7 +179,7 @@ function ReasonField({
 }
 
 export function PartnersPage() {
-  const remote = useRemote(() => api.partners(), []);
+  const remote = useRemote(signal => api.partners(signal), []);
   const [name, setName] = useState('');
   const [agreement, setAgreement] = useState(false);
   const [pem, setPem] = useState('');
@@ -662,9 +662,9 @@ type UserRow = {
   isOwner?: boolean;
 };
 export function AccountsPage({currentUsername}: {currentUsername: string}) {
-  const remote = useRemote(() => api.users(), []);
-  const catalog = useRemote(() => api.eligibilityPrograms(), []);
-  const scopeRemote = useRemote(() => api.instanceScope(), []);
+  const remote = useRemote(signal => api.users(signal), []);
+  const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
+  const scopeRemote = useRemote(signal => api.instanceScope(signal), []);
   const [scopeJurisdiction, setScopeJurisdiction] = useState('');
   const [scopeAgencyName, setScopeAgencyName] = useState('');
   const [scopeSaving, setScopeSaving] = useState(false);

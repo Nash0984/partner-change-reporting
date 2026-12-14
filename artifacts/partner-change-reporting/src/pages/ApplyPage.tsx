@@ -102,7 +102,7 @@ function jurisdictionMatchesScope(
 }
 
 export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
-  const catalog = useRemote(() => api.eligibilityPrograms(), []);
+  const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
   const programs = catalog.data?.programs || [];
   const jurisdictions = catalog.data?.jurisdictions || [];
   const instanceScope = catalog.data?.instanceScope || null;

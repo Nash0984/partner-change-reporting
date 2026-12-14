@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-floating-promises -- Node's test runner returns promises for test registration. */
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
+import {api} from './api.ts';
 import {
   caseIdValid,
   formatDate,
@@ -49,7 +50,9 @@ describe('RemoteRequestRunner', () => {
 
     let firstRequestCount = 0;
     let latestRequestCount = 0;
-    const cancelFirst = runner.start(() => {
+    let firstSignal: AbortSignal | undefined;
+    const cancelFirst = runner.start(signal => {
+      firstSignal = signal;
       firstRequestCount += 1;
       return first.promise;
     }, handlers);
@@ -57,6 +60,7 @@ describe('RemoteRequestRunner', () => {
     assert.equal(firstRequestCount, 1);
 
     cancelFirst();
+    assert.equal(firstSignal?.aborted, true);
     runner.start(() => {
       latestRequestCount += 1;
       return latest.promise;
@@ -74,6 +78,56 @@ describe('RemoteRequestRunner', () => {
     await flushPromises();
     assert.deepEqual(state.data, ['new staff record']);
     assert.equal(state.loading, false);
+  });
+
+  it('aborts the API fetch on invalidation without exposing its rejection', async () => {
+    const originalFetch = globalThis.fetch;
+    const runner = new RemoteRequestRunner();
+    const state = {data: null as unknown, error: '', loading: false};
+    let fetchSignal: AbortSignal | null | undefined;
+    globalThis.fetch = (_input, init) => {
+      fetchSignal = init?.signal;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('The request was aborted.', 'AbortError')),
+          {once: true},
+        );
+      });
+    };
+
+    try {
+      runner.start(signal => api.queue(signal), {
+        onStart: () => {
+          state.loading = true;
+          state.error = '';
+        },
+        onSuccess: result => {
+          state.data = result;
+        },
+        onFailure: error => {
+          state.error =
+            error instanceof Error ? error.message : 'Could not load records.';
+        },
+        onSettled: () => {
+          state.loading = false;
+        },
+      });
+      await flushPromises();
+      assert.ok(fetchSignal);
+      assert.equal(fetchSignal.aborted, false);
+
+      runner.invalidate();
+      assert.equal(fetchSignal.aborted, true);
+      await flushPromises();
+
+      assert.equal(state.data, null);
+      assert.equal(state.error, '');
+      assert.equal(state.loading, true);
+    } finally {
+      runner.invalidate();
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('starts another load after reload invalidation and clears prior errors', async () => {

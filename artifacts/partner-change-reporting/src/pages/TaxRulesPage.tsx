@@ -23,7 +23,7 @@ function statusBadgeClass(status: string): string {
 }
 
 export function TaxRulesPage() {
-  const listRemote = useRemote(() => api.policyRulePackages(), []);
+  const listRemote = useRemote(signal => api.policyRulePackages(signal), []);
   const packages = listRemote.data?.packages || [];
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<PolicyRulePackage | null>(null);

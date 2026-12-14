@@ -59,7 +59,7 @@ function initialCaseFromSearch(): string {
 }
 
 export function ExPartePage({user}: {user: StaffUser}) {
-  const catalog = useRemote(() => api.eligibilityPrograms(), []);
+  const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
   const initialCase = useMemo(() => initialCaseFromSearch(), []);
   const [entry, setEntry] = useState(initialCase);
   const [caseId, setCaseId] = useState(initialCase);
@@ -93,11 +93,13 @@ export function ExPartePage({user}: {user: StaffUser}) {
   const [savingFact, setSavingFact] = useState(false);
 
   const factsRemote = useRemote(
-    () => (caseId ? api.agencyFacts(caseId) : Promise.resolve(null)),
+    signal =>
+      caseId ? api.agencyFacts(caseId, signal) : Promise.resolve(null),
     [caseId],
   );
   const determinationsRemote = useRemote(
-    () => (caseId ? api.determinations(caseId) : Promise.resolve(null)),
+    signal =>
+      caseId ? api.determinations(caseId, signal) : Promise.resolve(null),
     [caseId],
   );
 

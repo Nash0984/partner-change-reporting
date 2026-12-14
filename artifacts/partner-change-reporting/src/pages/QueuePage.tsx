@@ -16,7 +16,7 @@ import {
 import {useRemote} from '../useRemote';
 
 export function QueuePage({user}: {user: StaffUser}) {
-  const remote = useRemote(() => api.queue(), []);
+  const remote = useRemote(signal => api.queue(signal), []);
   const [filter, setFilter] = useState('');
   const [busyId, setBusyId] = useState('');
   const [message, setMessage] = useState('');
