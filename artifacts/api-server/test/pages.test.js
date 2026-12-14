@@ -3,6 +3,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import {buildEndCardMarkup} from '../../../docs/videos/engine.mjs';
+import {api} from '../../partner-change-reporting/src/api.ts';
+import {RemoteRequestRunner} from '../../partner-change-reporting/src/useRemote.ts';
 
 const appPath = file =>
   new URL(`../../partner-change-reporting/${file}`, import.meta.url);
@@ -95,8 +97,113 @@ test('the application has no browser partner signer, demo credentials, or unsafe
     /C-100[123]|C-9999/,
     'production UI must not suggest sample case numbers',
   );
-  assert.match(readApp('src/pages/ApiPage.tsx'), /api\.openapi\(\)/);
+  assert.match(
+    readApp('src/pages/ApiPage.tsx'),
+    /useRemote\(signal\s*=>\s*api\.openapi\(signal\),\s*\[\]\)/,
+    'the API directory must load its specification through the cancellable remote loader',
+  );
   assert.match(readApp('src/pages/QueuePage.tsx'), /responseDue/);
+});
+
+test('the API directory loads the live specification with a read-only request', async () => {
+  const originalFetch = globalThis.fetch;
+  const runner = new RemoteRequestRunner();
+  const specification = {
+    openapi: '3.1.0',
+    info: {title: 'Partner API'},
+    paths: {'/v1/reports': {post: {summary: 'Submit a report'}}},
+  };
+  const state = {data: null, error: '', loading: false};
+  let request;
+  globalThis.fetch = async (input, init) => {
+    request = {input, init};
+    return new Response(JSON.stringify(specification), {
+      headers: {'content-type': 'application/json'},
+    });
+  };
+
+  try {
+    runner.start(signal => api.openapi(signal), {
+      onStart: () => {
+        state.loading = true;
+        state.error = '';
+      },
+      onSuccess: result => {
+        state.data = result;
+      },
+      onFailure: error => {
+        state.error = error instanceof Error ? error.message : String(error);
+      },
+      onSettled: () => {
+        state.loading = false;
+      },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(request.input, '/openapi.json');
+    assert.equal(request.init.method, 'GET');
+    assert.equal(request.init.credentials, 'same-origin');
+    assert.equal(request.init.body, undefined);
+    assert.ok(request.init.signal instanceof AbortSignal);
+    assert.deepEqual(state.data, specification);
+    assert.equal(state.error, '');
+    assert.equal(state.loading, false);
+  } finally {
+    runner.invalidate();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('the API directory cancels an in-flight specification request', async () => {
+  const originalFetch = globalThis.fetch;
+  const runner = new RemoteRequestRunner();
+  const state = {data: null, error: '', loading: false};
+  let requestSignal;
+  globalThis.fetch = (_input, init) => {
+    requestSignal = init.signal;
+    return new Promise((_resolve, reject) => {
+      const abortError = new DOMException(
+        'The request was aborted.',
+        'AbortError',
+      );
+      init.signal.addEventListener('abort', () => reject(abortError), {
+        once: true,
+      });
+    });
+  };
+
+  try {
+    const cancel = runner.start(signal => api.openapi(signal), {
+      onStart: () => {
+        state.loading = true;
+        state.error = '';
+      },
+      onSuccess: result => {
+        state.data = result;
+      },
+      onFailure: error => {
+        state.error = error instanceof Error ? error.message : String(error);
+      },
+      onSettled: () => {
+        state.loading = false;
+      },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(requestSignal instanceof AbortSignal);
+    assert.equal(requestSignal.aborted, false);
+
+    cancel();
+    assert.equal(requestSignal.aborted, true);
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(state.data, null);
+    assert.equal(state.error, '');
+    assert.equal(state.loading, true);
+  } finally {
+    runner.invalidate();
+    globalThis.fetch = originalFetch;
+  }
 });
 
 const MISLEADING_STATUS =
