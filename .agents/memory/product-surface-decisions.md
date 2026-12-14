@@ -4,7 +4,7 @@ description: Owner decisions about product surface, jurisdiction identity, and r
 ---
 
 - Project name: `community-partner-verification-reporting-portal` (confirmed by the user on December 8, 2026). Use this name in reports, headings, and documentation.
-- Keep only the standalone web app (`artifacts/partner-change-reporting`) and API server (`artifacts/api-server`); do not recreate a Canvas mockup sandbox.
+- Keep the standalone web app (`artifacts/partner-change-reporting`), mobile app (`artifacts/mobile`), and API server (`artifacts/api-server`); do not recreate a Canvas mockup sandbox.
 - Do not expose public demo partner signing credentials (`/v1/demo/credentials`) or a browser-side partner signing tester; partners integrate via the signed API documented at `/openapi.json`.
 - **Why:** The owner explicitly removed the Canvas sandbox to avoid confusion with the real application, and rejected exposing demo signing credentials in the UI.
 - **How to apply:** Edit the standalone web artifact directly for UI changes, and keep sample signing keys restricted to ephemeral in-memory test runs.
@@ -35,3 +35,6 @@ description: Owner decisions about product surface, jurisdiction identity, and r
 - Every white-label agency deployment sets its own per-program record scope, authority reference, retention clock, and duration. Do not apply shared defaults or collect until that schedule is configured.
 - **Why:** The owner said each program follows its own schedule and retention duration is a deployment parameter, not a single hardcoded figure.
 - **How to apply:** Keep schedules isolated by deployment and program; require explicit configuration before accepting service-health events or assigning expiry.
+- Agency administrators create community partner accounts, and partners sign in from a dedicated Partner tab.
+- **Why:** The owner chose agency-provisioned accounts and a separate Partner tab for mobile partner access.
+- **How to apply:** Keep partner accounts separate from staff accounts and limit each account to its linked organization and current resident consent.

@@ -29,6 +29,11 @@ import {
   partnerView,
   readReason,
 } from './partner-lifecycle.js';
+import {
+  createPartnerUser,
+  listPartnerUsers,
+  setPartnerUserStatus,
+} from './partner-mobile-accounts.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows. store.js imports this module,
 // so this one does not import store.js back.
@@ -577,6 +582,31 @@ export async function partnerAdminRoutes(q, req, staff) {
       reason: 'admin role needed',
     });
     return json(403, {success: false, error: 'Only an admin can do this.'});
+  }
+  let userRoute = path.match(
+    /^\/v1\/staff\/partners\/(\d{1,9})\/users$/,
+  );
+  if (userRoute && method === 'GET')
+    return listPartnerUsers(q, Number(userRoute[1]));
+  if (userRoute && method === 'POST')
+    return createPartnerUser(q, req, staff, Number(userRoute[1]));
+  userRoute = path.match(
+    /^\/v1\/staff\/partners\/(\d{1,9})\/users\/([^/]+)\/status$/,
+  );
+  if (userRoute && method === 'POST') {
+    let username;
+    try {
+      username = decodeURIComponent(userRoute[2]);
+    } catch {
+      username = '';
+    }
+    return setPartnerUserStatus(
+      q,
+      req,
+      staff,
+      Number(userRoute[1]),
+      username,
+    );
   }
   if (path === '/v1/staff/partners' && method === 'GET') return listPartners(q);
   if (path === '/v1/staff/partners' && method === 'POST')

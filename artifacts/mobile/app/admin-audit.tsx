@@ -1,13 +1,16 @@
 import {useCallback, useEffect, useState} from 'react';
-import {RefreshControl, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useTheme} from '@/contexts/ThemeContext';
 import {useAuth} from '@/contexts/AuthContext';
-import {
-  fetchAdminAudit,
-  fetchPublicAuditCheckpoint,
-  type AdminAuditResponse,
-} from '@/lib/api';
+import {fetchAdminAudit, type AdminAuditResponse} from '@/lib/api';
 import {QueueCardSkeleton} from '@/components/SkeletonLoader';
 import {
   AlertBanner,
@@ -16,14 +19,21 @@ import {
   useHeadingFont,
 } from '@/components/UiPrimitives';
 
+function formatTimestamp(value: string | null | undefined): string {
+  if (!value) return 'Recorded';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? 'Date unavailable'
+    : parsed.toLocaleString();
+}
+
 export default function AdminAuditScreen() {
   const {theme} = useTheme();
-  const {staffSession} = useAuth();
+  const {hydrated, staffSession} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
 
   const [auditData, setAuditData] = useState<AdminAuditResponse | null>(null);
-  const [checkpointStatus, setCheckpointStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,16 +47,7 @@ export default function AdminAuditScreen() {
       else setLoading(true);
       setError(null);
       try {
-        const [auditRes, cpRes] = await Promise.all([
-          fetchAdminAudit(staffSession.token),
-          fetchPublicAuditCheckpoint().catch(() => null),
-        ]);
-        setAuditData(auditRes);
-        setCheckpointStatus(
-          cpRes
-            ? 'Signed RFC 9162 checkpoint available'
-            : 'No signed checkpoint published yet',
-        );
+        setAuditData(await fetchAdminAudit(staffSession.token));
       } catch (err) {
         setError(
           err instanceof Error ? err.message : 'Could not load audit log.',
@@ -64,6 +65,23 @@ export default function AdminAuditScreen() {
   }, [isAdmin, loadAudit]);
 
   const entries = auditData?.entries ?? [];
+  const check = auditData?.check;
+  const changedIds = check?.changedEntryIds ?? [];
+  const checkpoint = check?.checkpoint ?? null;
+  const entryHashesVerified = Boolean(check) && changedIds.length === 0;
+  const checkpointLabel = !checkpoint
+    ? 'Not available'
+    : check?.checkpointMatches === true
+      ? 'Verified'
+      : check?.checkpointMatches === false
+        ? 'Mismatch found'
+        : 'Not verified';
+  const checkpointTone =
+    checkpointLabel === 'Verified'
+      ? 'good'
+      : checkpointLabel === 'Mismatch found'
+        ? 'urgent'
+        : 'muted';
 
   return (
     <View style={[styles.screen, {backgroundColor: theme.colors.bg}]}>
@@ -82,11 +100,15 @@ export default function AdminAuditScreen() {
           ) : undefined
         }
       >
-        {!isAdmin ? (
+        {!hydrated ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color={theme.colors.accent} />
+          </View>
+        ) : !isAdmin ? (
           <AlertBanner
             tone="warn"
             title="Administrator access required"
-            message="Sign in with an agency administrator account on the Staff tab to inspect the tamper-evident audit log and signed checkpoints."
+            message="Sign in with an agency administrator account on the Staff tab to inspect the audit log and signed checkpoints."
           />
         ) : loading && !auditData ? (
           <QueueCardSkeleton count={4} />
@@ -100,7 +122,7 @@ export default function AdminAuditScreen() {
           <>
             <SurfaceCard
               accentTop={
-                auditData?.verified === false
+                check && changedIds.length > 0
                   ? theme.colors.urgent
                   : theme.colors.good
               }
@@ -112,17 +134,47 @@ export default function AdminAuditScreen() {
                     {color: theme.colors.ink, fontFamily: headingFont},
                   ]}
                 >
-                  Audit chain integrity
+                  Audit entry hashes
                 </Text>
                 <StatusTag
                   label={
-                    auditData?.verified === false ? 'Mismatch' : 'Verified'
+                    !check
+                      ? 'Not checked'
+                      : entryHashesVerified
+                        ? 'Verified'
+                        : 'Mismatch found'
                   }
-                  tone={auditData?.verified === false ? 'urgent' : 'good'}
+                  tone={
+                    !check ? 'muted' : entryHashesVerified ? 'good' : 'urgent'
+                  }
                 />
               </View>
               <Text style={[styles.smallMeta, {color: theme.colors.muted}]}>
-                {checkpointStatus ?? 'Checking checkpoint status...'}
+                {!check
+                  ? 'The service did not return an integrity check.'
+                  : changedIds.length === 0
+                    ? `${check.entriesChecked} entries match their recorded hashes.`
+                    : `${changedIds.length} entries do not match their recorded hashes.`}
+              </Text>
+              <View style={styles.rowBetween}>
+                <Text
+                  style={[
+                    styles.sectionTitle,
+                    {color: theme.colors.ink, fontFamily: headingFont},
+                  ]}
+                >
+                  Signed checkpoint
+                </Text>
+                <StatusTag label={checkpointLabel} tone={checkpointTone} />
+              </View>
+              <Text style={[styles.smallMeta, {color: theme.colors.muted}]}>
+                {!checkpoint
+                  ? 'No signed checkpoint has been returned.'
+                  : check?.checkpointMatches === true
+                    ? `The signed checkpoint matches ${checkpoint.treeSize ?? 'an unknown number of'} entries.`
+                    : check?.checkpointMatches === false
+                      ? 'The signed checkpoint does not match the audit log.'
+                      : 'The service returned a checkpoint but could not verify it.'}
               </Text>
             </SurfaceCard>
 
@@ -133,7 +185,7 @@ export default function AdminAuditScreen() {
                 </Text>
               </SurfaceCard>
             ) : (
-              entries.slice(0, 50).map((entry, idx) => (
+              entries.map((entry, idx) => (
                 <SurfaceCard key={entry.seq ?? entry.id ?? idx}>
                   <View style={styles.rowBetween}>
                     <StatusTag
@@ -151,11 +203,9 @@ export default function AdminAuditScreen() {
                     {entry.actor}
                   </Text>
                   <Text style={[styles.smallMeta, {color: theme.colors.muted}]}>
-                    {entry.createdAt || entry.created_at
-                      ? new Date(
-                          String(entry.createdAt || entry.created_at),
-                        ).toLocaleString()
-                      : 'Recorded'}
+                    {formatTimestamp(
+                      entry.at ?? entry.createdAt ?? entry.created_at,
+                    )}
                   </Text>
                 </SurfaceCard>
               ))
@@ -170,6 +220,7 @@ export default function AdminAuditScreen() {
 const styles = StyleSheet.create({
   screen: {flex: 1},
   content: {padding: 16, gap: 12},
+  centerBox: {paddingVertical: 40, alignItems: 'center'},
   sectionTitle: {fontSize: 17, fontWeight: '700'},
   bodyText: {fontSize: 14, lineHeight: 20, fontFamily: 'Inter_400Regular'},
   rowBetween: {

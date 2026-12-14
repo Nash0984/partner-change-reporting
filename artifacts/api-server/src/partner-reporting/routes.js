@@ -73,6 +73,7 @@ import {
   latestCheckpointNote,
 } from './audit-log.js';
 import {staffAccountRoutes} from './staff-accounts.js';
+import {partnerMobileRoutes} from './partner-mobile-accounts.js';
 import {
   DEFAULT_THEME_ID,
   THEME_OPTIONS,
@@ -1168,6 +1169,8 @@ export async function handle(req, q, env) {
     if (publicEligibility) return publicEligibility;
     const person = await personRoutes(q, req, rateCheck);
     if (person) return person;
+    const partnerMobile = await partnerMobileRoutes(q, req, rateCheck);
+    if (partnerMobile) return partnerMobile;
     if (method === 'POST' && path === '/v1/activity-certifications')
       return await postActivity(q, req, env);
     if (method === 'POST' && path === '/v1/exemption-claims')

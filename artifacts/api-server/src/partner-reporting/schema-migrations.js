@@ -21,6 +21,7 @@ import {VITA_RETENTION_SCHEMA} from '../eligibility/vita-retention.js';
 import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
 import {OWNER_SETUP_SCHEMA} from './owner-setup-code.js';
+import {PARTNER_MOBILE_ACCOUNT_SCHEMA} from './partner-mobile-accounts.js';
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -148,6 +149,10 @@ const MIGRATIONS = [
     ],
   },
   {id: '0016_owner_setup_codes', statements: OWNER_SETUP_SCHEMA},
+  {
+    id: '0017_partner_mobile_accounts',
+    statements: PARTNER_MOBILE_ACCOUNT_SCHEMA,
+  },
 ];
 
 const migrationChecksum = statements =>
