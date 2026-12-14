@@ -221,6 +221,21 @@ export function inspectVideo(name, video, pageSources = readPageSources()) {
   const resolverContext = { env: { reportId: 'PREFLIGHT-REPORT-ID' } };
   let route = '/';
 
+  if (video.beforeRecord) {
+    route = routeFromCallback(video.beforeRecord, route);
+    const beforePage = pageSources.get(route);
+    if (!beforePage) {
+      findings.push(`${name} beforeRecord: no source page is registered for ${route}`);
+    } else {
+      const source = pageSourceForChecks(beforePage);
+      for (const selector of literalSelectorsFromCallback(video.beforeRecord)) {
+        for (const issue of checkSelector(selector, route, source)) {
+          findings.push(`${name} beforeRecord: ${issue}`);
+        }
+      }
+    }
+  }
+
   for (const [index, beat] of video.beats.entries()) {
     route = routeFromCallback(beat.pre, route);
     const beatNumber = index + 1;

@@ -64,7 +64,8 @@ const OVERLAY_CSS = `
 @keyframes vidr{to{transform:scale(4.2);opacity:0}}
 html{scroll-behavior:smooth}`;
 
-const browser = await chromium.launch();
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.CHROMIUM_PATH || undefined;
+const browser = await chromium.launch(executablePath ? { executablePath, args: ['--no-sandbox'] } : {});
 const context = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir: OUT, size: { width: W, height: H } }, deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC' });
 await context.addInitScript((css) => {
   const start = () => {
@@ -78,6 +79,7 @@ await context.addInitScript((css) => {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', start); else start();
 }, OVERLAY_CSS);
 const page = await context.newPage();
+const videoOpenedAt = Date.now();
 let safetyFailure = null;
 let rejectSafetyAbort;
 const safetyAbortPromise = new Promise((_, reject) => { rejectSafetyAbort = reject; });
@@ -163,7 +165,6 @@ await context.route('**/*', async (route) => {
   }
 });
 
-const t0 = Date.now();
 const cues = [];
 const env = { BASE, out: OUT, ...extraEnv, reportId, code };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -227,6 +228,14 @@ const api = {
 
 const runGuarded = (fn) => Promise.race([fn(), safetyAbortPromise]);
 
+let leadSec = 0;
+if (video.beforeRecord) {
+  await runGuarded(() => video.beforeRecord(api));
+  if (safetyFailure) throw new Error(safetyFailure);
+  leadSec = Math.max(0, (Date.now() - videoOpenedAt) / 1000);
+}
+const recordingStart = Date.now();
+
 for (const beat of video.beats) {
   try {
     if (beat.say.length > 140) throw new Error('Caption is over 140 characters, so it would run past two lines: ' + beat.say);
@@ -236,7 +245,7 @@ for (const beat of video.beats) {
     const focus = typeof beat.focus === 'function' ? beat.focus(api) : beat.focus;
     // With an after step the page changes during the action, so only the content that appears is spotlit.
     if (focus) { await runGuarded(() => bring(focus)); await runGuarded(() => highlight(focus, beat.spot && !beat.after)); }
-    const capStartAbs = Date.now(), capStart = capStartAbs - t0;
+    const capStartAbs = Date.now(), capStart = capStartAbs - recordingStart;
     if (beat.do) await runGuarded(() => beat.do(api));
     if (safetyFailure) throw new Error(safetyFailure);
     let shownAt = 0;
@@ -246,7 +255,7 @@ for (const beat of video.beats) {
     if (visible < speak) await runGuarded(() => drift(focus, speak - visible));
     // What appeared after the action stays on screen long enough to read.
     if (shownAt && Date.now() - shownAt < HOLD_MS) await runGuarded(() => sleep(HOLD_MS - (Date.now() - shownAt)));
-    cues.push({ from: capStart, to: Date.now() - t0, text: beat.say });
+    cues.push({ from: capStart, to: Date.now() - recordingStart, text: beat.say });
     await highlight(null);
     await sleep(GAP_MS);
   } catch (err) {
@@ -258,7 +267,7 @@ for (const beat of video.beats) {
 }
 await sleep(900);
 const webm = await page.video().path();
-const mainMs = Date.now() - t0;
+const mainMs = Date.now() - recordingStart;
 await context.close();
 
 // Title and end cards, drawn as pages so they use the same fonts as the site.
@@ -284,7 +293,7 @@ writeFileSync(OUT + name + '.ass', `[Script Info]\nScriptType: v4.00+\nPlayResX:
 
 const ff = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
 const mainMp4 = OUT + name + '-main.mp4';
-ff('-i', webm, '-vf', `scale=1280:620:flags=lanczos,pad=1280:720:0:0:color=0x${NAVY},ass=${OUT}${name}.ass:fontsdir=/usr/share/fonts/opentype/inter`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', '-an', mainMp4);
+ff(...(leadSec > 0 ? ['-ss', leadSec.toFixed(3)] : []), '-i', webm, '-vf', `scale=1280:620:flags=lanczos,pad=1280:720:0:0:color=0x${NAVY},ass=${OUT}${name}.ass:fontsdir=/usr/share/fonts/opentype/inter`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', '-an', mainMp4);
 const still = (img, secs, out) => ff('-loop', '1', '-t', String(secs), '-i', img, '-vf', `scale=1280:720,fade=t=in:st=0:d=0.4,fade=t=out:st=${secs - 0.4}:d=0.4,format=yuv420p`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-an', out);
 still(OUT + name + '.jpg', 3.6, OUT + name + '-t.mp4'); still(OUT + name + '-end.jpg', 4.4, OUT + name + '-e.mp4');
 ff('-i', OUT + name + '-t.mp4', '-i', mainMp4, '-i', OUT + name + '-e.mp4', '-filter_complex', 'concat=n=3:v=1:a=0', '-c:v', 'libx264', '-crf', '28', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', OUT + name + '.mp4');
