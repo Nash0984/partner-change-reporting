@@ -6,7 +6,7 @@ Three silent videos cover the person, caseworkers, and administrators. Record on
 | --- | --- | --- | --- | --- |
 | `person` | Choose who can send your information | The person | The consent page sign-in, with a staff-issued code | The person signs out after stopping and re-granting one organization |
 | `caseworker` | Review a report and give a code | Caseworker | Staff sign in, with a pending report for the dedicated SNAP walkthrough case in `report-id.txt` | The caseworker gives a code and signs out |
-| `admin` | Run the service | Admin | Staff sign in | Adds a partner and staff account, reads the audit log check, and signs out |
+| `admin` | Run the service | Admin | Signed in as administrator (caseworker clip shows staff sign-in) | Adds a partner and staff account, reads the audit log check, and signs out |
 
 Run the linked videos in this order: `caseworker`, then `person`. Before running `caseworker`, submit a pending report for the dedicated SNAP walkthrough case through the signed partner API in staging and save its report ID in `report-id.txt` inside `OUT_DIR`. The caseworker run approves that report and saves the one-time code it issues (`person-code.txt`). The person run signs in with that code, so run it directly after the caseworker video. The `admin` video is a separate scenario and does not use the caseworker-issued person code.
 

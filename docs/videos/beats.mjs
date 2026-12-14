@@ -126,20 +126,20 @@ export const videos = {
     title: 'Run the service',
     subtitle: 'Add a partner, manage staff accounts, and check the audit log.',
     next: 'That is the service administration walkthrough.',
+    beforeRecord: async (v) => {
+      await v.goto('/staff/queue');
+      await v.page.locator('[data-testid="input-staff-username"]').fill(v.env.adminUser);
+      await v.page.locator('[data-testid="input-staff-password"]').fill(v.env.adminPass);
+      await v.page.locator('[data-testid="button-staff-sign-in"]').click();
+      await v.page.waitForSelector('nav a:has-text("Partners and keys")');
+      await v.sleep(300);
+    },
     beats: [
-      { say: 'You are an administrator. Sign in with your own account. You see pages that caseworkers do not.',
-        focus: '[data-testid="form-staff-sign-in"]', pre: (v) => v.goto('/staff/queue'),
-        do: async (v) => {
-          await v.type('[data-testid="input-staff-username"]', v.env.adminUser);
-          await v.type('[data-testid="input-staff-password"]', v.env.adminPass);
-          await v.click('[data-testid="button-staff-sign-in"]');
-          await v.page.waitForSelector('nav a:has-text("Partners and keys")');
-        } },
       { say: 'Open Partners and keys. Reports count only from approved partners with a data sharing agreement.',
         focus: 'nav a:has-text("Partners and keys")',
         do: async (v) => { await v.click('nav a:has-text("Partners and keys")'); await v.page.waitForSelector('[data-testid="input-partner-name"]'); },
         after: 'h1', spot: true },
-      { say: 'Enter the organization\'s name, choose its partner type, and paste the public key it sends. The type limits which reports it may send. Never take a private key.',
+      { say: 'Enter the name, partner type, and public key. The type limits which reports it may send. Never take a private key.',
         focus: '[data-testid="input-partner-name"]',
         do: async (v) => {
           const { generateKeyPairSync } = await import('node:crypto');

@@ -234,9 +234,9 @@ export function createRecordingCasePolicy(caseIds) {
       return { mode: 'fetch', kind: 'partner_create' };
     }
 
-    const partnerKeyMutation = pathname.match(/^\/v1\/staff\/partners\/(\d+)\/keys(?:\/\d+\/revoke)?$/);
-    if (partnerKeyMutation) {
-      assertPartnerKeyMutation(Number(partnerKeyMutation[1]));
+    const partnerMutation = pathname.match(/^\/v1\/staff\/partners\/(\d+)\/(?:approve|keys(?:\/\d+\/revoke)?)$/);
+    if (partnerMutation) {
+      assertPartnerKeyMutation(Number(partnerMutation[1]));
       return { mode: 'continue' };
     }
 
