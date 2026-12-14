@@ -18,7 +18,6 @@ import {
   DEFAULT_TEST_AGENCY,
   provisionAgencyAdmin,
   provisionTestAgency,
-  signInAgencyAdmin,
 } from './agency-fixture.js';
 
 // No network in tests. The fake list holds one breached password, in the Pwned Passwords range format.

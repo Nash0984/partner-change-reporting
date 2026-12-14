@@ -62,7 +62,7 @@ function database() {
 
 test('setup and cleanup require an explicit staging environment and a secure staging URL', () => {
   assert.throws(
-    () => readConfiguration('setup', { RECORDING_ENVIRONMENT: 'production' }),
+    () => readConfiguration('setup', {RECORDING_ENVIRONMENT: 'production'}),
     /NON_STAGING_ENVIRONMENT/,
   );
   assert.throws(
@@ -213,11 +213,14 @@ test('setup provisions only walkthrough fixtures and cleanup returns and disable
     assert.equal(result.revokedConsents, 1);
     assert.equal(result.returnedReports, 1);
     assert.equal(result.disabledAccounts, 2);
-    assert.deepEqual(result.removedHandoffFiles.sort(), ['person-code.txt', 'report-id.txt']);
+    assert.deepEqual(result.removedHandoffFiles.sort(), [
+      'person-code.txt',
+      'report-id.txt',
+    ]);
     assert.equal(fs.existsSync(path.join(outDir, 'keep.txt')), true);
     assert.equal(
       (
-        'select status from submissions where case_id = $1',
+        await q('select status from submissions where case_id = $1', [
           caseIds[0],
         ])
       )[0].status,
