@@ -164,6 +164,112 @@ test('the API directory loads the live specification with a read-only request', 
   }
 });
 
+test('the API directory explains a failed load and retries the specification', async () => {
+  const page = readApp('src/pages/ApiPage.tsx');
+  assert.match(
+    page,
+    /remote\.error\s*\?\s*\(\s*<ErrorState\s+message=\{remote\.error\}\s+retry=\{remote\.reload\}\s*\/>/,
+    'the API page must show the request error and connect retry to reload',
+  );
+  assert.match(
+    page,
+    /data-testid="list-api-operations"[\s\S]*?rows\.map\(\(\{path, method, operation\}/,
+    'the API page must render operations from the loaded specification',
+  );
+  const components = readApp('src/components.tsx');
+  assert.match(
+    components,
+    /export function ErrorState\([\s\S]*?<Notice tone="error">[\s\S]*?<span>\{message\}<\/span>[\s\S]*?<button[\s\S]*?onClick=\{retry\}[\s\S]*?data-testid="button-retry"[\s\S]*?>\s*Try again\s*<\/button>/,
+    'the page error must be announced and provide a retry button wired to reload',
+  );
+  assert.match(
+    components,
+    /role=\{silent \? undefined : tone === 'error' \? 'alert' : 'status'\}/,
+    'the error notice must be announced as an alert',
+  );
+
+  const originalFetch = globalThis.fetch;
+  const runner = new RemoteRequestRunner();
+  const specification = {
+    openapi: '3.1.0',
+    info: {title: 'Partner API'},
+    paths: {'/v1/reports': {post: {summary: 'Submit a report'}}},
+  };
+  const state = {data: null, error: '', loading: false};
+  const requests = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push({input, init});
+    if (requests.length === 1)
+      return new Response(
+        JSON.stringify({error: 'API directory unavailable'}),
+        {
+          status: 503,
+          headers: {'content-type': 'application/json'},
+        },
+      );
+    return new Response(JSON.stringify(specification), {
+      headers: {'content-type': 'application/json'},
+    });
+  };
+  const handlers = {
+    onStart: () => {
+      state.loading = true;
+      state.error = '';
+    },
+    onSuccess: result => {
+      state.data = result;
+    },
+    onFailure: error => {
+      state.error = error instanceof Error ? error.message : String(error);
+    },
+    onSettled: () => {
+      state.loading = false;
+    },
+  };
+  const loadSpecification = () =>
+    runner.start(signal => api.openapi(signal), handlers);
+  const flushRequest = async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+
+  try {
+    loadSpecification();
+    await flushRequest();
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].input, '/openapi.json');
+    assert.equal(state.error, 'API directory unavailable');
+    assert.equal(state.loading, false);
+    assert.equal(state.data, null);
+
+    let retryCount = 0;
+    const retry = () => {
+      retryCount += 1;
+      runner.invalidate();
+      loadSpecification();
+    };
+    retry();
+    await flushRequest();
+
+    assert.equal(retryCount, 1);
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].input, '/openapi.json');
+    assert.notEqual(requests[1].init.signal, requests[0].init.signal);
+    assert.equal(requests[1].init.signal.aborted, false);
+    assert.equal(state.error, '');
+    assert.equal(state.loading, false);
+    assert.deepEqual(state.data, specification);
+    assert.equal(
+      state.data.paths['/v1/reports'].post.summary,
+      'Submit a report',
+    );
+  } finally {
+    runner.invalidate();
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('the API directory cancels an in-flight specification request', async () => {
   const originalFetch = globalThis.fetch;
   const runner = new RemoteRequestRunner();
