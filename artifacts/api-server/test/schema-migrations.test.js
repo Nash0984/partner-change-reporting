@@ -215,8 +215,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0014_vita_seasonal_tax_data_retention',
         '0015_partner_lifecycle_and_report_replacement',
         '0016_owner_setup_codes',
+        '0017_partner_mobile_accounts',
       ],
-      current: '0016_owner_setup_codes',
+      current: '0017_partner_mobile_accounts',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -350,6 +351,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0014_vita_seasonal_tax_data_retention',
         '0015_partner_lifecycle_and_report_replacement',
         '0016_owner_setup_codes',
+        '0017_partner_mobile_accounts',
       ],
     );
 

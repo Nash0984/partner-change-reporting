@@ -115,7 +115,9 @@ export async function checkPassword(password, stored) {
   );
 }
 // Checked when the username is unknown, so a missing account takes as long to refuse as a wrong password.
-const DUMMY_HASH = await hashPassword('placeholder-password-never-used');
+export const DUMMY_PASSWORD_HASH = await hashPassword(
+  'placeholder-password-never-used',
+);
 
 // Have I Been Pwned range lookup. Tests replace it; production uses fetch with a 3 second limit.
 let fetchBreachRange = async prefix => {
@@ -208,7 +210,7 @@ export function passwordProblems(
 
 // passwordProblems plus the breached-password list. A list that cannot be read is logged by the caller
 // and does not block the change, so an outage at the list does not lock staff out.
-async function newPasswordProblems(password, context) {
+export async function newPasswordProblems(password, context) {
   const problems = passwordProblems(password, context);
   if (problems.length) return {problems, breachCheck: 'skipped'};
   const breached = await isBreached(password);
@@ -326,7 +328,10 @@ async function signIn(q, req) {
       )[0]
     : undefined;
   const passwordOk =
-    (await checkPassword(password, row ? row.password_hash : DUMMY_HASH)) &&
+    (await checkPassword(
+      password,
+      row ? row.password_hash : DUMMY_PASSWORD_HASH,
+    )) &&
     Boolean(row);
   const expired =
     row &&

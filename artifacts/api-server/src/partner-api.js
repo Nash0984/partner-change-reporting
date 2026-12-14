@@ -32,7 +32,7 @@ export async function prepareOwnerSetup(query, env = {}) {
       return {
         level: 'warn',
         message:
-          'No owner setup code could be made: the database needs its latest schema update (migration 0016_owner_setup_codes).',
+          'No owner setup code could be made: the database needs its latest schema update (migration 0017_partner_mobile_accounts).',
       };
     throw err;
   }

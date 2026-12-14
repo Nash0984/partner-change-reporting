@@ -28,6 +28,12 @@ function NativeTabLayout() {
         />
         <NativeTabs.Trigger.Label>Sharing</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="partner">
+        <NativeTabs.Trigger.Icon
+          sf={{default: 'building.2', selected: 'building.2.fill'}}
+        />
+        <NativeTabs.Trigger.Label>Partner</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="staff">
         <NativeTabs.Trigger.Icon
           sf={{default: 'tray.full', selected: 'tray.full.fill'}}
@@ -125,6 +131,22 @@ function ClassicTabLayout() {
             ) : (
               <Feather
                 name="users"
+                size={20}
+                color={focused ? colors.primary : colors.mutedForeground}
+              />
+            ),
+        }}
+      />
+      <Tabs.Screen
+        name="partner"
+        options={{
+          title: 'Partner',
+          tabBarIcon: ({color, focused}) =>
+            isIOS ? (
+              <SymbolView name="building.2" tintColor={color} size={22} />
+            ) : (
+              <Feather
+                name="briefcase"
                 size={20}
                 color={focused ? colors.primary : colors.mutedForeground}
               />

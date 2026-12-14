@@ -678,6 +678,110 @@ export function openApiSpec(origin) {
           },
         },
       },
+      '/v1/partner/mobile/sign-in': {
+        post: {
+          summary:
+            'Sign in a partner account. Returns a bearer session when X-Session-Mode is bearer.',
+          parameters: [
+            {
+              name: 'X-Session-Mode',
+              in: 'header',
+              schema: {type: 'string', enum: ['bearer']},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['username', 'password'],
+                  properties: {
+                    username: {type: 'string'},
+                    password: {type: 'string'},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {
+              description:
+                'Signed in. Temporary passwords must be changed before report lookup.',
+            },
+            401: err('Same answer for every sign-in failure'),
+            429: err('More than 20 sign-in attempts from this address in a minute'),
+          },
+        },
+      },
+      '/v1/partner/mobile/session': {
+        get: {
+          summary: 'Return the signed-in partner account and organization',
+          security: [{partnerMobileSession: []}],
+          responses: {
+            200: {description: 'Partner account'},
+            401: err('Not signed in'),
+          },
+        },
+      },
+      '/v1/partner/mobile/sign-out': {
+        post: {
+          summary: 'End the current partner account session',
+          security: [{partnerMobileSession: []}],
+          responses: {200: {description: 'Signed out'}},
+        },
+      },
+      '/v1/partner/mobile/password': {
+        post: {
+          summary:
+            'Change the partner account password. At least 15 characters; ends other sessions.',
+          security: [{partnerMobileSession: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['currentPassword', 'newPassword'],
+                  properties: {
+                    currentPassword: {type: 'string'},
+                    newPassword: {type: 'string', minLength: 15},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Changed'},
+            401: err('Current password is not right'),
+            422: err('New password is not acceptable'),
+          },
+        },
+      },
+      '/v1/partner/mobile/submissions': {
+        get: {
+          summary:
+            'Look up status only for this organization’s reports on one case with active consent',
+          security: [{partnerMobileSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'query',
+              required: true,
+              schema: {type: 'string', minLength: 1, maxLength: 100},
+            },
+          ],
+          responses: {
+            200: {
+              description:
+                'Up to 50 report ids, statuses and dates. Report contents are not returned.',
+            },
+            401: err('Not signed in'),
+            403: err('Organization is not approved or active consent is missing'),
+            422: err('Case number is not acceptable'),
+          },
+        },
+      },
       '/v1/staff/queue': {
         get: {
           summary:
@@ -791,6 +895,98 @@ export function openApiSpec(origin) {
           responses: {
             201: {description: 'Added'},
             422: err('Fields or key not acceptable'),
+          },
+        },
+      },
+      '/v1/staff/partners/{partnerId}/users': {
+        get: {
+          summary: 'Admin: list partner sign-in accounts',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'partnerId',
+              in: 'path',
+              required: true,
+              schema: {type: 'integer'},
+            },
+          ],
+          responses: {
+            200: {description: 'Partner accounts'},
+            403: err('Admin role needed'),
+            404: err('No partner with that id'),
+          },
+        },
+        post: {
+          summary:
+            'Admin: create an account for one partner. The one-time password expires in 24 hours and must be changed.',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'partnerId',
+              in: 'path',
+              required: true,
+              schema: {type: 'integer'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['username', 'displayName'],
+                  properties: {
+                    username: {type: 'string', minLength: 3, maxLength: 32},
+                    displayName: {type: 'string', minLength: 1, maxLength: 100},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            201: {description: 'Created with a one-time password'},
+            403: err('Admin role needed'),
+            409: err('Username already in use for this agency'),
+            422: err('Fields not acceptable'),
+          },
+        },
+      },
+      '/v1/staff/partners/{partnerId}/users/{username}/status': {
+        post: {
+          summary:
+            'Admin: turn a partner account off or back on with a new one-time password',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'partnerId',
+              in: 'path',
+              required: true,
+              schema: {type: 'integer'},
+            },
+            {
+              name: 'username',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['active'],
+                  properties: {active: {type: 'boolean'}},
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Changed'},
+            403: err('Admin role needed'),
+            404: err('No partner account with that username'),
+            409: err('Account is already active'),
           },
         },
       },
@@ -2558,6 +2754,12 @@ export function openApiSpec(origin) {
         },
         staffSession: {type: 'apiKey', in: 'cookie', name: 'staff_session'},
         personSession: {type: 'apiKey', in: 'cookie', name: 'person_session'},
+        partnerMobileSession: {
+          type: 'http',
+          scheme: 'bearer',
+          description:
+            'Partner mobile session token. The API also sets a Secure, HttpOnly, SameSite=Strict partner_session cookie.',
+        },
       },
       schemas: {
         PartnerErrorCheck: {

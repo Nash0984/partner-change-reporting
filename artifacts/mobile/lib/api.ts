@@ -210,7 +210,7 @@ export function personSignIn(
 }
 
 export function fetchPersonSession(
-  token: string,
+  token?: string | null,
 ): Promise<{success: boolean; caseId: string; notice: string[]}> {
   return apiRequest('/v1/person/session', {token});
 }
@@ -277,6 +277,37 @@ export interface StaffSignInResponse {
   sessionToken?: string;
 }
 
+export interface PartnerMobileUser {
+  username: string;
+  displayName: string;
+  partnerId: number;
+  organization: string;
+  mustChangePassword: boolean;
+  status: string;
+}
+
+export interface PartnerMobileSignInResponse {
+  success: boolean;
+  user: PartnerMobileUser;
+  sessionToken?: string;
+}
+
+export interface PartnerSubmissionStatus {
+  id: string;
+  reportId: string | null;
+  kind: 'activity' | 'exemption';
+  status: 'pending' | 'approved' | 'returned' | 'superseded';
+  receivedAt: string;
+  reviewedAt: string | null;
+}
+
+export interface PartnerSubmissionStatusResponse {
+  success: boolean;
+  clientCaseId: string;
+  organization: string;
+  reports: PartnerSubmissionStatus[];
+}
+
 export interface StaffQueueItem {
   id: string;
   organization: string;
@@ -314,8 +345,53 @@ export function staffSignIn(
   });
 }
 
-export function fetchStaffSession(
+export function partnerMobileSignIn(
+  username: string,
+  password: string,
+): Promise<PartnerMobileSignInResponse> {
+  return apiRequest<PartnerMobileSignInResponse>('/v1/partner/mobile/sign-in', {
+    method: 'POST',
+    body: {username, password},
+    sessionMode: 'bearer',
+  });
+}
+
+export function fetchPartnerMobileSession(
+  token?: string | null,
+): Promise<{success: boolean; user: PartnerMobileUser}> {
+  return apiRequest('/v1/partner/mobile/session', {token});
+}
+
+export function partnerMobileSignOut(
   token: string,
+): Promise<{success: boolean}> {
+  return apiRequest('/v1/partner/mobile/sign-out', {method: 'POST', token});
+}
+
+export function changePartnerMobilePassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<{success: boolean}> {
+  return apiRequest('/v1/partner/mobile/password', {
+    method: 'POST',
+    token,
+    body: {currentPassword, newPassword},
+  });
+}
+
+export function fetchPartnerSubmissionStatuses(
+  token: string,
+  caseId: string,
+): Promise<PartnerSubmissionStatusResponse> {
+  return apiRequest(
+    `/v1/partner/mobile/submissions?caseId=${encodeURIComponent(caseId)}`,
+    {token},
+  );
+}
+
+export function fetchStaffSession(
+  token?: string | null,
 ): Promise<{success: boolean; user: StaffUser}> {
   return apiRequest('/v1/staff/session', {token});
 }
@@ -531,7 +607,7 @@ export interface AdminUsersResponse {
 export interface PartnerKeyItem {
   id: number;
   fingerprint: string;
-  active: boolean;
+  status: 'active' | 'revoked';
   createdAt?: string;
   revokedAt?: string | null;
 }
@@ -539,18 +615,31 @@ export interface PartnerKeyItem {
 export interface PartnerOrgItem {
   id: number;
   name: string;
-  dsaActive: boolean;
+  dataSharingAgreement: boolean;
+  partnerType: string | null;
+  status: 'pending' | 'approved' | 'suspended';
   keys: PartnerKeyItem[];
+  users?: PartnerAccountUser[];
+}
+
+export interface PartnerAccountUser {
+  username: string;
+  displayName: string;
+  mustChangePassword: boolean;
+  status: string;
+  createdAt?: string;
 }
 
 export interface AdminPartnersResponse {
   success: boolean;
   partners: PartnerOrgItem[];
+  partnerTypes?: {id: string; label: string}[];
 }
 
 export interface AuditEntryItem {
   seq?: number;
   id?: number;
+  at?: string;
   createdAt?: string;
   created_at?: string;
   actor: string;
@@ -561,10 +650,18 @@ export interface AuditEntryItem {
 
 export interface AdminAuditResponse {
   success: boolean;
-  verified?: boolean;
   entries?: AuditEntryItem[];
-  checkpoint?: Record<string, unknown> | null;
-  [key: string]: unknown;
+  check?: {
+    entriesChecked: number;
+    changedEntryIds: number[];
+    checkpoint?: {
+      madeAt?: string;
+      treeSize?: number;
+      rootHash?: string;
+      signedNote?: string;
+    } | null;
+    checkpointMatches: boolean | null;
+  };
 }
 
 export function fetchAdminUsers(token: string): Promise<AdminUsersResponse> {
@@ -587,11 +684,11 @@ export function updateAdminUserStatus(
   token: string,
   username: string,
   status: 'active' | 'disabled',
-): Promise<{success: boolean}> {
+): Promise<{success: boolean; temporaryPassword?: string; user?: StaffUser}> {
   return apiRequest(`/v1/staff/users/${encodeURIComponent(username)}/status`, {
     method: 'POST',
     token,
-    body: {status},
+    body: {active: status === 'active'},
   });
 }
 
@@ -618,16 +715,60 @@ export function fetchAdminPartners(
 
 export function createAdminPartner(
   token: string,
-  name: string,
-  dsaActive = true,
+  payload: {
+    name: string;
+    dataSharingAgreement: boolean;
+    partnerType: string;
+    publicKeyPem: string;
+  },
 ): Promise<{success: boolean; partner?: PartnerOrgItem}> {
   return apiRequest('/v1/staff/partners', {
     method: 'POST',
     token,
-    body: {name, dsaActive},
+    body: payload,
   });
 }
 
+export function fetchAdminPartnerUsers(
+  token: string,
+  partnerId: number,
+): Promise<{success: boolean; users: PartnerAccountUser[]}> {
+  return apiRequest(`/v1/staff/partners/${partnerId}/users`, {token});
+}
+
+export function createAdminPartnerUser(
+  token: string,
+  partnerId: number,
+  payload: {username: string; displayName: string},
+): Promise<{
+  success: boolean;
+  user?: PartnerAccountUser;
+  temporaryPassword?: string;
+  note?: string;
+}> {
+  return apiRequest(`/v1/staff/partners/${partnerId}/users`, {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+}
+
+export function updateAdminPartnerUserStatus(
+  token: string,
+  partnerId: number,
+  username: string,
+  active: boolean,
+): Promise<{
+  success: boolean;
+  user?: PartnerAccountUser;
+  temporaryPassword?: string;
+  note?: string;
+}> {
+  return apiRequest(
+    `/v1/staff/partners/${partnerId}/users/${encodeURIComponent(username)}/status`,
+    {method: 'POST', token, body: {active}},
+  );
+}
 export function revokeAdminPartnerKey(
   token: string,
   partnerId: number,

@@ -1,5 +1,12 @@
 import {useCallback, useEffect, useState} from 'react';
-import {RefreshControl, StyleSheet, Text, TextInput, View} from 'react-native';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useTheme} from '@/contexts/ThemeContext';
 import {useAuth} from '@/contexts/AuthContext';
@@ -23,7 +30,7 @@ import {
 
 export default function AdminUsersScreen() {
   const {theme} = useTheme();
-  const {staffSession} = useAuth();
+  const {hydrated, staffSession} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
 
@@ -107,13 +114,15 @@ export default function AdminUsersScreen() {
     const nextStatus = user.status === 'active' ? 'disabled' : 'active';
     setError(null);
     setFeedback(null);
+    setTempPassword(null);
     try {
-      await updateAdminUserStatus(
+      const result = await updateAdminUserStatus(
         staffSession.token,
         user.username,
         nextStatus,
       );
       setFeedback(`${user.username} is now ${nextStatus}.`);
+      if (result.temporaryPassword) setTempPassword(result.temporaryPassword);
       await loadUsers(true);
     } catch (err) {
       setError(
@@ -168,7 +177,11 @@ export default function AdminUsersScreen() {
           ) : undefined
         }
       >
-        {!isAdmin ? (
+        {!hydrated ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color={theme.colors.accent} />
+          </View>
+        ) : !isAdmin ? (
           <AlertBanner
             tone="warn"
             title="Administrator access required"
@@ -320,6 +333,7 @@ export default function AdminUsersScreen() {
 const styles = StyleSheet.create({
   screen: {flex: 1},
   content: {padding: 16, gap: 12},
+  centerBox: {paddingVertical: 40, alignItems: 'center'},
   sectionTitle: {fontSize: 17, fontWeight: '700'},
   input: {
     minHeight: 46,
