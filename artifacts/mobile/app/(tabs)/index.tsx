@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -18,7 +19,13 @@ import {
   type PersonStatusResponse,
   type ProgramMonthResult,
 } from '@/lib/api';
-import {personStatusCacheKey, readCache, writeCache} from '@/lib/cache';
+import {
+  beginCacheRequest,
+  isCacheRequestCurrent,
+  personStatusCacheKey,
+  readCacheForRequest,
+  writeCacheForRequest,
+} from '@/lib/cache';
 import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
 import {OfflineBanner} from '@/components/OfflineBanner';
 import {StatusScreenSkeleton} from '@/components/SkeletonLoader';
@@ -84,9 +91,12 @@ export default function ResidentStatusScreen() {
   const [expandedMonth, setExpandedMonth] = useState<string | null>(null);
 
   const loadStatus = useCallback(
-    async (isRefresh = false) => {
-      if (!personSession?.token) return;
+    async (isRefresh = false, isActive: () => boolean = () => true) => {
+      if (!personSession?.token || !isActive()) return;
       const cacheKey = personStatusCacheKey(personSession.caseId);
+      const revision = beginCacheRequest(cacheKey);
+      const isCurrent = () =>
+        isActive() && isCacheRequestCurrent(cacheKey, revision);
 
       if (isRefresh) setRefreshing(true);
       else setLoadingStatus(true);
@@ -94,15 +104,22 @@ export default function ResidentStatusScreen() {
 
       try {
         const data = await fetchPersonStatus(personSession.token);
+        if (!isCurrent()) return;
         setStatusData(data);
         setShowingCached(false);
-        const saved = await writeCache(cacheKey, data);
+        const saved = await writeCacheForRequest(cacheKey, data, revision);
+        if (!saved || !isCurrent()) return;
         setCachedAt(saved.savedAt);
         if (data.months.length > 0) {
           setExpandedMonth(prev => prev ?? data.months[0].month);
         }
       } catch (err) {
-        const cached = await readCache<PersonStatusResponse>(cacheKey);
+        if (!isCurrent()) return;
+        const cached = await readCacheForRequest<PersonStatusResponse>(
+          cacheKey,
+          revision,
+        );
+        if (!isCurrent()) return;
         if (cached) {
           setStatusData(cached.data);
           setShowingCached(true);
@@ -118,21 +135,32 @@ export default function ResidentStatusScreen() {
           );
         }
       } finally {
-        setLoadingStatus(false);
-        setRefreshing(false);
+        if (isCurrent()) {
+          setLoadingStatus(false);
+          setRefreshing(false);
+        }
       }
     },
     [personSession?.token, personSession?.caseId],
   );
 
   useEffect(() => {
+    let active = true;
     if (personSession?.token) {
-      void loadStatus(false);
+      setStatusData(null);
+      setShowingCached(false);
+      setCachedAt(null);
+      void loadStatus(false, () => active);
     } else {
       setStatusData(null);
       setShowingCached(false);
       setCachedAt(null);
+      setLoadingStatus(false);
+      setRefreshing(false);
     }
+    return () => {
+      active = false;
+    };
   }, [personSession?.token, loadStatus]);
 
   const handleSignIn = async () => {
@@ -217,7 +245,14 @@ export default function ResidentStatusScreen() {
               testID="person-sign-out-btn"
               accessibilityRole="button"
               accessibilityLabel="Sign out of resident case"
-              onPress={() => void signOutPerson()}
+              onPress={() =>
+                void signOutPerson().catch(() => {
+                  Alert.alert(
+                    'Sign-out incomplete',
+                    'This device could not confirm that all saved account data was removed. Retry before another person uses this device.',
+                  );
+                })
+              }
               style={[
                 styles.signOutPill,
                 {borderColor: theme.colors.chromeSubtle},

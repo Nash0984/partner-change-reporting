@@ -6,6 +6,8 @@ const storage = new Map<string, string>();
 let getItemError: Error | null = null;
 let setItemError: Error | null = null;
 let multiRemoveError: Error | null = null;
+let setItemGate: Promise<void> | null = null;
+let setItemStarted: (() => void) | null = null;
 const multiRemoveCalls: string[][] = [];
 
 const asyncStorageMock = {
@@ -15,6 +17,10 @@ const asyncStorageMock = {
   },
   async setItem(key: string, value: string): Promise<void> {
     if (setItemError) throw setItemError;
+    if (setItemGate) {
+      setItemStarted?.();
+      await setItemGate;
+    }
     storage.set(key, value);
   },
   async multiRemove(keys: readonly string[]): Promise<void> {
@@ -31,12 +37,18 @@ mock.module('@react-native-async-storage/async-storage', {
 });
 
 const {
+  beginCacheRequest,
+  clearPersonAccountCache,
   clearCacheKeys,
+  clearStaffAccountCache,
+  isCacheRequestCurrent,
   personConsentsCacheKey,
   personStatusCacheKey,
   readCache,
+  readCacheForRequest,
   staffQueueCacheKey,
   writeCache,
+  writeCacheForRequest,
 } = await import('./cache.ts');
 
 beforeEach(() => {
@@ -44,6 +56,8 @@ beforeEach(() => {
   getItemError = null;
   setItemError = null;
   multiRemoveError = null;
+  setItemGate = null;
+  setItemStarted = null;
   multiRemoveCalls.length = 0;
 });
 
@@ -150,8 +164,126 @@ describe('clearCacheKeys', () => {
     assert.equal((await readCache<number>('keep'))?.data, 3);
   });
 
-  it('resolves without throwing when AsyncStorage.multiRemove rejects', async () => {
+  it('rejects when AsyncStorage.multiRemove fails', async () => {
     multiRemoveError = new Error('remove failed');
-    await assert.doesNotReject(() => clearCacheKeys(['k1']));
+    await assert.rejects(() => clearCacheKeys(['k1']), /remove failed/);
+  });
+});
+
+describe('account cache sign-out transitions', () => {
+  it('removes resident status and consent data and rejects late writes', async () => {
+    const residentStatus = personStatusCacheKey('CASE-1001');
+    const residentConsents = personConsentsCacheKey('CASE-1001');
+    const anotherResidentStatus = personStatusCacheKey('CASE-2002');
+    const staffQueue = staffQueueCacheKey('worker.one');
+    const consentRevision = beginCacheRequest(residentConsents);
+
+    await writeCache(residentStatus, {status: 'active'});
+    await writeCache(residentConsents, {partners: ['Partner A']});
+    await writeCache(anotherResidentStatus, {status: 'pending'});
+    await writeCache(staffQueue, [{caseId: 'CASE-3003'}]);
+    const inFlightRevision = beginCacheRequest(residentStatus);
+
+    await clearPersonAccountCache(' case-1001 ');
+
+    assert.equal(await readCache(residentStatus), null);
+    assert.equal(await readCache(residentConsents), null);
+    assert.equal(
+      (await readCache<{status: string}>(anotherResidentStatus))?.data.status,
+      'pending',
+    );
+    assert.deepEqual((await readCache(staffQueue))?.data, [
+      {caseId: 'CASE-3003'},
+    ]);
+    assert.equal(
+      isCacheRequestCurrent(residentStatus, inFlightRevision),
+      false,
+    );
+    assert.equal(
+      await writeCacheForRequest(
+        residentStatus,
+        {status: 'old response'},
+        inFlightRevision,
+      ),
+      null,
+    );
+    assert.equal(
+      await readCacheForRequest(residentStatus, inFlightRevision),
+      null,
+    );
+    assert.equal(
+      await writeCacheForRequest(
+        residentConsents,
+        {partners: ['old response']},
+        consentRevision,
+      ),
+      null,
+    );
+    assert.equal(await readCache(personStatusCacheKey('CASE-9999')), null);
+  });
+
+  it('removes the signed-out staff queue without affecting another username', async () => {
+    const signedOutQueue = staffQueueCacheKey('worker.one');
+    const otherStaffQueue = staffQueueCacheKey('worker.two');
+    await writeCache(signedOutQueue, [{caseId: 'CASE-1001'}]);
+    await writeCache(otherStaffQueue, [{caseId: 'CASE-2002'}]);
+    const inFlightRevision = beginCacheRequest(signedOutQueue);
+
+    await clearStaffAccountCache(' WORKER.ONE ');
+
+    assert.equal(await readCache(signedOutQueue), null);
+    assert.deepEqual((await readCache(otherStaffQueue))?.data, [
+      {caseId: 'CASE-2002'},
+    ]);
+    assert.equal(
+      await writeCacheForRequest(
+        signedOutQueue,
+        [{caseId: 'CASE-3003'}],
+        inFlightRevision,
+      ),
+      null,
+    );
+    assert.equal(await readCache(signedOutQueue), null);
+  });
+
+  it('invalidates pending requests even when persistent removal fails', async () => {
+    const key = personStatusCacheKey('CASE-1001');
+    const revision = beginCacheRequest(key);
+    multiRemoveError = new Error('storage unavailable');
+
+    await assert.rejects(
+      () => clearPersonAccountCache('CASE-1001'),
+      /storage unavailable/,
+    );
+
+    assert.equal(isCacheRequestCurrent(key, revision), false);
+  });
+
+  it('serializes sign-out removal after a write already in progress', async () => {
+    const key = personStatusCacheKey('CASE-1001');
+    const revision = beginCacheRequest(key);
+    let releaseWrite: (() => void) | undefined;
+    let markWriteStarted: (() => void) | undefined;
+    const writeGate = new Promise<void>(resolve => {
+      releaseWrite = resolve;
+    });
+    const writeStarted = new Promise<void>(resolve => {
+      markWriteStarted = resolve;
+    });
+    setItemGate = writeGate;
+    setItemStarted = () => markWriteStarted?.();
+
+    const pendingWrite = writeCacheForRequest(
+      key,
+      {status: 'late write'},
+      revision,
+    );
+    await writeStarted;
+    const cleanup = clearPersonAccountCache('CASE-1001');
+    releaseWrite?.();
+
+    assert.equal(await pendingWrite, null);
+    await cleanup;
+    assert.equal(await readCache(key), null);
   });
 });

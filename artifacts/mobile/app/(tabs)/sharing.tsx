@@ -20,7 +20,13 @@ import {
   revokePersonConsent,
   type PersonConsentsResponse,
 } from '@/lib/api';
-import {personConsentsCacheKey, readCache, writeCache} from '@/lib/cache';
+import {
+  beginCacheRequest,
+  isCacheRequestCurrent,
+  personConsentsCacheKey,
+  readCacheForRequest,
+  writeCacheForRequest,
+} from '@/lib/cache';
 import {OfflineBanner} from '@/components/OfflineBanner';
 import {QueueCardSkeleton} from '@/components/SkeletonLoader';
 import {
@@ -66,9 +72,12 @@ export default function SharingConsentScreen() {
   const [revokingId, setRevokingId] = useState<number | null>(null);
 
   const loadConsents = useCallback(
-    async (isRefresh = false) => {
-      if (!personSession?.token) return;
+    async (isRefresh = false, isActive: () => boolean = () => true) => {
+      if (!personSession?.token || !isActive()) return;
       const cacheKey = personConsentsCacheKey(personSession.caseId);
+      const revision = beginCacheRequest(cacheKey);
+      const isCurrent = () =>
+        isActive() && isCacheRequestCurrent(cacheKey, revision);
 
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
@@ -76,15 +85,22 @@ export default function SharingConsentScreen() {
 
       try {
         const res = await fetchPersonConsents(personSession.token);
+        if (!isCurrent()) return;
         setData(res);
         setShowingCached(false);
-        const saved = await writeCache(cacheKey, res);
+        const saved = await writeCacheForRequest(cacheKey, res, revision);
+        if (!saved || !isCurrent()) return;
         setCachedAt(saved.savedAt);
         if (res.partners.length > 0 && selectedPartnerId === null) {
           setSelectedPartnerId(res.partners[0].id);
         }
       } catch (err) {
-        const cached = await readCache<PersonConsentsResponse>(cacheKey);
+        if (!isCurrent()) return;
+        const cached = await readCacheForRequest<PersonConsentsResponse>(
+          cacheKey,
+          revision,
+        );
+        if (!isCurrent()) return;
         if (cached) {
           setData(cached.data);
           setShowingCached(true);
@@ -100,21 +116,32 @@ export default function SharingConsentScreen() {
           );
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (isCurrent()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [personSession?.token, personSession?.caseId, selectedPartnerId],
   );
 
   useEffect(() => {
+    let active = true;
     if (personSession?.token) {
-      void loadConsents(false);
+      setData(null);
+      setShowingCached(false);
+      setCachedAt(null);
+      void loadConsents(false, () => active);
     } else {
       setData(null);
       setShowingCached(false);
       setCachedAt(null);
+      setLoading(false);
+      setRefreshing(false);
     }
+    return () => {
+      active = false;
+    };
   }, [personSession?.token, loadConsents]);
 
   const handleGrant = async () => {

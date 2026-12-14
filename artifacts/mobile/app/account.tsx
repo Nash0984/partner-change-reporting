@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {StyleSheet, Text, TextInput, View} from 'react-native';
+import {Alert, StyleSheet, Text, TextInput, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useTheme} from '@/contexts/ThemeContext';
 import {useAuth} from '@/contexts/AuthContext';
@@ -183,7 +183,14 @@ export default function StaffAccountScreen() {
               label="Sign out of staff workspace"
               variant="danger"
               icon="log-out"
-              onPress={() => void signOutStaff()}
+              onPress={() =>
+                void signOutStaff().catch(() => {
+                  Alert.alert(
+                    'Sign-out incomplete',
+                    'This device could not confirm that all saved account data was removed. Retry before another person uses this device.',
+                  );
+                })
+              }
             />
           </>
         )}

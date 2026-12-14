@@ -25,9 +25,8 @@ import {
 } from '@/lib/api';
 import {
   clearCacheKeys,
-  personConsentsCacheKey,
-  personStatusCacheKey,
-  staffQueueCacheKey,
+  clearPersonAccountCache,
+  clearStaffAccountCache,
 } from '@/lib/cache';
 
 const PERSON_STORAGE_KEY = 'benefits_companion_person_session';
@@ -302,18 +301,19 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
   );
 
   const signOutPerson = useCallback(async () => {
-    const prevCaseId = personSession?.caseId;
-    if (personSession?.token) {
-      await personSignOut(personSession.token).catch(() => {});
-    }
+    const previousSession = personSession;
+    const cacheCleanup = previousSession?.caseId
+      ? clearPersonAccountCache(previousSession.caseId)
+      : Promise.resolve();
     setPersonSession(null);
-    await removeSessionToken(PERSON_SECURE_STORAGE_KEY, PERSON_STORAGE_KEY);
-    if (prevCaseId) {
-      await clearCacheKeys([
-        personStatusCacheKey(prevCaseId),
-        personConsentsCacheKey(prevCaseId),
-      ]);
+    const tokenCleanup = removeSessionToken(
+      PERSON_SECURE_STORAGE_KEY,
+      PERSON_STORAGE_KEY,
+    );
+    if (previousSession?.token) {
+      void personSignOut(previousSession.token).catch(() => {});
     }
+    await Promise.all([cacheCleanup, tokenCleanup]);
   }, [personSession]);
 
   const signInStaff = useCallback(
@@ -348,15 +348,19 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
   );
 
   const signOutStaff = useCallback(async () => {
-    const prevUsername = staffSession?.user?.username;
-    if (staffSession?.token) {
-      await staffSignOut(staffSession.token).catch(() => {});
-    }
+    const previousSession = staffSession;
+    const cacheCleanup = previousSession?.user?.username
+      ? clearStaffAccountCache(previousSession.user.username)
+      : Promise.resolve();
     setStaffSession(null);
-    await removeSessionToken(STAFF_SECURE_STORAGE_KEY, STAFF_STORAGE_KEY);
-    if (prevUsername) {
-      await clearCacheKeys([staffQueueCacheKey(prevUsername)]);
+    const tokenCleanup = removeSessionToken(
+      STAFF_SECURE_STORAGE_KEY,
+      STAFF_STORAGE_KEY,
+    );
+    if (previousSession?.token) {
+      void staffSignOut(previousSession.token).catch(() => {});
     }
+    await Promise.all([cacheCleanup, tokenCleanup]);
   }, [staffSession]);
 
   const signInPartner = useCallback(

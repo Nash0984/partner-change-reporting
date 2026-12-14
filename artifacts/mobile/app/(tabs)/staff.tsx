@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -20,7 +21,13 @@ import {
   type IssuedCodeResponse,
   type StaffQueueItem,
 } from '@/lib/api';
-import {readCache, staffQueueCacheKey, writeCache} from '@/lib/cache';
+import {
+  beginCacheRequest,
+  isCacheRequestCurrent,
+  readCacheForRequest,
+  staffQueueCacheKey,
+  writeCacheForRequest,
+} from '@/lib/cache';
 import {FilterChips, type FilterChipOption} from '@/components/FilterChips';
 import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
 import {OfflineBanner} from '@/components/OfflineBanner';
@@ -68,9 +75,12 @@ export default function StaffTriageScreen() {
   const [codeError, setCodeError] = useState<string | null>(null);
 
   const loadQueue = useCallback(
-    async (isRefresh = false) => {
-      if (!staffSession?.token) return;
+    async (isRefresh = false, isActive: () => boolean = () => true) => {
+      if (!staffSession?.token || !isActive()) return;
       const cacheKey = staffQueueCacheKey(staffSession.user.username);
+      const revision = beginCacheRequest(cacheKey);
+      const isCurrent = () =>
+        isActive() && isCacheRequestCurrent(cacheKey, revision);
 
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
@@ -78,12 +88,19 @@ export default function StaffTriageScreen() {
 
       try {
         const res = await fetchStaffQueue(staffSession.token);
+        if (!isCurrent()) return;
         setItems(res.items);
         setShowingCached(false);
-        const saved = await writeCache(cacheKey, res.items);
+        const saved = await writeCacheForRequest(cacheKey, res.items, revision);
+        if (!saved || !isCurrent()) return;
         setCachedAt(saved.savedAt);
       } catch (err) {
-        const cached = await readCache<StaffQueueItem[]>(cacheKey);
+        if (!isCurrent()) return;
+        const cached = await readCacheForRequest<StaffQueueItem[]>(
+          cacheKey,
+          revision,
+        );
+        if (!isCurrent()) return;
         if (cached) {
           setItems(cached.data);
           setShowingCached(true);
@@ -94,23 +111,36 @@ export default function StaffTriageScreen() {
           );
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (isCurrent()) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [staffSession?.token, staffSession?.user?.username],
   );
 
   useEffect(() => {
+    let active = true;
     if (staffSession?.token) {
-      void loadQueue(false);
+      setItems([]);
+      setSelectedId(null);
+      setIssuedCode(null);
+      setShowingCached(false);
+      setCachedAt(null);
+      void loadQueue(false, () => active);
     } else {
       setItems([]);
       setSelectedId(null);
       setIssuedCode(null);
       setShowingCached(false);
       setCachedAt(null);
+      setLoading(false);
+      setRefreshing(false);
     }
+    return () => {
+      active = false;
+    };
   }, [staffSession?.token, loadQueue]);
 
   const counts = useMemo(() => {
@@ -250,7 +280,14 @@ export default function StaffTriageScreen() {
               testID="staff-sign-out-btn"
               accessibilityRole="button"
               accessibilityLabel="Sign out of staff workspace"
-              onPress={() => void signOutStaff()}
+              onPress={() =>
+                void signOutStaff().catch(() => {
+                  Alert.alert(
+                    'Sign-out incomplete',
+                    'This device could not confirm that all saved account data was removed. Retry before another person uses this device.',
+                  );
+                })
+              }
               style={[
                 styles.signOutPill,
                 {borderColor: theme.colors.chromeSubtle},

@@ -10,6 +10,11 @@ import {
 import {useTheme} from '@/contexts/ThemeContext';
 import {useAuth} from '@/contexts/AuthContext';
 import {fetchPersonStatus, type PersonStatusResponse} from '@/lib/api';
+import {
+  beginCacheRequest,
+  isCacheRequestCurrent,
+  personStatusCacheKey,
+} from '@/lib/cache';
 import {OfflineBanner} from '@/components/OfflineBanner';
 import {
   ActionButton,
@@ -32,25 +37,38 @@ export default function NoticesScreen() {
   );
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadNotice = useCallback(async () => {
-    if (!personSession?.token) return;
-    setRefreshing(true);
-    try {
-      const data = await fetchPersonStatus(personSession.token);
-      setStatusData(data);
-    } catch {
-      // Keep fallback official notice format if offline or unavailable
-    } finally {
-      setRefreshing(false);
-    }
-  }, [personSession?.token]);
+  const loadNotice = useCallback(
+    async (isActive: () => boolean = () => true) => {
+      if (!personSession?.token || !isActive()) return;
+      const cacheKey = personStatusCacheKey(personSession.caseId);
+      const revision = beginCacheRequest(cacheKey);
+      const isCurrent = () =>
+        isActive() && isCacheRequestCurrent(cacheKey, revision);
+      setRefreshing(true);
+      try {
+        const data = await fetchPersonStatus(personSession.token);
+        if (isCurrent()) setStatusData(data);
+      } catch {
+        // Keep fallback official notice format if offline or unavailable.
+      } finally {
+        if (isCurrent()) setRefreshing(false);
+      }
+    },
+    [personSession?.token, personSession?.caseId],
+  );
 
   useEffect(() => {
+    let active = true;
     if (personSession?.token) {
-      void loadNotice();
+      setStatusData(null);
+      void loadNotice(() => active);
     } else {
       setStatusData(null);
+      setRefreshing(false);
     }
+    return () => {
+      active = false;
+    };
   }, [personSession?.token, loadNotice]);
 
   const activeNotice = statusData?.noActionNotice ?? NO_ACTION_CONFIRMATION;

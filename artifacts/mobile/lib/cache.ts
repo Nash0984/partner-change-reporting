@@ -1,17 +1,40 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const CACHE_PREFIX = 'benefits_companion_cache:';
+const cacheRevisions = new Map<string, number>();
+let cacheOperationQueue: Promise<void> = Promise.resolve();
+
+function serializeCacheOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = cacheOperationQueue.then(operation, operation);
+  cacheOperationQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+function cacheStorageKey(key: string): string {
+  return `${CACHE_PREFIX}${key}`;
+}
 
 export interface CachedPayload<T> {
   data: T;
   savedAt: string;
 }
 
+export function beginCacheRequest(key: string): number {
+  return cacheRevisions.get(key) ?? 0;
+}
+
+export function isCacheRequestCurrent(key: string, revision: number): boolean {
+  return beginCacheRequest(key) === revision;
+}
+
 export async function readCache<T>(
   key: string,
 ): Promise<CachedPayload<T> | null> {
   try {
-    const raw = await AsyncStorage.getItem(`${CACHE_PREFIX}${key}`);
+    const raw = await AsyncStorage.getItem(cacheStorageKey(key));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CachedPayload<T>;
     if (
@@ -27,6 +50,17 @@ export async function readCache<T>(
   }
 }
 
+export async function readCacheForRequest<T>(
+  key: string,
+  revision: number,
+): Promise<CachedPayload<T> | null> {
+  return serializeCacheOperation(async () => {
+    if (!isCacheRequestCurrent(key, revision)) return null;
+    const cached = await readCache<T>(key);
+    return isCacheRequestCurrent(key, revision) ? cached : null;
+  });
+}
+
 export async function writeCache<T>(
   key: string,
   data: T,
@@ -35,18 +69,53 @@ export async function writeCache<T>(
     data,
     savedAt: new Date().toISOString(),
   };
-  await AsyncStorage.setItem(
-    `${CACHE_PREFIX}${key}`,
-    JSON.stringify(payload),
-  ).catch(() => {});
+  await serializeCacheOperation(async () => {
+    await AsyncStorage.setItem(
+      cacheStorageKey(key),
+      JSON.stringify(payload),
+    ).catch(() => {});
+  });
   return payload;
+}
+
+export async function writeCacheForRequest<T>(
+  key: string,
+  data: T,
+  revision: number,
+): Promise<CachedPayload<T> | null> {
+  return serializeCacheOperation(async () => {
+    if (!isCacheRequestCurrent(key, revision)) return null;
+    const payload: CachedPayload<T> = {
+      data,
+      savedAt: new Date().toISOString(),
+    };
+    await AsyncStorage.setItem(
+      cacheStorageKey(key),
+      JSON.stringify(payload),
+    ).catch(() => {});
+    return isCacheRequestCurrent(key, revision) ? payload : null;
+  });
 }
 
 export async function clearCacheKeys(keys: string[]): Promise<void> {
   if (keys.length === 0) return;
-  await AsyncStorage.multiRemove(keys.map(k => `${CACHE_PREFIX}${k}`)).catch(
-    () => {},
+  for (const key of keys) {
+    cacheRevisions.set(key, beginCacheRequest(key) + 1);
+  }
+  await serializeCacheOperation(() =>
+    AsyncStorage.multiRemove(keys.map(cacheStorageKey)),
   );
+}
+
+export function clearPersonAccountCache(caseId: string): Promise<void> {
+  return clearCacheKeys([
+    personStatusCacheKey(caseId),
+    personConsentsCacheKey(caseId),
+  ]);
+}
+
+export function clearStaffAccountCache(username: string): Promise<void> {
+  return clearCacheKeys([staffQueueCacheKey(username)]);
 }
 
 export function personStatusCacheKey(caseId: string): string {
