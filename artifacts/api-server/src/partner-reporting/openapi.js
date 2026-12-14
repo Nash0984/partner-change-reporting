@@ -454,6 +454,8 @@ export function openApiSpec(origin) {
       description: [
         'Community organizations report certified work activity and time-limit exemption claims to a benefits agency, for SNAP or for Medicaid community engagement. Every report waits for staff review. Every change is recorded in an audit log that cannot be quietly changed (RFC 9162 hashing, C2SP signed checkpoints).',
         '',
+        '[Set up your first signed report](/developer/api#partner-onboarding). Use only a staging origin and test details the agency has expressly approved.',
+        '',
         '## Response compatibility',
         'Additive response changes may add optional fields without changing existing response fields. Partners must ignore response fields they do not recognize.',
         'Breaking response changes include removing or renaming an existing field, changing its type or meaning, or changing the documented values of a response enum. These changes stay on the existing API paths, must be listed in the change history, and must be communicated to partners before they take effect.',

@@ -119,7 +119,74 @@ export function ApiPage() {
       <PageIntro eyebrow="For integrators" title="API directory">
         Browse the current OpenAPI document served by the agency. Partner
         reports are sent from partner systems using their own signing keys.
+        <br />
+        <a href="#partner-onboarding">Set up your first signed report</a>
       </PageIntro>
+      <Panel title="Set up your first signed report">
+        <div id="partner-onboarding">
+          <p>
+            Start with the agency before sending anything. Ask for the approved
+            HTTPS staging origin, test case and report details, and confirmation
+            that your partner account is approved, your key and data-sharing
+            agreement are active, your partner type may send that report, and
+            the person’s consent to your organization is active there. Do not
+            test against production, a guessed address, or local data.
+          </p>
+
+          <h3>1. Register your public key</h3>
+          <p>
+            Generate an Ed25519 key pair inside your organization’s secure
+            environment. Keep the private key under your control; never send it
+            to the agency, put it in a browser, or include it in logs or source
+            code. Send only the PEM-encoded public key through the agency’s
+            approved channel. The agency must register it to your partner
+            account and activate the account and agreement before requests can
+            be accepted. The <code>keyid</code> is the lowercase hexadecimal
+            SHA-256 fingerprint of the public key’s SubjectPublicKeyInfo DER
+            encoding.
+          </p>
+
+          <h3>2. Sign the report and request</h3>
+          <ul>
+            <li>
+              Build the report record from the fields in the OpenAPI schema,
+              using only the test details the agency supplied. Do not include a
+              Social Security number.
+            </li>
+            <li>
+              Sign the RFC 8785 canonical JSON form of <code>record</code> with
+              Ed25519. Put the Base64 signature beside the record in the JSON
+              request body as <code>{'{ record, signature }'}</code>.
+            </li>
+            <li>
+              Sign the HTTP request under RFC 9421 with Ed25519. Cover{' '}
+              <code>@method</code>, the full <code>@target-uri</code>, and{' '}
+              <code>content-digest</code>. Calculate the RFC 9530 SHA-256
+              content digest over the exact body bytes you send. Include the
+              key fingerprint, a fresh nonce of 16–128 characters, and creation
+              and expiry times no more than 300 seconds apart. Use the same
+              private key for both signatures.
+            </li>
+          </ul>
+
+          <h3>3. Submit and check the result</h3>
+          <p>
+            Send the signed JSON with <code>POST</code> to{' '}
+            <code>/v1/activity-certifications</code> for certified activity
+            hours or <code>/v1/exemption-claims</code> for an exemption claim,
+            at the staging origin the agency approved. A <code>201</code>{' '}
+            response means the report was received as{' '}
+            <code>pending_review</code>; it does not mean staff approved it or
+            changed a benefit. For a retry, create a new signature with a fresh
+            nonce. Never replay the same signed request.
+          </p>
+          <p>
+            The agency does not provide a browser-based signer. Keep signing in
+            your own server-side integration, and use the OpenAPI document below
+            for the current field rules, response details, and refusal codes.
+          </p>
+        </div>
+      </Panel>
       <Panel title="If the API refuses a report">
         <p>
           The submission endpoints document refusals with HTTP 401, 403, 422 or

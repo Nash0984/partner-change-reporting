@@ -114,6 +114,20 @@ test('the application has no browser partner signer, demo credentials, or unsafe
   assert.match(readApp('src/pages/QueuePage.tsx'), /responseDue/);
 });
 
+test('partner onboarding explains the signed submission flow without publishing test credentials', () => {
+  const page = readApp('src/pages/ApiPage.tsx');
+  assert.match(page, /id="partner-onboarding"/);
+  assert.match(page, /approved\s+HTTPS staging origin/);
+  assert.match(page, /PEM-encoded public key/);
+  assert.match(page, /RFC 8785/);
+  assert.match(page, /RFC 9421/);
+  assert.match(page, /RFC 9530/);
+  assert.match(page, /\/v1\/activity-certifications/);
+  assert.match(page, /\/v1\/exemption-claims/);
+  assert.match(page, /pending_review/);
+  assert.doesNotMatch(page, /https?:\/\/|C-100[123]|PRIVATE KEY-----/);
+});
+
 test('the API directory loads the live specification with a read-only request', async () => {
   const originalFetch = globalThis.fetch;
   const runner = new RemoteRequestRunner();

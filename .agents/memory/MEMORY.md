@@ -8,3 +8,4 @@
 - [VITA seasonal data retention](vita-seasonal-retention.md) — IRS VITA/TCE electronic return data is deleted after local filing-season preparation ends; no blanket seven-year period.
 - [API routing versioning](api-routing-versioning.md) — keep shared authentication scope independent of arbitrary `/v1` and `/v2` prefixes.
 - [Current FTI scope](current-fti-scope.md) — no FTI is handled now; IRS-sourced FTI is planned for future use and needs a separate readiness decision.
+- [Partner test origin](partner-test-origin.md) — require an agency-approved HTTPS staging origin and test records; internal walkthrough staging is not partner approval.

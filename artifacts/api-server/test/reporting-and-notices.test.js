@@ -894,6 +894,8 @@ test('signed-in resident on consent portal sees own verification status and noti
 test('OpenAPI 3.1 spec documents reporting, contact preferences, notices, and resident status endpoints', async () => {
   const spec = await call('GET', '/openapi.json', null, {});
   assert.equal(spec.status, 200);
+  assert.match(spec.body.info.description, /\/developer\/api#partner-onboarding/);
+  assert.match(spec.body.info.description, /staging origin and test details the agency has expressly approved/);
   for (const p of [
     '/v1/staff/reporting',
     '/v1/staff/cases/{caseId}/contact-preferences',
