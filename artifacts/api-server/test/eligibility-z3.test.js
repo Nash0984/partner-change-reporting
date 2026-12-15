@@ -220,6 +220,38 @@ test('public eligibility catalog exposes all 41 jawn_iee program codes, jurisdic
   const unitTypes = new Set(res.body.jurisdictions.map(j => j.unitType));
   assert.ok(unitTypes.has('municipality'));
   assert.ok(unitTypes.has('district'));
+  const taxFreeze = res.body.programs.find(
+    program => program.code === 'PHL_TAX_FREEZE',
+  );
+  assert.equal(taxFreeze.agencyFactSchemas.length, 1);
+  assert.equal(
+    taxFreeze.agencyFactSchemas[0].factCode,
+    'phl_tax_freeze_rule_facts',
+  );
+  assert.deepEqual(
+    taxFreeze.agencyFactSchemas[0].fields.map(field => field.name),
+    [
+      'annualGrossHouseholdIncomeDollars',
+      'married',
+      'primaryResidence',
+      'ownerOccupied',
+      'noOtherPrimaryResidence',
+      'currentAnnualPropertyTaxDollars',
+      'frozenAnnualPropertyTaxDollars',
+    ],
+  );
+  assert.equal(
+    taxFreeze.agencyFactSchemas[0].fields.some(
+      field => field.name === 'delinquentPropertyTaxes',
+    ),
+    false,
+  );
+  assert.ok(res.body.agencyWideFactSchemas.length > 0);
+  assert.equal(
+    taxFreeze.fullName,
+    'Philadelphia Low-Income Real Estate Tax Freeze (LITX)',
+  );
+  assert.match(taxFreeze.authority, /Philadelphia Code Chapter 19-4600/);
 });
 
 test('staff Medicaid renewal uses a unique Z3 proof and blocks conflicting facts', async () => {
@@ -1073,13 +1105,106 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       married: false,
       primaryResidence: true,
       ownerOccupied: true,
-      delinquentPropertyTaxes: false,
+      noOtherPrimaryResidence: true,
+      delinquentPropertyTaxes: true,
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
     PHL_PROGRAM_RULES.taxFreeze,
   );
   assert.equal(taxFreeze.benefit_amount_dollars, 400);
+  assert.equal(taxFreeze.annual_income_limit_dollars, 33500);
+  const taxFreezeMarried = await prove(
+    'PHL_TAX_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 41500,
+      age: 82,
+      married: true,
+      primaryResidence: true,
+      ownerOccupied: true,
+      noOtherPrimaryResidence: true,
+      currentAnnualPropertyTaxDollars: 1100,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.taxFreeze,
+  );
+  assert.equal(taxFreezeMarried.annual_income_limit_dollars, 41500);
+  assert.equal(taxFreezeMarried.benefit_amount_dollars, 0);
+  await prove(
+    'PHL_TAX_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 33501,
+      age: 30,
+      married: false,
+      primaryResidence: true,
+      ownerOccupied: true,
+      noOtherPrimaryResidence: true,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.taxFreeze,
+    2,
+  );
+  await prove(
+    'PHL_TAX_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 41501,
+      age: 82,
+      married: true,
+      primaryResidence: true,
+      ownerOccupied: true,
+      noOtherPrimaryResidence: true,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.taxFreeze,
+    2,
+  );
+  await prove(
+    'PHL_TAX_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 20000,
+      age: 30,
+      married: false,
+      primaryResidence: false,
+      ownerOccupied: true,
+      noOtherPrimaryResidence: true,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.taxFreeze,
+    1,
+  );
+  await prove(
+    'PHL_TAX_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 20000,
+      age: 30,
+      married: false,
+      primaryResidence: true,
+      ownerOccupied: false,
+      noOtherPrimaryResidence: true,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.taxFreeze,
+    1,
+  );
+  await prove(
+    'PHL_TAX_FREEZE',
+    {
+      annualHouseholdIncomeDollars: 20000,
+      age: 30,
+      married: false,
+      primaryResidence: true,
+      ownerOccupied: true,
+      noOtherPrimaryResidence: false,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+    },
+    PHL_PROGRAM_RULES.taxFreeze,
+    1,
+  );
   const seniorFreeze = await prove(
     'PHL_SENIOR_FREEZE',
     {
@@ -1825,6 +1950,142 @@ test('staff determinations load verified program facts and send Philadelphia and
   assert.equal(
     unsupportedYear.body.determination.z3Proof.model.benefit_amount_cents,
     0,
+  );
+
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/eligibility-profile',
+    {
+      jurisdictionCode: 'US-PA-PHL',
+      householdSize: 1,
+      monthlyEarnedIncome: 2000,
+      applicantAge: 30,
+    },
+    adminCookie,
+  );
+  const incompleteTaxFreezeFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts',
+    {
+      programCode: 'PHL_TAX_FREEZE',
+      factKind: 'income_verification',
+      factCode: 'phl_tax_freeze_rule_facts',
+      factValue: {annualGrossHouseholdIncomeDollars: 33500},
+      sourceName: 'Philadelphia Revenue tax account',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
+  assert.equal(incompleteTaxFreezeFact.status, 422);
+  assert.ok(
+    incompleteTaxFreezeFact.body.details.some(detail =>
+      detail.includes('Married'),
+    ),
+  );
+  const removedSeniorRuleFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts',
+    {
+      programCode: 'PHL_TAX_FREEZE',
+      factKind: 'income_verification',
+      factCode: 'phl_tax_freeze_rule_facts',
+      factValue: {
+        annualGrossHouseholdIncomeDollars: 33500,
+        married: false,
+        primaryResidence: true,
+        ownerOccupied: true,
+        noOtherPrimaryResidence: true,
+        delinquentPropertyTaxes: true,
+        currentAnnualPropertyTaxDollars: 1600,
+        frozenAnnualPropertyTaxDollars: 1200,
+      },
+      sourceName: 'Philadelphia Revenue tax account',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
+  assert.equal(removedSeniorRuleFact.status, 422);
+  const taxFreezeFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts',
+    {
+      programCode: 'PHL_TAX_FREEZE',
+      factKind: 'income_verification',
+      factCode: 'phl_tax_freeze_rule_facts',
+      factValue: {
+        annualGrossHouseholdIncomeDollars: 33500,
+        married: false,
+        primaryResidence: true,
+        ownerOccupied: true,
+        noOtherPrimaryResidence: true,
+        currentAnnualPropertyTaxDollars: 1600,
+        frozenAnnualPropertyTaxDollars: 1200,
+      },
+      sourceName:
+        'Philadelphia Department of Revenue Low Income Tax Freeze record',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
+  assert.equal(taxFreezeFact.status, 201);
+  const taxFreezeDetermination = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/ex-parte-renewal',
+    {programCode: 'PHL_TAX_FREEZE'},
+    adminCookie,
+  );
+  assert.equal(taxFreezeDetermination.status, 200);
+  assert.equal(taxFreezeDetermination.body.determination.outcome, 'eligible');
+  assert.equal(
+    taxFreezeDetermination.body.determination.z3Proof.proofVerified,
+    true,
+  );
+  const taxFreezeModel =
+    taxFreezeDetermination.body.determination.z3Proof.model;
+  assert.equal(taxFreezeModel.annual_income_limit_dollars, 33500);
+  assert.equal(taxFreezeModel.benefit_amount_dollars, 400);
+  const conflictingTaxFreezeFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts',
+    {
+      programCode: 'PHL_TAX_FREEZE',
+      factKind: 'income_verification',
+      factCode: 'phl_tax_freeze_rule_facts',
+      factValue: {
+        annualGrossHouseholdIncomeDollars: 33501,
+        married: false,
+        primaryResidence: true,
+        ownerOccupied: true,
+        noOtherPrimaryResidence: true,
+        currentAnnualPropertyTaxDollars: 1600,
+        frozenAnnualPropertyTaxDollars: 1200,
+      },
+      sourceName: 'Updated Philadelphia Department of Revenue LITX record',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
+  assert.equal(conflictingTaxFreezeFact.status, 201);
+  const conflictingTaxFreezeDetermination = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/ex-parte-renewal',
+    {programCode: 'PHL_TAX_FREEZE'},
+    adminCookie,
+  );
+  assert.equal(conflictingTaxFreezeDetermination.status, 200);
+  assert.equal(
+    conflictingTaxFreezeDetermination.body.determination.outcome,
+    'additional_info_needed',
+  );
+  const conflictingModel =
+    conflictingTaxFreezeDetermination.body.determination.z3Proof.model;
+  assert.equal(conflictingModel.outcome_code, 4);
+  assert.ok(
+    conflictingTaxFreezeDetermination.body.determination.missingInformation.some(
+      item =>
+        item.item === 'phl_tax_freeze_rule_facts' &&
+        item.reason === 'conflicting',
+    ),
   );
 
   await call('PUT', '/v1/staff/cases/C-PA-EITC/eligibility-profile', {

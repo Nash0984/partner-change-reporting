@@ -712,7 +712,9 @@ export function openApiSpec(origin) {
                 'Signed in. Temporary passwords must be changed before report lookup.',
             },
             401: err('Same answer for every sign-in failure'),
-            429: err('More than 20 sign-in attempts from this address in a minute'),
+            429: err(
+              'More than 20 sign-in attempts from this address in a minute',
+            ),
           },
         },
       },
@@ -779,7 +781,9 @@ export function openApiSpec(origin) {
                 'Up to 50 report ids, statuses and dates. Report contents are not returned.',
             },
             401: err('Not signed in'),
-            403: err('Organization is not approved or active consent is missing'),
+            403: err(
+              'Organization is not approved or active consent is missing',
+            ),
             422: err('Case number is not acceptable'),
           },
         },
@@ -2033,7 +2037,10 @@ export function openApiSpec(origin) {
           summary:
             'Public catalog of all 41 integrated eligibility and tax program codes, jurisdiction packages, agency administrative exclusions, and VITA certification tiers',
           responses: {
-            200: {description: 'Program catalog and rule-package metadata'},
+            200: {
+              description:
+                'Program catalog, rule-package metadata, and rule-defined agency fact schemas used to render staff entry fields',
+            },
           },
         },
       },
@@ -2139,6 +2146,12 @@ export function openApiSpec(origin) {
                       ],
                     },
                     factCode: {type: 'string'},
+                    factValue: {
+                      type: 'object',
+                      description:
+                        'Structured values for the selected rule-defined fact schema. Complete values are required for verified rule facts; administrative exclusions do not require a value.',
+                      additionalProperties: true,
+                    },
                     sourceName: {type: 'string'},
                     verificationStatus: {
                       type: 'string',

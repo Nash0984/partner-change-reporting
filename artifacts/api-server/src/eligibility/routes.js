@@ -9,6 +9,7 @@ import {
   findProgram,
   normalizeJurisdictionCode,
 } from './program-catalog.js';
+import {getAgencyFactSchemas} from './agency-fact-schemas.js';
 import {
   addAgencyEligibilityFact,
   getEligibilityProfile,
@@ -103,7 +104,9 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
         ruleEngine: p.ruleEngine,
         jurisdictionScope: p.jurisdictionScope || 'US',
         authority: p.authority,
+        agencyFactSchemas: getAgencyFactSchemas(p.code),
       })),
+      agencyWideFactSchemas: getAgencyFactSchemas(null),
       jurisdictions: scopedJurisdictions.map(j => ({
         code: j.code,
         name: j.name,

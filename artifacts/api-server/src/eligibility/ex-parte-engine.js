@@ -4,6 +4,11 @@
 import {audit} from '../partner-reporting/audit-log.js';
 import {isStorableText, programOf} from '../partner-reporting/rules.js';
 import {
+  findAgencyFactSchema,
+  getAgencyFactSchemas,
+  validateStructuredFactValue,
+} from './agency-fact-schemas.js';
+import {
   AGENCY_ADMIN_EXCLUSIONS,
   AGENCY_ADMIN_EXCLUSION_CODES,
   PHL_PROGRAM_RULES,
@@ -452,6 +457,38 @@ export function validateAgencyFactInput(body) {
     );
   }
   if (
+    body.factValue !== undefined &&
+    (!body.factValue ||
+      typeof body.factValue !== 'object' ||
+      Array.isArray(body.factValue))
+  ) {
+    problems.push('factValue must be a structured object.');
+  }
+  if (body.factKind !== 'admin_exclusion') {
+    const schema = findAgencyFactSchema(body.programCode, body.factCode);
+    if (schema && schema.factKind !== body.factKind) {
+      problems.push(
+        `factKind must be ${schema.factKind} for ${schema.factCode}.`,
+      );
+    }
+    if (
+      body.factValue === undefined &&
+      (body.verificationStatus === undefined ||
+        body.verificationStatus === 'verified')
+    ) {
+      problems.push('Verified agency facts must include structured values.');
+    } else if (body.factValue && schema) {
+      problems.push(
+        ...validateStructuredFactValue(
+          schema,
+          body.factValue,
+          body.verificationStatus === undefined ||
+            body.verificationStatus === 'verified',
+        ),
+      );
+    }
+  }
+  if (
     typeof body.sourceName !== 'string' ||
     !isStorableText(body.sourceName) ||
     !body.sourceName.trim() ||
@@ -483,12 +520,19 @@ export function validateAgencyFactInput(body) {
 
 export async function addAgencyEligibilityFact(q, caseId, body, actor) {
   const prog = body.programCode ? findProgram(body.programCode) : null;
+  const factSchema = findAgencyFactSchema(
+    body.programCode,
+    body.factCode,
+    body.factKind,
+  );
   const exclusionMeta = AGENCY_ADMIN_EXCLUSIONS.find(
     e => e.code === body.factCode,
   );
   const citation =
     (typeof body.citation === 'string' && body.citation.trim()) ||
     exclusionMeta?.citation ||
+    factSchema?.citation ||
+    prog?.authority ||
     '42 CFR 435.948; 435.916';
   const rows = await q(
     `insert into agency_eligibility_facts (
@@ -883,34 +927,47 @@ function findVerifiedStructuredFact(
   relevantAgencyFacts,
   factCode,
   requiredFields,
+  {detectConflicts = false} = {},
 ) {
-  const row = [...relevantAgencyFacts]
-    .reverse()
-    .find(
-      fact =>
-        fact.factCode === factCode &&
-        fact.verificationStatus === 'verified' &&
-        fact.reliable &&
-        fact.factValue &&
-        typeof fact.factValue === 'object' &&
-        !Array.isArray(fact.factValue),
-    );
+  const rows = relevantAgencyFacts.filter(
+    fact =>
+      fact.factCode === factCode &&
+      fact.verificationStatus === 'verified' &&
+      fact.reliable &&
+      fact.factValue &&
+      typeof fact.factValue === 'object' &&
+      !Array.isArray(fact.factValue),
+  );
+  const row = rows[0];
   const value = row?.factValue ?? {};
-  const complete = requiredFields.every(field => {
-    const v = value[field.name];
-    if (field.type === 'number')
-      return (
-        typeof v === 'number' &&
-        Number.isFinite(v) &&
-        v >= 0 &&
-        (!field.integer || Number.isSafeInteger(v))
-      );
-    if (field.type === 'boolean') return typeof v === 'boolean';
-    if (field.type === 'string') return typeof v === 'string' && v.length > 0;
-    if (field.type === 'date') return isValidIsoDate(v);
-    return false;
-  });
-  return {found: Boolean(row), complete, value};
+  const hasRequiredFields = candidate =>
+    requiredFields.every(field => {
+      const v = candidate[field.name];
+      if (field.type === 'number')
+        return (
+          typeof v === 'number' &&
+          Number.isFinite(v) &&
+          v >= 0 &&
+          (!field.integer || Number.isSafeInteger(v))
+        );
+      if (field.type === 'boolean') return typeof v === 'boolean';
+      if (field.type === 'string') return typeof v === 'string' && v.length > 0;
+      if (field.type === 'date') return isValidIsoDate(v);
+      return false;
+    });
+  const complete = hasRequiredFields(value);
+  const conflicting =
+    detectConflicts &&
+    new Set(
+      rows
+        .filter(fact => hasRequiredFields(fact.factValue))
+        .map(fact =>
+          JSON.stringify(
+            requiredFields.map(field => fact.factValue[field.name]),
+          ),
+        ),
+    ).size > 1;
+  return {found: Boolean(row), complete, conflicting, value};
 }
 
 function isValidIsoDate(value) {
@@ -1376,26 +1433,11 @@ export async function runExParteDetermination(
       outcome = 'manual_review_required';
       summary = `No tax-year 2025 rule package is registered for ${prog.code}.`;
     } else {
-      const required = [
-        {name: 'taxYear', type: 'number'},
-        {name: 'annualEarnedIncomeCents', type: 'number'},
-        {name: 'annualAgiCents', type: 'number'},
-        {name: 'qualifyingChildren', type: 'number'},
-      ];
-      if (prog.code !== 'CA_CALEITC') {
-        required.push(
-          {name: 'federalEitcEligible', type: 'boolean'},
-          {name: 'federalEitcCents', type: 'number'},
-          {name: 'marriedFilingJointly', type: 'boolean'},
-        );
-      }
-      if (prog.code === 'PA_EITC' || !rules.refundable) {
-        required.push({name: 'stateTaxLiabilityCents', type: 'number'});
-      }
+      const factSchema = getAgencyFactSchemas(prog.code)[0];
       const source = findVerifiedStructuredFact(
         relevantAgencyFacts,
-        'state_eitc_tax_return',
-        required,
+        factSchema.factCode,
+        factSchema.fields,
       );
       const taxYearMatches = source.value.taxYear === 2025;
       if (!source.found || !source.complete || !taxYearMatches) {
@@ -1449,111 +1491,23 @@ export async function runExParteDetermination(
     }
   } else if (prog.ruleEngine === 'z3_phl_program') {
     pathway = 'local_program';
-    const factCodeByProgram = {
-      PHL_BSRP: 'phl_bsrp_rule_facts',
-      PHL_LOOP: 'phl_loop_rule_facts',
-      PHL_TAP: 'phl_tap_rule_facts',
-      PHL_SPLASH: 'phl_tap_rule_facts',
-      PHL_WRAP: 'phl_tap_rule_facts',
-      PHL_UESF: 'phl_uesf_rule_facts',
-      PHL_TAX_FREEZE: 'phl_tax_freeze_rule_facts',
-      PHL_SENIOR_FREEZE: 'phl_senior_freeze_rule_facts',
-      PHL_WAGE_TAX_REFUND: 'phl_wage_tax_refund_rule_facts',
-      PA_PACE: 'pa_pace_rule_facts',
-    };
-    const fieldsByProgram = {
-      PHL_BSRP: [
-        ['annualGrossHouseholdIncomeDollars', 'number'],
-        ['isHomeowner', 'boolean'],
-        ['primaryResidence', 'boolean'],
-        ['noOtherResidentialProperty', 'boolean'],
-        ['propertyTaxesCurrent', 'boolean'],
-        ['waterBillCurrent', 'boolean'],
-        ['eligibleRepairEmergency', 'boolean'],
-        ['approvedRepairEstimateDollars', 'number'],
-      ],
-      PHL_LOOP: [
-        ['annualGrossHouseholdIncomeDollars', 'number'],
-        ['ownerOccupiedYears', 'number'],
-        ['qualifyingPurchaseAssistance', 'boolean'],
-        ['primaryResidence', 'boolean'],
-        ['propertyTaxesCurrentOrAgreement', 'boolean'],
-        ['enrolledBefore2023', 'boolean'],
-        ['oneYearAssessmentIncreaseBps', 'number'],
-        ['fiveYearAssessmentIncreaseBps', 'number'],
-        ['priorYearAssessmentDollars', 'number'],
-        ['fiveYearLowAssessmentDollars', 'number'],
-        ['currentAssessmentDollars', 'number'],
-      ],
-      PHL_TAP: [
-        ['annualGrossHouseholdIncomeCents', 'number'],
-        ['pwdAccountHolder', 'boolean'],
-        ['monthlyWaterBillCents', 'number'],
-      ],
-      PHL_UESF: [
-        ['monthlyGrossHouseholdIncomeDollars', 'number'],
-        ['utilityCode', 'string'],
-        ['hasTerminationNotice', 'boolean'],
-        ['serviceTerminated', 'boolean'],
-        ['utilityArrearsDollars', 'number'],
-        ['grantInLast24Months', 'boolean'],
-      ],
-      PHL_TAX_FREEZE: [
-        ['annualGrossHouseholdIncomeDollars', 'number'],
-        ['married', 'boolean'],
-        ['primaryResidence', 'boolean'],
-        ['ownerOccupied', 'boolean'],
-        ['delinquentPropertyTaxes', 'boolean'],
-        ['currentAnnualPropertyTaxDollars', 'number'],
-        ['frozenAnnualPropertyTaxDollars', 'number'],
-      ],
-      PHL_SENIOR_FREEZE: [
-        ['annualGrossHouseholdIncomeDollars', 'number'],
-        ['married', 'boolean'],
-        ['primaryResidence', 'boolean'],
-        ['ownerOccupied', 'boolean'],
-        ['delinquentPropertyTaxes', 'boolean'],
-        ['ownerOccupiedYears', 'number'],
-        ['qualifyingSurvivingSpouse', 'boolean'],
-        ['previouslyEnrolled', 'boolean'],
-        ['currentAnnualPropertyTaxDollars', 'number'],
-        ['frozenAnnualPropertyTaxDollars', 'number'],
-      ],
-      PHL_WAGE_TAX_REFUND: [
-        ['taxYear', 'number', true],
-        ['incomeEligibilityEvidenceTaxYear', 'number', true],
-        ['taxPaymentDate', 'date'],
-        ['taxPaymentDueDate', 'date'],
-        ['petitionFiledDate', 'date'],
-        ['isPhiladelphiaResident', 'boolean'],
-        ['philadelphiaWageTaxableWagesCents', 'number', true],
-        ['wageTaxPaidCents', 'number', true],
-        ['incomeEligibilityApproved', 'boolean'],
-        ['supportingDocumentsVerified', 'boolean'],
-        ['cityTaxCompliance', 'boolean'],
-        ['employerRefundFundsAvailable', 'boolean'],
-        ['revenueApprovedRefundableTaxCents', 'number', true],
-      ],
-      PA_PACE: [
-        ['annualGrossHouseholdIncomeDollars', 'number'],
-        ['married', 'boolean'],
-        ['isPennsylvaniaResident', 'boolean'],
-        ['medicarePartDEnrolled', 'boolean'],
-        ['hasDisabilityOrSsd', 'boolean'],
-        ['prescriptionRetailCostCents', 'number'],
-        ['isBrandDrug', 'boolean'],
-      ],
-    };
-    const requiredFields = fieldsByProgram[prog.code] || [];
+    const factSchema = getAgencyFactSchemas(prog.code)[0];
+    const factCodeByProgram = {[prog.code]: factSchema?.factCode};
+    const requiredFields = factSchema?.fields || [];
     const source = findVerifiedStructuredFact(
       relevantAgencyFacts,
       factCodeByProgram[prog.code],
-      requiredFields.map(([name, type, integer]) => ({
-        name,
-        type,
-        integer,
-      })),
+      requiredFields,
+      {detectConflicts: prog.code === 'PHL_TAX_FREEZE'},
     );
+    if (source.conflicting) {
+      conflictingOrStale = true;
+      missingInformation.push({
+        item: factCodeByProgram[prog.code],
+        reason: 'conflicting',
+        detail: `Multiple verified ${prog.code} records contain different eligibility values; staff review is required.`,
+      });
+    }
     const validUtility =
       prog.code !== 'PHL_UESF' ||
       ['PECO', 'PWD'].includes(source.value.utilityCode);

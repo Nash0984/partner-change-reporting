@@ -1271,11 +1271,13 @@ async function solveJob(c, solver, solverVersion, job) {
       programCode === 'PHL_SENIOR_FREEZE'
     ) {
       const seniorProgram = programCode === 'PHL_SENIOR_FREEZE';
-      const incomeLimit = integer(
+      const incomeLimit = derived(
         'annual_income_limit_dollars',
-        married.eq(1)
-          ? rules.marriedIncomeLimitDollars
-          : rules.singleIncomeLimitDollars,
+        c.If(
+          married.eq(1),
+          rules.marriedIncomeLimitDollars,
+          rules.singleIncomeLimitDollars,
+        ),
       );
       const primaryResidence = integer(
         'primary_residence',
@@ -1284,6 +1286,10 @@ async function solveJob(c, solver, solverVersion, job) {
       const ownerOccupied = integer(
         'owner_occupied',
         facts.ownerOccupied ? 1 : 0,
+      );
+      const noOtherPrimaryResidence = integer(
+        'no_other_primary_residence',
+        facts.noOtherPrimaryResidence ? 1 : 0,
       );
       const delinquentTaxes = integer(
         'delinquent_property_taxes',
@@ -1325,7 +1331,7 @@ async function solveJob(c, solver, solverVersion, job) {
       const categoricalPass = c.And(
         primaryResidence.eq(1),
         ownerOccupied.eq(1),
-        delinquentTaxes.eq(0),
+        seniorProgram ? delinquentTaxes.eq(0) : noOtherPrimaryResidence.eq(1),
       );
       const status = derived(
         'outcome_code',

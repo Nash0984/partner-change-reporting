@@ -174,6 +174,26 @@ export type EligibilityProgram = {
   ruleEngine: string;
   jurisdictionScope: string;
   authority: string;
+  agencyFactSchemas: AgencyFactSchema[];
+};
+
+export type AgencyFactFieldSchema = {
+  name: string;
+  label: string;
+  type: 'number' | 'boolean' | 'string';
+  unit?: 'dollars' | 'cents' | 'basis_points';
+  options?: string[];
+  min?: number;
+  max?: number;
+};
+
+export type AgencyFactSchema = {
+  id: string;
+  factCode: string;
+  factKind: AgencyFactKind;
+  label: string;
+  citation: string;
+  fields: AgencyFactFieldSchema[];
 };
 
 export type JurisdictionOption = {
@@ -234,6 +254,7 @@ export type EligibilityCatalogResponse = {
   instanceScope?: InstanceScope;
   programCount: number;
   programs: EligibilityProgram[];
+  agencyWideFactSchemas: AgencyFactSchema[];
   jurisdictions: JurisdictionOption[];
   agencyAdminExclusions: AgencyAdminExclusionOption[];
   vitaCertificationTiers: Array<Record<string, unknown>>;

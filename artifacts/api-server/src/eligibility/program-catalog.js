@@ -190,9 +190,13 @@ export const PHL_PROGRAM_RULES = {
   taxFreeze: {
     id: 'phl-low-income-tax-freeze-2026-z3',
     citation:
-      'Philadelphia Low-Income Senior Citizen Real Estate Tax Freeze income limits; owner-confirmed age-independent PHL_TAX_FREEZE rule',
+      'Philadelphia Low-Income Real Estate Tax Freeze (LITX), 2026 application and eligibility page; Philadelphia Code Chapter 19-4600, §§ 19-4602–19-4608 (Bill No. 240059; application and reduced-tax provisions amended by Bill No. 250174)',
     singleIncomeLimitDollars: 33500,
     marriedIncomeLimitDollars: 41500,
+    eligibility:
+      'Age-independent; applicant must own and live in the property as their only primary residence.',
+    calculation:
+      'Freeze at the previous-year bill; the amount owed is reduced when assessment or tax-rate decreases lower the bill. Benefit is max(current annual tax bill - frozen annual tax bill, 0).',
   },
   seniorFreeze: {
     id: 'phl-senior-freeze-2026-z3',
@@ -978,9 +982,9 @@ export const PROGRAM_CATALOG = [
   {
     code: 'PHL_TAX_FREEZE',
     key: 'phl_tax_freeze',
-    label: 'PHL Tax Freeze',
-    fullName: 'Philadelphia Low-Income Property Tax Freeze',
-    agency: 'PHLa',
+    label: 'PHL Low-Income Tax Freeze',
+    fullName: 'Philadelphia Low-Income Real Estate Tax Freeze (LITX)',
+    agency: 'Philadelphia Department of Revenue',
     category: 'local_benefit',
     ruleEngine: 'z3_phl_program',
     jurisdictionScope: 'US-PA-PHL',
@@ -1435,10 +1439,10 @@ const PROGRAM_SPECIFIC_PORTALS = {
     note: 'Current program eligibility and grant information from the administrator.',
   },
   PHL_TAX_FREEZE: {
-    label: 'Philadelphia Low-Income Tax Freeze',
-    url: 'https://www.phila.gov/services/payments-assistance-taxes/taxes/property-and-real-estate-taxes/get-real-estate-tax-relief/apply-for-the-low-income-senior-citizen-real-estate-tax-freeze/',
+    label: 'Philadelphia Low-Income Real Estate Tax Freeze (LITX)',
+    url: 'https://www.phila.gov/services/payments-assistance-taxes/taxes/property-and-real-estate-taxes/get-real-estate-tax-relief/tax-freeze/apply-for-the-low-income-real-estate-tax-freeze',
     agency: 'City of Philadelphia Revenue',
-    note: 'Official City of Philadelphia Property Tax Freeze page.',
+    note: 'Age-independent program. Official City eligibility, income limits, primary-residence requirements, and tax-freeze guidance.',
   },
   PHL_SENIOR_FREEZE: {
     label: 'Philadelphia Senior Citizen Tax Freeze',
