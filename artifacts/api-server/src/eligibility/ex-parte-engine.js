@@ -899,12 +899,48 @@ function findVerifiedStructuredFact(
   const complete = requiredFields.every(field => {
     const v = value[field.name];
     if (field.type === 'number')
-      return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+      return (
+        typeof v === 'number' &&
+        Number.isFinite(v) &&
+        v >= 0 &&
+        (!field.integer || Number.isSafeInteger(v))
+      );
     if (field.type === 'boolean') return typeof v === 'boolean';
     if (field.type === 'string') return typeof v === 'string' && v.length > 0;
+    if (field.type === 'date') return isValidIsoDate(v);
     return false;
   });
   return {found: Boolean(row), complete, value};
+}
+
+function isValidIsoDate(value) {
+  if (typeof value !== 'string') return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1900 || month < 1 || month > 12) return false;
+  const leapYear = year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0);
+  const daysInMonth = [
+    31,
+    leapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ][month - 1];
+  return day >= 1 && day <= daysInMonth;
+}
+
+function isoDateKey(value) {
+  return isValidIsoDate(value) ? Number(value.replaceAll('-', '')) : 0;
 }
 
 function taxCreditParams(programDef, qualifyingChildren) {
@@ -1484,10 +1520,19 @@ export async function runExParteDetermination(
         ['frozenAnnualPropertyTaxDollars', 'number'],
       ],
       PHL_WAGE_TAX_REFUND: [
-        ['annualGrossHouseholdIncomeDollars', 'number'],
+        ['taxYear', 'number', true],
+        ['incomeEligibilityEvidenceTaxYear', 'number', true],
+        ['taxPaymentDate', 'date'],
+        ['taxPaymentDueDate', 'date'],
+        ['petitionFiledDate', 'date'],
         ['isPhiladelphiaResident', 'boolean'],
-        ['wageTaxPaidCents', 'number'],
-        ['approvedRefundableTaxCents', 'number'],
+        ['philadelphiaWageTaxableWagesCents', 'number', true],
+        ['wageTaxPaidCents', 'number', true],
+        ['incomeEligibilityApproved', 'boolean'],
+        ['supportingDocumentsVerified', 'boolean'],
+        ['cityTaxCompliance', 'boolean'],
+        ['employerRefundFundsAvailable', 'boolean'],
+        ['revenueApprovedRefundableTaxCents', 'number', true],
       ],
       PA_PACE: [
         ['annualGrossHouseholdIncomeDollars', 'number'],
@@ -1503,7 +1548,11 @@ export async function runExParteDetermination(
     const source = findVerifiedStructuredFact(
       relevantAgencyFacts,
       factCodeByProgram[prog.code],
-      requiredFields.map(([name, type]) => ({name, type})),
+      requiredFields.map(([name, type, integer]) => ({
+        name,
+        type,
+        integer,
+      })),
     );
     const validUtility =
       prog.code !== 'PHL_UESF' ||
@@ -1548,6 +1597,9 @@ export async function runExParteDetermination(
       age: profile.applicantAge,
       married: Boolean(source.value.married),
       ...source.value,
+      taxPaymentDateKey: isoDateKey(source.value.taxPaymentDate),
+      taxPaymentDueDateKey: isoDateKey(source.value.taxPaymentDueDate),
+      petitionFiledDateKey: isoDateKey(source.value.petitionFiledDate),
       utilityCode:
         source.value.utilityCode === 'PECO'
           ? 1
@@ -1559,7 +1611,9 @@ export async function runExParteDetermination(
       ...programRules,
       programCode: prog.code,
       jurisdictionScope: prog.jurisdictionScope,
-      monthlyFplDollars: fplDollars,
+      ...(prog.code === 'PHL_WAGE_TAX_REFUND'
+        ? {}
+        : {monthlyFplDollars: fplDollars}),
     };
     z3Result = await solver({kind: 'phl_program', facts, rules});
     const code = z3Result?.model?.outcome_code;
@@ -1635,6 +1689,14 @@ export async function runExParteDetermination(
         });
       }
       summary = `Verified eligibility facts are incomplete or conflicting for ${prog.code}.`;
+    } else if (prog.code === 'PHL_WAGE_TAX_REFUND' && code === 7) {
+      outcome = 'manual_review_required';
+      summary =
+        'This Philadelphia Wage Tax refund rule does not cover the claim year; staff review is required.';
+    } else if (prog.code === 'PHL_WAGE_TAX_REFUND' && code === 8) {
+      outcome = 'ineligible';
+      summary =
+        'The Philadelphia Wage Tax refund petition was filed after the three-year limit.';
     } else {
       outcome = 'ineligible';
       summary =

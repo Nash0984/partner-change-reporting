@@ -1116,20 +1116,195 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     PHL_PROGRAM_RULES.seniorFreeze,
   );
 
+  const wageRefundFacts = (overrides = {}) => ({
+    taxYear: 2026,
+    incomeEligibilityEvidenceTaxYear: 2026,
+    taxPaymentDateKey: 20260215,
+    taxPaymentDueDateKey: 20260315,
+    petitionFiledDateKey: 20261201,
+    isPhiladelphiaResident: true,
+    philadelphiaWageTaxableWagesCents: 2_000_000,
+    wageTaxPaidCents: 74_700,
+    incomeEligibilityApproved: true,
+    supportingDocumentsVerified: true,
+    cityTaxCompliance: true,
+    employerRefundFundsAvailable: true,
+    revenueApprovedRefundableTaxCents: 50_000,
+    ...overrides,
+  });
   const wageRefund = await prove(
     'PHL_WAGE_TAX_REFUND',
-    {
-      annualHouseholdIncomeDollars: 39120,
-      isPhiladelphiaResident: true,
-      wageTaxPaidCents: 50000,
-      approvedRefundableTaxCents: 25000,
-    },
-    {
-      ...PHL_PROGRAM_RULES.wageTaxRefund,
-      monthlyFplDollars: phl.monthlyFplDollars,
-    },
+    wageRefundFacts(),
+    PHL_PROGRAM_RULES.wageTaxRefund,
   );
-  assert.equal(wageRefund.benefit_amount_cents, 25000);
+  assert.equal(wageRefund.income_based_tax_due_cents, 30_000);
+  assert.equal(wageRefund.statutory_refund_cents, 44_700);
+  assert.equal(wageRefund.benefit_amount_cents, 44_700);
+  assert.equal(wageRefund.refund_limitation_start_date_yyyymmdd, 20260315);
+  assert.equal(wageRefund.refund_petition_deadline_yyyymmdd, 20290315);
+  assert.equal(wageRefund.refund_petition_timely, 1);
+
+  const finalTimelyDay = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({
+      taxPaymentDateKey: 20230110,
+      taxPaymentDueDateKey: 20230115,
+      petitionFiledDateKey: 20260115,
+    }),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+  );
+  assert.equal(finalTimelyDay.refund_petition_deadline_yyyymmdd, 20260115);
+  assert.equal(finalTimelyDay.refund_petition_timely, 1);
+
+  const oneDayLate = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({
+      taxPaymentDateKey: 20230110,
+      taxPaymentDueDateKey: 20230115,
+      petitionFiledDateKey: 20260116,
+    }),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+    8,
+  );
+  assert.equal(oneDayLate.benefit_amount_cents, 0);
+
+  const paymentAfterDueDate = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({
+      taxPaymentDateKey: 20230201,
+      taxPaymentDueDateKey: 20230115,
+      petitionFiledDateKey: 20260201,
+    }),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+  );
+  assert.equal(
+    paymentAfterDueDate.refund_limitation_start_date_yyyymmdd,
+    20230201,
+  );
+  assert.equal(paymentAfterDueDate.refund_petition_timely, 1);
+
+  const leapDayAnniversary = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({
+      taxPaymentDateKey: 20240229,
+      taxPaymentDueDateKey: 20240228,
+      petitionFiledDateKey: 20270228,
+    }),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+  );
+  assert.equal(leapDayAnniversary.refund_petition_deadline_yyyymmdd, 20270228);
+  assert.equal(leapDayAnniversary.refund_petition_timely, 1);
+
+  const nonresidentRefund = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({
+      isPhiladelphiaResident: false,
+      wageTaxPaidCents: 68_500,
+    }),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+  );
+  assert.equal(nonresidentRefund.income_based_tax_due_cents, 30_000);
+  assert.equal(nonresidentRefund.benefit_amount_cents, 38_500);
+
+  const remoteWorkRefund = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({
+      isPhiladelphiaResident: false,
+      philadelphiaWageTaxableWagesCents: 1_000_000,
+      wageTaxPaidCents: 34_250,
+      // The verified local wage base already excludes wages not taxable here.
+      remoteWorkDays: 44,
+    }),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+  );
+  assert.equal(remoteWorkRefund.income_based_tax_due_cents, 15_000);
+  assert.equal(remoteWorkRefund.benefit_amount_cents, 19_250);
+
+  const halfCent = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({
+      philadelphiaWageTaxableWagesCents: 100,
+      wageTaxPaidCents: 3,
+      revenueApprovedRefundableTaxCents: 3,
+    }),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+  );
+  assert.equal(halfCent.income_based_tax_due_cents, 2);
+  assert.equal(halfCent.benefit_amount_cents, 1);
+
+  const belowHalfCent = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({
+      philadelphiaWageTaxableWagesCents: 99,
+      wageTaxPaidCents: 2,
+      revenueApprovedRefundableTaxCents: 2,
+    }),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+  );
+  assert.equal(belowHalfCent.income_based_tax_due_cents, 1);
+  assert.equal(belowHalfCent.benefit_amount_cents, 1);
+
+  const refundCap = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({revenueApprovedRefundableTaxCents: 10_000}),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+  );
+  assert.equal(refundCap.benefit_amount_cents, 10_000);
+
+  const noOverpayment = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({wageTaxPaidCents: 30_000}),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+    1,
+  );
+  assert.equal(noOverpayment.benefit_amount_cents, 0);
+
+  for (const facts of [
+    wageRefundFacts({incomeEligibilityApproved: false}),
+    wageRefundFacts({cityTaxCompliance: false}),
+    wageRefundFacts({employerRefundFundsAvailable: false}),
+  ]) {
+    const denied = await prove(
+      'PHL_WAGE_TAX_REFUND',
+      facts,
+      PHL_PROGRAM_RULES.wageTaxRefund,
+      1,
+    );
+    assert.equal(denied.benefit_amount_cents, 0);
+  }
+
+  for (const [year, expectedCode, dates] of [
+    [
+      2020,
+      8,
+      {
+        taxPaymentDateKey: 20210115,
+        taxPaymentDueDateKey: 20210115,
+        petitionFiledDateKey: 20261215,
+      },
+    ],
+    [2027, 7, {}],
+  ]) {
+    const unsupportedYear = await prove(
+      'PHL_WAGE_TAX_REFUND',
+      wageRefundFacts({
+        taxYear: year,
+        incomeEligibilityEvidenceTaxYear: year,
+        ...dates,
+      }),
+      PHL_PROGRAM_RULES.wageTaxRefund,
+      expectedCode,
+    );
+    assert.equal(unsupportedYear.benefit_amount_cents, 0);
+  }
+
+  const mismatchedEvidenceYear = await prove(
+    'PHL_WAGE_TAX_REFUND',
+    wageRefundFacts({incomeEligibilityEvidenceTaxYear: 2025}),
+    PHL_PROGRAM_RULES.wageTaxRefund,
+    4,
+  );
+  assert.equal(mismatchedEvidenceYear.benefit_amount_cents, 0);
 
   const pace = await prove(
     'PA_PACE',
@@ -1499,37 +1674,182 @@ test('staff determinations load verified program facts and send Philadelphia and
 
   await call(
     'PUT',
-    '/v1/staff/cases/C-PA-EITC/eligibility-profile',
+    '/v1/staff/cases/C-PHL-WAGE-REFUND/eligibility-profile',
     {
-      jurisdictionCode: 'US-PA',
+      jurisdictionCode: 'US-PA-PHL',
       householdSize: 1,
-      monthlyEarnedIncome: 800,
-      applicantAge: 34,
+      monthlyEarnedIncome: 0,
+      applicantAge: 35,
     },
     adminCookie,
   );
-  const taxFact = await call(
+  const wageRefundFact = await call(
     'POST',
-    '/v1/staff/cases/C-PA-EITC/agency-facts',
+    '/v1/staff/cases/C-PHL-WAGE-REFUND/agency-facts',
     {
-      programCode: 'PA_EITC',
+      programCode: 'PHL_WAGE_TAX_REFUND',
       factKind: 'income_verification',
-      factCode: 'state_eitc_tax_return',
+      factCode: 'phl_wage_tax_refund_rule_facts',
       factValue: {
-        taxYear: 2025,
-        annualEarnedIncomeCents: 120000,
-        annualAgiCents: 120000,
-        qualifyingChildren: 1,
-        federalEitcEligible: true,
-        marriedFilingJointly: false,
-        federalEitcCents: 10000,
-        stateTaxLiabilityCents: 3000,
+        taxYear: 2026,
+        incomeEligibilityEvidenceTaxYear: 2026,
+        taxPaymentDate: '2026-02-15',
+        taxPaymentDueDate: '2026-03-15',
+        petitionFiledDate: '2026-12-01',
+        isPhiladelphiaResident: true,
+        philadelphiaWageTaxableWagesCents: 2_000_000,
+        wageTaxPaidCents: 74_700,
+        incomeEligibilityApproved: true,
+        supportingDocumentsVerified: true,
+        cityTaxCompliance: true,
+        employerRefundFundsAvailable: true,
+        revenueApprovedRefundableTaxCents: 50_000,
       },
-      sourceName: 'Pennsylvania Department of Revenue tax return',
+      sourceName: 'Philadelphia Wage Tax refund and verified state tax-forgiveness records',
       verificationStatus: 'verified',
     },
     adminCookie,
   );
+  assert.equal(wageRefundFact.status, 201);
+  const wageRefund = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-WAGE-REFUND/ex-parte-renewal',
+    {programCode: 'PHL_WAGE_TAX_REFUND'},
+    adminCookie,
+  );
+  assert.equal(wageRefund.status, 200);
+  assert.equal(wageRefund.body.determination.outcome, 'eligible');
+  assert.equal(wageRefund.body.determination.z3Proof.proofVerified, true);
+  assert.equal(wageRefund.body.determination.z3Proof.uniqueness, 'unsat');
+  assert.equal(
+    wageRefund.body.determination.z3Proof.model.income_based_tax_due_cents,
+    30_000,
+  );
+  assert.equal(
+    wageRefund.body.determination.z3Proof.model
+      .refund_petition_deadline_yyyymmdd,
+    20290315,
+  );
+  assert.equal(
+    wageRefund.body.determination.z3Proof.model.benefit_amount_cents,
+    44_700,
+  );
+
+  await call('PUT', '/v1/staff/cases/C-PHL-WAGE-MISSING/eligibility-profile', {
+    jurisdictionCode: 'US-PA-PHL',
+    householdSize: 1,
+    monthlyEarnedIncome: 0,
+    applicantAge: 35,
+  }, adminCookie);
+  await call('POST', '/v1/staff/cases/C-PHL-WAGE-MISSING/agency-facts', {
+    programCode: 'PHL_WAGE_TAX_REFUND',
+    factKind: 'income_verification',
+    factCode: 'phl_wage_tax_refund_rule_facts',
+    factValue: {
+      taxYear: 2026,
+      isPhiladelphiaResident: true,
+      philadelphiaWageTaxableWagesCents: 2_000_000,
+      wageTaxPaidCents: 74_700,
+      incomeEligibilityApproved: true,
+      supportingDocumentsVerified: true,
+      cityTaxCompliance: true,
+      employerRefundFundsAvailable: true,
+      revenueApprovedRefundableTaxCents: 50_000,
+    },
+    sourceName: 'Incomplete Philadelphia Wage Tax refund evidence',
+    verificationStatus: 'verified',
+  }, adminCookie);
+  const missingYearEvidence = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-WAGE-MISSING/ex-parte-renewal',
+    {programCode: 'PHL_WAGE_TAX_REFUND'},
+    adminCookie,
+  );
+  assert.equal(missingYearEvidence.status, 200);
+  assert.equal(
+    missingYearEvidence.body.determination.outcome,
+    'additional_info_needed',
+  );
+  assert.equal(
+    missingYearEvidence.body.determination.z3Proof.model.benefit_amount_cents,
+    0,
+  );
+
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PHL-WAGE-2020/eligibility-profile',
+    {
+      jurisdictionCode: 'US-PA-PHL',
+      householdSize: 1,
+      monthlyEarnedIncome: 0,
+      applicantAge: 35,
+    },
+    adminCookie,
+  );
+  await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-WAGE-2020/agency-facts',
+    {
+      programCode: 'PHL_WAGE_TAX_REFUND',
+      factKind: 'income_verification',
+      factCode: 'phl_wage_tax_refund_rule_facts',
+      factValue: {
+        taxYear: 2020,
+        incomeEligibilityEvidenceTaxYear: 2020,
+        taxPaymentDate: '2021-01-15',
+        taxPaymentDueDate: '2021-01-15',
+        petitionFiledDate: '2026-12-15',
+        isPhiladelphiaResident: true,
+        philadelphiaWageTaxableWagesCents: 2_000_000,
+        wageTaxPaidCents: 74_700,
+        incomeEligibilityApproved: true,
+        supportingDocumentsVerified: true,
+        cityTaxCompliance: true,
+        employerRefundFundsAvailable: true,
+        revenueApprovedRefundableTaxCents: 50_000,
+      },
+      sourceName:
+        'Philadelphia Wage Tax refund and verified state tax-forgiveness records',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
+  const unsupportedYear = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-WAGE-2020/ex-parte-renewal',
+    {programCode: 'PHL_WAGE_TAX_REFUND'},
+    adminCookie,
+  );
+  assert.equal(unsupportedYear.status, 200);
+  assert.equal(unsupportedYear.body.determination.outcome, 'ineligible');
+  assert.equal(
+    unsupportedYear.body.determination.z3Proof.model.benefit_amount_cents,
+    0,
+  );
+
+  await call('PUT', '/v1/staff/cases/C-PA-EITC/eligibility-profile', {
+    jurisdictionCode: 'US-PA',
+    householdSize: 1,
+    monthlyEarnedIncome: 800,
+    applicantAge: 34,
+  }, adminCookie);
+  const taxFact = await call('POST', '/v1/staff/cases/C-PA-EITC/agency-facts', {
+    programCode: 'PA_EITC',
+    factKind: 'income_verification',
+    factCode: 'state_eitc_tax_return',
+    factValue: {
+      taxYear: 2025,
+      annualEarnedIncomeCents: 120000,
+      annualAgiCents: 120000,
+      qualifyingChildren: 1,
+      federalEitcEligible: true,
+      marriedFilingJointly: false,
+      federalEitcCents: 10000,
+      stateTaxLiabilityCents: 3000,
+    },
+    sourceName: 'Pennsylvania Department of Revenue tax return',
+    verificationStatus: 'verified',
+  }, adminCookie);
   assert.equal(taxFact.status, 201);
   const paEitc = await call(
     'POST',

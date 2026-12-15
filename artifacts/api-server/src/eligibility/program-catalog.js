@@ -207,9 +207,14 @@ export const PHL_PROGRAM_RULES = {
   wageTaxRefund: {
     id: 'phl-wage-tax-refund-2026-z3',
     citation:
-      'Philadelphia Code § 19-509; JAWN Philadelphia Wage Tax Refund rule package',
-    incomeLimitFplPercent: 250,
-    refundRateBps: 10000,
+      'Philadelphia Code §§ 19-1508 (amended by Bill No. 200016, law March 12, 2020), 19-1703(1)(d), 19-2803(1)(a); Philadelphia Income Tax Regulations §§ 408, 601',
+    supportedTaxYearFrom: 2021,
+    supportedTaxYearThrough: 2026,
+    residentCityRateBps: 0,
+    residentPicaRateBps: 150,
+    nonresidentRateBps: 150,
+    taxRateDenominator: 10000,
+    halfCentRoundingOffset: 5000,
   },
   pace: {
     id: 'pa-pace-2026-z3',

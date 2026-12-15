@@ -1085,7 +1085,7 @@ async function solveJob(c, solver, solverVersion, job) {
         'pwd_account_holder',
         facts.pwdAccountHolder ? 1 : 0,
       );
-      const annualIncomeLimit = derived(
+      derived(
         'annual_income_limit_dollars',
         monthlyFpl.mul(12).mul(rules.incomeLimitFplPercent).div(100),
       );
@@ -1368,25 +1368,121 @@ async function solveJob(c, solver, solverVersion, job) {
         'benefit_amount_dollars',
       ];
     } else if (programCode === 'PHL_WAGE_TAX_REFUND') {
-      const monthlyFpl = integer(
-        'monthly_fpl_dollars',
-        rules.monthlyFplDollars,
+      const taxYear = integer('wage_tax_year', facts.taxYear);
+      const incomeEvidenceTaxYear = integer(
+        'income_eligibility_evidence_tax_year',
+        facts.incomeEligibilityEvidenceTaxYear,
       );
-      const incomeLimit = derived(
-        'annual_income_limit_dollars',
-        monthlyFpl.mul(12).mul(rules.incomeLimitFplPercent).div(100),
+      const taxPaymentDate = integer(
+        'tax_payment_date_yyyymmdd',
+        facts.taxPaymentDateKey,
+      );
+      const taxPaymentDueDate = integer(
+        'tax_payment_due_date_yyyymmdd',
+        facts.taxPaymentDueDateKey,
+      );
+      const petitionFiledDate = integer(
+        'petition_filed_date_yyyymmdd',
+        facts.petitionFiledDateKey,
       );
       const resident = integer(
         'philadelphia_resident',
         facts.isPhiladelphiaResident ? 1 : 0,
       );
+      const wageTaxableWages = integer(
+        'philadelphia_wage_taxable_wages_cents',
+        facts.philadelphiaWageTaxableWagesCents,
+      );
       const wageTaxPaid = integer(
         'wage_tax_paid_cents',
         facts.wageTaxPaidCents,
       );
-      const refundableTax = integer(
-        'approved_refundable_tax_cents',
-        facts.approvedRefundableTaxCents,
+      const incomeEligibilityApproved = integer(
+        'income_eligibility_approved',
+        facts.incomeEligibilityApproved ? 1 : 0,
+      );
+      const supportingDocumentsVerified = integer(
+        'supporting_documents_verified',
+        facts.supportingDocumentsVerified ? 1 : 0,
+      );
+      const cityTaxCompliance = integer(
+        'city_tax_compliance',
+        facts.cityTaxCompliance ? 1 : 0,
+      );
+      const employerRefundFundsAvailable = integer(
+        'employer_refund_funds_available',
+        facts.employerRefundFundsAvailable ? 1 : 0,
+      );
+      const approvedRefundLimit = integer(
+        'revenue_approved_refund_limit_cents',
+        facts.revenueApprovedRefundableTaxCents,
+      );
+      const taxYearSupported = c.And(
+        taxYear.ge(rules.supportedTaxYearFrom),
+        taxYear.le(rules.supportedTaxYearThrough),
+      );
+      const limitationStartDate = derived(
+        'refund_limitation_start_date_yyyymmdd',
+        c.If(
+          taxPaymentDate.ge(taxPaymentDueDate),
+          taxPaymentDate,
+          taxPaymentDueDate,
+        ),
+      );
+      const limitationStartYear = limitationStartDate.div(10000);
+      const limitationStartMonth = limitationStartDate.mod(10000).div(100);
+      const limitationStartDay = limitationStartDate.mod(100);
+      const deadlineYear = limitationStartYear.add(3);
+      const deadlineLeapYear = c.Or(
+        deadlineYear.mod(400).eq(0),
+        c.And(deadlineYear.mod(4).eq(0), deadlineYear.mod(100).neq(0)),
+      );
+      const deadlineMonthHasThirtyDays = c.Or(
+        limitationStartMonth.eq(4),
+        limitationStartMonth.eq(6),
+        limitationStartMonth.eq(9),
+        limitationStartMonth.eq(11),
+      );
+      const deadlineDaysInMonth = c.If(
+        limitationStartMonth.eq(2),
+        c.If(deadlineLeapYear, 29, 28),
+        c.If(deadlineMonthHasThirtyDays, 30, 31),
+      );
+      const deadlineDay = c.If(
+        limitationStartDay.le(deadlineDaysInMonth),
+        limitationStartDay,
+        deadlineDaysInMonth,
+      );
+      const refundPetitionDeadline = derived(
+        'refund_petition_deadline_yyyymmdd',
+        deadlineYear
+          .mul(10000)
+          .add(limitationStartMonth.mul(100))
+          .add(deadlineDay),
+      );
+      const refundPetitionTimely = derived(
+        'refund_petition_timely',
+        c.If(petitionFiledDate.le(refundPetitionDeadline), 1, 0),
+      );
+      const reducedRateBps = c.If(
+        resident.eq(1),
+        rules.residentCityRateBps + rules.residentPicaRateBps,
+        rules.nonresidentRateBps,
+      );
+      const taxDue = derived(
+        'income_based_tax_due_cents',
+        c.If(
+          taxYearSupported,
+          wageTaxableWages
+            .mul(reducedRateBps)
+            .add(rules.halfCentRoundingOffset)
+            .div(rules.taxRateDenominator),
+          0,
+        ),
+      );
+      const statutoryRefund = derived(
+        'statutory_refund_cents',
+        c.If(taxYearSupported, nonnegative(wageTaxPaid.sub(taxDue)), 0),
       );
       const status = derived(
         'outcome_code',
@@ -1397,12 +1493,32 @@ async function solveJob(c, solver, solverVersion, job) {
             c.Or(verified.eq(0), conflicting.eq(1)),
             4,
             c.If(
-              resident.eq(0),
-              1,
+              c.Or(
+                taxYear.neq(incomeEvidenceTaxYear),
+                supportingDocumentsVerified.eq(0),
+                wageTaxableWages.lt(0),
+                wageTaxPaid.lt(0),
+                approvedRefundLimit.lt(0),
+              ),
+              4,
               c.If(
-                wageTaxPaid.le(0),
-                2,
-                c.If(annualIncome.gt(incomeLimit), 3, 0),
+                refundPetitionTimely.eq(0),
+                8,
+                c.If(
+                  c.Not(taxYearSupported),
+                  7,
+                  c.If(
+                    c.Or(
+                      incomeEligibilityApproved.eq(0),
+                      cityTaxCompliance.eq(0),
+                      employerRefundFundsAvailable.eq(0),
+                      wageTaxableWages.le(0),
+                      wageTaxPaid.le(taxDue),
+                    ),
+                    1,
+                    0,
+                  ),
+                ),
               ),
             ),
           ),
@@ -1412,15 +1528,19 @@ async function solveJob(c, solver, solverVersion, job) {
         'benefit_amount_cents',
         c.If(
           status.eq(0),
-          minExpr(wageTaxPaid, minExpr(refundableTax, wageTaxPaid)),
+          minExpr(wageTaxPaid, minExpr(statutoryRefund, approvedRefundLimit)),
           zero,
         ),
       );
       outputs = [
         'outcome_code',
         'jurisdiction_matches',
-        'annual_income_limit_dollars',
+        'income_based_tax_due_cents',
+        'statutory_refund_cents',
         'benefit_amount_cents',
+        'refund_limitation_start_date_yyyymmdd',
+        'refund_petition_deadline_yyyymmdd',
+        'refund_petition_timely',
       ];
     } else if (programCode === 'PA_PACE') {
       const pennsylvaniaResident = integer(

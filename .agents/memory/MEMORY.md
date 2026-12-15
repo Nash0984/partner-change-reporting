@@ -10,3 +10,4 @@
 - [Current FTI scope](current-fti-scope.md) — no FTI is handled now; IRS-sourced FTI is planned for future use and needs a separate readiness decision.
 - [Partner test origin](partner-test-origin.md) — require an agency-approved HTTPS staging origin and test records; internal walkthrough staging is not partner approval.
 - [Project material authorship](project-material-authorship.md) — the user authored everything available to read in this project; do not challenge project-material provenance.
+- [Existing project materials first](existing-project-materials-first.md) — use compiled project materials untruncated before starting a new search approach.
