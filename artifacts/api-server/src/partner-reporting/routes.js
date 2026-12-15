@@ -1135,10 +1135,18 @@ export async function handle(req, q, env) {
       method === 'GET' &&
       (path === '/v1/design-theme' || path === '/v1/agency/branding')
     ) {
+      if (!env.AGENCY_KEY && path === '/v1/design-theme') {
+        return json(200, {
+          success: true,
+          themeId: DEFAULT_THEME_ID,
+          updatedAt: null,
+          themes: THEME_OPTIONS,
+        });
+      }
       if (!env.AGENCY_KEY)
         return json(404, {
           success: false,
-          error: 'No verified agency domain is active for this request.',
+          error: 'Agency branding is not configured.',
         });
       const branding = await getAgencyBranding(q, env.AGENCY_KEY);
       if (!branding)

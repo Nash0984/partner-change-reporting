@@ -386,36 +386,16 @@ export function normalizeAgencyHostname(value) {
   return hostname;
 }
 
-export function hostnameFromHeaders(headers = {}) {
-  const raw = typeof headers.host === 'string' ? headers.host.trim() : '';
-  if (!raw || raw.includes(',')) return null;
-  try {
-    const parsed = new URL(`http://${raw}`);
-    if (
-      parsed.username ||
-      parsed.password ||
-      parsed.pathname !== '/' ||
-      parsed.search ||
-      parsed.hash
-    )
-      return null;
-    return normalizeAgencyHostname(parsed.hostname);
-  } catch {
+export async function resolveAgencyForKey(q, agencyKey) {
+  if (typeof agencyKey !== 'string' || !SAFE_AGENCY_KEY.test(agencyKey))
     return null;
-  }
-}
-
-export async function resolveAgencyForHost(q, headers) {
-  const hostname = hostnameFromHeaders(headers);
-  if (!hostname) return null;
   const rows = await q(
     `select a.agency_key, a.display_name, a.jurisdiction_code, a.enabled_programs,
             a.theme_id, a.status
-     from agency_domains d
-     join agency_tenants a on a.agency_key = d.agency_key
-     where d.hostname = $1 and d.verified_at is not null and a.status = 'active'
+     from agency_tenants a
+     where a.agency_key = $1 and a.status = 'active'
      limit 1`,
-    [hostname],
+    [agencyKey],
   );
   return rows[0] || null;
 }

@@ -7,6 +7,7 @@
 - [Tax and VITA source ownership](tax-vita-source-ownership.md) — owner authorizes reuse of their related tax/VITA projects; inspect shared sources and verify behavior.
 - [VITA seasonal data retention](vita-seasonal-retention.md) — IRS VITA/TCE electronic return data is deleted after local filing-season preparation ends; no blanket seven-year period.
 - [API routing versioning](api-routing-versioning.md) — keep shared authentication scope independent of arbitrary `/v1` and `/v2` prefixes.
+- [Agency API scope](agency-api-scope.md) — select tenant scope from trusted server configuration, not a verified request hostname; use the shared theme when no agency is configured.
 - [Current FTI scope](current-fti-scope.md) — no FTI is handled now; IRS-sourced FTI is planned for future use and needs a separate readiness decision.
 - [Partner test origin](partner-test-origin.md) — require an agency-approved HTTPS staging origin and test records; internal walkthrough staging is not partner approval.
 - [Project material authorship](project-material-authorship.md) — the user authored everything available to read in this project; do not challenge project-material provenance.

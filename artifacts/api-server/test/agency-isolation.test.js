@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
+import {DEFAULT_THEME_ID} from '@workspace/design-tokens';
 import {migrateSchema} from '../src/partner-reporting/schema-migrations.js';
 import {ensureOwnerSetupCode} from '../src/partner-reporting/owner-setup-code.js';
 import {
@@ -135,7 +136,7 @@ test('agency role isolates cases, permits local case IDs, and cannot mutate shar
   }
 });
 
-test('end-to-end agency provisioning, DNS TXT domain verification, branding, lowercase jurisdiction lookups, and verified shared-rule evaluation', async () => {
+test('agency provisioning, domain verification, and explicit scopes preserve isolated access', async () => {
   const pg = new PGlite();
   const q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = statements =>
@@ -151,6 +152,11 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
   };
   const agencyEnv = {
     PUBLIC_ORIGIN: 'https://pa.example.test',
+    AGENCY_KEY: 'pa-dhs',
+  };
+  const countyEnv = {
+    PUBLIC_ORIGIN: 'https://county.example.test',
+    AGENCY_KEY: 'pa-county',
   };
 
   async function dispatchHttp(
@@ -339,11 +345,62 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
     assert.equal(addDomain1.status, 201);
     const token1 = addDomain1.body.domain.verificationToken;
 
-    // Unverified domain is rejected with 421 before DNS TXT verification.
-    const unverifiedRes = await dispatchHttp('GET', '/v1/agency/branding', {
-      headers: {host: 'pa.example.test'},
+    // A preview without a configured agency gets the global theme, not a domain lookup.
+    const unconfiguredTheme = await dispatchHttp('GET', '/v1/design-theme', {
+      env: platformEnv,
+      headers: {host: 'unverified.example.test'},
     });
-    assert.equal(unverifiedRes.status, 421);
+    assert.equal(unconfiguredTheme.status, 200);
+    assert.equal(unconfiguredTheme.body.success, true);
+    assert.equal(unconfiguredTheme.body.themeId, DEFAULT_THEME_ID);
+    assert.equal(unconfiguredTheme.body.agencyKey, undefined);
+    const referenceData = await dispatchHttp('GET', '/v1/reference-data', {
+      env: platformEnv,
+      headers: {host: 'unverified.example.test'},
+    });
+    assert.equal(referenceData.status, 200);
+    assert.equal(referenceData.body.success, true);
+    const unconfiguredBranding = await dispatchHttp(
+      'GET',
+      '/v1/agency/branding',
+      {
+        env: platformEnv,
+        headers: {host: 'unverified.example.test'},
+      },
+    );
+    assert.equal(unconfiguredBranding.status, 503);
+    const unconfiguredAgencyData = await dispatchHttp(
+      'GET',
+      '/v1/cases/CASE-SHARED/compliance',
+      {
+        env: platformEnv,
+        headers: {host: 'unverified.example.test'},
+      },
+    );
+    assert.equal(unconfiguredAgencyData.status, 503);
+
+    // A configured agency scope is independent of the request Host header.
+    const branding1 = await dispatchHttp('GET', '/v1/agency/branding', {
+      headers: {host: 'county.example.test'},
+    });
+    assert.equal(branding1.status, 200);
+    assert.equal(branding1.body.displayName, 'Pennsylvania DHS');
+    assert.equal(branding1.body.themeId, 'editorial');
+    const configuredTheme = await dispatchHttp('GET', '/v1/design-theme', {
+      headers: {host: 'unverified.example.test'},
+    });
+    assert.equal(configuredTheme.status, 200);
+    assert.equal(configuredTheme.body.themeId, 'editorial');
+    assert.equal(configuredTheme.body.agencyKey, 'pa-dhs');
+    const missingConfiguredScope = await dispatchHttp(
+      'GET',
+      '/v1/design-theme',
+      {
+        env: {...platformEnv, AGENCY_KEY: 'missing-agency'},
+        headers: {host: 'unverified.example.test'},
+      },
+    );
+    assert.equal(missingConfiguredScope.status, 503);
 
     // Verify domain1 with mock DNS TXT lookup.
     const verified1 = await verifyAgencyDomain(
@@ -377,16 +434,10 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
     );
     assert.ok(verified2.verifiedAt, JSON.stringify(verified2));
 
-    // 3. Verified domains return isolated branding and block agency self-branding mutations.
-    const branding1 = await dispatchHttp('GET', '/v1/agency/branding', {
-      headers: {host: 'pa.example.test'},
-    });
-    assert.equal(branding1.status, 200);
-    assert.equal(branding1.body.displayName, 'Pennsylvania DHS');
-    assert.equal(branding1.body.themeId, 'editorial');
-
+    // 3. Explicit agency scopes return isolated branding independent of Host.
     const branding2 = await dispatchHttp('GET', '/v1/agency/branding', {
-      headers: {host: 'county.example.test'},
+      env: countyEnv,
+      headers: {host: 'pa.example.test'},
     });
     assert.equal(branding2.status, 200);
     assert.equal(branding2.body.displayName, 'Allegheny County DHS');
@@ -458,6 +509,7 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
     assert.equal(evalPa.body.evaluation.value, true);
 
     const countySignIn = await dispatchHttp('POST', '/v1/staff/sign-in', {
+      env: countyEnv,
       headers: {host: 'county.example.test'},
       body: {
         username: 'county.admin',
@@ -469,6 +521,7 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
     assert.equal(
       (
         await dispatchHttp('POST', '/v1/staff/password', {
+          env: countyEnv,
           headers: {host: 'county.example.test', cookie: countyCookie},
           body: {
             currentPassword: createdPa2.body.initialAdmin.temporaryPassword,
@@ -483,6 +536,7 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
       'POST',
       '/v1/staff/shared-rules/evaluate',
       {
+        env: countyEnv,
         headers: {host: 'county.example.test', cookie: countyCookie},
         body: {
           ruleId: 'snap.gross_income_limit',
@@ -509,6 +563,7 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
       .toString();
     const auditEnv = {
       AUDIT_CHECKPOINT_SIGNING_KEY: signingKeyPem,
+      AGENCY_KEY: 'pa-dhs',
     };
     const paAudit = await dispatchHttp('GET', '/v1/staff/audit', {
       env: auditEnv,
@@ -525,7 +580,7 @@ test('end-to-end agency provisioning, DNS TXT domain verification, branding, low
     );
 
     const countyAudit = await dispatchHttp('GET', '/v1/staff/audit', {
-      env: auditEnv,
+      env: {...auditEnv, AGENCY_KEY: 'pa-county'},
       headers: {host: 'county.example.test', cookie: countyCookie},
     });
     assert.equal(countyAudit.status, 200, JSON.stringify(countyAudit.body));

@@ -23,7 +23,10 @@ import {
 } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
-const env = {OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef'};
+const env = {
+  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
+  AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
+};
 const AGENCY_HOST = DEFAULT_TEST_AGENCY.hostname;
 let server, base, port;
 let q;

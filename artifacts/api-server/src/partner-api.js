@@ -12,7 +12,7 @@ import {createPgQuery} from './pg-client.js';
 import {
   createAgencyScopedQuery,
   isAgencyTenancySchemaReady,
-  resolveAgencyForHost,
+  resolveAgencyForKey,
 } from './eligibility/agency-isolation.js';
 
 export {resolveDatabaseUrl} from './database-url.js';
@@ -157,23 +157,50 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     req.path === '/v1/staff/session' ||
     req.path === '/v1/staff/password' ||
     (req.method === 'GET' &&
-      (req.path === '/openapi.json' || req.path === '/v1/health'));
-  if (
-    !routeAllowsPlatformScope &&
-    query &&
-    !(await isAgencyTenancySchemaReady(query))
-  ) {
+      (req.path === '/openapi.json' ||
+        req.path === '/v1/health' ||
+        req.path === '/v1/reference-data' ||
+        req.path === '/v1/design-theme')) ||
+    (req.method === 'POST' && req.path === '/v1/design-theme');
+  const configuredAgencyKey =
+    typeof runtimeEnv.AGENCY_KEY === 'string' && runtimeEnv.AGENCY_KEY.length
+      ? runtimeEnv.AGENCY_KEY
+      : null;
+  const isPublicBrandingRead =
+    req.method === 'GET' && req.path === '/v1/design-theme';
+  if (!routeAllowsPlatformScope && !configuredAgencyKey) {
     return res.status(503).set('Cache-Control', 'no-store').json({
       success: false,
-      error:
-        'Agency tenancy migrations or database-role permissions are not ready.',
+      error: 'An agency scope is not configured for this service.',
     });
   }
-  const agency = query ? await resolveAgencyForHost(query, req.headers) : null;
-  if (!routeAllowsPlatformScope && !agency) {
-    return res.status(421).set('Cache-Control', 'no-store').json({
+  let agencySchemaReady = true;
+  if (configuredAgencyKey && query) {
+    agencySchemaReady = await isAgencyTenancySchemaReady(query);
+    if (
+      !agencySchemaReady &&
+      (!routeAllowsPlatformScope || isPublicBrandingRead)
+    ) {
+      return res.status(503).set('Cache-Control', 'no-store').json({
+        success: false,
+        error: 'Agency scope is not available.',
+      });
+    }
+  }
+  const agency =
+    query && configuredAgencyKey && agencySchemaReady
+      ? await resolveAgencyForKey(query, configuredAgencyKey)
+      : null;
+  if (configuredAgencyKey && isPublicBrandingRead && !agency) {
+    return res.status(503).set('Cache-Control', 'no-store').json({
       success: false,
-      error: 'Use a verified agency domain to access agency data.',
+      error: 'The configured agency scope is unavailable.',
+    });
+  }
+  if (!routeAllowsPlatformScope && !agency) {
+    return res.status(503).set('Cache-Control', 'no-store').json({
+      success: false,
+      error: 'An agency scope is not configured for this service.',
     });
   }
   const agencyQuery = agency
