@@ -894,8 +894,14 @@ test('signed-in resident on consent portal sees own verification status and noti
 test('OpenAPI 3.1 spec documents reporting, contact preferences, notices, and resident status endpoints', async () => {
   const spec = await call('GET', '/openapi.json', null, {});
   assert.equal(spec.status, 200);
-  assert.match(spec.body.info.description, /\/developer\/api#partner-onboarding/);
-  assert.match(spec.body.info.description, /staging origin and test details the agency has expressly approved/);
+  assert.match(
+    spec.body.info.description,
+    /\/developer\/api#partner-onboarding/,
+  );
+  assert.match(
+    spec.body.info.description,
+    /staging origin and test details the agency has expressly approved/,
+  );
   for (const p of [
     '/v1/staff/reporting',
     '/v1/staff/cases/{caseId}/contact-preferences',
@@ -912,4 +918,51 @@ test('OpenAPI 3.1 spec documents reporting, contact preferences, notices, and re
   ]) {
     assert.ok(spec.body.paths[p], `OpenAPI spec missing ${p}`);
   }
+});
+
+test('OpenAPI documents eligibility conflict sources and supersede contracts', async () => {
+  const response = await call('GET', '/openapi.json', null, {});
+  assert.equal(response.status, 200);
+  const {paths, components} = response.body;
+
+  const sources = paths['/v1/staff/cases/{caseId}/eligibility-sources'].get;
+  assert.ok(sources);
+  assert.deepEqual(
+    Object.keys(
+      sources.responses[200].content['application/json'].schema.properties,
+    ),
+    [
+      'success',
+      'caseId',
+      'profileVersions',
+      'agencyFacts',
+      'agencyRecords',
+      'partnerReports',
+    ],
+  );
+
+  const supersedePaths = [
+    '/v1/staff/cases/{caseId}/eligibility-profile/versions/{versionId}/supersede',
+    '/v1/staff/cases/{caseId}/agency-facts/{factId}/supersede',
+    '/v1/staff/cases/{caseId}/agency-records/{recordId}/supersede',
+    '/v1/staff/cases/{caseId}/partner-reports/{reportId}/supersede',
+  ];
+  for (const path of supersedePaths) {
+    const operation = paths[path]?.post;
+    assert.ok(operation, `OpenAPI spec missing POST ${path}`);
+    assert.equal(
+      operation.requestBody.content['application/json'].schema.$ref,
+      '#/components/schemas/ResolutionReasonRequest',
+    );
+    for (const status of [403, 409, 422]) {
+      assert.ok(operation.responses[status], `POST ${path} missing ${status}`);
+    }
+  }
+
+  const reason = components.schemas.ResolutionReasonRequest;
+  assert.deepEqual(reason.required, ['reason']);
+  assert.equal(reason.properties.reason.minLength, 1);
+  assert.equal(reason.properties.reason.maxLength, 500);
+  assert.match(reason.properties.reason.description, /whitespace-only/);
+  assert.match(reason.properties.reason.description, /Social Security number/);
 });

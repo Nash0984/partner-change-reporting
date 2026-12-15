@@ -2099,6 +2099,250 @@ export function openApiSpec(origin) {
           },
         },
       },
+      '/v1/staff/cases/{caseId}/eligibility-sources': {
+        get: {
+          summary:
+            'List the eligibility profile versions, agency facts, monthly agency records, and approved partner reports available for staff conflict review',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+          ],
+          responses: {
+            200: {
+              description:
+                'Case eligibility sources filtered to the signed-in staff member’s program access; superseded records remain visible for review',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    required: [
+                      'success',
+                      'caseId',
+                      'profileVersions',
+                      'agencyFacts',
+                      'agencyRecords',
+                      'partnerReports',
+                    ],
+                    properties: {
+                      success: {const: true},
+                      caseId: {type: 'string'},
+                      profileVersions: {
+                        type: 'array',
+                        items: {type: 'object', additionalProperties: true},
+                      },
+                      agencyFacts: {
+                        type: 'array',
+                        items: {type: 'object', additionalProperties: true},
+                      },
+                      agencyRecords: {
+                        type: 'array',
+                        items: {type: 'object', additionalProperties: true},
+                      },
+                      partnerReports: {
+                        type: 'array',
+                        items: {type: 'object', additionalProperties: true},
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            400: err('Invalid case identifier'),
+            403: err('Agency staff access is required'),
+          },
+        },
+      },
+      '/v1/staff/cases/{caseId}/eligibility-profile/versions/{versionId}/supersede':
+        {
+          post: {
+            summary:
+              'Mark an eligibility profile version as superseded after staff review',
+            security: [{staffSession: []}],
+            parameters: [
+              {
+                name: 'caseId',
+                in: 'path',
+                required: true,
+                schema: {type: 'string'},
+              },
+              {
+                name: 'versionId',
+                in: 'path',
+                required: true,
+                description:
+                  'Profile version ID, optionally prefixed with PV-.',
+                schema: {type: 'string'},
+              },
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: {
+                    $ref: '#/components/schemas/ResolutionReasonRequest',
+                  },
+                },
+              },
+            },
+            responses: {
+              200: {
+                description:
+                  'Profile version superseded; if this resolves a profile conflict, the remaining pending version may become active',
+              },
+              400: err('Invalid case or profile version identifier'),
+              403: err('Agency staff access is required'),
+              404: err('Eligibility profile version not found'),
+              409: err(
+                'Version is already superseded, it is the only remaining version, or its state changed during resolution',
+              ),
+              422: err(
+                'Reason is missing, blank, longer than 500 characters, contains a Social Security number, or the version ID is invalid',
+              ),
+            },
+          },
+        },
+      '/v1/staff/cases/{caseId}/agency-facts/{factId}/supersede': {
+        post: {
+          summary:
+            'Mark an agency eligibility fact as superseded after staff review',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'factId',
+              in: 'path',
+              required: true,
+              description: 'Agency fact ID, optionally prefixed with F-.',
+              schema: {type: 'string'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ResolutionReasonRequest',
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Agency eligibility fact superseded'},
+            400: err('Invalid case or agency fact identifier'),
+            403: err('Staff member does not have access to the fact’s program'),
+            404: err('Agency eligibility fact not found'),
+            409: err(
+              'Fact is already superseded or its state changed during resolution',
+            ),
+            422: err(
+              'Reason is missing, blank, longer than 500 characters, contains a Social Security number, or the fact ID is invalid',
+            ),
+          },
+        },
+      },
+      '/v1/staff/cases/{caseId}/agency-records/{recordId}/supersede': {
+        post: {
+          summary:
+            'Mark a monthly agency record as superseded after staff review',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'recordId',
+              in: 'path',
+              required: true,
+              description:
+                'Agency monthly record ID, optionally prefixed with A-.',
+              schema: {type: 'string'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ResolutionReasonRequest',
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Monthly agency record superseded'},
+            400: err('Invalid case or agency record identifier'),
+            403: err(
+              'Staff member does not have access to the record’s program',
+            ),
+            404: err('Agency monthly record not found'),
+            409: err(
+              'Record is already superseded or its state changed during resolution',
+            ),
+            422: err(
+              'Reason is missing, blank, longer than 500 characters, contains a Social Security number, or the record ID is invalid',
+            ),
+          },
+        },
+      },
+      '/v1/staff/cases/{caseId}/partner-reports/{reportId}/supersede': {
+        post: {
+          summary:
+            'Mark an approved partner report as superseded by staff review',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'reportId',
+              in: 'path',
+              required: true,
+              description: 'Partner report ID, optionally prefixed with S-.',
+              schema: {type: 'string'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ResolutionReasonRequest',
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Approved partner report superseded'},
+            400: err('Invalid case or partner report identifier'),
+            403: err(
+              'Staff member does not have access to the report’s program',
+            ),
+            404: err('Partner report not found'),
+            409: err(
+              'Report is already superseded, is not approved, or its state changed during resolution',
+            ),
+            422: err(
+              'Reason is missing, blank, longer than 500 characters, contains a Social Security number, or the report ID is invalid',
+            ),
+          },
+        },
+      },
       '/v1/staff/cases/{caseId}/agency-facts': {
         get: {
           summary:
@@ -2777,6 +3021,19 @@ export function openApiSpec(origin) {
         },
       },
       schemas: {
+        ResolutionReasonRequest: {
+          type: 'object',
+          required: ['reason'],
+          properties: {
+            reason: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 500,
+              description:
+                'Required plain-text explanation. Leading and trailing whitespace is trimmed; whitespace-only reasons and reasons containing a Social Security number are rejected with 422.',
+            },
+          },
+        },
         PartnerErrorCheck: {
           type: 'object',
           additionalProperties: false,
