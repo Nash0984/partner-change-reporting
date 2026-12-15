@@ -9,6 +9,7 @@
     "build": "node scripts/build.js",
     "serve": "node server/serve.js",
     "test": "pnpm run check:preview && node --test --experimental-test-module-mocks lib/*.test.ts",
+    "test:preview-theme": "node scripts/check-theme-preview.mjs",
     "lint:ts": "pnpm --dir ../.. run lint:ts -- artifacts/mobile/app artifacts/mobile/components artifacts/mobile/constants artifacts/mobile/contexts artifacts/mobile/hooks artifacts/mobile/lib",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
@@ -43,6 +44,7 @@
     "expo-symbols": "~58.0.4",
     "expo-system-ui": "~58.0.6",
     "expo-web-browser": "~58.1.0",
+    "playwright-core": "1.66.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
