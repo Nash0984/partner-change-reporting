@@ -1,5 +1,5 @@
 // API routes for the 41-program neurosymbolic eligibility engine, agency-held administrative facts,
-// ex parte renewals, and integrated VITA tax workflows.
+// ex parte renewals, conflict resolution, and delegated VITA tax workflows.
 import {audit} from '../partner-reporting/audit-log.js';
 import {isStorableText} from '../partner-reporting/rules.js';
 import {
@@ -15,30 +15,19 @@ import {
   getEligibilityProfile,
   listAgencyEligibilityFacts,
   listCaseDeterminations,
+  listCaseEligibilitySources,
+  listEligibilityProfileVersions,
   runExParteDetermination,
+  supersedeAgencyEligibilityFact,
+  supersedeAgencyMonthlyRecord,
+  supersedeApprovedPartnerSubmission,
+  supersedeEligibilityProfileVersion,
   upsertEligibilityProfile,
   validateAgencyFactInput,
   validateProfileInput,
 } from './ex-parte-engine.js';
-import {
-  VITA_CERT_TIERS,
-  calculateVitaReturn,
-  createVitaReturn,
-  generateVitaMefXml,
-  listVitaCertifications,
-  listVitaMefPayloads,
-  listVitaReturns,
-  listVitaTransmissions,
-  qualityReviewVitaReturn,
-  queueVitaReturnForEfile,
-  recordVitaAcknowledgement,
-  recordVitaCertification,
-  recordVitaTransmission,
-} from './vita-workflow.js';
-import {
-  closeVitaFilingSeason,
-  previewVitaFilingSeason,
-} from './vita-retention.js';
+import {VITA_CERT_TIERS} from './vita-workflow.js';
+import {staffVitaRoutes} from './vita-routes.js';
 import {
   listStaffApplications,
   screenPublicEligibility,
@@ -234,14 +223,17 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
     return json(200, {success: true, applications});
   }
 
-  // Case eligibility profile
+  // Case eligibility profile and version history
   let m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/eligibility-profile$/);
   if (m) {
     const caseId = decodeSegment(m[1]);
     if (!caseId) return json(400, {success: false, error: 'Invalid case id.'});
     if (method === 'GET') {
-      const profile = await getEligibilityProfile(q, caseId);
-      return json(200, {success: true, caseId, profile});
+      const [profile, versions] = await Promise.all([
+        getEligibilityProfile(q, caseId),
+        listEligibilityProfileVersions(q, caseId),
+      ]);
+      return json(200, {success: true, caseId, profile, versions});
     }
     if (method === 'PUT' || method === 'POST') {
       const problems = validateProfileInput(req.body);
@@ -257,14 +249,53 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
         req.body?.jurisdictionCode,
       );
       if (jProblem) return json(422, {success: false, error: jProblem});
-      const profile = await upsertEligibilityProfile(
+      const saved = await upsertEligibilityProfile(
         q,
         caseId,
         req.body,
         'staff:' + staff.username,
       );
-      return json(200, {success: true, profile});
+      const {pendingVersion, profileConflict, ...profile} = saved;
+      return json(200, {
+        success: true,
+        profile,
+        ...(pendingVersion ? {pendingVersion, profileConflict: Boolean(profileConflict)} : {}),
+      });
     }
+  }
+
+  // Supersede an eligibility profile version
+  m = path.match(
+    /^\/v1\/staff\/cases\/([^/]+)\/eligibility-profile\/versions\/([^/]+)\/supersede$/,
+  );
+  if (m && method === 'POST') {
+    const caseId = decodeSegment(m[1]);
+    const versionId = decodeSegment(m[2]);
+    if (!caseId || !versionId)
+      return json(400, {success: false, error: 'Invalid case or version id.'});
+    const out = await supersedeEligibilityProfileVersion(
+      q,
+      caseId,
+      versionId,
+      req.body,
+      'staff:' + staff.username,
+    );
+    if (out.errorStatus)
+      return json(out.errorStatus, {
+        success: false,
+        ...(out.code ? {code: out.code} : {}),
+        error: out.error,
+      });
+    return json(200, {success: true, ...out});
+  }
+
+  // Unified case eligibility sources for staff conflict review
+  m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/eligibility-sources$/);
+  if (m && method === 'GET') {
+    const caseId = decodeSegment(m[1]);
+    if (!caseId) return json(400, {success: false, error: 'Invalid case id.'});
+    const sources = await listCaseEligibilitySources(q, caseId, staff);
+    return json(200, {success: true, caseId, ...sources});
   }
 
   // Agency-held eligibility facts and administrative exclusions
@@ -310,6 +341,81 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
       );
       return json(201, {success: true, fact});
     }
+  }
+
+  // Supersede an agency eligibility fact
+  m = path.match(
+    /^\/v1\/staff\/cases\/([^/]+)\/agency-facts\/([^/]+)\/supersede$/,
+  );
+  if (m && method === 'POST') {
+    const caseId = decodeSegment(m[1]);
+    const factId = decodeSegment(m[2]);
+    if (!caseId || !factId)
+      return json(400, {success: false, error: 'Invalid case or fact id.'});
+    const out = await supersedeAgencyEligibilityFact(
+      q,
+      caseId,
+      factId,
+      req.body,
+      staff,
+    );
+    if (out.errorStatus)
+      return json(out.errorStatus, {
+        success: false,
+        ...(out.code ? {code: out.code} : {}),
+        error: out.error,
+      });
+    return json(200, {success: true, fact: out.fact});
+  }
+
+  // Supersede a monthly agency record
+  m = path.match(
+    /^\/v1\/staff\/cases\/([^/]+)\/agency-records\/([^/]+)\/supersede$/,
+  );
+  if (m && method === 'POST') {
+    const caseId = decodeSegment(m[1]);
+    const recordId = decodeSegment(m[2]);
+    if (!caseId || !recordId)
+      return json(400, {success: false, error: 'Invalid case or record id.'});
+    const out = await supersedeAgencyMonthlyRecord(
+      q,
+      caseId,
+      recordId,
+      req.body,
+      staff,
+    );
+    if (out.errorStatus)
+      return json(out.errorStatus, {
+        success: false,
+        ...(out.code ? {code: out.code} : {}),
+        error: out.error,
+      });
+    return json(200, {success: true, record: out.record});
+  }
+
+  // Staff-only supersession of an approved partner report
+  m = path.match(
+    /^\/v1\/staff\/cases\/([^/]+)\/partner-reports\/([^/]+)\/supersede$/,
+  );
+  if (m && method === 'POST') {
+    const caseId = decodeSegment(m[1]);
+    const reportId = decodeSegment(m[2]);
+    if (!caseId || !reportId)
+      return json(400, {success: false, error: 'Invalid case or report id.'});
+    const out = await supersedeApprovedPartnerSubmission(
+      q,
+      caseId,
+      reportId,
+      req.body,
+      staff,
+    );
+    if (out.errorStatus)
+      return json(out.errorStatus, {
+        success: false,
+        ...(out.code ? {code: out.code} : {}),
+        error: out.error,
+      });
+    return json(200, {success: true, report: out.report});
   }
 
   // Run Z3 ex parte renewal / eligibility determination
@@ -382,216 +488,11 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
     return json(200, {success: true, caseId, determinations});
   }
 
-  // VITA tax workflows (requires vita program access or admin/vita staff role)
-  if (path.startsWith('/v1/staff/vita/')) {
-    const vitaAllowed =
-      staff.role === 'admin' ||
-      [
-        'vita_preparer',
-        'vita_quality_reviewer',
-        'vita_site_coordinator',
-      ].includes(staff.role) ||
-      hasProgramAccess(staff, 'vita');
-    if (!vitaAllowed) {
-      await audit(q, 'staff:' + staff.username, 'ACCESS_REFUSED', {
-        path,
-        reason: 'no vita access',
-      });
-      return json(403, {
-        success: false,
-        error: 'You do not have access to VITA tax workflows. Ask an admin.',
-      });
-    }
-
-    m = path.match(
-      /^\/v1\/staff\/vita\/retention\/seasons\/([^/]+)(?:\/(close))?$/,
-    );
-    if (m) {
-      const year = decodeSegment(m[1]);
-      if (!year) return json(400, {success: false, error: 'Invalid tax year.'});
-      if (method === 'GET' && !m[2]) {
-        const out = await previewVitaFilingSeason(q, year);
-        if (out.errorStatus) {
-          return json(out.errorStatus, {success: false, error: out.error});
-        }
-        return json(200, {success: true, ...out});
-      }
-      if (method === 'POST' && m[2] === 'close') {
-        if (!['admin', 'vita_site_coordinator'].includes(staff.role)) {
-          return json(403, {
-            success: false,
-            error:
-              'Only an admin or VITA site coordinator can close a filing season.',
-          });
-        }
-        const out = await closeVitaFilingSeason(
-          q,
-          year,
-          req.body,
-          'staff:' + staff.username,
-        );
-        if (out.errorStatus) {
-          return json(out.errorStatus, {
-            success: false,
-            code: out.code,
-            error: out.error,
-            ...(out.counts ? {counts: out.counts} : {}),
-            ...(out.closedAt ? {closedAt: out.closedAt} : {}),
-          });
-        }
-        return json(200, {success: true, ...out});
-      }
-    }
-
-    if (path === '/v1/staff/vita/certifications') {
-      if (method === 'GET')
-        return json(200, {
-          success: true,
-          certifications: await listVitaCertifications(q),
-        });
-      if (method === 'POST') {
-        if (!['admin', 'vita_site_coordinator'].includes(staff.role)) {
-          return json(403, {
-            success: false,
-            error:
-              'Only an admin or VITA site coordinator can record IRS certifications.',
-          });
-        }
-        const out = await recordVitaCertification(
-          q,
-          req.body,
-          'staff:' + staff.username,
-        );
-        if (out.errorStatus)
-          return json(out.errorStatus, {success: false, error: out.error});
-        return json(201, {success: true, certification: out.certification});
-      }
-    }
-
-    if (path === '/v1/staff/vita/returns') {
-      if (method === 'GET')
-        return json(200, {success: true, returns: await listVitaReturns(q)});
-      if (method === 'POST') {
-        const out = await createVitaReturn(q, req.body, staff);
-        if (out.errorStatus)
-          return json(out.errorStatus, {
-            success: false,
-            code: out.code,
-            error: out.error,
-          });
-        return json(201, {success: true, taxReturn: out.taxReturn});
-      }
-    }
-
-    m = path.match(
-      /^\/v1\/staff\/vita\/returns\/([^/]+)\/(calculate|quality-review|queue-efile)$/,
-    );
-    if (m && method === 'POST') {
-      const idRaw = decodeSegment(m[1]);
-      if (!idRaw)
-        return json(400, {success: false, error: 'Invalid return id.'});
-      let out;
-      if (m[2] === 'calculate')
-        out = await calculateVitaReturn(q, idRaw, staff);
-      else if (m[2] === 'quality-review')
-        out = await qualityReviewVitaReturn(q, idRaw, req.body, staff);
-      else out = await queueVitaReturnForEfile(q, idRaw, req.body, staff);
-      if (out.errorStatus) {
-        return json(out.errorStatus, {
-          success: false,
-          code: out.code,
-          error: out.error,
-          ...(out.details ? {details: out.details} : {}),
-          ...(out.decisionEvidence
-            ? {decisionEvidence: out.decisionEvidence}
-            : {}),
-        });
-      }
-      return json(200, {success: true, taxReturn: out.taxReturn});
-    }
-
-    m = path.match(/^\/v1\/staff\/vita\/returns\/([^/]+)\/mef-xml$/);
-    if (m) {
-      const idRaw = decodeSegment(m[1]);
-      if (!idRaw)
-        return json(400, {success: false, error: 'Invalid return id.'});
-      if (method === 'GET') {
-        const out = await listVitaMefPayloads(q, idRaw);
-        if (out.errorStatus)
-          return json(out.errorStatus, {
-            success: false,
-            code: out.code,
-            error: out.error,
-          });
-        return json(200, {success: true, payloads: out.payloads});
-      }
-      if (method === 'POST') {
-        const out = await generateVitaMefXml(q, idRaw, req.body, staff, env);
-        if (out.errorStatus)
-          return json(out.errorStatus, {
-            success: false,
-            code: out.code,
-            error: out.error,
-            ...(out.details ? {details: out.details} : {}),
-          });
-        return json(201, {
-          success: true,
-          taxReturn: out.taxReturn,
-          payloads: out.payloads,
-        });
-      }
-    }
-
-    m = path.match(/^\/v1\/staff\/vita\/returns\/([^/]+)\/transmissions$/);
-    if (m) {
-      const idRaw = decodeSegment(m[1]);
-      if (!idRaw)
-        return json(400, {success: false, error: 'Invalid return id.'});
-      if (method === 'GET') {
-        const out = await listVitaTransmissions(q, idRaw);
-        if (out.errorStatus)
-          return json(out.errorStatus, {
-            success: false,
-            code: out.code,
-            error: out.error,
-          });
-        return json(200, {success: true, transmissions: out.transmissions});
-      }
-      if (method === 'POST') {
-        const out = await recordVitaTransmission(q, idRaw, req.body, staff);
-        if (out.errorStatus)
-          return json(out.errorStatus, {
-            success: false,
-            code: out.code,
-            error: out.error,
-          });
-        return json(201, {
-          success: true,
-          taxReturn: out.taxReturn,
-          transmission: out.transmission,
-        });
-      }
-    }
-
-    m = path.match(/^\/v1\/staff\/vita\/returns\/([^/]+)\/acknowledgements$/);
-    if (m && method === 'POST') {
-      const idRaw = decodeSegment(m[1]);
-      if (!idRaw)
-        return json(400, {success: false, error: 'Invalid return id.'});
-      const out = await recordVitaAcknowledgement(q, idRaw, req.body, staff);
-      if (out.errorStatus)
-        return json(out.errorStatus, {
-          success: false,
-          code: out.code,
-          error: out.error,
-        });
-      return json(200, {
-        success: true,
-        taxReturn: out.taxReturn,
-        transmission: out.transmission,
-      });
-    }
-  }
+  const vitaRoute = await staffVitaRoutes(q, req, staff, env, {
+    decodeSegment,
+    hasProgramAccess,
+  });
+  if (vitaRoute) return vitaRoute;
 
   if (path === '/v1/staff/shared-rules/evaluate' && method === 'POST') {
     const body = req.body && typeof req.body === 'object' ? req.body : {};

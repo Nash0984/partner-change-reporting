@@ -83,6 +83,7 @@ async function loadCase(q, caseId) {
   );
   const partner = await q(
     `select s.id, s.kind, s.body, s.status, s.hours, s.created_at, s.reviewed_at, s.review_notes, s.signature,
+            s.staff_superseded_at, s.staff_superseded_by, s.staff_superseded_reason,
             p.name as partner_name, k.fingerprint
      from submissions s join partners p on p.id = s.partner_id left join partner_keys k on k.id = s.partner_key_id
      where s.case_id = $1 order by s.id`,
@@ -198,7 +199,9 @@ export function monthResult(program, month, {agency, partner}) {
       sourcesChecked: [],
     };
   const forProgram = r => r.program === null || r.program === program;
-  const agencyMonth = agency.filter(r => r.month === month && forProgram(r));
+  const agencyMonth = agency.filter(
+    r => !r.superseded_at && r.month === month && forProgram(r),
+  );
   const partnerFor = partner.filter(r => programOf(r.body) === program);
   const approved = partnerFor.filter(r => r.status === 'approved');
   const partnerHours = approved.filter(
@@ -463,6 +466,9 @@ export async function getCaseRecord(q, req, staff, caseId, month) {
       source: r.source,
       addedAt: r.added_at,
       addedBy: r.added_by,
+      supersededAt: r.superseded_at ?? null,
+      supersededBy: r.superseded_by ?? null,
+      supersededReason: r.superseded_reason ?? null,
     })),
     partnerRecords: partnerRecords.map(r => ({
       id: 'S-' + r.id,
@@ -473,6 +479,9 @@ export async function getCaseRecord(q, req, staff, caseId, month) {
       record: r.body,
       signature: r.signature,
       keyFingerprint: r.fingerprint,
+      staffSupersededAt: r.staff_superseded_at ?? null,
+      staffSupersededBy: r.staff_superseded_by ?? null,
+      staffSupersededReason: r.staff_superseded_reason ?? null,
       receivedAt: r.created_at,
       reviewedAt: r.reviewed_at,
       reviewNotes: r.review_notes,
@@ -607,6 +616,9 @@ export async function listAgencyRecords(q, staff, caseId) {
       source: r.source,
       addedAt: r.added_at,
       addedBy: r.added_by,
+      supersededAt: r.superseded_at ?? null,
+      supersededBy: r.superseded_by ?? null,
+      supersededReason: r.superseded_reason ?? null,
     })),
   });
 }

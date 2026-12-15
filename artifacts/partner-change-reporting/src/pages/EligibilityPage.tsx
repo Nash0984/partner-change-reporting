@@ -169,10 +169,17 @@ export function EligibilityPage({user}: {user: StaffUser}) {
   const [assignedOnly, setAssignedOnly] = useState(user.role !== 'admin');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [pendingProfileVersionId, setPendingProfileVersionId] = useState<
+    string | null
+  >(null);
   const [latestScreen, setLatestScreen] = useState<{
     determination: EligibilityDetermination;
     adminExclusions: ActiveAdminExclusion[];
   } | null>(null);
+
+  useEffect(() => {
+    setPendingProfileVersionId(null);
+  }, [caseId]);
 
   const profileRemote = useRemote(
     signal =>
@@ -392,9 +399,15 @@ export function EligibilityPage({user}: {user: StaffUser}) {
         isPhiladelphiaBusiness: fromTriState(form.isPhiladelphiaBusiness),
         businessGrossReceiptsAnnual,
       });
-      setForm(profileToForm(result.profile));
-      setMessage(`Eligibility profile saved for case ${caseId}.`);
-      profileRemote.reload();
+      if (result.profileConflict && result.pendingVersion) {
+        setPendingProfileVersionId(result.pendingVersion.id);
+        setMessage('');
+      } else {
+        setPendingProfileVersionId(null);
+        setForm(profileToForm(result.profile));
+        setMessage(`Eligibility profile saved for case ${caseId}.`);
+        profileRemote.reload();
+      }
     } catch (err) {
       setError(responseError(err));
     } finally {
@@ -464,6 +477,19 @@ export function EligibilityPage({user}: {user: StaffUser}) {
       {message && (
         <Notice tone="success" testId="status-eligibility-success">
           {message}
+        </Notice>
+      )}
+      {pendingProfileVersionId && caseId && (
+        <Notice tone="warning" testId="status-eligibility-pending-review">
+          Edited profile version {pendingProfileVersionId} is saved and waiting
+          for staff review. The prior active profile remains in effect until
+          resolved.{' '}
+          <Link
+            href={`/staff/ex-parte?caseId=${encodeURIComponent(caseId)}`}
+            data-testid="link-resolve-profile-conflict"
+          >
+            Review and resolve profile versions
+          </Link>
         </Notice>
       )}
       {error && (

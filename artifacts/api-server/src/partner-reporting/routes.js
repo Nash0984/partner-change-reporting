@@ -356,7 +356,7 @@ async function duplicateOf(q, partner, body, digest) {
 // The earlier report a new one replaces. It must be the same partner's, for the same case, kind and program.
 async function replacementTarget(q, partner, kind, caseId, body) {
   const rows = await q(
-    `select id, case_id, kind, status, superseded_by, coalesce(body->>'program', 'snap') as program
+    `select id, case_id, kind, status, superseded_by, staff_superseded_at, coalesce(body->>'program', 'snap') as program
      from submissions where partner_id = $1 and report_id = $2`,
     [partner.id, body.replacesReportId],
   );
@@ -385,7 +385,7 @@ async function replacementTarget(q, partner, kind, caseId, body) {
     };
   // Staff approved it and its hours count. A replacement would take them away until staff review again, so the
   // partner asks the agency to correct an approved report instead.
-  if (old.status === 'approved')
+  if (old.status === 'approved' || old.staff_superseded_at)
     return {
       stop: json(409, {
         success: false,

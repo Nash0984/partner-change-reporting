@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import {INITIAL_SCHEMA} from './database-schema.js';
 import {NOTICES_SCHEMA} from './notices.js';
-import {ELIGIBILITY_SCHEMA} from '../eligibility/ex-parte-engine.js';
+import {
+  CONFLICT_RESOLUTION_SCHEMA,
+  ELIGIBILITY_SCHEMA,
+} from '../eligibility/ex-parte-engine.js';
 import {
   PUBLIC_APPLICATIONS_SCHEMA,
   PUBLIC_APPLICATIONS_WORKFLOW_SCHEMA,
@@ -152,6 +155,10 @@ const MIGRATIONS = [
   {
     id: '0017_partner_mobile_accounts',
     statements: PARTNER_MOBILE_ACCOUNT_SCHEMA,
+  },
+  {
+    id: '0018_eligibility_conflict_resolution',
+    statements: CONFLICT_RESOLUTION_SCHEMA,
   },
 ];
 

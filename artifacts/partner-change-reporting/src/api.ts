@@ -312,7 +312,12 @@ export type AgencyFactKind =
   | 'household_verification';
 
 export type FactVerificationStatus =
-  'verified' | 'unverified' | 'conflicting' | 'stale' | 'missing';
+  | 'verified'
+  | 'unverified'
+  | 'conflicting'
+  | 'stale'
+  | 'missing'
+  | 'superseded';
 
 export type AgencyEligibilityFact = {
   id: string;
@@ -328,6 +333,64 @@ export type AgencyEligibilityFact = {
   citation: string;
   recordedBy: string;
   recordedAt: string;
+  supersededBy?: string | null;
+  supersededAt?: string | null;
+  supersededReason?: string | null;
+};
+
+export type EligibilityProfileVersion = {
+  id: string;
+  caseId: string;
+  status: 'active' | 'pending_review' | 'superseded';
+  profileData: Record<string, unknown>;
+  recordedBy: string;
+  recordedAt: string;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  reviewReason: string | null;
+};
+
+export type CaseMonthlyAgencyRecord = {
+  id: string;
+  caseId: string;
+  month: string;
+  program: string | null;
+  kind: 'hours' | 'income' | 'exemption';
+  hours: number | null;
+  monthlyIncome: number | null;
+  exemptionCode: string | null;
+  source: string;
+  addedAt: string;
+  addedBy: string;
+  supersededBy: string | null;
+  supersededAt: string | null;
+  supersededReason: string | null;
+};
+
+export type CasePartnerReportRecord = {
+  id: string;
+  caseId: string;
+  organization: string;
+  kind: 'activity' | 'exemption';
+  program: string;
+  status: string;
+  hours: number;
+  report: Record<string, unknown>;
+  receivedAt: string;
+  reviewedAt: string | null;
+  reviewNotes: string | null;
+  staffSupersededBy: string | null;
+  staffSupersededAt: string | null;
+  staffSupersededReason: string | null;
+};
+
+export type CaseEligibilitySources = {
+  success: true;
+  caseId: string;
+  profileVersions: EligibilityProfileVersion[];
+  agencyFacts: AgencyEligibilityFact[];
+  agencyRecords: CaseMonthlyAgencyRecord[];
+  partnerReports: CasePartnerReportRecord[];
 };
 
 export type SourceCheckEntry = {
@@ -1252,7 +1315,12 @@ export const api = {
       signal,
     ),
   saveEligibilityProfile: (caseId: string, body: Partial<EligibilityProfile>) =>
-    request<{success: true; profile: EligibilityProfile}>(
+    request<{
+      success: true;
+      profile: EligibilityProfile;
+      pendingVersion?: EligibilityProfileVersion;
+      profileConflict?: boolean;
+    }>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
       'PUT',
       body,
@@ -1264,11 +1332,55 @@ export const api = {
       undefined,
       signal,
     ),
+  eligibilitySources: (caseId: string, signal?: AbortSignal) =>
+    request<CaseEligibilitySources>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-sources`,
+      'GET',
+      undefined,
+      signal,
+    ),
   addAgencyFact: (caseId: string, body: JsonRecord) =>
     request<{success: true; fact: AgencyEligibilityFact}>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-facts`,
       'POST',
       body,
+    ),
+  supersedeAgencyFact: (caseId: string, factId: string, reason: string) =>
+    request<{success: true; fact: AgencyEligibilityFact}>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-facts/${encodeURIComponent(factId)}/supersede`,
+      'POST',
+      {reason},
+    ),
+  supersedeProfileVersion: (
+    caseId: string,
+    versionId: string,
+    reason: string,
+  ) =>
+    request<{
+      success: true;
+      version: EligibilityProfileVersion;
+      promotedVersion?: EligibilityProfileVersion;
+      profile?: EligibilityProfile;
+    }>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile/versions/${encodeURIComponent(versionId)}/supersede`,
+      'POST',
+      {reason},
+    ),
+  supersedeAgencyMonthlyRecord: (
+    caseId: string,
+    recordId: string,
+    reason: string,
+  ) =>
+    request<{success: true; record: CaseMonthlyAgencyRecord}>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/agency-records/${encodeURIComponent(recordId)}/supersede`,
+      'POST',
+      {reason},
+    ),
+  supersedePartnerReport: (caseId: string, reportId: string, reason: string) =>
+    request<{success: true; report: CasePartnerReportRecord}>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/partner-reports/${encodeURIComponent(reportId)}/supersede`,
+      'POST',
+      {reason},
     ),
   runExParteRenewal: (
     caseId: string,

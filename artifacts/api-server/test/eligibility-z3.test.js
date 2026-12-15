@@ -281,12 +281,54 @@ test('staff Medicaid renewal uses a unique Z3 proof and blocks conflicting facts
   assert.equal(run.body.determination.z3Proof.proofVerified, true);
   assert.equal(run.body.determination.z3Proof.uniqueness, 'unsat');
 
-  await call(
+  const editedProfile = await call(
     'PUT',
     '/v1/staff/cases/C-1001/eligibility-profile',
     {monthlyEarnedIncome: 1950},
     adminCookie,
   );
+  assert.equal(editedProfile.status, 200);
+  assert.equal(editedProfile.body.profileConflict, true);
+  assert.equal(editedProfile.body.pendingVersion.status, 'pending_review');
+
+  // While an edited profile version awaits review, determination is blocked.
+  const blockedByProfile = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/ex-parte-renewal',
+    {programCode: 'MEDICAID'},
+    adminCookie,
+  );
+  assert.equal(blockedByProfile.status, 200);
+  assert.equal(
+    blockedByProfile.body.determination.outcome,
+    'additional_info_needed',
+  );
+  assert.ok(
+    blockedByProfile.body.determination.missingInformation.some(
+      item =>
+        item.item === 'case_eligibility_profile' &&
+        item.reason === 'conflicting',
+    ),
+  );
+
+  // Staff supersedes the older active profile version so the reviewed version becomes controlling.
+  const versionsRes = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/eligibility-profile',
+    null,
+    adminCookie,
+  );
+  const oldActive = versionsRes.body.versions.find(v => v.status === 'active');
+  const resolvedProfile = await call(
+    'POST',
+    `/v1/staff/cases/C-1001/eligibility-profile/versions/${oldActive.id}/supersede`,
+    {reason: 'Verified updated wage record supersedes earlier income entry.'},
+    adminCookie,
+  );
+  assert.equal(resolvedProfile.status, 200);
+  assert.equal(resolvedProfile.body.version.status, 'superseded');
+  assert.equal(resolvedProfile.body.promotedVersion.status, 'active');
+
   const over = await call(
     'POST',
     '/v1/staff/cases/C-1001/ex-parte-renewal',
@@ -2128,5 +2170,603 @@ test('staff determinations load verified program facts and send Philadelphia and
   assert.equal(
     paEitc.body.determination.z3Proof.model.state_credit_cents,
     1500,
+  );
+});
+
+test('staff conflict resolution preserves prior records, enforces program access, keeps values out of audit log, and unblocks determinations only when one verified result remains', async () => {
+  // 1. Multiple conflicting verified agency facts on PHL_TAX_FREEZE (already has 2 from prior test).
+  // Add a third conflicting verified fact so we can prove superseding only 1 of 3 still blocks.
+  const thirdFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts',
+    {
+      programCode: 'PHL_TAX_FREEZE',
+      factKind: 'income_verification',
+      factCode: 'phl_tax_freeze_rule_facts',
+      factValue: {
+        annualGrossHouseholdIncomeDollars: 33999,
+        married: false,
+        primaryResidence: true,
+        ownerOccupied: true,
+        noOtherPrimaryResidence: true,
+        currentAnnualPropertyTaxDollars: 1600,
+        frozenAnnualPropertyTaxDollars: 1200,
+      },
+      sourceName: 'Duplicate Revenue feed entry',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
+  assert.equal(thirdFact.status, 201);
+
+  const factsBefore = await call(
+    'GET',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts',
+    null,
+    adminCookie,
+  );
+  const allFreezeFacts = factsBefore.body.facts.filter(
+    f => f.factCode === 'phl_tax_freeze_rule_facts',
+  );
+  assert.equal(allFreezeFacts.length, 3);
+
+  // SNAP-only staff cannot supersede a PHL_TAX_FREEZE fact.
+  const denied = await call(
+    'POST',
+    `/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts/${thirdFact.body.fact.id}/supersede`,
+    {reason: 'Attempting unauthorized review'},
+    snapOnlyCookie,
+  );
+  assert.equal(denied.status, 403);
+
+  // Missing reason or SSN in reason is rejected.
+  const badReason = await call(
+    'POST',
+    `/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts/${thirdFact.body.fact.id}/supersede`,
+    {reason: '   '},
+    adminCookie,
+  );
+  assert.equal(badReason.status, 422);
+  const ssnReason = await call(
+    'POST',
+    `/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts/${thirdFact.body.fact.id}/supersede`,
+    {reason: 'Duplicate for 123-45-6789'},
+    adminCookie,
+  );
+  assert.equal(ssnReason.status, 422);
+
+  // Supersede the third fact (33999) — 2 conflicting verified facts still remain, so determination stays blocked.
+  const sup1 = await call(
+    'POST',
+    `/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts/${thirdFact.body.fact.id}/supersede`,
+    {reason: 'Duplicate feed entry removed after Revenue review.'},
+    adminCookie,
+  );
+  assert.equal(sup1.status, 200);
+  assert.equal(sup1.body.fact.verificationStatus, 'superseded');
+  assert.equal(sup1.body.fact.supersededBy, 'staff:director');
+  assert.ok(sup1.body.fact.supersededAt);
+  assert.equal(
+    sup1.body.fact.supersededReason,
+    'Duplicate feed entry removed after Revenue review.',
+  );
+  // Preserves original factValue!
+  assert.equal(
+    sup1.body.fact.factValue.annualGrossHouseholdIncomeDollars,
+    33999,
+  );
+
+  // Re-superseding the same fact returns 409.
+  const dupSup = await call(
+    'POST',
+    `/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts/${thirdFact.body.fact.id}/supersede`,
+    {reason: 'Already superseded'},
+    adminCookie,
+  );
+  assert.equal(dupSup.status, 409);
+
+  const stillConflicting = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/ex-parte-renewal',
+    {programCode: 'PHL_TAX_FREEZE'},
+    adminCookie,
+  );
+  assert.equal(stillConflicting.status, 200);
+  assert.equal(
+    stillConflicting.body.determination.outcome,
+    'additional_info_needed',
+  );
+
+  // Now supersede the older $33,500 fact so only the updated $33,501 fact remains.
+  const olderFact = allFreezeFacts.find(
+    f => f.factValue.annualGrossHouseholdIncomeDollars === 33500,
+  );
+  const sup2 = await call(
+    'POST',
+    `/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts/${olderFact.id}/supersede`,
+    {reason: 'Superseded by updated Revenue LITX income verification.'},
+    adminCookie,
+  );
+  assert.equal(sup2.status, 200);
+
+  // With one verified result ($33,501 > $33,500 limit) remaining, determination proceeds!
+  const resolvedFreeze = await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/ex-parte-renewal',
+    {programCode: 'PHL_TAX_FREEZE'},
+    adminCookie,
+  );
+  assert.equal(resolvedFreeze.status, 200);
+  assert.equal(resolvedFreeze.body.determination.outcome, 'ineligible');
+  assert.equal(
+    resolvedFreeze.body.determination.z3Proof.proofVerified,
+    true,
+  );
+
+  // All 3 records are preserved in history.
+  const factsAfter = await call(
+    'GET',
+    '/v1/staff/cases/C-PHL-TAX-FREEZE/agency-facts',
+    null,
+    adminCookie,
+  );
+  assert.equal(
+    factsAfter.body.facts.filter(
+      f => f.factCode === 'phl_tax_freeze_rule_facts',
+    ).length,
+    3,
+  );
+
+  // 2. Universal conflict detection works on non-PHL_TAX_FREEZE programs too (e.g., PA_EITC).
+  const paConflictFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PA-EITC/agency-facts',
+    {
+      programCode: 'PA_EITC',
+      factKind: 'income_verification',
+      factCode: 'state_eitc_tax_return',
+      factValue: {
+        taxYear: 2025,
+        annualEarnedIncomeCents: 185000,
+        annualAgiCents: 185000,
+        qualifyingChildren: 1,
+        federalEitcEligible: true,
+        marriedFilingJointly: false,
+        federalEitcCents: 20000,
+        stateTaxLiabilityCents: 3000,
+      },
+      sourceName: 'Amended PA DOR return',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
+  assert.equal(paConflictFact.status, 201);
+  const paBlocked = await call(
+    'POST',
+    '/v1/staff/cases/C-PA-EITC/ex-parte-renewal',
+    {programCode: 'PA_EITC'},
+    adminCookie,
+  );
+  assert.equal(paBlocked.status, 200);
+  assert.equal(paBlocked.body.determination.outcome, 'additional_info_needed');
+
+  // Supersede the amended PA return to restore the original verified result.
+  const supPa = await call(
+    'POST',
+    `/v1/staff/cases/C-PA-EITC/agency-facts/${paConflictFact.body.fact.id}/supersede`,
+    {reason: 'Amended filing was posted to wrong account.'},
+    adminCookie,
+  );
+  assert.equal(supPa.status, 200);
+  const paUnblocked = await call(
+    'POST',
+    '/v1/staff/cases/C-PA-EITC/ex-parte-renewal',
+    {programCode: 'PA_EITC'},
+    adminCookie,
+  );
+  assert.equal(paUnblocked.status, 200);
+  assert.equal(paUnblocked.body.determination.outcome, 'eligible');
+
+  // 3. Monthly agency record supersession preserves row, keeps remaining records additive, and excludes superseded row.
+  const recA = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/agency-records',
+    {
+      month: '2027-04',
+      program: 'snap',
+      kind: 'hours',
+      hours: 50,
+      source: 'State Wage Records (SWICA)',
+    },
+    adminCookie,
+  );
+  const recB = await call(
+    'POST',
+    '/v1/staff/cases/C-1001/agency-records',
+    {
+      month: '2027-04',
+      program: 'snap',
+      kind: 'hours',
+      hours: 40,
+      source: 'Employer payroll feed',
+    },
+    adminCookie,
+  );
+  assert.equal(recA.status, 201);
+  assert.equal(recB.status, 201);
+  const supMonthly = await call(
+    'POST',
+    `/v1/staff/cases/C-1001/agency-records/${recB.body.id}/supersede`,
+    {reason: 'Duplicate payroll hours already included in SWICA.'},
+    adminCookie,
+  );
+  assert.equal(supMonthly.status, 200);
+  assert.equal(supMonthly.body.record.supersededBy, 'staff:director');
+  assert.equal(supMonthly.body.record.hours, 40);
+
+  const monthRes = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/months/2027-04/record',
+    null,
+    adminCookie,
+  );
+  assert.equal(monthRes.status, 200);
+  const snapMonth = monthRes.body.results.find(r => r.program === 'snap');
+  assert.equal(snapMonth.status, 'short');
+  assert.equal(snapMonth.hours.agency, 50);
+  // Both rows remain preserved in case record export.
+  assert.equal(monthRes.body.agencyRecords.length, 2);
+
+  // 4. Staff-only supersession of an approved partner report preserves signed row and keeps REPORT_ALREADY_APPROVED intact.
+  const partnerRow = (
+    await q(
+      `insert into partners (name, dsa_active, partner_type, status)
+       values ('Conflict Test Partner', true, 'employer', 'approved')
+       returning id`,
+    )
+  )[0];
+  const subRow = (
+    await q(
+      `insert into submissions (partner_id, kind, case_id, body, hours, citation, status, reviewed_at, report_id)
+       values ($1, 'activity', 'C-1001', $2::jsonb, 35, '7 CFR 273.24', 'approved', now(), 'REP-APPROVED-1')
+       returning id`,
+      [
+        partnerRow.id,
+        JSON.stringify({
+          program: 'snap',
+          clientCaseId: 'C-1001',
+          activityTypeCode: 'WKE',
+          hoursCertified: 35,
+          activityStartDate: '2027-04-01',
+          activityEndDate: '2027-04-30',
+        }),
+      ],
+    )
+  )[0];
+  const supPartner = await call(
+    'POST',
+    `/v1/staff/cases/C-1001/partner-reports/S-${subRow.id}/supersede`,
+    {reason: 'Partner notified agency of duplicate hours entry.'},
+    adminCookie,
+  );
+  assert.equal(supPartner.status, 200);
+  assert.equal(supPartner.body.report.status, 'superseded');
+  assert.equal(supPartner.body.report.staffSupersededBy, 'staff:director');
+  assert.ok(supPartner.body.report.reviewedAt);
+
+  // Unified sources endpoint lists all 4 sources with preserved history.
+  const sourcesRes = await call(
+    'GET',
+    '/v1/staff/cases/C-1001/eligibility-sources',
+    null,
+    adminCookie,
+  );
+  assert.equal(sourcesRes.status, 200);
+  assert.ok(sourcesRes.body.profileVersions.length >= 2);
+  assert.ok(
+    sourcesRes.body.agencyRecords.some(r => r.id === recB.body.id && r.supersededAt),
+  );
+  assert.ok(
+    sourcesRes.body.partnerReports.some(
+      r => r.id === `S-${subRow.id}` && r.staffSupersededAt,
+    ),
+  );
+
+  // 5. Audit log contains resolution events, zero fact/profile/monthly/partner values, and passes hash check.
+  const auditCheck = await checkAuditLog(q);
+  assert.equal(auditCheck.changedEntryIds.length, 0);
+  const resAudits = await q(
+    `select action, detail from audit_log
+     where action in (
+       'AGENCY_ELIGIBILITY_FACT_SUPERSEDED',
+       'ELIGIBILITY_PROFILE_VERSION_SUPERSEDED',
+       'AGENCY_MONTHLY_RECORD_SUPERSEDED',
+       'PARTNER_REPORT_SUPERSEDED_BY_STAFF'
+     )`,
+  );
+  assert.equal(resAudits.length, 6);
+  const serialized = JSON.stringify(resAudits);
+  for (const forbidden of ['33999', '33500', '185000', '1950', 'Duplicate payroll']) {
+    assert.equal(
+      serialized.includes(forbidden),
+      false,
+      `Audit log must not contain fact value or free-text value "${forbidden}"`,
+    );
+  }
+});
+
+test('profile conflict resolution promotes sole surviving version regardless of order, serializes concurrent reviews, and rolls back atomically on failure', async () => {
+  // Order A: 1 active + 2 pending edits; supersede active FIRST, then supersede one pending edit -> survivor promotes!
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-ORDER-A/eligibility-profile',
+    {
+      jurisdictionCode: 'US-MD',
+      pathway: 'magi',
+      medicaidCategory: 'adult_expansion',
+      householdSize: 1,
+      applicantAge: 34,
+      monthlyEarnedIncome: 1200,
+    },
+    adminCookie,
+  );
+  const editA1 = await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-ORDER-A/eligibility-profile',
+    {monthlyEarnedIncome: 1500},
+    adminCookie,
+  );
+  const editA2 = await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-ORDER-A/eligibility-profile',
+    {monthlyEarnedIncome: 1990},
+    adminCookie,
+  );
+  assert.equal(editA1.body.profileConflict, true);
+  assert.equal(editA2.body.profileConflict, true);
+
+  const vBeforeA = (
+    await call(
+      'GET',
+      '/v1/staff/cases/C-PROF-ORDER-A/eligibility-profile',
+      null,
+      adminCookie,
+    )
+  ).body.versions;
+  const activeA = vBeforeA.find(v => v.status === 'active');
+
+  // Supersede active first while 2 pending versions remain -> neither promotes yet, determination stays blocked.
+  const supActiveFirst = await call(
+    'POST',
+    `/v1/staff/cases/C-PROF-ORDER-A/eligibility-profile/versions/${activeA.id}/supersede`,
+    {reason: 'Original intake income is outdated.'},
+    adminCookie,
+  );
+  assert.equal(supActiveFirst.status, 200);
+  assert.equal(supActiveFirst.body.promotedVersion, undefined);
+  const stillBlockedA = await call(
+    'POST',
+    '/v1/staff/cases/C-PROF-ORDER-A/ex-parte-renewal',
+    {programCode: 'MEDICAID'},
+    adminCookie,
+  );
+  assert.equal(
+    stillBlockedA.body.determination.outcome,
+    'additional_info_needed',
+  );
+
+  // Now supersede the first pending edit -> the sole surviving pending edit ($1990) MUST promote to active!
+  const supPendingA1 = await call(
+    'POST',
+    `/v1/staff/cases/C-PROF-ORDER-A/eligibility-profile/versions/${editA1.body.pendingVersion.id}/supersede`,
+    {reason: 'Employer corrected monthly wages to final verified figure.'},
+    adminCookie,
+  );
+  assert.equal(supPendingA1.status, 200);
+  assert.equal(
+    supPendingA1.body.promotedVersion.id,
+    editA2.body.pendingVersion.id,
+  );
+  assert.equal(supPendingA1.body.promotedVersion.status, 'active');
+  assert.equal(supPendingA1.body.profile.monthlyEarnedIncome, 1990);
+
+  const afterOrderA = await call(
+    'POST',
+    '/v1/staff/cases/C-PROF-ORDER-A/ex-parte-renewal',
+    {programCode: 'MEDICAID'},
+    adminCookie,
+  );
+  assert.equal(afterOrderA.status, 200);
+  assert.equal(afterOrderA.body.determination.outcome, 'ineligible');
+
+  // Order B: 1 active + 2 pending edits; supersede one pending first, then active -> survivor promotes!
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-ORDER-B/eligibility-profile',
+    {
+      jurisdictionCode: 'US-MD',
+      pathway: 'magi',
+      medicaidCategory: 'adult_expansion',
+      householdSize: 1,
+      applicantAge: 34,
+      monthlyEarnedIncome: 1990,
+    },
+    adminCookie,
+  );
+  const editB1 = await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-ORDER-B/eligibility-profile',
+    {monthlyEarnedIncome: 1400},
+    adminCookie,
+  );
+  const editB2 = await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-ORDER-B/eligibility-profile',
+    {monthlyEarnedIncome: 1100},
+    adminCookie,
+  );
+  const vBeforeB = (
+    await call(
+      'GET',
+      '/v1/staff/cases/C-PROF-ORDER-B/eligibility-profile',
+      null,
+      adminCookie,
+    )
+  ).body.versions;
+  const activeB = vBeforeB.find(v => v.status === 'active');
+
+  const supPendingB1 = await call(
+    'POST',
+    `/v1/staff/cases/C-PROF-ORDER-B/eligibility-profile/versions/${editB1.body.pendingVersion.id}/supersede`,
+    {reason: 'Interim wage estimate replaced by verified paystub.'},
+    adminCookie,
+  );
+  assert.equal(supPendingB1.status, 200);
+  assert.equal(supPendingB1.body.promotedVersion, undefined);
+
+  const supActiveB = await call(
+    'POST',
+    `/v1/staff/cases/C-PROF-ORDER-B/eligibility-profile/versions/${activeB.id}/supersede`,
+    {reason: 'Verified paystub supersedes prior income.'},
+    adminCookie,
+  );
+  assert.equal(supActiveB.status, 200);
+  assert.equal(
+    supActiveB.body.promotedVersion.id,
+    editB2.body.pendingVersion.id,
+  );
+  assert.equal(supActiveB.body.profile.monthlyEarnedIncome, 1100);
+
+  // Concurrent simultaneous supersessions of active + pending: exactly one succeeds and one returns 409!
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-CONCURRENT/eligibility-profile',
+    {
+      jurisdictionCode: 'US-MD',
+      pathway: 'magi',
+      medicaidCategory: 'adult_expansion',
+      householdSize: 1,
+      applicantAge: 30,
+      monthlyEarnedIncome: 1000,
+    },
+    adminCookie,
+  );
+  const concEdit = await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-CONCURRENT/eligibility-profile',
+    {monthlyEarnedIncome: 1300},
+    adminCookie,
+  );
+  const concVersions = (
+    await call(
+      'GET',
+      '/v1/staff/cases/C-PROF-CONCURRENT/eligibility-profile',
+      null,
+      adminCookie,
+    )
+  ).body.versions;
+  const concActive = concVersions.find(v => v.status === 'active');
+
+  const [r1, r2] = await Promise.all([
+    call(
+      'POST',
+      `/v1/staff/cases/C-PROF-CONCURRENT/eligibility-profile/versions/${concActive.id}/supersede`,
+      {reason: 'Reviewer 1 supersedes older version.'},
+      adminCookie,
+    ),
+    call(
+      'POST',
+      `/v1/staff/cases/C-PROF-CONCURRENT/eligibility-profile/versions/${concEdit.body.pendingVersion.id}/supersede`,
+      {reason: 'Reviewer 2 supersedes pending version.'},
+      adminCookie,
+    ),
+  ]);
+  const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [200, 409]);
+  const concAfter = (
+    await call(
+      'GET',
+      '/v1/staff/cases/C-PROF-CONCURRENT/eligibility-profile',
+      null,
+      adminCookie,
+    )
+  ).body.versions;
+  assert.equal(
+    concAfter.filter(v => v.status === 'active').length,
+    1,
+    'Exactly one active profile version must survive concurrent supersessions',
+  );
+
+  // Atomic rollback: if the transaction fails (e.g. a database error during profile sync), nothing commits.
+  const {supersedeEligibilityProfileVersion} = await import(
+    '../src/eligibility/ex-parte-engine.js'
+  );
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-ROLLBACK/eligibility-profile',
+    {
+      jurisdictionCode: 'US-MD',
+      pathway: 'magi',
+      medicaidCategory: 'adult_expansion',
+      householdSize: 1,
+      applicantAge: 30,
+      monthlyEarnedIncome: 1000,
+    },
+    adminCookie,
+  );
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PROF-ROLLBACK/eligibility-profile',
+    {monthlyEarnedIncome: 1250},
+    adminCookie,
+  );
+  const rbBefore = (
+    await call(
+      'GET',
+      '/v1/staff/cases/C-PROF-ROLLBACK/eligibility-profile',
+      null,
+      adminCookie,
+    )
+  ).body.versions;
+  const rbActive = rbBefore.find(v => v.status === 'active');
+  const auditCountBefore = (
+    await q(
+      "select count(*)::int as n from audit_log where action = 'ELIGIBILITY_PROFILE_VERSION_SUPERSEDED'",
+    )
+  )[0].n;
+  const failingQ = async (text, params) => q(text, params);
+  failingQ.tx = async statements =>
+    q.tx([...statements, ['select 1 / 0', []]]);
+  await assert.rejects(
+    supersedeEligibilityProfileVersion(
+      failingQ,
+      'C-PROF-ROLLBACK',
+      rbActive.id,
+      {reason: 'Should roll back completely'},
+      'staff:director',
+    ),
+  );
+  const rbAfter = (
+    await call(
+      'GET',
+      '/v1/staff/cases/C-PROF-ROLLBACK/eligibility-profile',
+      null,
+      adminCookie,
+    )
+  ).body.versions;
+  assert.equal(
+    rbAfter.find(v => v.id === rbActive.id).status,
+    'active',
+    'Failed transaction must roll back version status',
+  );
+  const auditCountAfter = (
+    await q(
+      "select count(*)::int as n from audit_log where action = 'ELIGIBILITY_PROFILE_VERSION_SUPERSEDED'",
+    )
+  )[0].n;
+  assert.equal(
+    auditCountAfter,
+    auditCountBefore,
+    'Failed transaction must roll back audit entry',
   );
 });

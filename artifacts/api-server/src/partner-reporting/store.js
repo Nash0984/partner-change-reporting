@@ -102,7 +102,7 @@ export async function runAll(q, statements) {
 export async function resetDemo(q, insertQuery = q) {
   await ensureSchema(q);
   await q(
-    'truncate notice_deliveries, client_notices, case_contact_preferences, case_correspondence, case_program_status, submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_sessions, partner_users, partner_keys, partners, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, benefit_applications, vita_certifications, vita_filing_season_closures, vita_mef_payloads, vita_efile_transmissions, vita_returns, policy_rule_validations, policy_rule_sources, policy_rule_packages restart identity cascade',
+    'truncate notice_deliveries, client_notices, case_contact_preferences, case_correspondence, case_program_status, submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_sessions, partner_users, partner_keys, partners, case_eligibility_profile_versions, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, benefit_applications, vita_certifications, vita_filing_season_closures, vita_mef_payloads, vita_efile_transmissions, vita_returns, policy_rule_validations, policy_rule_sources, policy_rule_packages restart identity cascade',
   );
   const st = [];
   for (const p of DEMO_PARTNERS) {

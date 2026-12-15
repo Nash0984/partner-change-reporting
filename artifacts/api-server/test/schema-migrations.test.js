@@ -216,8 +216,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0015_partner_lifecycle_and_report_replacement',
         '0016_owner_setup_codes',
         '0017_partner_mobile_accounts',
+        '0018_eligibility_conflict_resolution',
       ],
-      current: '0017_partner_mobile_accounts',
+      current: '0018_eligibility_conflict_resolution',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -352,6 +353,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0015_partner_lifecycle_and_report_replacement',
         '0016_owner_setup_codes',
         '0017_partner_mobile_accounts',
+        '0018_eligibility_conflict_resolution',
       ],
     );
 

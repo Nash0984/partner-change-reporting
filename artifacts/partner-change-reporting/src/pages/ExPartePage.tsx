@@ -5,15 +5,11 @@ import {
   formatStaffRole,
   staffHasProgramAccess,
   type ActiveAdminExclusion,
-  type AgencyFactFieldSchema,
-  type AgencyFactSchema,
   type EligibilityDetermination,
   type EligibilityPathway,
-  type FactVerificationStatus,
   type StaffUser,
 } from '../api';
 import {
-  DateText,
   Empty,
   ErrorState,
   Field,
@@ -21,26 +17,11 @@ import {
   Notice,
   PageIntro,
   Panel,
-  Check,
-  tagClass,
 } from '../components';
+import {EligibilityConflictReviewPanel} from '../components/EligibilityConflictReviewPanel';
+import {RecordAgencyFactPanel} from '../components/RecordAgencyFactPanel';
 import {caseIdValid, responseError, useRemote} from '../useRemote';
-import {
-  AgencyFactValueFields,
-  type AgencyFactValueMap,
-} from '../components/AgencyFactValueFields';
 import {DeterminationCard} from './EligibilityShared';
-
-const VERIFICATION_STATUS_OPTIONS: Array<{
-  value: FactVerificationStatus;
-  label: string;
-}> = [
-  {value: 'verified', label: 'Verified'},
-  {value: 'unverified', label: 'Unverified'},
-  {value: 'conflicting', label: 'Conflicting (requires resolution)'},
-  {value: 'stale', label: 'Stale'},
-  {value: 'missing', label: 'Missing'},
-];
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -52,82 +33,6 @@ function initialCaseFromSearch(): string {
   return caseIdValid(raw) ? raw : '';
 }
 
-function validateFactValues(
-  schema: AgencyFactSchema,
-  values: AgencyFactValueMap,
-): {
-  value?: Record<string, unknown>;
-  errors: Record<string, string>;
-} {
-  const value: Record<string, unknown> = {};
-  const errors: Record<string, string> = {};
-  for (const field of schema.fields) {
-    const raw = values[field.name];
-    if (raw === undefined || raw === '') {
-      errors[field.name] = 'Enter or choose a value.';
-      continue;
-    }
-    if (field.type === 'boolean') {
-      if (typeof raw !== 'boolean') errors[field.name] = 'Choose Yes or No.';
-      else value[field.name] = raw;
-      continue;
-    }
-    if (field.type === 'number') {
-      const numeric = Number(raw);
-      const multiplier =
-        field.unit === 'cents' || field.unit === 'basis_points' ? 100 : 1;
-      const stored = numeric * multiplier;
-      if (
-        !Number.isFinite(numeric) ||
-        numeric < (field.min ?? 0) ||
-        (field.max !== undefined && numeric > field.max) ||
-        !Number.isSafeInteger(stored)
-      ) {
-        errors[field.name] = 'Enter a valid nonnegative amount.';
-      } else {
-        value[field.name] = stored;
-      }
-      continue;
-    }
-    if (
-      typeof raw !== 'string' ||
-      !raw.trim() ||
-      (field.options && !field.options.includes(raw))
-    ) {
-      errors[field.name] = 'Choose an available option.';
-    } else {
-      value[field.name] = raw;
-    }
-  }
-  return {
-    ...(Object.keys(errors).length === 0 ? {value} : {}),
-    errors,
-  };
-}
-
-function humanizeFactField(name: string): string {
-  return name
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/^./, letter => letter.toUpperCase());
-}
-
-function displayFactValue(field: AgencyFactFieldSchema | undefined, value: unknown) {
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'number') {
-    if (field?.unit === 'cents' || field?.unit === 'dollars') {
-      return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD',
-      }).format(field.unit === 'cents' ? value / 100 : value);
-    }
-    if (field?.unit === 'basis_points') {
-      return `${(value / 100).toLocaleString('en-US', {maximumFractionDigits: 2})}%`;
-    }
-    return value.toLocaleString('en-US');
-  }
-  return typeof value === 'string' ? value : 'Recorded';
-}
-
 export function ExPartePage({user}: {user: StaffUser}) {
   const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
   const initialCase = useMemo(() => initialCaseFromSearch(), []);
@@ -137,7 +42,6 @@ export function ExPartePage({user}: {user: StaffUser}) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  // Ex parte renewal runner state
   const [programCode, setProgramCode] = useState('');
   const [pathwayOverride, setPathwayOverride] = useState<
     '' | EligibilityPathway
@@ -150,28 +54,9 @@ export function ExPartePage({user}: {user: StaffUser}) {
     adminExclusions: ActiveAdminExclusion[];
   } | null>(null);
 
-  // Record agency fact form state
-  const [factMode, setFactMode] = useState<'admin_exclusion' | 'rule_fact'>(
-    'admin_exclusion',
-  );
-  const [factProgramCode, setFactProgramCode] = useState('');
-  const [factCode, setFactCode] = useState('');
-  const [factSchemaId, setFactSchemaId] = useState('');
-  const [factValues, setFactValues] = useState<AgencyFactValueMap>({});
-  const [factFieldErrors, setFactFieldErrors] = useState<
-    Record<string, string | undefined>
-  >({});
-  const [sourceName, setSourceName] = useState('');
-  const [verificationStatus, setVerificationStatus] =
-    useState<FactVerificationStatus>('verified');
-  const [reliable, setReliable] = useState(true);
-  const [observedOn, setObservedOn] = useState(todayIso);
-  const [citation, setCitation] = useState('');
-  const [savingFact, setSavingFact] = useState(false);
-
-  const factsRemote = useRemote(
+  const sourcesRemote = useRemote(
     signal =>
-      caseId ? api.agencyFacts(caseId, signal) : Promise.resolve(null),
+      caseId ? api.eligibilitySources(caseId, signal) : Promise.resolve(null),
     [caseId],
   );
   const determinationsRemote = useRemote(
@@ -196,16 +81,6 @@ export function ExPartePage({user}: {user: StaffUser}) {
     () => programs.filter(p => staffHasProgramAccess(user, p.key)),
     [programs, user],
   );
-  const availableFactSchemas = useMemo(() => {
-    if (!factProgramCode) return catalog.data?.agencyWideFactSchemas || [];
-    return (
-      accessiblePrograms.find(program => program.code === factProgramCode)
-        ?.agencyFactSchemas || []
-    );
-  }, [accessiblePrograms, catalog.data?.agencyWideFactSchemas, factProgramCode]);
-  const selectedFactSchema =
-    availableFactSchemas.find(schema => schema.id === factSchemaId) ||
-    availableFactSchemas[0];
 
   useEffect(() => {
     if (!programCode && accessiblePrograms.length > 0) {
@@ -222,17 +97,6 @@ export function ExPartePage({user}: {user: StaffUser}) {
       setProgramCode(accessiblePrograms[0].code);
     }
   }, [accessiblePrograms, programCode]);
-
-  useEffect(() => {
-    if (
-      factMode === 'rule_fact' &&
-      !availableFactSchemas.some(schema => schema.id === factSchemaId)
-    ) {
-      setFactSchemaId(availableFactSchemas[0]?.id || '');
-      setFactValues({});
-      setFactFieldErrors({});
-    }
-  }, [availableFactSchemas, factMode, factSchemaId]);
 
   function findCase(e: React.FormEvent) {
     e.preventDefault();
@@ -280,79 +144,6 @@ export function ExPartePage({user}: {user: StaffUser}) {
     }
   }
 
-  async function submitFact(e: React.FormEvent) {
-    e.preventDefault();
-    if (!caseId) return;
-    setError('');
-    setMessage('');
-    setFactFieldErrors({});
-    const schema = factMode === 'rule_fact' ? selectedFactSchema : undefined;
-    const code = schema?.factCode || factCode.trim();
-    const src = sourceName.trim();
-    if (!code) {
-      setError('Choose a fact or rule-defined field group.');
-      return;
-    }
-    if (factMode === 'rule_fact' && !schema) {
-      setError(
-        'No rule-defined agency facts are available for this scope. Use the eligibility profile for household facts.',
-      );
-      return;
-    }
-    if (!src) {
-      setError('Enter the authoritative agency data source.');
-      return;
-    }
-    if (
-      factProgramCode &&
-      !accessiblePrograms.some(p => p.code === factProgramCode)
-    ) {
-      setError(
-        'Choose an agency-wide scope or a program assigned to your account.',
-      );
-      return;
-    }
-    const factValue = schema
-      ? validateFactValues(schema, factValues)
-      : undefined;
-    if (factValue && Object.keys(factValue.errors).length > 0) {
-      setFactFieldErrors(factValue.errors);
-      setError('Complete the highlighted eligibility values.');
-      return;
-    }
-
-    setSavingFact(true);
-    try {
-      const body: Record<string, unknown> = {
-        factKind: schema?.factKind || 'admin_exclusion',
-        factCode: code,
-        sourceName: src,
-        verificationStatus,
-        reliable,
-        observedOn,
-      };
-      if (factProgramCode) body.programCode = factProgramCode;
-      if (citation.trim()) body.citation = citation.trim();
-      if (factValue?.value) body.factValue = factValue.value;
-
-      const res = await api.addAgencyFact(caseId, body);
-      setMessage(
-        `Agency eligibility fact ${res.fact.id} recorded for case ${caseId}.`,
-      );
-      setFactCode('');
-      setFactValues({});
-      setFactFieldErrors({});
-      setSourceName('');
-      setCitation('');
-      factsRemote.reload();
-    } catch (err) {
-      setError(responseError(err));
-    } finally {
-      setSavingFact(false);
-    }
-  }
-
-  const facts = factsRemote.data?.facts || [];
   const determinations = determinationsRemote.data?.determinations || [];
 
   return (
@@ -391,7 +182,7 @@ export function ExPartePage({user}: {user: StaffUser}) {
 
       <Panel
         title="Find a case"
-        subtitle="Enter the case number to review agency facts, run an ex parte renewal, and inspect past determinations."
+        subtitle="Enter the case number to review eligibility sources, resolve conflicts, run an ex parte renewal, and inspect past determinations."
       >
         <form
           className="toolbar"
@@ -452,15 +243,7 @@ export function ExPartePage({user}: {user: StaffUser}) {
                 >
                   <select
                     value={programCode}
-                    onChange={e => {
-                      const nextProgram = e.target.value;
-                      setProgramCode(nextProgram);
-                      setFactProgramCode(nextProgram);
-                      setFactMode('rule_fact');
-                      setFactSchemaId('');
-                      setFactValues({});
-                      setFactFieldErrors({});
-                    }}
+                    onChange={e => setProgramCode(e.target.value)}
                     data-testid="select-ex-parte-program"
                   >
                     {accessiblePrograms.map(p => (
@@ -544,335 +327,40 @@ export function ExPartePage({user}: {user: StaffUser}) {
             )}
           </Panel>
 
-          <Panel
-            title={`Agency-held eligibility facts · ${caseId}`}
-            subtitle="This list includes agency-wide facts and programs available to your staff account."
-            action={
-              <button
-                type="button"
-                className="usa-button usa-button--outline"
-                onClick={factsRemote.reload}
-                data-testid="button-refresh-facts"
-              >
-                Refresh
-              </button>
-            }
-            testId="panel-agency-facts"
-          >
-            {factsRemote.loading ? (
-              <Loading label="Loading agency facts" />
-            ) : factsRemote.error ? (
-              <ErrorState
-                message={factsRemote.error}
-                retry={factsRemote.reload}
-              />
-            ) : facts.length === 0 ? (
-              <Empty title="No agency eligibility facts recorded">
-                Record an authoritative agency fact or administrative exclusion
-                below when verified in agency systems.
-              </Empty>
-            ) : (
-              <div className="usa-table-container--scrollable" tabIndex={0}>
-                <table
-                  className="usa-table usa-table--borderless"
-                  data-testid="table-agency-facts"
-                >
-                  <caption>
-                    Agency-held eligibility facts for {caseId}, newest first
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th>Fact</th>
-                      <th>Program</th>
-                      <th>Kind</th>
-                      <th>Code</th>
-                      <th>Values</th>
-                      <th>Status</th>
-                      <th>Source</th>
-                      <th>Observed</th>
-                      <th>Citation</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {facts.map(fact => {
-                      const factSchemas = fact.programCode
-                        ? (programs.find(
-                            program => program.code === fact.programCode,
-                          )?.agencyFactSchemas ?? [])
-                        : (catalog.data?.agencyWideFactSchemas ?? []);
-                      const schema = factSchemas.find(
-                        item => item.factCode === fact.factCode,
-                      );
-                      return (
-                        <tr
-                          key={fact.id}
-                          data-testid={`row-agency-fact-${fact.id}`}
-                        >
-                          <td className="mono">{fact.id}</td>
-                          <td>
-                            {fact.programCode
-                              ? fact.programCode.toUpperCase()
-                              : 'Agency-wide'}
-                          </td>
-                          <td>{fact.factKind.replace(/_/g, ' ')}</td>
-                          <td className="mono">{fact.factCode}</td>
-                          <td>
-                            {Object.entries(fact.factValue || {}).length > 0 ? (
-                              Object.entries(fact.factValue || {}).map(
-                                ([name, value]) => (
-                                  <div key={name}>
-                                    <strong>
-                                      {schema?.fields.find(
-                                        field => field.name === name,
-                                      )?.label || humanizeFactField(name)}
-                                      :
-                                    </strong>{' '}
-                                    {displayFactValue(
-                                      schema?.fields.find(
-                                        field => field.name === name,
-                                      ),
-                                      value,
-                                    )}
-                                  </div>
-                                ),
-                              )
-                            ) : (
-                              <span className="text-base-dark">
-                                No values recorded
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            <span
-                              className={tagClass(
-                                fact.verificationStatus === 'verified' &&
-                                  fact.reliable
-                                  ? 'approved'
-                                  : fact.verificationStatus === 'conflicting'
-                                    ? 'returned'
-                                    : 'pending',
-                              )}
-                            >
-                              {fact.verificationStatus}
-                              {!fact.reliable ? ' · unreliable' : ''}
-                            </span>
-                          </td>
-                          <td>
-                            {fact.sourceName}
-                            <div className="text-base-dark font-sans-3xs">
-                              {fact.recordedBy}
-                            </div>
-                          </td>
-                          <td>
-                            <DateText value={fact.observedOn} />
-                          </td>
-                          <td>{fact.citation}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
+          <EligibilityConflictReviewPanel
+            caseId={caseId}
+            programs={programs}
+            agencyWideFactSchemas={catalog.data?.agencyWideFactSchemas ?? []}
+            loading={sourcesRemote.loading}
+            error={sourcesRemote.error}
+            sources={sourcesRemote.data}
+            onReload={sourcesRemote.reload}
+            onResolved={text => {
+              setError('');
+              setMessage(text);
+            }}
+            onError={text => {
+              setMessage('');
+              setError(text);
+            }}
+          />
 
-          <Panel
-            title="Record an agency eligibility fact"
-            subtitle="Enter verified values from an authoritative agency source. Rule-defined fields use the selected program's current fact requirements."
-            testId="panel-add-agency-fact"
-          >
-            <form
-              onSubmit={submitFact}
-              className="form-grid"
-              data-testid="form-add-agency-fact"
-            >
-              <Field label="Record type">
-                <select
-                  value={factMode}
-                  onChange={e => {
-                    const next = e.target.value as
-                      | 'admin_exclusion'
-                      | 'rule_fact';
-                    setFactMode(next);
-                    setFactCode('');
-                    setFactValues({});
-                    setFactFieldErrors({});
-                  }}
-                  data-testid="select-fact-mode"
-                >
-                  <option value="admin_exclusion">
-                    Administrative exclusion
-                  </option>
-                  <option value="rule_fact">
-                    Rule-defined eligibility fact
-                  </option>
-                </select>
-              </Field>
-
-              <Field label="Program scope">
-                <select
-                  value={factProgramCode}
-                  onChange={e => {
-                    setFactProgramCode(e.target.value);
-                    setFactSchemaId('');
-                    setFactValues({});
-                    setFactFieldErrors({});
-                  }}
-                  data-testid="select-fact-program"
-                >
-                  <option value="">Agency-wide (all programs)</option>
-                  {accessiblePrograms.map(p => (
-                    <option key={p.code} value={p.code}>
-                      {p.code} — {p.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-
-              {factMode === 'admin_exclusion' ? (
-                <Field label="Administrative exclusion code" wide>
-                  <select
-                    value={factCode}
-                    onChange={e => setFactCode(e.target.value)}
-                    required
-                    data-testid="select-fact-exclusion-code"
-                  >
-                    <option value="">Select an exclusion basis</option>
-                    {adminExclusions.map(ex => (
-                      <option key={ex.code} value={ex.code}>
-                        {ex.label} ({ex.citation})
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              ) : (
-                <>
-                  {availableFactSchemas.length > 1 && (
-                    <Field label="Eligibility fact" wide>
-                      <select
-                        value={selectedFactSchema?.id || ''}
-                        onChange={e => {
-                          setFactSchemaId(e.target.value);
-                          setFactValues({});
-                          setFactFieldErrors({});
-                        }}
-                        data-testid="select-fact-schema"
-                      >
-                        <option value="">Select an eligibility fact</option>
-                        {availableFactSchemas.map(schema => (
-                          <option key={schema.id} value={schema.id}>
-                            {schema.label}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  )}
-                  {selectedFactSchema ? (
-                    <div className="wide">
-                      <AgencyFactValueFields
-                        schema={selectedFactSchema}
-                        value={factValues}
-                        errors={factFieldErrors}
-                        onChange={(name, value) => {
-                          setFactValues(current => ({
-                            ...current,
-                            [name]: value,
-                          }));
-                          setFactFieldErrors(current => ({
-                            ...current,
-                            [name]: undefined,
-                          }));
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <div className="wide">
-                      <Notice tone="info" testId="status-no-rule-fact-schema">
-                        The active rules do not define separate agency facts
-                        for this scope. Enter household details in the
-                        eligibility profile instead.
-                      </Notice>
-                    </div>
-                  )}
-                </>
-              )}
-
-              <Field
-                label="Authoritative agency source"
-                hint="Up to 200 characters."
-                wide
-              >
-                <input
-                  value={sourceName}
-                  onChange={e => setSourceName(e.target.value)}
-                  maxLength={200}
-                  required
-                  data-testid="input-fact-source"
-                />
-              </Field>
-
-              <Field label="Verification status">
-                <select
-                  value={verificationStatus}
-                  onChange={e =>
-                    setVerificationStatus(
-                      e.target.value as FactVerificationStatus,
-                    )
-                  }
-                  data-testid="select-fact-status"
-                >
-                  {VERIFICATION_STATUS_OPTIONS.map(opt => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-
-              <Field label="Observed date">
-                <input
-                  type="date"
-                  value={observedOn}
-                  onChange={e => setObservedOn(e.target.value)}
-                  required
-                  data-testid="input-fact-observed-on"
-                />
-              </Field>
-
-              <Field
-                label="Citation (optional)"
-                hint="Defaults to the selected rule's authority when left blank."
-              >
-                <input
-                  value={citation}
-                  onChange={e => setCitation(e.target.value)}
-                  maxLength={200}
-                  data-testid="input-fact-citation"
-                />
-              </Field>
-
-              <div style={{alignSelf: 'end'}}>
-                <Check
-                  checked={reliable}
-                  onChange={e => setReliable(e.target.checked)}
-                  data-testid="checkbox-fact-reliable"
-                >
-                  Source is reliable for ex parte verification
-                </Check>
-              </div>
-
-              <div className="wide">
-                <button
-                  type="submit"
-                  className="usa-button"
-                  disabled={savingFact}
-                  data-testid="button-add-agency-fact"
-                >
-                  {savingFact ? 'Saving…' : 'Record agency fact'}
-                </button>
-              </div>
-            </form>
-          </Panel>
+          <RecordAgencyFactPanel
+            caseId={caseId}
+            selectedProgramCode={programCode}
+            accessiblePrograms={accessiblePrograms}
+            agencyWideFactSchemas={catalog.data?.agencyWideFactSchemas ?? []}
+            adminExclusions={adminExclusions}
+            onRecorded={text => {
+              setError('');
+              setMessage(text);
+              sourcesRemote.reload();
+            }}
+            onError={text => {
+              setMessage('');
+              setError(text);
+            }}
+          />
 
           <Panel
             title={`Determination history · ${caseId}`}
