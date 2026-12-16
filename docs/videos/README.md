@@ -43,6 +43,27 @@ Run the linked videos in this order: `caseworker`, then `person`. Before running
 9. If the check fails, update the affected selector or spoken label in `beats.mjs` to match the current page source, then rerun the check. If a target page or action no longer exists, remove or rewrite that beat to describe a supported page; do not change the product page merely to satisfy an old caption. Do not record until the check passes.
 10. Tools: Playwright with Chromium (`PW_PATH` points at its folder), ffmpeg built with libass, and the Inter font installed.
 
+## Measure the recording database cold start
+
+This opt-in check waits for the dedicated Neon compute to report `idle`, makes one read-only request to the staging API health route, reports that request's duration, and waits for the compute to return to `idle`. It does not run fixture setup or write database records. It can take several minutes on each side of the health request, so it is not part of the regular test suite.
+
+Run it from the staging API service environment, where `BASE_URL` and `RECORDING_DATABASE_URL` point to the same dedicated recording deployment. Provide:
+
+| Variable | Use |
+| --- | --- |
+| `RECORDING_COLD_START` | Set to `1` to opt in |
+| `NEON_API_KEY` | Personal Neon API key for a Viewer user with access only to the recording project |
+| `NEON_PROJECT_ID` | Dedicated recording Neon project ID |
+| `NEON_ENDPOINT_ID` | Dedicated recording compute endpoint ID (`ep-…`) |
+
+Keep the Neon API key in the staging service's Secrets, not in a command or checked-in file. Neon project-scoped API keys have Editor access, so use a personal key whose user's Neon access is limited to Viewer on this project. The check validates that the configured database hostname belongs to the selected Neon endpoint before making the health request. Run only the named test:
+
+```
+RECORDING_COLD_START=1 pnpm --filter @workspace/api-server exec tsx --test --test-name-pattern="opt-in staging cold-start" test/walkthrough-staging.test.js
+```
+
+The result prints `coldStartDurationMs` along with the time spent waiting for the endpoint to become idle before and after the request. A failed health response, unexpected environment, endpoint mismatch, or endpoint that does not return to idle fails the check. The five-minute idle window described above remains controlled by Neon; this check observes the endpoint state and does not change its settings.
+
 ## Record
 
 Set the staging-only database and environment variables in the staging API service. Set the recording credentials and browser variables in the recorder's environment:

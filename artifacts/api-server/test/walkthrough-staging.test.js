@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import {performance} from 'node:perf_hooks';
 import {fileURLToPath} from 'node:url';
 import {PGlite} from '@electric-sql/pglite';
 import {handle} from '../src/partner-reporting/routes.js';
 import {resetDemo} from '../src/partner-reporting/store.js';
+import {resolveDatabaseUrl} from '../src/database-url.js';
 import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
 import {
   cleanupWalkthrough,
@@ -25,6 +27,9 @@ const caseIds = [
 const scriptPath = fileURLToPath(
   new URL('../scripts/walkthrough-staging.mjs', import.meta.url),
 );
+const coldStartEnabled = process.env.RECORDING_COLD_START === '1';
+const endpointPollIntervalMs = 15_000;
+const endpointStateTimeoutMs = 15 * 60_000;
 
 function config(outDir) {
   return {
@@ -254,3 +259,212 @@ test('staging health reports only the configured environment, not connection det
   assert.equal(response.body.recordingEnvironment, 'staging');
   assert.equal('databaseUrl' in response.body, false);
 });
+
+function coldStartConfiguration(env = process.env) {
+  if (env.RECORDING_ENVIRONMENT !== 'staging')
+    throw new Error(
+      'Cold-start measurement requires RECORDING_ENVIRONMENT=staging.',
+    );
+  if (env.RECORDING_COLD_START !== '1')
+    throw new Error('Set RECORDING_COLD_START=1 to opt in to this check.');
+
+  const baseUrl = new URL(env.BASE_URL || '');
+  if (
+    baseUrl.protocol !== 'https:' ||
+    baseUrl.username ||
+    baseUrl.password ||
+    baseUrl.pathname !== '/' ||
+    baseUrl.search ||
+    baseUrl.hash
+  )
+    throw new Error(
+      'BASE_URL must be a secure staging origin without credentials.',
+    );
+
+  const databaseUrl = new URL(env.RECORDING_DATABASE_URL || '');
+  if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol))
+    throw new Error(
+      'RECORDING_DATABASE_URL must be the dedicated staging database.',
+    );
+  if (resolveDatabaseUrl(env) !== env.RECORDING_DATABASE_URL.trim())
+    throw new Error(
+      'RECORDING_DATABASE_URL must be separate from the normal application database.',
+    );
+
+  const projectId = env.NEON_PROJECT_ID || '';
+  const endpointId = env.NEON_ENDPOINT_ID || '';
+  if (!/^[a-z0-9-]{1,60}$/.test(projectId))
+    throw new Error(
+      'NEON_PROJECT_ID must identify the dedicated staging project.',
+    );
+  if (!/^ep-[a-z0-9-]{1,60}$/.test(endpointId))
+    throw new Error(
+      'NEON_ENDPOINT_ID must identify the dedicated staging endpoint.',
+    );
+  if (!env.NEON_API_KEY)
+    throw new Error('Set NEON_API_KEY as a staging service secret.');
+
+  return {
+    baseUrl: baseUrl.origin,
+    databaseHost: databaseUrl.hostname.toLowerCase(),
+    projectId,
+    endpointId,
+    apiKey: env.NEON_API_KEY,
+  };
+}
+
+async function readNeonEndpoint(config, fetchImpl = fetch) {
+  const response = await fetchImpl(
+    `https://console.neon.tech/api/v2/projects/${encodeURIComponent(config.projectId)}/endpoints/${encodeURIComponent(config.endpointId)}`,
+    {
+      headers: {Authorization: `Bearer ${config.apiKey}`},
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(
+      `Neon endpoint status request failed with HTTP ${response.status}.`,
+    );
+  }
+
+  const endpoint = (await response.json()).endpoint;
+  if (endpoint?.id !== config.endpointId)
+    throw new Error(
+      'Neon returned a different compute endpoint than configured.',
+    );
+  const endpointHosts = [endpoint.host, ...Object.values(endpoint.hosts || {})]
+    .filter(host => typeof host === 'string')
+    .map(host => host.toLowerCase());
+  if (!endpointHosts.includes(config.databaseHost))
+    throw new Error(
+      'RECORDING_DATABASE_URL does not point to the configured Neon endpoint.',
+    );
+  return endpoint;
+}
+
+async function waitForNeonIdle(
+  config,
+  {
+    fetchImpl = fetch,
+    timeoutMs = endpointStateTimeoutMs,
+    pollIntervalMs = endpointPollIntervalMs,
+    sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+  } = {},
+) {
+  const startedAt = Date.now();
+  const deadline = startedAt + timeoutMs;
+  let endpoint;
+  do {
+    endpoint = await readNeonEndpoint(config, fetchImpl);
+    if (endpoint.current_state === 'idle') {
+      return {endpoint, waitMs: Date.now() - startedAt};
+    }
+    if (Date.now() >= deadline) break;
+    await sleep(pollIntervalMs);
+  } while (Date.now() < deadline);
+
+  throw new Error(
+    `Neon endpoint did not become idle within ${timeoutMs / 60_000} minutes (last state: ${endpoint?.current_state || 'unknown'}).`,
+  );
+}
+
+test('cold-start probe requires staging and a separate recording database', () => {
+  const env = {
+    RECORDING_ENVIRONMENT: 'staging',
+    RECORDING_COLD_START: '1',
+    BASE_URL: 'https://staging.example.test',
+    RECORDING_DATABASE_URL:
+      'postgres://recording@recording.neon.tech/recording',
+    DATABASE_URL: 'postgres://app@production.neon.tech/app',
+    NEON_PROJECT_ID: 'recording-project',
+    NEON_ENDPOINT_ID: 'ep-recording-endpoint',
+    NEON_API_KEY: 'test-key',
+  };
+
+  assert.equal(coldStartConfiguration(env).endpointId, 'ep-recording-endpoint');
+  assert.throws(
+    () => coldStartConfiguration({...env, RECORDING_ENVIRONMENT: 'production'}),
+    /RECORDING_ENVIRONMENT=staging/,
+  );
+  assert.throws(
+    () =>
+      coldStartConfiguration({
+        ...env,
+        RECORDING_DATABASE_URL: env.DATABASE_URL,
+      }),
+    /separate from the normal application database/,
+  );
+});
+
+test('cold-start probe waits for the configured Neon endpoint to become idle', async () => {
+  let reads = 0;
+  const config = {
+    apiKey: 'test-key',
+    databaseHost: 'recording.neon.tech',
+    endpointId: 'ep-recording-endpoint',
+    projectId: 'recording-project',
+  };
+  const result = await waitForNeonIdle(config, {
+    timeoutMs: 1_000,
+    pollIntervalMs: 0,
+    sleep: async () => {},
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers.Authorization, 'Bearer test-key');
+      const currentState = reads++ === 0 ? 'active' : 'idle';
+      return new Response(
+        JSON.stringify({
+          endpoint: {
+            id: config.endpointId,
+            host: config.databaseHost,
+            current_state: currentState,
+          },
+        }),
+        {status: 200},
+      );
+    },
+  });
+
+  assert.equal(reads, 2);
+  assert.equal(result.endpoint.current_state, 'idle');
+});
+
+test(
+  'opt-in staging cold-start wakes the idle recording endpoint and lets it idle again',
+  {skip: !coldStartEnabled},
+  async () => {
+    const config = coldStartConfiguration();
+
+    const idleBefore = await waitForNeonIdle(config);
+    const startedAt = performance.now();
+    const response = await fetch(`${config.baseUrl}/v1/health`, {
+      headers: {accept: 'application/json'},
+      signal: AbortSignal.timeout(120_000),
+    });
+    const health = await response.json();
+    const coldStartDurationMs = Math.round(performance.now() - startedAt);
+
+    assert.equal(response.status, 200, 'staging health request must succeed');
+    assert.equal(health.success, true, 'health response must report success');
+    assert.equal(
+      health.database,
+      'connected',
+      'health response must report a connected database',
+    );
+    assert.equal(
+      health.recordingEnvironment,
+      'staging',
+      'health response must identify recording staging',
+    );
+
+    const idleAfter = await waitForNeonIdle(config);
+    console.log(
+      JSON.stringify({
+        coldStartDurationMs,
+        endpointIdleBefore: true,
+        endpointIdleBeforeWaitMs: idleBefore.waitMs,
+        endpointIdleAfter: true,
+        endpointIdleAfterWaitMs: idleAfter.waitMs,
+      }),
+    );
+  },
+);
