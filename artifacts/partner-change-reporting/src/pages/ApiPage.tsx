@@ -162,10 +162,10 @@ export function ApiPage() {
               Sign the HTTP request under RFC 9421 with Ed25519. Cover{' '}
               <code>@method</code>, the full <code>@target-uri</code>, and{' '}
               <code>content-digest</code>. Calculate the RFC 9530 SHA-256
-              content digest over the exact body bytes you send. Include the
-              key fingerprint, a fresh nonce of 16–128 characters, and creation
-              and expiry times no more than 300 seconds apart. Use the same
-              private key for both signatures.
+              content digest over the exact body bytes you send. Include the key
+              fingerprint, a fresh nonce of 16–128 characters, and creation and
+              expiry times no more than 300 seconds apart. Use the same private
+              key for both signatures.
             </li>
           </ul>
 

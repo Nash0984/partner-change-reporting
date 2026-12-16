@@ -1005,23 +1005,25 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     monthlyWaterBillCents: 10000,
   };
   const tapScenarios = [
-    { incomeFplPercent: 25, tier: 1, shareBasisPoints: 200 },
-    { incomeFplPercent: 75, tier: 2, shareBasisPoints: 250 },
-    { incomeFplPercent: 125, tier: 3, shareBasisPoints: 300 },
+    {incomeFplPercent: 25, tier: 1, shareBasisPoints: 200},
+    {incomeFplPercent: 75, tier: 2, shareBasisPoints: 250},
+    {incomeFplPercent: 125, tier: 3, shareBasisPoints: 300},
   ];
   for (const scenario of tapScenarios) {
     const annualIncomeCents =
       phl.monthlyFplDollars * 12 * scenario.incomeFplPercent;
     const tap = await prove(
       'PHL_TAP',
-      { ...tapInputs, annualHouseholdIncomeCents: annualIncomeCents },
+      {...tapInputs, annualHouseholdIncomeCents: annualIncomeCents},
       tapRules,
     );
     const customerPaymentCents = Math.min(
       tapInputs.monthlyWaterBillCents,
       Math.max(
         tapRules.minimumMonthlyBillCents,
-        Math.floor((annualIncomeCents * scenario.shareBasisPoints + 60000) / 120000),
+        Math.floor(
+          (annualIncomeCents * scenario.shareBasisPoints + 60000) / 120000,
+        ),
       ),
     );
     assert.equal(tap.tap_tier, scenario.tier);
@@ -1047,17 +1049,17 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   }
 
   const tapThresholds = [
-    { incomeCents: phl.monthlyFplDollars * 12 * 50, tier: 1, status: 0 },
-    { incomeCents: phl.monthlyFplDollars * 12 * 50 + 1, tier: 2, status: 0 },
-    { incomeCents: phl.monthlyFplDollars * 12 * 100, tier: 2, status: 0 },
-    { incomeCents: phl.monthlyFplDollars * 12 * 100 + 1, tier: 3, status: 0 },
-    { incomeCents: phl.monthlyFplDollars * 12 * 150, tier: 3, status: 0 },
-    { incomeCents: phl.monthlyFplDollars * 12 * 150 + 1, tier: 0, status: 2 },
+    {incomeCents: phl.monthlyFplDollars * 12 * 50, tier: 1, status: 0},
+    {incomeCents: phl.monthlyFplDollars * 12 * 50 + 1, tier: 2, status: 0},
+    {incomeCents: phl.monthlyFplDollars * 12 * 100, tier: 2, status: 0},
+    {incomeCents: phl.monthlyFplDollars * 12 * 100 + 1, tier: 3, status: 0},
+    {incomeCents: phl.monthlyFplDollars * 12 * 150, tier: 3, status: 0},
+    {incomeCents: phl.monthlyFplDollars * 12 * 150 + 1, tier: 0, status: 2},
   ];
   for (const threshold of tapThresholds) {
     const tap = await prove(
       'PHL_TAP',
-      { ...tapInputs, annualHouseholdIncomeCents: threshold.incomeCents },
+      {...tapInputs, annualHouseholdIncomeCents: threshold.incomeCents},
       tapRules,
       threshold.status,
     );
@@ -1078,64 +1080,104 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     tapRules.minimumMonthlyBillCents,
   );
 
-  const peco = await prove('PHL_UESF', {
-    ...phl,
-    monthlyHouseholdIncomeDollars: 1956,
-    utilityCode: 1,
-    hasTerminationNotice: true, serviceTerminated: false,
-    utilityArrearsDollars: 300,
+  const peco = await prove(
+    'PHL_UESF',
+    {
+      ...phl,
+      monthlyHouseholdIncomeDollars: 1956,
+      utilityCode: 1,
+      hasTerminationNotice: true,
+      serviceTerminated: false,
+      utilityArrearsDollars: 300,
       grantInLast24Months: false,
-  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+    },
+    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+  );
   assert.equal(peco.income_limit_fpl_percent, 150);
   assert.equal(peco.benefit_amount_dollars, 300);
-  const pwd = await prove('PHL_UESF', {
-    ...phl,
-    monthlyHouseholdIncomeDollars: 3912,
-    utilityCode: 2,
-    hasTerminationNotice: false, serviceTerminated: false,
-    utilityArrearsDollars: 75,
-    grantInLast24Months: false,
-  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+  const pwd = await prove(
+    'PHL_UESF',
+    {
+      ...phl,
+      monthlyHouseholdIncomeDollars: 3912,
+      utilityCode: 2,
+      hasTerminationNotice: false,
+      serviceTerminated: false,
+      utilityArrearsDollars: 75,
+      grantInLast24Months: false,
+    },
+    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+  );
   assert.equal(pwd.income_limit_fpl_percent, 300);
   assert.equal(pwd.benefit_amount_dollars, 75);
-  await prove('PHL_UESF', {
-    ...phl,
-    monthlyHouseholdIncomeDollars: 3912,
-    utilityCode: 2,
-    hasTerminationNotice: false, serviceTerminated: false,
-    utilityArrearsDollars: 74,
-    grantInLast24Months: false,
-  }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars }, 1);
+  await prove(
+    'PHL_UESF',
+    {
+      ...phl,
+      monthlyHouseholdIncomeDollars: 3912,
+      utilityCode: 2,
+      hasTerminationNotice: false,
+      serviceTerminated: false,
+      utilityArrearsDollars: 74,
+      grantInLast24Months: false,
+    },
+    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+    1,
+  );
 
   for (const scenario of [
-    { utilityCode: 1, limit: PHL_PROGRAM_RULES.uesf.pecoGrantLimitDollars, income: 1956 },
-    { utilityCode: 2, limit: PHL_PROGRAM_RULES.uesf.pwdGrantLimitDollars, income: 3912 },
+    {
+      utilityCode: 1,
+      limit: PHL_PROGRAM_RULES.uesf.pecoGrantLimitDollars,
+      income: 1956,
+    },
+    {
+      utilityCode: 2,
+      limit: PHL_PROGRAM_RULES.uesf.pwdGrantLimitDollars,
+      income: 3912,
+    },
   ]) {
-    for (const arrears of [scenario.limit - 1, scenario.limit, scenario.limit + 1]) {
-      const grant = await prove('PHL_UESF', {
-        ...phl,
-        monthlyHouseholdIncomeDollars: scenario.income,
-        utilityCode: scenario.utilityCode,
-        hasTerminationNotice: true,
-        serviceTerminated: false,
-        utilityArrearsDollars: arrears,
-        grantInLast24Months: false,
-      }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars });
+    for (const arrears of [
+      scenario.limit - 1,
+      scenario.limit,
+      scenario.limit + 1,
+    ]) {
+      const grant = await prove(
+        'PHL_UESF',
+        {
+          ...phl,
+          monthlyHouseholdIncomeDollars: scenario.income,
+          utilityCode: scenario.utilityCode,
+          hasTerminationNotice: true,
+          serviceTerminated: false,
+          utilityArrearsDollars: arrears,
+          grantInLast24Months: false,
+        },
+        {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+      );
       assert.equal(grant.uesf_grant_limit_dollars, scenario.limit);
-      assert.equal(grant.benefit_amount_dollars, Math.min(arrears, scenario.limit));
+      assert.equal(
+        grant.benefit_amount_dollars,
+        Math.min(arrears, scenario.limit),
+      );
     }
   }
 
   for (const utilityCode of [1, 2]) {
-    const recentAward = await prove('PHL_UESF', {
-      ...phl,
-      monthlyHouseholdIncomeDollars: utilityCode === 1 ? 1956 : 3912,
-      utilityCode,
-      hasTerminationNotice: true,
-      serviceTerminated: false,
-      utilityArrearsDollars: 300,
-      grantInLast24Months: true,
-    }, { ...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars }, 3);
+    const recentAward = await prove(
+      'PHL_UESF',
+      {
+        ...phl,
+        monthlyHouseholdIncomeDollars: utilityCode === 1 ? 1956 : 3912,
+        utilityCode,
+        hasTerminationNotice: true,
+        serviceTerminated: false,
+        utilityArrearsDollars: 300,
+        grantInLast24Months: true,
+      },
+      {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+      3,
+    );
     assert.equal(recentAward.outcome_code, 3);
   }
 
@@ -1872,7 +1914,8 @@ test('staff determinations load verified program facts and send Philadelphia and
         employerRefundFundsAvailable: true,
         revenueApprovedRefundableTaxCents: 50_000,
       },
-      sourceName: 'Philadelphia Wage Tax refund and verified state tax-forgiveness records',
+      sourceName:
+        'Philadelphia Wage Tax refund and verified state tax-forgiveness records',
       verificationStatus: 'verified',
     },
     adminCookie,
@@ -1902,30 +1945,40 @@ test('staff determinations load verified program facts and send Philadelphia and
     44_700,
   );
 
-  await call('PUT', '/v1/staff/cases/C-PHL-WAGE-MISSING/eligibility-profile', {
-    jurisdictionCode: 'US-PA-PHL',
-    householdSize: 1,
-    monthlyEarnedIncome: 0,
-    applicantAge: 35,
-  }, adminCookie);
-  await call('POST', '/v1/staff/cases/C-PHL-WAGE-MISSING/agency-facts', {
-    programCode: 'PHL_WAGE_TAX_REFUND',
-    factKind: 'income_verification',
-    factCode: 'phl_wage_tax_refund_rule_facts',
-    factValue: {
-      taxYear: 2026,
-      isPhiladelphiaResident: true,
-      philadelphiaWageTaxableWagesCents: 2_000_000,
-      wageTaxPaidCents: 74_700,
-      incomeEligibilityApproved: true,
-      supportingDocumentsVerified: true,
-      cityTaxCompliance: true,
-      employerRefundFundsAvailable: true,
-      revenueApprovedRefundableTaxCents: 50_000,
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PHL-WAGE-MISSING/eligibility-profile',
+    {
+      jurisdictionCode: 'US-PA-PHL',
+      householdSize: 1,
+      monthlyEarnedIncome: 0,
+      applicantAge: 35,
     },
-    sourceName: 'Incomplete Philadelphia Wage Tax refund evidence',
-    verificationStatus: 'verified',
-  }, adminCookie);
+    adminCookie,
+  );
+  await call(
+    'POST',
+    '/v1/staff/cases/C-PHL-WAGE-MISSING/agency-facts',
+    {
+      programCode: 'PHL_WAGE_TAX_REFUND',
+      factKind: 'income_verification',
+      factCode: 'phl_wage_tax_refund_rule_facts',
+      factValue: {
+        taxYear: 2026,
+        isPhiladelphiaResident: true,
+        philadelphiaWageTaxableWagesCents: 2_000_000,
+        wageTaxPaidCents: 74_700,
+        incomeEligibilityApproved: true,
+        supportingDocumentsVerified: true,
+        cityTaxCompliance: true,
+        employerRefundFundsAvailable: true,
+        revenueApprovedRefundableTaxCents: 50_000,
+      },
+      sourceName: 'Incomplete Philadelphia Wage Tax refund evidence',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
   const missingYearEvidence = await call(
     'POST',
     '/v1/staff/cases/C-PHL-WAGE-MISSING/ex-parte-renewal',
@@ -2130,29 +2183,39 @@ test('staff determinations load verified program facts and send Philadelphia and
     ),
   );
 
-  await call('PUT', '/v1/staff/cases/C-PA-EITC/eligibility-profile', {
-    jurisdictionCode: 'US-PA',
-    householdSize: 1,
-    monthlyEarnedIncome: 800,
-    applicantAge: 34,
-  }, adminCookie);
-  const taxFact = await call('POST', '/v1/staff/cases/C-PA-EITC/agency-facts', {
-    programCode: 'PA_EITC',
-    factKind: 'income_verification',
-    factCode: 'state_eitc_tax_return',
-    factValue: {
-      taxYear: 2025,
-      annualEarnedIncomeCents: 120000,
-      annualAgiCents: 120000,
-      qualifyingChildren: 1,
-      federalEitcEligible: true,
-      marriedFilingJointly: false,
-      federalEitcCents: 10000,
-      stateTaxLiabilityCents: 3000,
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-PA-EITC/eligibility-profile',
+    {
+      jurisdictionCode: 'US-PA',
+      householdSize: 1,
+      monthlyEarnedIncome: 800,
+      applicantAge: 34,
     },
-    sourceName: 'Pennsylvania Department of Revenue tax return',
-    verificationStatus: 'verified',
-  }, adminCookie);
+    adminCookie,
+  );
+  const taxFact = await call(
+    'POST',
+    '/v1/staff/cases/C-PA-EITC/agency-facts',
+    {
+      programCode: 'PA_EITC',
+      factKind: 'income_verification',
+      factCode: 'state_eitc_tax_return',
+      factValue: {
+        taxYear: 2025,
+        annualEarnedIncomeCents: 120000,
+        annualAgiCents: 120000,
+        qualifyingChildren: 1,
+        federalEitcEligible: true,
+        marriedFilingJointly: false,
+        federalEitcCents: 10000,
+        stateTaxLiabilityCents: 3000,
+      },
+      sourceName: 'Pennsylvania Department of Revenue tax return',
+      verificationStatus: 'verified',
+    },
+    adminCookie,
+  );
   assert.equal(taxFact.status, 201);
   const paEitc = await call(
     'POST',
@@ -2298,10 +2361,7 @@ test('staff conflict resolution preserves prior records, enforces program access
   );
   assert.equal(resolvedFreeze.status, 200);
   assert.equal(resolvedFreeze.body.determination.outcome, 'ineligible');
-  assert.equal(
-    resolvedFreeze.body.determination.z3Proof.proofVerified,
-    true,
-  );
+  assert.equal(resolvedFreeze.body.determination.z3Proof.proofVerified, true);
 
   // All 3 records are preserved in history.
   const factsAfter = await call(
@@ -2464,7 +2524,9 @@ test('staff conflict resolution preserves prior records, enforces program access
   assert.equal(sourcesRes.status, 200);
   assert.ok(sourcesRes.body.profileVersions.length >= 2);
   assert.ok(
-    sourcesRes.body.agencyRecords.some(r => r.id === recB.body.id && r.supersededAt),
+    sourcesRes.body.agencyRecords.some(
+      r => r.id === recB.body.id && r.supersededAt,
+    ),
   );
   assert.ok(
     sourcesRes.body.partnerReports.some(
@@ -2486,7 +2548,13 @@ test('staff conflict resolution preserves prior records, enforces program access
   );
   assert.equal(resAudits.length, 6);
   const serialized = JSON.stringify(resAudits);
-  for (const forbidden of ['33999', '33500', '185000', '1950', 'Duplicate payroll']) {
+  for (const forbidden of [
+    '33999',
+    '33500',
+    '185000',
+    '1950',
+    'Duplicate payroll',
+  ]) {
     assert.equal(
       serialized.includes(forbidden),
       false,
@@ -2698,9 +2766,8 @@ test('profile conflict resolution promotes sole surviving version regardless of 
   );
 
   // Atomic rollback: if the transaction fails (e.g. a database error during profile sync), nothing commits.
-  const {supersedeEligibilityProfileVersion} = await import(
-    '../src/eligibility/ex-parte-engine.js'
-  );
+  const {supersedeEligibilityProfileVersion} =
+    await import('../src/eligibility/ex-parte-engine.js');
   await call(
     'PUT',
     '/v1/staff/cases/C-PROF-ROLLBACK/eligibility-profile',
@@ -2735,8 +2802,7 @@ test('profile conflict resolution promotes sole surviving version regardless of 
     )
   )[0].n;
   const failingQ = async (text, params) => q(text, params);
-  failingQ.tx = async statements =>
-    q.tx([...statements, ['select 1 / 0', []]]);
+  failingQ.tx = async statements => q.tx([...statements, ['select 1 / 0', []]]);
   await assert.rejects(
     supersedeEligibilityProfileVersion(
       failingQ,

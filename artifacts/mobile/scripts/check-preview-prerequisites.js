@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { createRequire } = require('node:module');
+const {createRequire} = require('node:module');
 
 const mobileRoot = path.resolve(__dirname, '..');
 const manifestPath = path.join(mobileRoot, 'package.json');
@@ -39,7 +39,9 @@ for (const configuredPlugin of appConfig.plugins ?? []) {
   const isLocalPlugin =
     pluginName.startsWith('.') || path.isAbsolute(pluginName);
   if (!isLocalPlugin && !declaredDependencies[pluginName]) {
-    fail(`Expo config plugin "${pluginName}" is not declared by the mobile package.`);
+    fail(
+      `Expo config plugin "${pluginName}" is not declared by the mobile package.`,
+    );
   }
 
   try {

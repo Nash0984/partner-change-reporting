@@ -1,5 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
-import {api} from '../api';
+import {api, type PersonVerificationStatusResponse} from '../api';
 import {
   ConfirmDialog,
   Empty,
@@ -55,6 +55,9 @@ export function PersonPage() {
   const [loading, setLoading] = useState(true);
   const [signedIn, setSignedIn] = useState(false);
   const [data, setData] = useState<PersonData | null>(null);
+  const [verification, setVerification] =
+    useState<PersonVerificationStatusResponse | null>(null);
+  const [verificationError, setVerificationError] = useState('');
   const [caseId, setCaseId] = useState('');
   const [code, setCode] = useState('');
   const [partnerId, setPartnerId] = useState('');
@@ -68,14 +71,33 @@ export function PersonPage() {
   const mainRef = useRef<HTMLElement | null>(null);
 
   async function loadConsents() {
-    const response = (await api.personConsents()) as PersonData;
-    setData(response);
+    const [response, statusResult] = await Promise.allSettled([
+      api.personConsents(),
+      api.personVerificationStatus(),
+    ]);
+    if (response.status === 'rejected') {
+      throw response.reason;
+    }
+    setData(response.value as PersonData);
+    if (statusResult.status === 'fulfilled') {
+      setVerification(statusResult.value);
+      setVerificationError('');
+    } else {
+      setVerification(null);
+      setVerificationError(
+        statusResult.reason instanceof Error
+          ? statusResult.reason.message
+          : 'Monthly verification status could not be loaded right now.',
+      );
+    }
     setSignedIn(true);
     setPartnerId('');
     lastActivity.current = Date.now();
   }
   function clearSession(note?: string) {
     setData(null);
+    setVerification(null);
+    setVerificationError('');
     setSignedIn(false);
     setCaseId('');
     setCode('');
@@ -362,6 +384,70 @@ export function PersonPage() {
                   </li>
                 ))}
               </ul>
+            </Panel>
+            <Panel
+              title="Your monthly verification status"
+              subtitle={
+                verification?.note ||
+                'Shows your monthly work-requirement verification status based on agency records first and approved community partner records second.'
+              }
+              testId="panel-person-verification-status"
+            >
+              {verificationError ? (
+                <Notice tone="error" testId="status-person-verification-error">
+                  {verificationError}
+                </Notice>
+              ) : !verification || verification.months.length === 0 ? (
+                <Empty title="No monthly verification results yet">
+                  Monthly SNAP and Medicaid work-requirement checks appear here
+                  once agency or approved partner records are available for this
+                  case.
+                </Empty>
+              ) : (
+                <div className="stack">
+                  {verification.months.map(monthEntry => (
+                    <div
+                      key={monthEntry.month}
+                      className="border-top-1px border-base-lighter padding-top-2"
+                      data-testid={`row-person-month-${monthEntry.month}`}
+                    >
+                      <h3 className="margin-top-0 margin-bottom-1">
+                        {monthEntry.month}
+                      </h3>
+                      <div className="stack">
+                        {monthEntry.results.map(result => (
+                          <div
+                            key={`${monthEntry.month}-${result.program}`}
+                            data-testid={`row-person-verification-${monthEntry.month}-${result.program}`}
+                          >
+                            <div>
+                              <strong>{result.program.toUpperCase()}</strong>{' '}
+                              <span
+                                className={tagClass(
+                                  result.actionNeeded ? 'warning' : 'active',
+                                )}
+                              >
+                                {result.actionNeeded
+                                  ? 'Action needed'
+                                  : 'No action needed'}
+                              </span>{' '}
+                              <span className="font-sans-3xs text-base-dark">
+                                ({result.status.replace(/_/g, ' ')})
+                              </span>
+                            </div>
+                            <p className="margin-y-05">
+                              <strong>{result.headline}</strong>
+                            </p>
+                            <p className="margin-y-05 text-base-dark">
+                              {result.explanation}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Panel>
             <Panel
               title={`Your choices for case ${safeText(data?.caseId)}`}

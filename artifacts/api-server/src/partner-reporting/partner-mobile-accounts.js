@@ -74,8 +74,7 @@ const sha256hex = value =>
 async function runAll(q, statements) {
   if (q.tx) return q.tx(statements);
   const output = [];
-  for (const [text, params] of statements)
-    output.push(await q(text, params));
+  for (const [text, params] of statements) output.push(await q(text, params));
   return output;
 }
 const auditStatement = (actor, action, detail = {}) => [
@@ -112,7 +111,11 @@ function publicUser(row) {
     partnerId: row.partner_id,
     organization: row.partner_name,
     mustChangePassword: row.must_change_password,
-    status: row.disabled_at ? 'turned off' : row.locked_at ? 'locked' : 'active',
+    status: row.disabled_at
+      ? 'turned off'
+      : row.locked_at
+        ? 'locked'
+        : 'active',
   };
 }
 
@@ -209,13 +212,7 @@ export async function createPartnerUser(q, req, staff, partnerId) {
   }
 }
 
-export async function setPartnerUserStatus(
-  q,
-  req,
-  staff,
-  partnerId,
-  username,
-) {
+export async function setPartnerUserStatus(q, req, staff, partnerId, username) {
   const body = req.body || {};
   if (typeof body.active !== 'boolean')
     return json(422, {success: false, error: 'Send active as true or false.'});
@@ -227,14 +224,20 @@ export async function setPartnerUserStatus(
   );
   const row = rows[0];
   if (!row)
-    return json(404, {success: false, error: 'No partner account has that username.'});
+    return json(404, {
+      success: false,
+      error: 'No partner account has that username.',
+    });
   if (
     body.active &&
     !row.disabled_at &&
     !row.locked_at &&
     !temporaryPasswordExpired(row)
   )
-    return json(409, {success: false, error: 'This account is already active.'});
+    return json(409, {
+      success: false,
+      error: 'This account is already active.',
+    });
 
   if (!body.active) {
     await runAll(q, [
@@ -321,10 +324,14 @@ async function signIn(q, req, rateCheck) {
     typeof body.username === 'string' ? body.username.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   if ((await rateCheck(q, `partner-sign-in:${req.ip}`)) > 20)
-    return json(429, {
-      success: false,
-      error: 'Too many sign-in tries from this address. Wait one minute.',
-    });
+    return json(
+      429,
+      {
+        success: false,
+        error: 'Too many sign-in tries from this address. Wait one minute.',
+      },
+      {'Retry-After': '60'},
+    );
 
   const row = USERNAME.test(username)
     ? (
@@ -337,17 +344,13 @@ async function signIn(q, req, rateCheck) {
       )[0]
     : undefined;
   const passwordOk =
-    (await checkPassword(password, row ? row.password_hash : DUMMY_PASSWORD_HASH)) &&
-    Boolean(row);
+    (await checkPassword(
+      password,
+      row ? row.password_hash : DUMMY_PASSWORD_HASH,
+    )) && Boolean(row);
   const expired = row && temporaryPasswordExpired(row);
 
-  if (
-    !row ||
-    !passwordOk ||
-    row.disabled_at ||
-    row.locked_at ||
-    expired
-  ) {
+  if (!row || !passwordOk || row.disabled_at || row.locked_at || expired) {
     if (!passwordOk && row && !row.disabled_at && !row.locked_at)
       await failedSignIn(q, row, req);
     else if (row && (row.disabled_at || row.locked_at || expired))
@@ -369,7 +372,8 @@ async function signIn(q, req, rateCheck) {
     else if (!row) await failedSignIn(q, null, req);
     return json(401, {
       success: false,
-      error: 'Wrong username or password, or the account is locked or turned off. Ask the agency if you need help.',
+      error:
+        'Wrong username or password, or the account is locked or turned off. Ask the agency if you need help.',
     });
   }
 
@@ -505,10 +509,9 @@ async function listSubmissions(q, req, user) {
     });
   const cleanCaseId = caseId.trim();
   const partner = (
-    await q(
-      `select id, name, dsa_active, status from partners where id = $1`,
-      [user.partner_id],
-    )
+    await q('select id, name, dsa_active, status from partners where id = $1', [
+      user.partner_id,
+    ])
   )[0];
   if (!partner)
     return json(403, {

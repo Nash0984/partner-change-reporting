@@ -24,6 +24,9 @@ import {
   type PartnerMobileUser,
 } from '@/lib/api';
 import {
+  clearAllPartnerCaches,
+  clearAllPersonCaches,
+  clearAllStaffCaches,
   clearCacheKeys,
   clearPersonAccountCache,
   clearStaffAccountCache,
@@ -174,10 +177,13 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
           try {
             const verified = await fetchPersonSession(personSaved.token);
             if (!verified.success) {
-              await removeSessionToken(
-                PERSON_SECURE_STORAGE_KEY,
-                PERSON_STORAGE_KEY,
-              );
+              await Promise.all([
+                removeSessionToken(
+                  PERSON_SECURE_STORAGE_KEY,
+                  PERSON_STORAGE_KEY,
+                ),
+                clearAllPersonCaches(),
+              ]);
               return;
             }
             if (personSaved.needsMigration)
@@ -193,10 +199,10 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
                 notice: verified.notice,
               });
           } catch {
-            await removeSessionToken(
-              PERSON_SECURE_STORAGE_KEY,
-              PERSON_STORAGE_KEY,
-            );
+            await Promise.all([
+              removeSessionToken(PERSON_SECURE_STORAGE_KEY, PERSON_STORAGE_KEY),
+              clearAllPersonCaches(),
+            ]);
           }
         };
         const restoreStaff = async () => {
@@ -204,10 +210,10 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
           try {
             const verified = await fetchStaffSession(staffSaved.token);
             if (!verified.success) {
-              await removeSessionToken(
-                STAFF_SECURE_STORAGE_KEY,
-                STAFF_STORAGE_KEY,
-              );
+              await Promise.all([
+                removeSessionToken(STAFF_SECURE_STORAGE_KEY, STAFF_STORAGE_KEY),
+                clearAllStaffCaches(),
+              ]);
               return;
             }
             if (staffSaved.needsMigration)
@@ -222,10 +228,10 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
                 token: staffSaved.token,
               });
           } catch {
-            await removeSessionToken(
-              STAFF_SECURE_STORAGE_KEY,
-              STAFF_STORAGE_KEY,
-            );
+            await Promise.all([
+              removeSessionToken(STAFF_SECURE_STORAGE_KEY, STAFF_STORAGE_KEY),
+              clearAllStaffCaches(),
+            ]);
           }
         };
         const restorePartner = async () => {
@@ -235,10 +241,13 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
               partnerSaved.token,
             );
             if (!verified.success) {
-              await removeSessionToken(
-                PARTNER_SECURE_STORAGE_KEY,
-                PARTNER_STORAGE_KEY,
-              );
+              await Promise.all([
+                removeSessionToken(
+                  PARTNER_SECURE_STORAGE_KEY,
+                  PARTNER_STORAGE_KEY,
+                ),
+                clearAllPartnerCaches(),
+              ]);
               return;
             }
             if (partnerSaved.needsMigration)
@@ -253,10 +262,13 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
                 token: partnerSaved.token,
               });
           } catch {
-            await removeSessionToken(
-              PARTNER_SECURE_STORAGE_KEY,
-              PARTNER_STORAGE_KEY,
-            );
+            await Promise.all([
+              removeSessionToken(
+                PARTNER_SECURE_STORAGE_KEY,
+                PARTNER_STORAGE_KEY,
+              ),
+              clearAllPartnerCaches(),
+            ]);
           }
         };
         await Promise.all([restorePerson(), restoreStaff(), restorePartner()]);

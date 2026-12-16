@@ -1551,11 +1551,35 @@ export const api = {
   personSignIn: (caseId: string, code: string) =>
     request<JsonRecord>('/v1/person/sign-in', 'POST', {caseId, code}),
   personConsents: () => request<JsonRecord>('/v1/person/consents'),
+  personVerificationStatus: () =>
+    request<PersonVerificationStatusResponse>('/v1/person/verification-status'),
   giveConsent: (partnerId: number, endsOn: string) =>
     request<JsonRecord>('/v1/person/consents', 'POST', {partnerId, endsOn}),
   personRevoke: (partnerId: number) =>
     request('/v1/person/consents/revoke', 'POST', {partnerId}),
   personSignOut: () => request('/v1/person/sign-out', 'POST'),
+};
+
+export type PersonVerificationResult = {
+  program: string;
+  status: string;
+  actionNeeded: boolean;
+  headline: string;
+  explanation: string;
+  sourcesChecked: Array<{order: number; source: string; found: number}>;
+};
+
+export type PersonVerificationMonth = {
+  month: string;
+  results: PersonVerificationResult[];
+};
+
+export type PersonVerificationStatusResponse = {
+  success: true;
+  caseId: string;
+  scope: string;
+  note: string;
+  months: PersonVerificationMonth[];
 };
 
 export type QueueItem = {

@@ -107,6 +107,36 @@ export async function clearCacheKeys(keys: string[]): Promise<void> {
   );
 }
 
+export async function clearCachedPrefixes(prefixes: string[]): Promise<void> {
+  if (prefixes.length === 0) return;
+  const storagePrefixes = prefixes.map(cacheStorageKey);
+  await serializeCacheOperation(async () => {
+    const allKeys = await AsyncStorage.getAllKeys().catch(() => []);
+    const matchedStorageKeys = allKeys.filter(storageKey =>
+      storagePrefixes.some(prefix => storageKey.startsWith(prefix)),
+    );
+    for (const storageKey of matchedStorageKeys) {
+      const logicalKey = storageKey.slice(CACHE_PREFIX.length);
+      cacheRevisions.set(logicalKey, beginCacheRequest(logicalKey) + 1);
+    }
+    if (matchedStorageKeys.length > 0) {
+      await AsyncStorage.multiRemove(matchedStorageKeys).catch(() => {});
+    }
+  });
+}
+
+export function clearAllPersonCaches(): Promise<void> {
+  return clearCachedPrefixes(['person_status:', 'person_consents:']);
+}
+
+export function clearAllStaffCaches(): Promise<void> {
+  return clearCachedPrefixes(['staff_queue:']);
+}
+
+export function clearAllPartnerCaches(): Promise<void> {
+  return clearCachedPrefixes(['partner-submissions:']);
+}
+
 export function clearPersonAccountCache(caseId: string): Promise<void> {
   return clearCacheKeys([
     personStatusCacheKey(caseId),

@@ -56,6 +56,17 @@ const err = d => ({
 });
 const partnerErr = (description, schema, examples) => ({
   description,
+  ...(schema === 'PartnerRateLimitError'
+    ? {
+        headers: {
+          'Retry-After': {
+            description:
+              'Whole seconds to wait before retrying after exceeding the rolling 60-second limit.',
+            schema: {type: 'integer', minimum: 1, example: 60},
+          },
+        },
+      }
+    : {}),
   content: {
     'application/json': {
       schema: {$ref: `#/components/schemas/${schema}`},

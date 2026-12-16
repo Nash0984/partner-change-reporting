@@ -57,9 +57,7 @@ export function prepareOwnerSetup(
   env?: PartnerApiEnv,
 ): Promise<{level: 'warn'; message: string; extra?: string} | null>;
 export function resolveDatabaseUrl(env?: PartnerApiEnv): string;
-export function shouldStartPeriodicDatabaseJobs(
-  env?: PartnerApiEnv,
-): boolean;
+export function shouldStartPeriodicDatabaseJobs(env?: PartnerApiEnv): boolean;
 export function getPostgresQuery(connectionString: string): QueryFn;
 export function startPlatformHealthMaintenance(input: {
   query: QueryFn;

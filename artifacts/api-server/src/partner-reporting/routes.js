@@ -90,7 +90,8 @@ import {staffPolicyRuleRoutes} from '../eligibility/policy-engine.js';
 
 // Request handling for the partner change reporting API. The database is passed in as q(text, params) => rows.
 
-const json = (status, body) => ({status, body});
+const json = (status, body, headers) =>
+  headers ? {status, body, headers} : {status, body};
 
 // Rolling 60-second window, one row per bucket per second. The upsert takes a row lock, so
 // requests in the same second count exactly; earlier seconds are already committed.
@@ -129,11 +130,15 @@ async function partnerGate(q, req, env, checks) {
       detail: `Request ${hits} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}.`,
     });
     return {
-      stop: json(429, {
-        success: false,
-        error: `Too many requests. Wait one minute. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
-        checks,
-      }),
+      stop: json(
+        429,
+        {
+          success: false,
+          error: `Too many requests. Wait one minute. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
+          checks,
+        },
+        {'Retry-After': '60'},
+      ),
     };
   }
   checks.push({

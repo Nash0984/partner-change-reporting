@@ -583,9 +583,7 @@ export async function partnerAdminRoutes(q, req, staff) {
     });
     return json(403, {success: false, error: 'Only an admin can do this.'});
   }
-  let userRoute = path.match(
-    /^\/v1\/staff\/partners\/(\d{1,9})\/users$/,
-  );
+  let userRoute = path.match(/^\/v1\/staff\/partners\/(\d{1,9})\/users$/);
   if (userRoute && method === 'GET')
     return listPartnerUsers(q, Number(userRoute[1]));
   if (userRoute && method === 'POST')
@@ -600,13 +598,7 @@ export async function partnerAdminRoutes(q, req, staff) {
     } catch {
       username = '';
     }
-    return setPartnerUserStatus(
-      q,
-      req,
-      staff,
-      Number(userRoute[1]),
-      username,
-    );
+    return setPartnerUserStatus(q, req, staff, Number(userRoute[1]), username);
   }
   if (path === '/v1/staff/partners' && method === 'GET') return listPartners(q);
   if (path === '/v1/staff/partners' && method === 'POST')

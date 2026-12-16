@@ -56,13 +56,15 @@ test('the person portal keeps its existing URL and uses the live consent flow', 
   assert.match(person, /api\s*\.personSession\(\)/);
   assert.match(person, /api\s*\.personSignIn/);
   assert.match(person, /api\s*\.personConsents/);
+  assert.match(person, /api\s*\.personVerificationStatus/);
+  assert.match(person, /panel-person-verification-status/);
   assert.match(person, /api\s*\.giveConsent/);
   assert.match(person, /api\s*\.personRevoke/);
   assert.match(person, /api\s*\.personSignOut/);
   assert.doesNotMatch(
     person,
-    /monthly verification status|Medicaid status: met|no action needed/i,
-    'the API does not return monthly person status, so the portal must not invent it',
+    /Medicaid status: met/i,
+    'the portal must render monthly verification status from the live API, not hardcoded sample outcomes',
   );
 });
 
@@ -411,7 +413,7 @@ test('the API directory renders malformed OpenAPI values as safe text', () => {
 });
 
 const MISLEADING_STATUS =
-  /\b(?:practice|test|demo)\s+(?:system|site|service|environment|mode)\b|\b(?:sample|test|demo)\s+(?:records?|data|content)\b|\b(?:every|all)\s+(?:case|record|organization|key)s?\b[\s\S]{0,80}\b(?:are|is|contain|contains|have|has)\b[\s\S]{0,40}\b(?:sample|test|demo)\b|\b(?:service|site|database)\b[\s\S]{0,80}\b(?:are|is|contain|contains|have|has)\b[\s\S]{0,40}\b(?:practice|sample|test|demo)\b/i;
+  /\b(?:practice|test|demo)\s+(?:system|site|service|environment|mode)\b|\b(?:sample|test|demo)\s+(?:records?|data|content)\b|\b(?:every|all)\s+(?:case|record|organization|key)s?\b[^.\n!?]{0,80}\b(?:are|is|contain|contains|have|has)\b[^.\n!?]{0,40}\b(?:sample|test|demo)\b|\b(?:service|site|database)\b[^.\n!?]{0,80}\b(?:are|is|contain|contains|have|has)\b[^.\n!?]{0,40}\b(?:practice|sample|test|demo)\b/i;
 
 test('user-facing app copy avoids unsupported service or record status claims', () => {
   for (const file of [

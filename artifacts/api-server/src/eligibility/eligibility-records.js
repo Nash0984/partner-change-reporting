@@ -516,8 +516,7 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
       body.monthlyEarnedIncome ?? base.monthlyEarnedIncome ?? 0,
     monthlyUnearnedIncome:
       body.monthlyUnearnedIncome ?? base.monthlyUnearnedIncome ?? 0,
-    countableResources:
-      body.countableResources ?? base.countableResources ?? 0,
+    countableResources: body.countableResources ?? base.countableResources ?? 0,
     dependentCareExpenses:
       body.dependentCareExpenses ?? base.dependentCareExpenses ?? 0,
     medicalExpenses: body.medicalExpenses ?? base.medicalExpenses ?? 0,
@@ -533,8 +532,7 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
     ssnVerified: body.ssnVerified ?? base.ssnVerified ?? true,
     investmentIncomeAnnual:
       body.investmentIncomeAnnual ?? base.investmentIncomeAnnual ?? 0,
-    qualifyingChildren:
-      body.qualifyingChildren ?? base.qualifyingChildren ?? 0,
+    qualifyingChildren: body.qualifyingChildren ?? base.qualifyingChildren ?? 0,
     isPhiladelphiaResident:
       body.isPhiladelphiaResident !== undefined
         ? body.isPhiladelphiaResident
@@ -1143,7 +1141,8 @@ export async function supersedeAgencyEligibilityFact(
     [id, caseId],
   );
   const row = rows[0];
-  if (!row) return {errorStatus: 404, error: 'Agency eligibility fact not found.'};
+  if (!row)
+    return {errorStatus: 404, error: 'Agency eligibility fact not found.'};
   if (row.program_code && !hasProgramAccess(staff, row.program_code)) {
     await audit(q, 'staff:' + staff.username, 'ACCESS_REFUSED', {
       caseId,
@@ -1216,7 +1215,8 @@ export async function supersedeAgencyMonthlyRecord(
     [id, caseId],
   );
   const row = rows[0];
-  if (!row) return {errorStatus: 404, error: 'Agency monthly record not found.'};
+  if (!row)
+    return {errorStatus: 404, error: 'Agency monthly record not found.'};
 
   const needed = row.program ? [row.program] : ['snap', 'medicaid'];
   if (!needed.every(program => hasProgramAccess(staff, program))) {

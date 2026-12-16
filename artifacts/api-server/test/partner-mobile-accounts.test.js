@@ -113,20 +113,17 @@ test('partner account needs a password change and reads only status fields', asy
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const temporaryPassword = created.body.temporaryPassword;
   assert.equal(temporaryPassword.length, 20);
-  const listed = await call(
-    'GET',
-    `/v1/staff/partners/${partnerId}/users`,
-    {headers: admin.headers},
-  );
+  const listed = await call('GET', `/v1/staff/partners/${partnerId}/users`, {
+    headers: admin.headers,
+  });
   assert.equal(listed.status, 200);
   assert.equal(listed.body.users[0].username, 'east.mobile');
   assert.equal('temporaryPassword' in listed.body.users[0], false);
   assert.equal('passwordHash' in listed.body.users[0], false);
   const stored = (
-    await q(
-      'select password_hash from partner_users where username = $1',
-      ['east.mobile'],
-    )
+    await q('select password_hash from partner_users where username = $1', [
+      'east.mobile',
+    ])
   )[0].password_hash;
   assert.match(stored, /^scrypt\$/);
   assert.ok(!stored.includes(temporaryPassword));
@@ -148,11 +145,10 @@ test('partner account needs a password change and reads only status fields', asy
   );
   assert.notEqual(tokenHash, token);
 
-  const blocked = await call(
-    'GET',
-    '/v1/partner/mobile/submissions',
-    {headers: partnerHeaders(token), query: {caseId: 'C-7100'}},
-  );
+  const blocked = await call('GET', '/v1/partner/mobile/submissions', {
+    headers: partnerHeaders(token),
+    query: {caseId: 'C-7100'},
+  });
   assert.equal(blocked.status, 403);
   assert.equal(blocked.body.code, 'PASSWORD_CHANGE_REQUIRED');
 
@@ -314,11 +310,9 @@ test('partner status changes revoke sessions and reset passwords only once', asy
      set password_set_at = now() - interval '25 hours'
      where username = 'east.expired'`,
   );
-  const listed = await call(
-    'GET',
-    `/v1/staff/partners/${partnerId}/users`,
-    {headers},
-  );
+  const listed = await call('GET', `/v1/staff/partners/${partnerId}/users`, {
+    headers,
+  });
   const expiredRow = listed.body.users.find(
     user => user.username === 'east.expired',
   );
@@ -335,8 +329,7 @@ test('partner status changes revoke sessions and reset passwords only once', asy
   );
   assert.equal(resetExpired.status, 200);
   assert.equal(
-    (await signIn('east.expired', resetExpired.body.temporaryPassword))
-      .status,
+    (await signIn('east.expired', resetExpired.body.temporaryPassword)).status,
     200,
   );
 });
@@ -361,10 +354,9 @@ test('status lookup requires current consent and an approved partner organizatio
   assert.equal(withoutCase.status, 422);
   assert.match(withoutCase.body.error, /case number/i);
 
-  await q(
-    `update partners set status = 'suspended' where id = $1`,
-    [partnerId],
-  );
+  await q("update partners set status = 'suspended' where id = $1", [
+    partnerId,
+  ]);
   const suspended = await call('GET', '/v1/partner/mobile/submissions', {
     headers: partnerHeaders(token),
     query: {caseId: 'C-7102'},

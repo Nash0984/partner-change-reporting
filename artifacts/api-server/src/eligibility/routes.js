@@ -47,7 +47,8 @@ import {
   listSharedRuleRecords,
 } from './shared-rule-store.js';
 
-const json = (status, body) => ({status, body});
+const json = (status, body, headers) =>
+  headers ? {status, body, headers} : {status, body};
 
 function decodeSegment(raw) {
   try {
@@ -112,11 +113,15 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
       rateCheck &&
       (await rateCheck(q, 'public-screen:' + req.ip)) > 30
     ) {
-      return json(429, {
-        success: false,
-        error:
-          'Too many screening requests from this address. Wait one minute.',
-      });
+      return json(
+        429,
+        {
+          success: false,
+          error:
+            'Too many screening requests from this address. Wait one minute.',
+        },
+        {'Retry-After': '60'},
+      );
     }
     const instanceScope = await resolveInstanceScope(q, env);
     const out = await screenPublicEligibility(
@@ -140,11 +145,15 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
         error: 'The application service is not configured.',
       });
     if (rateCheck && (await rateCheck(q, 'public-app:' + req.ip)) > 15) {
-      return json(429, {
-        success: false,
-        error:
-          'Too many applications submitted from this address. Wait one minute.',
-      });
+      return json(
+        429,
+        {
+          success: false,
+          error:
+            'Too many applications submitted from this address. Wait one minute.',
+        },
+        {'Retry-After': '60'},
+      );
     }
     const instanceScope = await resolveInstanceScope(q, env);
     const out = await submitPublicApplication(
@@ -259,7 +268,9 @@ export async function staffEligibilityRoutes(q, req, staff, env = {}) {
       return json(200, {
         success: true,
         profile,
-        ...(pendingVersion ? {pendingVersion, profileConflict: Boolean(profileConflict)} : {}),
+        ...(pendingVersion
+          ? {pendingVersion, profileConflict: Boolean(profileConflict)}
+          : {}),
       });
     }
   }

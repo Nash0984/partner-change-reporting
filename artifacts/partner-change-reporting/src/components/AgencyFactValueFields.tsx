@@ -86,7 +86,7 @@ export function AgencyFactValueFields({
           if (field.type === 'boolean') {
             const current = value[field.name];
             const selected =
-              typeof current === 'boolean' ? String(current) : current ?? '';
+              typeof current === 'boolean' ? String(current) : (current ?? '');
             return (
               <Field
                 key={field.name}

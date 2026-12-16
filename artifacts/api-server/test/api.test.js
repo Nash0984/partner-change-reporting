@@ -428,6 +428,7 @@ test('rate limit allows 100 requests in 60 seconds, then refuses', async () => {
     asPartner('Northgate'),
   );
   assert.equal(limited.status, 429);
+  assert.equal(limited.headers?.['Retry-After'], '60');
   assert.equal(limited.body.success, false);
   assert.match(
     limited.body.error,

@@ -67,9 +67,9 @@ function serveManifest(platform, res) {
   const manifestPath = path.join(STATIC_ROOT, platform, 'manifest.json');
 
   if (!fs.existsSync(manifestPath)) {
-    res.writeHead(404, { 'content-type': 'application/json' });
+    res.writeHead(404, {'content-type': 'application/json'});
     res.end(
-      JSON.stringify({ error: `Manifest not found for platform: ${platform}` }),
+      JSON.stringify({error: `Manifest not found for platform: ${platform}`}),
     );
     return;
   }
@@ -96,7 +96,7 @@ function serveLandingPage(req, res, landingPageTemplate, appName) {
     .replace(/EXPS_URL_JSON_PLACEHOLDER/g, toScriptString(expsUrl))
     .replace(/APP_NAME_PLACEHOLDER/g, escapeHtml(appName));
 
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.writeHead(200, {'content-type': 'text/html; charset=utf-8'});
   res.end(html);
 }
 
@@ -119,7 +119,7 @@ function serveStaticFile(urlPath, res) {
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
   const content = fs.readFileSync(filePath);
-  res.writeHead(200, { 'content-type': contentType });
+  res.writeHead(200, {'content-type': contentType});
   res.end(content);
 }
 

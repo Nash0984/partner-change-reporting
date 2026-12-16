@@ -82,7 +82,10 @@ export function EligibilityConflictReviewPanel({
   const [reason, setReason] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const facts = useMemo(() => sources?.agencyFacts || [], [sources?.agencyFacts]);
+  const facts = useMemo(
+    () => sources?.agencyFacts || [],
+    [sources?.agencyFacts],
+  );
   const profileVersions = useMemo(
     () => sources?.profileVersions || [],
     [sources?.profileVersions],
@@ -164,14 +167,21 @@ export function EligibilityConflictReviewPanel({
   function renderActionCell(
     key: string,
     id: string,
-    superseded: {by: string | null; at: string | null; reason: string | null} | null,
+    superseded: {
+      by: string | null;
+      at: string | null;
+      reason: string | null;
+    } | null,
     canSupersede: boolean,
     onConfirm: (trimmedReason: string) => Promise<void>,
     successText: string,
   ) {
     if (superseded && superseded.at) {
       return (
-        <div className="font-sans-3xs text-base-dark" data-testid={`superseded-info-${id}`}>
+        <div
+          className="font-sans-3xs text-base-dark"
+          data-testid={`superseded-info-${id}`}
+        >
           <strong>Superseded</strong> by {superseded.by} on{' '}
           <DateText value={superseded.at} />
           {superseded.reason ? <div>Reason: {superseded.reason}</div> : null}
@@ -186,7 +196,11 @@ export function EligibilityConflictReviewPanel({
         <form
           onSubmit={e => {
             e.preventDefault();
-            void submitSupersede(key, () => onConfirm(reason.trim()), successText);
+            void submitSupersede(
+              key,
+              () => onConfirm(reason.trim()),
+              successText,
+            );
           }}
           data-testid={`form-supersede-${id}`}
         >
@@ -365,7 +379,8 @@ export function EligibilityConflictReviewPanel({
                             )}
                           >
                             {fact.verificationStatus}
-                            {inConflict && fact.verificationStatus === 'verified'
+                            {inConflict &&
+                            fact.verificationStatus === 'verified'
                               ? ' · conflict'
                               : ''}
                             {!fact.reliable ? ' · unreliable' : ''}
@@ -553,7 +568,9 @@ export function EligibilityConflictReviewPanel({
                     >
                       <td className="mono">{rec.id}</td>
                       <td>{rec.month}</td>
-                      <td>{rec.program ? rec.program.toUpperCase() : 'Both'}</td>
+                      <td>
+                        {rec.program ? rec.program.toUpperCase() : 'Both'}
+                      </td>
                       <td>
                         {rec.kind === 'hours'
                           ? `${rec.hours ?? 0} hours`

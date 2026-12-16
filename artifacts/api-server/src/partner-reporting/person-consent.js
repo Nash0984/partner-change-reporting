@@ -494,10 +494,14 @@ export async function personRoutes(q, req, rateCheck) {
   if (!path.startsWith('/v1/person/')) return null;
   if (method === 'POST' && path === '/v1/person/sign-in') {
     if ((await rateCheck(q, 'person-sign-in:' + req.ip)) > 20)
-      return json(429, {
-        success: false,
-        error: 'Too many tries from this address. Wait one minute.',
-      });
+      return json(
+        429,
+        {
+          success: false,
+          error: 'Too many tries from this address. Wait one minute.',
+        },
+        {'Retry-After': '60'},
+      );
     return signIn(q, req);
   }
   const person = await currentPerson(q, req);

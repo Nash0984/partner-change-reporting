@@ -331,8 +331,7 @@ async function signIn(q, req) {
     (await checkPassword(
       password,
       row ? row.password_hash : DUMMY_PASSWORD_HASH,
-    )) &&
-    Boolean(row);
+    )) && Boolean(row);
   const expired =
     row &&
     row.must_change_password &&
@@ -505,11 +504,17 @@ async function ownerSetup(q, req) {
         'The setup code has expired. Restart the service, or ask the operator to run the owner-setup:issue script.',
     });
   if (check.status === 'locked')
-    return json(429, {
-      success: false,
-      error: `Owner setup is locked for ${Math.ceil(check.retryAfterSeconds / 60)} more minutes after too many wrong codes.`,
-      retryAfterSeconds: check.retryAfterSeconds,
-    });
+    return json(
+      429,
+      {
+        success: false,
+        error: `Owner setup is locked for ${Math.ceil(check.retryAfterSeconds / 60)} more minutes after too many wrong codes.`,
+        retryAfterSeconds: check.retryAfterSeconds,
+      },
+      {
+        'Retry-After': String(Math.max(1, Math.ceil(check.retryAfterSeconds))),
+      },
+    );
   if (check.status !== 'ok')
     return json(401, {success: false, error: 'The setup code is not right.'});
   const fields = accountFields(b);
@@ -808,10 +813,14 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
     const hits = await rateCheck(q, 'sign-in:' + req.ip);
     if (hits > 20)
       return {
-        response: json(429, {
-          success: false,
-          error: 'Too many sign-in tries from this address. Wait one minute.',
-        }),
+        response: json(
+          429,
+          {
+            success: false,
+            error: 'Too many sign-in tries from this address. Wait one minute.',
+          },
+          {'Retry-After': '60'},
+        ),
       };
     return {
       response:

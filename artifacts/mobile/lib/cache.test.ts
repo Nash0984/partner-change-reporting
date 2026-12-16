@@ -23,6 +23,9 @@ const asyncStorageMock = {
     }
     storage.set(key, value);
   },
+  async getAllKeys(): Promise<readonly string[]> {
+    return [...storage.keys()];
+  },
   async multiRemove(keys: readonly string[]): Promise<void> {
     multiRemoveCalls.push([...keys]);
     if (multiRemoveError) throw multiRemoveError;
@@ -38,6 +41,9 @@ mock.module('@react-native-async-storage/async-storage', {
 
 const {
   beginCacheRequest,
+  clearAllPartnerCaches,
+  clearAllPersonCaches,
+  clearAllStaffCaches,
   clearPersonAccountCache,
   clearCacheKeys,
   clearStaffAccountCache,
@@ -285,5 +291,30 @@ describe('account cache sign-out transitions', () => {
     assert.equal(await pendingWrite, null);
     await cleanup;
     assert.equal(await readCache(key), null);
+  });
+
+  it('clears all cached records for a role when saved-session verification fails', async () => {
+    const personKey = personStatusCacheKey('CASE-1001');
+    const consentKey = personConsentsCacheKey('CASE-1001');
+    const staffKey = staffQueueCacheKey('worker.one');
+    const partnerKey = 'partner-submissions:east.mobile';
+
+    await writeCache(personKey, {status: 'active'});
+    await writeCache(consentKey, {partners: ['Partner A']});
+    await writeCache(staffKey, [{caseId: 'CASE-1001'}]);
+    await writeCache(partnerKey, [{id: 'sub-1'}]);
+
+    await clearAllPersonCaches();
+    assert.equal(await readCache(personKey), null);
+    assert.equal(await readCache(consentKey), null);
+    assert.notEqual(await readCache(staffKey), null);
+    assert.notEqual(await readCache(partnerKey), null);
+
+    await clearAllStaffCaches();
+    assert.equal(await readCache(staffKey), null);
+    assert.notEqual(await readCache(partnerKey), null);
+
+    await clearAllPartnerCaches();
+    assert.equal(await readCache(partnerKey), null);
   });
 });

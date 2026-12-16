@@ -55,8 +55,7 @@ module.exports = [
     rules: {
       'react-hooks/rules-of-hooks':
         recommendedReactHookRules['react-hooks/rules-of-hooks'],
-      'react-hooks/exhaustive-deps':
-        recommendedReactHookRules['react-hooks/exhaustive-deps'],
+      'react-hooks/exhaustive-deps': 'error',
     },
   },
 ];

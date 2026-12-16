@@ -706,7 +706,8 @@ export async function evaluateProgramWithZ3({
       if (
         source.conflicting &&
         !missingInformation.some(
-          item => item.item === factSchema.factCode && item.reason === 'conflicting',
+          item =>
+            item.item === factSchema.factCode && item.reason === 'conflicting',
         )
       ) {
         conflictingOrStale = true;

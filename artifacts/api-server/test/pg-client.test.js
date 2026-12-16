@@ -59,10 +59,7 @@ test('a burst of cancelled reads releases every pool slot for a later read', asy
       },
     };
     checkedOutCount++;
-    maximumCheckedOutCount = Math.max(
-      maximumCheckedOutCount,
-      checkedOutCount,
-    );
+    maximumCheckedOutCount = Math.max(maximumCheckedOutCount, checkedOutCount);
     return client;
   };
 
@@ -125,7 +122,8 @@ test('a burst of cancelled reads releases every pool slot for a later read', asy
     freshRead,
     new Promise((resolve, reject) => {
       timeout = setTimeout(
-        () => reject(new Error('fresh read remained queued after cancellation')),
+        () =>
+          reject(new Error('fresh read remained queued after cancellation')),
         1_000,
       );
     }),

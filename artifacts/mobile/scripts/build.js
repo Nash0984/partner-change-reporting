@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
-const { Readable } = require('stream');
-const { pipeline } = require('stream/promises');
+const {spawn} = require('child_process');
+const {Readable} = require('stream');
+const {pipeline} = require('stream/promises');
 
 let metroProcess = null;
 
@@ -80,7 +80,7 @@ function prepareDirectories(timestamp) {
 
   const staticBuild = path.join(projectRoot, 'static-build');
   if (fs.existsSync(staticBuild)) {
-    fs.rmSync(staticBuild, { recursive: true });
+    fs.rmSync(staticBuild, {recursive: true});
   }
 
   const dirs = [
@@ -91,7 +91,7 @@ function prepareDirectories(timestamp) {
   ];
 
   for (const dir of dirs) {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, {recursive: true});
   }
 
   console.log('Build:', timestamp);
@@ -107,7 +107,7 @@ function clearMetroCache() {
 
   for (const dir of cacheDirs) {
     if (fs.existsSync(dir)) {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, {recursive: true, force: true});
     }
   }
 
@@ -160,20 +160,20 @@ async function startMetro(expoPublicDomain, expoPublicReplId) {
   );
 
   if (metroProcess.stdout) {
-    metroProcess.stdout.on('data', (data) => {
+    metroProcess.stdout.on('data', data => {
       const output = data.toString().trim();
       if (output) console.log(`[Metro] ${output}`);
     });
   }
   if (metroProcess.stderr) {
-    metroProcess.stderr.on('data', (data) => {
+    metroProcess.stderr.on('data', data => {
       const output = data.toString().trim();
       if (output) console.error(`[Metro Error] ${output}`);
     });
   }
 
   for (let i = 0; i < 60; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise(resolve => setTimeout(resolve, 1000));
 
     const healthy = await checkMetroHealth();
     if (healthy) {
@@ -193,7 +193,7 @@ async function downloadFile(url, outputPath) {
 
   try {
     console.log(`Downloading: ${url}`);
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, {signal: controller.signal});
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
@@ -259,7 +259,7 @@ async function downloadManifest(platform) {
   try {
     console.log(`Fetching ${platform} manifest...`);
     const response = await fetch('http://localhost:8081/manifest', {
-      headers: { 'expo-platform': platform },
+      headers: {'expo-platform': platform},
       signal: controller.signal,
     });
 
@@ -298,7 +298,7 @@ async function downloadBundlesAndManifests(timestamp) {
     ]);
 
     console.log('All downloads completed successfully');
-    return { ios: iosManifest, android: androidManifest };
+    return {ios: iosManifest, android: androidManifest};
   } catch (error) {
     exitWithError(`Download failed: ${error.message}`);
   }
@@ -383,7 +383,7 @@ async function downloadAssets(assets, timestamp) {
   let successCount = 0;
   const failures = [];
 
-  const downloadPromises = assets.map(async (asset) => {
+  const downloadPromises = assets.map(async asset => {
     const tempUrl = new URL(`http://localhost:8081${asset.originalPath}`);
     const unstablePath = tempUrl.searchParams.get('unstable_path');
 
@@ -402,7 +402,7 @@ async function downloadAssets(assets, timestamp) {
       'js',
       asset.relativePath,
     );
-    fs.mkdirSync(outputDir, { recursive: true });
+    fs.mkdirSync(outputDir, {recursive: true});
     const output = path.join(outputDir, asset.filename);
 
     try {
@@ -410,7 +410,7 @@ async function downloadAssets(assets, timestamp) {
         path.join(projectRoot, decodedPath, asset.filename),
         path.join(workspaceRoot, decodedPath, asset.filename),
       ];
-      const found = candidates.find((p) => fs.existsSync(p));
+      const found = candidates.find(p => fs.existsSync(p));
       if (!found) {
         throw new Error(`Asset not found on disk: ${asset.filename}`);
       }
@@ -430,9 +430,7 @@ async function downloadAssets(assets, timestamp) {
   if (failures.length > 0) {
     const errorMsg =
       `Failed to download ${failures.length} asset(s):\n` +
-      failures
-        .map((f) => `  - ${f.filename}: ${f.error} (${f.url})`)
-        .join('\n');
+      failures.map(f => `  - ${f.filename}: ${f.error} (${f.url})`).join('\n');
     exitWithError(errorMsg);
   }
 
@@ -441,7 +439,7 @@ async function downloadAssets(assets, timestamp) {
 }
 
 function updateBundleUrls(timestamp, baseUrl) {
-  const updateForPlatform = (platform) => {
+  const updateForPlatform = platform => {
     const bundlePath = path.join(
       projectRoot,
       'static-build',
@@ -497,7 +495,7 @@ function updateManifests(manifests, timestamp, baseUrl, assetsByHash) {
     manifest.extra.expoGo.packagerOpts.dev = false;
 
     if (manifest.assets && manifest.assets.length > 0) {
-      manifest.assets.forEach((asset) => {
+      manifest.assets.forEach(asset => {
         if (!asset.url) return;
 
         const hash = asset.hash;
@@ -580,7 +578,7 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((error) => {
+main().catch(error => {
   console.error('Build failed:', error.message);
   if (metroProcess) {
     metroProcess.kill();
