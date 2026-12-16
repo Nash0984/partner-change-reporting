@@ -15,7 +15,10 @@ import {
   resolveAgencyForKey,
 } from './eligibility/agency-isolation.js';
 
-export {resolveDatabaseUrl} from './database-url.js';
+export {
+  resolveDatabaseUrl,
+  shouldStartPeriodicDatabaseJobs,
+} from './database-url.js';
 export {checkOwnerBootstrapState};
 
 // At start: makes the one-time owner setup code when no owner exists, and says what the operator needs to know.

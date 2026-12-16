@@ -8,7 +8,10 @@ import path from 'node:path';
 import {PGlite} from '@electric-sql/pglite';
 import {createApp} from '../src/app.ts';
 import {closeZ3Pool, prewarmZ3Pool} from '../src/eligibility/z3-engine.js';
-import {resolveDatabaseUrl} from '../src/partner-api.js';
+import {
+  resolveDatabaseUrl,
+  shouldStartPeriodicDatabaseJobs,
+} from '../src/partner-api.js';
 import {DEMO_PARTNERS} from '../src/partner-reporting/store.js';
 import {
   signRequest,
@@ -242,6 +245,18 @@ test('resolveDatabaseUrl prefers NEON_DATABASE_URL and falls back to DATABASE_UR
     'postgres://fallback',
   );
   assert.equal(resolveDatabaseUrl({}), '');
+});
+
+test('recording staging disables periodic database jobs while normal services keep them enabled', () => {
+  assert.equal(
+    shouldStartPeriodicDatabaseJobs({RECORDING_ENVIRONMENT: 'staging'}),
+    false,
+  );
+  assert.equal(
+    shouldStartPeriodicDatabaseJobs({RECORDING_ENVIRONMENT: 'production'}),
+    true,
+  );
+  assert.equal(shouldStartPeriodicDatabaseJobs({}), true);
 });
 
 test('recording staging uses only its separate database and confirms identical normal targets are refused', () => {

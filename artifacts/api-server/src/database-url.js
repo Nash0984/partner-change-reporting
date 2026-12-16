@@ -17,6 +17,10 @@ export function resolveDatabaseUrl(env = process.env) {
   return typeof raw === 'string' && raw.trim() ? raw.trim() : '';
 }
 
+export function shouldStartPeriodicDatabaseJobs(env = process.env) {
+  return env?.RECORDING_ENVIRONMENT !== 'staging';
+}
+
 function isPostgresUrl(value) {
   if (!value) return false;
   try {

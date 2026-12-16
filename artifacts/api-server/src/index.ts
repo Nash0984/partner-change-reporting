@@ -4,6 +4,7 @@ import {
   getPostgresQuery,
   prepareOwnerSetup,
   resolveDatabaseUrl,
+  shouldStartPeriodicDatabaseJobs,
   startPlatformHealthMaintenance,
 } from './partner-api.js';
 import {startPlatformHealthOtlpExporter} from './platform-health/otlp-exporter.js';
@@ -53,13 +54,20 @@ try {
 const databaseUrl = resolveDatabaseUrl(process.env);
 if (databaseUrl) {
   const query = getPostgresQuery(databaseUrl);
-  healthMaintenanceTimer = startPlatformHealthMaintenance({query, logger});
-  healthMetricsExporter = startPlatformHealthOtlpExporter({query, logger});
-  startPlatformHealthReporter({
-    query,
-    env: process.env,
-    logger,
-  });
+  if (shouldStartPeriodicDatabaseJobs(process.env)) {
+    healthMaintenanceTimer = startPlatformHealthMaintenance({query, logger});
+    healthMetricsExporter = startPlatformHealthOtlpExporter({query, logger});
+    startPlatformHealthReporter({
+      query,
+      env: process.env,
+      logger,
+    });
+  } else {
+    logger.info(
+      {component: 'database-lifecycle'},
+      'Periodic database jobs are disabled in recording staging mode',
+    );
+  }
   // First owner setup code: made here, printed once in the service log, kept only as a hash.
   prepareOwnerSetup(query, process.env)
     .then(notice => {
