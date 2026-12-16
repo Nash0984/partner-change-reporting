@@ -25,8 +25,32 @@ assert.notEqual(
   'The Expo preview and API must remain on distinct origins for this CORS check.',
 );
 
-const previewUrl = `${previewOrigin}/`;
+const previewUrl = `${previewOrigin}/theme`;
 const themeUrl = `${apiOrigin}/v1/design-theme`;
+const initialThemeResponse = await fetch(themeUrl, {
+  headers: {
+    Accept: 'application/json',
+    Origin: previewOrigin,
+  },
+});
+assert.equal(
+  initialThemeResponse.status,
+  200,
+  'The theme endpoint could not provide a baseline theme for the browser check.',
+);
+const initialTheme = await initialThemeResponse.json();
+assert.equal(
+  initialTheme.success,
+  true,
+  'The theme endpoint did not return a successful baseline theme.',
+);
+const staleTheme = initialTheme.themes?.find(
+  option => option.id !== initialTheme.themeId,
+);
+assert.ok(
+  staleTheme,
+  'The theme endpoint must provide another option to verify that the API selection replaces a cached theme.',
+);
 const browser = await chromium.launch({
   executablePath:
     process.env.REPLIT_PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
@@ -35,6 +59,13 @@ const browser = await chromium.launch({
 
 try {
   const page = await browser.newPage();
+  await page.addInitScript(
+    ({key, value}) => window.localStorage.setItem(key, value),
+    {
+      key: 'benefits_companion_design_theme',
+      value: staleTheme.id,
+    },
+  );
   const themeRequests = [];
   const failedThemeRequests = [];
   const corsErrors = [];
@@ -74,8 +105,6 @@ try {
   );
 
   const response = await themeResponsePromise;
-  await page.waitForTimeout(100);
-
   assert.ok(
     themeRequests.length > 0,
     'The app did not request its design theme.',
@@ -102,10 +131,72 @@ try {
     ),
     'The theme response did not allow the Expo preview origin.',
   );
-  assert.equal((await response.json()).success, true);
+  const theme = await response.json();
+  assert.equal(theme.success, true);
+  assert.equal(
+    typeof theme.themeId,
+    'string',
+    'The theme response did not include a selected theme ID.',
+  );
+  assert.equal(
+    theme.themeId,
+    initialTheme.themeId,
+    'The selected theme changed while the browser check was running.',
+  );
+  const selectedTheme = theme.themes?.find(
+    option => option.id === theme.themeId,
+  );
+  assert.ok(
+    selectedTheme?.name,
+    'The theme response did not include the selected theme name.',
+  );
+
+  const selectedThemeTestId = `theme-option-${theme.themeId}`;
+  await page.waitForFunction(
+    ({testId, heading}) => {
+      const option = Array.from(
+        document.querySelectorAll('[data-testid]'),
+      ).find(element => element.getAttribute('data-testid') === testId);
+      return (
+        option?.innerText.includes('ACTIVE') &&
+        document.body.innerText.includes(heading)
+      );
+    },
+    {
+      testId: selectedThemeTestId,
+      heading: `Active: ${selectedTheme.name}`,
+    },
+    {timeout: 15_000},
+  );
+
+  const activeThemeIds = await page
+    .locator('[data-testid^="theme-option-"]')
+    .evaluateAll(options =>
+      options
+        .filter(option => option.innerText.includes('ACTIVE'))
+        .map(option => option.getAttribute('data-testid')),
+    );
+  assert.equal(
+    activeThemeIds.length,
+    1,
+    'The mobile interface did not show exactly one active design theme.',
+  );
+  assert.equal(
+    activeThemeIds[0],
+    selectedThemeTestId,
+    'The mobile interface marked a different theme as active than the API returned.',
+  );
+  assert.equal(
+    await page.evaluate(
+      heading => document.body.innerText.includes(heading),
+      `Active: ${selectedTheme.name}`,
+    ),
+    true,
+    'The mobile screen heading did not match the theme returned by the API.',
+  );
 
   console.log(
-    `Mobile theme preview passed: ${previewOrigin} loaded ${themeUrl} in Chromium.`,
+    `Mobile theme preview passed: Chromium loaded ${theme.themeId} from ${themeUrl} and marked it active at ${previewUrl}.`,
   );
 } finally {
   await browser.close();
