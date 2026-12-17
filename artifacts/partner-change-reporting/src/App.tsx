@@ -113,8 +113,17 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
       </Panel>
       {noOwnerYet && (
         <Notice tone="info">
-          No owner account has been set up yet. The person who runs this service
-          finishes setup with a one-time code from the service log.
+          <p className="margin-top-0 margin-bottom-1">
+            No owner account has been set up yet. The person who runs this
+            service finishes setup with a one-time code from the service log.
+          </p>
+          <Link
+            className="usa-button usa-button--outline"
+            href="/staff/owner-setup"
+            data-testid="link-signin-to-owner-setup"
+          >
+            Set up platform owner
+          </Link>
         </Notice>
       )}
       <Panel
