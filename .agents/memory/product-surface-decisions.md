@@ -17,6 +17,9 @@ description: Owner decisions about product surface, jurisdiction identity, and r
 - All 41 IEE program codes are in scope, and their complete workflows, including tax, must be implemented inside the current app rather than provided as links to another app.
 - **Why:** The owner selected all 41 codes, requested full tax and benefit workflows, and corrected the app boundary explicitly.
 - **How to apply:** Use the IEE list as the target inventory, verify each code's actual rules and workflows, and implement the workflows in Partner Change Reporting.
+- The product's priority is broad reporting of verifications and related information, not only SNAP/Medicaid work reports. Benefit enrollment and connecting benefit clients with VITA are also intended purposes.
+- **Why:** The owner clarified the product's priority and how enrollment and VITA fit its intended purpose.
+- **How to apply:** Describe the intended utility around cross-program verification/reporting and benefit enrollment with VITA connections; verify implemented end-to-end flows separately before claiming them as available.
 - Partner API response changes stay on the existing API paths; do not introduce a separate `/v2` path just for breaking response changes. Document additions as optional, and record and notify partners about breaking response changes before they take effect.
 - **Why:** The owner described the `/v1` and `/v2` split as artificial and chose one path with change notices.
 - **How to apply:** Keep route paths stable and record response contract changes in the OpenAPI history; send partner notice before breaking behavior takes effect.
