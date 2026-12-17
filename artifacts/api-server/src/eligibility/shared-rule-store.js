@@ -130,11 +130,8 @@ export async function getAgencyScopeOptions(q) {
       !program ||
       !programCodes.has(program.code)
     ) {
-      return {
-        errorStatus: 503,
-        error:
-          'The active shared rules release contains a jurisdiction or program that this service cannot validate.',
-      };
+      // Upstream releases include shared helper categories and extra states; expose only supported scopes.
+      continue;
     }
     const programs = rulesByJurisdiction.get(jurisdiction) || new Set();
     programs.add(program.code);

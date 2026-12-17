@@ -56,7 +56,13 @@ const records = ruleFiles.map(file => {
   return {
     ruleId: rec.id,
     jurisdiction: normalizeJurisdictionCode(rec.jurisdiction),
-    program: findProgram(rec.program)?.code || rec.program,
+    program:
+      findProgram(rec.program)?.code ||
+      String(rec.program || '')
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, ''),
     kind: rec.kind || null,
     unit: rec.unit || null,
     formerIds: Array.isArray(rec.former_ids) ? rec.former_ids : [],
