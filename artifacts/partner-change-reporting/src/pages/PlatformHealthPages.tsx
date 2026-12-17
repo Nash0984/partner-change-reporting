@@ -2128,17 +2128,15 @@ export function OwnerSetupPage({
   onComplete: (user: StaffUser) => void;
 }) {
   const status = useRemote(signal => api.ownerSetupStatus(signal), []);
-  const [code] = useState(
-    () => {
-      const candidate =
-        new URLSearchParams(window.location.hash.slice(1)).get('code') || '';
-      return /^[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){4}-[0-9A-HJKMNP-TV-Z]$/i.test(
-        candidate,
-      )
-        ? candidate
-        : '';
-    },
-  );
+  const [code] = useState(() => {
+    const candidate =
+      new URLSearchParams(window.location.hash.slice(1)).get('code') || '';
+    return /^[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){4}-[0-9A-HJKMNP-TV-Z]$/i.test(
+      candidate,
+    )
+      ? candidate
+      : '';
+  });
   const [username, setUsername] = useState('');
   const [usernameEdited, setUsernameEdited] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -2174,7 +2172,9 @@ export function OwnerSetupPage({
       return;
     }
     if (!code) {
-      setError('Open the single-use setup link provided by your platform administrator.');
+      setError(
+        'Open the single-use setup link provided by your platform administrator.',
+      );
       return;
     }
     setBusy(true);
@@ -2224,9 +2224,9 @@ export function OwnerSetupPage({
           </Notice>
         ) : !code ? (
           <Notice tone="error">
-            This setup link is missing or no longer available. Open the
-            complete link from the API server log. Setup works once and expires
-            after 24 hours.
+            This setup link is missing or no longer available. Open the complete
+            link from the API server log. Setup works once and expires after 24
+            hours.
           </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>
