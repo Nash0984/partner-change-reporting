@@ -59,10 +59,10 @@ const records = ruleFiles.map(file => {
     program:
       findProgram(rec.program)?.code ||
       String(rec.program || '')
-        .trim()
         .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, ''),
+        .split(/[^A-Z0-9]+/)
+        .filter(Boolean)
+        .join('_'),
     kind: rec.kind || null,
     unit: rec.unit || null,
     formerIds: Array.isArray(rec.former_ids) ? rec.former_ids : [],
