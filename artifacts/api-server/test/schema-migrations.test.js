@@ -218,8 +218,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0017_partner_mobile_accounts',
         '0018_eligibility_conflict_resolution',
         '0019_case_referrals',
+        '0020_better_auth',
       ],
-      current: '0019_case_referrals',
+      current: '0020_better_auth',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -356,6 +357,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0017_partner_mobile_accounts',
         '0018_eligibility_conflict_resolution',
         '0019_case_referrals',
+        '0020_better_auth',
       ],
     );
 

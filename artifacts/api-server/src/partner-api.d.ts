@@ -1,4 +1,4 @@
-import type {Request, Response} from 'express';
+import type {NextFunction, Request, Response} from 'express';
 
 export type QueryFn = ((
   text: string,
@@ -68,6 +68,9 @@ export function startPlatformHealthMaintenance(input: {
 export function checkDatabaseReadiness(
   options?: PartnerApiRuntimeOptions,
 ): Promise<boolean>;
+export function createBetterAuthMiddleware(
+  options?: PartnerApiRuntimeOptions,
+): (req: Request, res: Response, next: NextFunction) => void;
 export function dispatchPartnerApi(
   req: Request,
   res: Response,

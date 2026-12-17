@@ -289,6 +289,28 @@ async function startSession(q, user, req) {
 
 // The signed-in staff member for this request, or null. Ends sessions past their limits.
 export async function currentStaff(q, req) {
+  if (req.betterAuthUser?.id) {
+    const agencyKey = req.agencyKey || null;
+    const rows = await q(
+      `select * from staff_users
+       where auth_user_id = $1
+         and disabled_at is null
+         and locked_at is null
+         and (agency_key is not distinct from $2 or agency_key is null)
+       order by (agency_key is not distinct from $2) desc
+       limit 1`,
+      [req.betterAuthUser.id, agencyKey],
+    );
+    if (rows.length) {
+      const user = rows[0];
+      return {
+        ...user,
+        programs: await programsOf(q, user.id),
+        tokenHash: null,
+        authProvider: 'better-auth',
+      };
+    }
+  }
   const token = sessionTokenFrom(req.headers);
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
   const rows = await q(
@@ -401,9 +423,11 @@ async function countFailure(q, row, req) {
 }
 
 async function signOut(q, req, staff) {
-  await q('delete from staff_sessions where token_hash = $1', [
-    staff.tokenHash,
-  ]);
+  if (staff.tokenHash) {
+    await q('delete from staff_sessions where token_hash = $1', [
+      staff.tokenHash,
+    ]);
+  }
   await audit(q, `staff:${staff.username}`, 'STAFF_SIGNED_OUT', {ip: req.ip});
   return json(200, {success: true}, {'Set-Cookie': sessionCookie('', 0)});
 }

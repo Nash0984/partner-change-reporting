@@ -1,6 +1,7 @@
 import {useEffect, useState, type ReactNode} from 'react';
 import {Link, Redirect, Route, Switch, useLocation} from 'wouter';
 import {api, formatStaffRole, staffHasVitaAccess, type StaffUser} from './api';
+import {authClient} from './auth-client';
 import {Field, Loading, Notice, PageIntro, Panel, Shell} from './components';
 import {AccountsPage, AuditPage, PartnersPage} from './pages/AdminPages';
 import {ApiPage} from './pages/ApiPage';
@@ -25,8 +26,10 @@ import {
 import {AgencyTenancyPage} from './pages/AgencyTenancyPage';
 
 function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
-  const [username, setUsername] = useState('');
+  const [name, setName] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [noOwnerYet, setNoOwnerYet] = useState(false);
@@ -45,15 +48,65 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    const trimmedIdentifier = identifier.trim().toLowerCase();
+    if (noOwnerYet) {
+      if (password.length < 15) {
+        setError('Use at least 15 characters for the owner password.');
+        return;
+      }
+      setBusy(true);
+      try {
+        const created = await authClient.signUp.email({
+          name: name.trim(),
+          email: trimmedIdentifier,
+          password,
+        });
+        if (created.error) {
+          setError(
+            created.error.message || 'Owner account could not be created.',
+          );
+          return;
+        }
+        const session = await api.staffSession();
+        setPassword('');
+        onSuccess(session.user);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Owner account could not be created.',
+        );
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     setBusy(true);
     try {
-      const result = await api.signIn(username.trim().toLowerCase(), password);
-      setPassword('');
-      onSuccess(result.user);
-    } catch (e) {
+      if (trimmedIdentifier.includes('@')) {
+        const signed = await authClient.signIn.email({
+          email: trimmedIdentifier,
+          password,
+        });
+        if (signed.error) {
+          setError(
+            signed.error.message || 'Sign-in was not successful. Try again.',
+          );
+          return;
+        }
+        const session = await api.staffSession();
+        setPassword('');
+        onSuccess(session.user);
+      } else {
+        const result = await api.signIn(trimmedIdentifier, password);
+        setPassword('');
+        onSuccess(result.user);
+      }
+    } catch (err) {
       setError(
-        e instanceof Error
-          ? e.message
+        err instanceof Error
+          ? err.message
           : 'Sign-in was not successful. Try again.',
       );
     } finally {
@@ -65,35 +118,84 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
       className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
       style={{maxWidth: 600, paddingTop: 26}}
     >
-      <PageIntro eyebrow="Staff access" title="Sign in">
-        Use your individual staff or platform account. If you need access, ask
-        an administrator.
+      <PageIntro
+        eyebrow={noOwnerYet ? 'First-time setup' : 'Staff access'}
+        title={noOwnerYet ? 'Create platform owner' : 'Sign in'}
+      >
+        {noOwnerYet
+          ? 'No owner account exists yet. Create your platform owner account below—once created, open sign-up closes automatically.'
+          : 'Use your individual staff or platform account. If you need access, ask an administrator.'}
       </PageIntro>
-      <Panel title="Staff sign in">
+      <Panel title={noOwnerYet ? 'Platform owner account' : 'Staff sign in'}>
         <form
           onSubmit={submit}
           className="stack"
           data-testid="form-staff-sign-in"
         >
-          <Field label="Username">
+          {noOwnerYet && (
+            <Field label="Your name">
+              <input
+                value={name}
+                onChange={e => setName(e.target.value)}
+                autoComplete="name"
+                maxLength={100}
+                required
+                data-testid="input-owner-name"
+              />
+            </Field>
+          )}
+          <Field label={noOwnerYet ? 'Email address' : 'Email or username'}>
             <input
-              value={username}
-              onChange={e => setUsername(e.target.value)}
+              type={noOwnerYet ? 'email' : 'text'}
+              value={identifier}
+              onChange={e => setIdentifier(e.target.value)}
               autoComplete="username"
               required
               data-testid="input-staff-username"
             />
           </Field>
-          <Field label="Password">
-            <input
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              autoComplete="current-password"
-              required
-              data-testid="input-staff-password"
-            />
-          </Field>
+          <div className="usa-form-group app-field">
+            <label className="usa-label" htmlFor="staff-sign-in-password">
+              {noOwnerYet ? 'Owner password' : 'Password'}
+            </label>
+            {noOwnerYet && (
+              <div className="usa-hint" id="staff-sign-in-password-hint">
+                Use at least 15 characters.
+              </div>
+            )}
+            <div style={{display: 'grid', gap: 8}}>
+              <input
+                className="usa-input"
+                id="staff-sign-in-password"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                autoComplete={noOwnerYet ? 'new-password' : 'current-password'}
+                minLength={noOwnerYet ? 15 : undefined}
+                maxLength={200}
+                required
+                aria-describedby={
+                  noOwnerYet ? 'staff-sign-in-password-hint' : undefined
+                }
+                style={{width: '100%'}}
+                data-testid="input-staff-password"
+              />
+              <button
+                className="usa-button usa-button--outline"
+                type="button"
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword(value => !value)}
+                style={{
+                  minHeight: 44,
+                  margin: 0,
+                  justifySelf: 'start',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {showPassword ? 'Hide password' : 'Show password'}
+              </button>
+            </div>
+          </div>
           {error && (
             <Notice tone="error" testId="status-staff-sign-in-error">
               {error}
@@ -106,26 +208,17 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
               disabled={busy}
               data-testid="button-staff-sign-in"
             >
-              {busy ? 'Signing in…' : 'Sign in'}
+              {busy
+                ? noOwnerYet
+                  ? 'Creating owner…'
+                  : 'Signing in…'
+                : noOwnerYet
+                  ? 'Create platform owner'
+                  : 'Sign in'}
             </button>
           </div>
         </form>
       </Panel>
-      {noOwnerYet && (
-        <Notice tone="info">
-          <p className="margin-top-0 margin-bottom-1">
-            No owner account has been set up yet. The service operator creates
-            it with a one-time setup link from the API server log.
-          </p>
-          <Link
-            className="usa-button usa-button--outline"
-            href="/staff/owner-setup"
-            data-testid="link-signin-to-owner-setup"
-          >
-            Set up platform owner
-          </Link>
-        </Notice>
-      )}
       <Panel
         title="Applying for benefits?"
         subtitle="No account or sign-in is required to screen and apply across all 41 programs directly on this site."
@@ -369,7 +462,7 @@ export default function App() {
   }, [location]);
   async function signOut() {
     try {
-      await api.signOut();
+      await Promise.allSettled([authClient.signOut(), api.signOut()]);
       setSessionError('');
     } catch (e) {
       const status = (e as {status?: number}).status;

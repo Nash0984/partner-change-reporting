@@ -5,6 +5,11 @@ import {
   ensureOwnerSetupCode,
   getOwnerSetupOrigin,
 } from './partner-reporting/owner-setup-code.js';
+import {
+  createBetterAuthExpressHandler,
+  createStaffAuth,
+  resolveBetterAuthUser,
+} from './partner-reporting/better-auth.js';
 import {resolveDatabaseUrl} from './database-url.js';
 import {startPlatformHealthMaintenance} from './platform-health/routes.js';
 
@@ -52,6 +57,8 @@ const MAX_REQUEST_BYTES = 1024 * 1024;
 
 let cachedConnectionString;
 let cachedQuery;
+let cachedAuthKey;
+let cachedAuth;
 
 export function getPostgresQuery(connectionString) {
   if (!connectionString) {
@@ -64,6 +71,34 @@ export function getPostgresQuery(connectionString) {
   }
 
   return cachedQuery;
+}
+
+export function getStaffAuth(options = {}) {
+  const runtimeEnv = options.env || process.env;
+  const dbUrl = resolveDatabaseUrl(runtimeEnv);
+  const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
+  const pool = query?.pool;
+  if (!pool) return null;
+  const secret = runtimeEnv.BETTER_AUTH_SECRET || runtimeEnv.SESSION_SECRET;
+  const key = `${dbUrl || 'custom'}:${secret ? secret.length : 0}:${runtimeEnv.PUBLIC_ORIGIN || ''}:${runtimeEnv.REPLIT_DEV_DOMAIN || ''}`;
+  if (!cachedAuth || cachedAuthKey !== key) {
+    cachedAuth = createStaffAuth({pool, query, env: runtimeEnv});
+    cachedAuthKey = key;
+  }
+  return cachedAuth;
+}
+
+export function createBetterAuthMiddleware(options = {}) {
+  return (req, res, next) => {
+    const auth = getStaffAuth(options);
+    if (!auth) {
+      return res.status(503).json({
+        success: false,
+        error: 'Authentication service is not configured.',
+      });
+    }
+    return createBetterAuthExpressHandler(auth)(req, res, next);
+  };
 }
 
 export {startPlatformHealthMaintenance};
@@ -229,6 +264,14 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     }
   }
 
+  const hasBetterAuthCookie =
+    typeof req.headers.cookie === 'string' &&
+    req.headers.cookie.includes('better-auth');
+  const staffAuth = hasBetterAuthCookie ? getStaffAuth(options) : null;
+  const betterAuthUser = staffAuth
+    ? await resolveBetterAuthUser(staffAuth, req.headers)
+    : null;
+
   const out = await handle(
     {
       method: req.method,
@@ -241,6 +284,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       ip: clientIp,
       agencyKey: agency?.agency_key || null,
       platformHealthMode: !agency,
+      betterAuthUser,
     },
     agencyQuery,
     {

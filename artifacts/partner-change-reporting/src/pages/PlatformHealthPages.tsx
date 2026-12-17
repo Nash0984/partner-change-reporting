@@ -1,5 +1,6 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useMemo, useState} from 'react';
 import {Link} from 'wouter';
+import {authClient} from '../auth-client';
 import {
   api,
   type ApiError,
@@ -2128,42 +2129,12 @@ export function OwnerSetupPage({
   onComplete: (user: StaffUser) => void;
 }) {
   const status = useRemote(signal => api.ownerSetupStatus(signal), []);
-  const [code] = useState(() => {
-    const candidate =
-      new URLSearchParams(window.location.hash.slice(1)).get('code') || '';
-    return /^[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){4}-[0-9A-HJKMNP-TV-Z]$/i.test(
-      candidate,
-    )
-      ? candidate
-      : '';
-  });
-  const [username, setUsername] = useState('');
-  const [usernameEdited, setUsernameEdited] = useState(false);
   const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (window.location.hash) {
-      window.history.replaceState(
-        window.history.state,
-        '',
-        `${window.location.pathname}${window.location.search}`,
-      );
-    }
-  }, []);
-  function suggestUsername(name: string) {
-    const suggestion = name
-      .trim()
-      .normalize('NFKD')
-      .replace(/\p{Diacritic}/gu, '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '.')
-      .replace(/^[^a-z0-9]+|[._-]+$/g, '')
-      .slice(0, 32);
-    return suggestion.length >= 3 ? suggestion : '';
-  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError('');
@@ -2171,22 +2142,22 @@ export function OwnerSetupPage({
       setError('Use at least 15 characters for the owner password.');
       return;
     }
-    if (!code) {
-      setError(
-        'Open the single-use setup link provided by your platform administrator.',
-      );
-      return;
-    }
     setBusy(true);
     try {
-      const result = await api.ownerSetup({
-        code,
-        username: username.trim().toLowerCase(),
-        displayName: displayName.trim(),
+      const created = await authClient.signUp.email({
+        name: displayName.trim(),
+        email: email.trim().toLowerCase(),
         password,
       });
+      if (created.error) {
+        setError(
+          created.error.message || 'First-owner setup could not be completed.',
+        );
+        return;
+      }
+      const session = await api.staffSession();
       setPassword('');
-      onComplete(result.user);
+      onComplete(session.user);
     } catch (err) {
       setError(
         err instanceof Error
@@ -2206,56 +2177,35 @@ export function OwnerSetupPage({
         eyebrow="Central platform · first access"
         title="Establish the platform owner"
       >
-        Create the first administrator account using the single-use setup link
-        from the API server log.
+        Create the first administrator account. Once this account is created,
+        open sign-up closes automatically.
       </PageIntro>
-      <Panel
-        title="Initial owner setup"
-        subtitle="The link works once and expires after 24 hours. Five unsuccessful attempts pause setup for 15 minutes."
-      >
+      <Panel title="Platform owner account">
         {status.loading ? (
           <Loading label="Checking owner setup availability" />
         ) : status.error ? (
           <ErrorState message={status.error} retry={status.reload} />
         ) : status.data?.ownerExists !== false ? (
           <Notice tone="warning">
-            Owner setup is not available. Sign in with an existing platform
-            account or ask the platform administrator for help.
-          </Notice>
-        ) : !code ? (
-          <Notice tone="error">
-            This setup link is missing or no longer available. Open the complete
-            link from the API server log. Setup works once and expires after 24
-            hours.
+            An owner account already exists. Sign in with your platform account.
           </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>
-            <Field label="Display name">
+            <Field label="Your name">
               <input
                 value={displayName}
-                onChange={event => {
-                  const value = event.target.value;
-                  setDisplayName(value);
-                  if (!usernameEdited) setUsername(suggestUsername(value));
-                }}
+                onChange={event => setDisplayName(event.target.value)}
                 autoComplete="name"
                 maxLength={100}
                 required
               />
             </Field>
-            <Field
-              label="Username"
-              hint="Suggested from your display name. You can change it; use 3–32 lowercase letters, numbers, dots, dashes or underscores."
-            >
+            <Field label="Email address">
               <input
-                value={username}
-                onChange={event => {
-                  setUsernameEdited(true);
-                  setUsername(event.target.value.toLowerCase());
-                }}
-                autoComplete="username"
-                pattern="[a-z0-9][a-z0-9._-]{2,31}"
-                maxLength={32}
+                type="email"
+                value={email}
+                onChange={event => setEmail(event.target.value)}
+                autoComplete="email"
                 required
               />
             </Field>

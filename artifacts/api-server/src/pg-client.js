@@ -121,6 +121,7 @@ export function createPgQueryFromPools(pool, cancellationPool = pool) {
   };
 
   const query = queryForSignal(undefined);
+  query.pool = pool;
   query.close = () =>
     pool === cancellationPool
       ? pool.end()

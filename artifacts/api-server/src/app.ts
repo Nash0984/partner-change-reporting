@@ -7,6 +7,7 @@ import pinoHttp from 'pino-http';
 import {
   MAX_REQUEST_BYTES,
   checkDatabaseReadiness,
+  createBetterAuthMiddleware,
   type PartnerApiRuntimeOptions,
 } from './partner-api.js';
 import {createPartnerApiMiddleware} from './partner-api-middleware';
@@ -104,6 +105,9 @@ export function createApp(options?: AppRuntimeOptions): Express {
     }
     next();
   });
+
+  app.all('/api/auth/{*splat}', createBetterAuthMiddleware(options));
+
   app.use(
     express.raw({
       type: () => true,
