@@ -1,6 +1,7 @@
 - [Neon demo dataset and key hygiene](neon-demo-data-and-keys.md) — linked Neon dataset has no PII (confirmed Dec 8, 2026); owner skipped rotating the seven sample partner keys on Dec 12, 2026; rotate before the first real partner.
 - [Neon recording compute policy](neon-recording-compute.md) — the Free plan uses its five-minute default when timeout is zero; scheduled API database jobs must stay off in recording mode.
 - [Product surface and jurisdiction decisions](product-surface-decisions.md) — includes cross-program verification/reporting, benefits enrollment, VITA connections, jurisdiction access, and per-program retention.
+- [SNAP source-date conflict](snap-source-date-conflict.md) — USDA's public ABAWD summary still shows the prior age range; verify current law and implementation notices before encoding rules.
 - [Project identity boundary](project-identity-boundary.md) — this project is separate from related products; use its current identifier until the owner confirms a rename.
 - [Pre-customer status](pre-customer-status.md) — the product has no real client cases yet; existing case entries are demonstrations, not live records.
 - [Partner policy rules stay out of live Z3](partner-policy-rules-no-z3.md) — owner decided not to move partner-reporting rules into live Z3; keep fast deterministic code and database checks.
