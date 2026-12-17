@@ -24,6 +24,7 @@ import {
 } from '../components';
 import {caseIdValid, responseError, useRemote} from '../useRemote';
 import {VitaRetentionPanel} from './VitaRetentionPanel';
+import {VitaReferralsPanel} from './VitaReferralsPanel';
 
 const CERTIFICATION_TIERS: Array<{
   value: VitaCertificationTier;
@@ -1001,6 +1002,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
           </div>
         )}
       </Panel>
+      <VitaReferralsPanel />
     </>
   );
 }

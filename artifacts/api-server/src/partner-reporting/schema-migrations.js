@@ -25,6 +25,7 @@ import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
 import {OWNER_SETUP_SCHEMA} from './owner-setup-code.js';
 import {PARTNER_MOBILE_ACCOUNT_SCHEMA} from './partner-mobile-accounts.js';
+import {CASE_REFERRALS_SCHEMA} from './case-referrals.js';
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -159,6 +160,10 @@ const MIGRATIONS = [
   {
     id: '0018_eligibility_conflict_resolution',
     statements: CONFLICT_RESOLUTION_SCHEMA,
+  },
+  {
+    id: '0019_case_referrals',
+    statements: CASE_REFERRALS_SCHEMA,
   },
 ];
 

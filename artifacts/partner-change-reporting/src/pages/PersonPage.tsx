@@ -65,6 +65,7 @@ export function PersonPage() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState<Consent | null>(null);
+  const [vitaNote, setVitaNote] = useState('');
   const [working, setWorking] = useState(false);
   const lastActivity = useRef(Date.now());
   const absoluteSince = useRef(Date.now());
@@ -249,6 +250,54 @@ export function PersonPage() {
       setWorking(false);
     }
   }
+  async function requestVitaHelp(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setWorking(true);
+    try {
+      await api.personCreateVitaReferral(vitaNote.trim() || undefined);
+      setVitaNote('');
+      await refresh(
+        'Your request for free VITA tax preparation help was recorded. No tax details were shared.',
+      );
+    } catch (e) {
+      if ((e as {status?: number}).status === 401)
+        clearSession(
+          'Your secure session ended. Sign in again with a new code from the agency.',
+        );
+      else
+        setError(
+          e instanceof Error
+            ? e.message
+            : 'Your VITA request could not be saved.',
+        );
+    } finally {
+      setWorking(false);
+    }
+  }
+  async function cancelReferral(referralId: number) {
+    setError('');
+    setNotice('');
+    setWorking(true);
+    try {
+      await api.personCancelReferral(referralId);
+      await refresh('Your referral request was cancelled.');
+    } catch (e) {
+      if ((e as {status?: number}).status === 401)
+        clearSession(
+          'Your secure session ended. Sign in again with a new code from the agency.',
+        );
+      else
+        setError(
+          e instanceof Error
+            ? e.message
+            : 'Your referral could not be cancelled.',
+        );
+    } finally {
+      setWorking(false);
+    }
+  }
   async function signOut() {
     setWorking(true);
     try {
@@ -385,6 +434,225 @@ export function PersonPage() {
                 ))}
               </ul>
             </Panel>
+            {verification?.overview && (
+              <>
+                <Panel
+                  title="Your case at a glance"
+                  subtitle="What we have received, which programs each item applies to, what is missing, who can access your information, and what happens next."
+                  testId="panel-person-overview"
+                >
+                  <div className="stack">
+                    <div>
+                      <h3 className="margin-top-0 margin-bottom-1">
+                        What happens next
+                      </h3>
+                      <ul>
+                        {verification.overview.nextSteps.map((step, idx) => (
+                          <li
+                            key={idx}
+                            data-testid={`text-person-next-step-${idx}`}
+                          >
+                            {step}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="border-top-1px border-base-lighter padding-top-2">
+                      <h3 className="margin-top-0 margin-bottom-1">
+                        What is still missing or waiting
+                      </h3>
+                      {verification.overview.missingItems.length === 0 ? (
+                        <p className="text-base-dark margin-y-05">
+                          Nothing is missing or waiting for review right now.
+                        </p>
+                      ) : (
+                        <div className="stack">
+                          {verification.overview.missingItems.map(item => (
+                            <div
+                              key={item.id}
+                              data-testid={`row-person-missing-${item.id}`}
+                            >
+                              <div>
+                                <strong>{item.title}</strong>{' '}
+                                {item.programs.map(prog => (
+                                  <span
+                                    key={prog}
+                                    className={`${tagClass('warning')} margin-right-05`}
+                                  >
+                                    {prog}
+                                  </span>
+                                ))}
+                              </div>
+                              <p className="margin-y-05 text-base-dark">
+                                {item.detail}
+                              </p>
+                              <p className="margin-y-05 font-sans-3xs">
+                                <strong>Next step:</strong> {item.nextStep}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="border-top-1px border-base-lighter padding-top-2">
+                      <h3 className="margin-top-0 margin-bottom-1">
+                        What the agency has received
+                      </h3>
+                      {verification.overview.receivedItems.length === 0 ? (
+                        <p className="text-base-dark margin-y-05">
+                          No documents, reports, or applications are on file for
+                          this case yet.
+                        </p>
+                      ) : (
+                        <div className="stack">
+                          {verification.overview.receivedItems.map(item => (
+                            <div
+                              key={item.id}
+                              data-testid={`row-person-received-${item.id}`}
+                            >
+                              <div>
+                                <strong>{item.title}</strong>{' '}
+                                {item.programs.map(prog => (
+                                  <span
+                                    key={prog}
+                                    className={`${tagClass('active')} margin-right-05`}
+                                  >
+                                    {prog}
+                                  </span>
+                                ))}
+                              </div>
+                              <p className="margin-y-05 text-base-dark font-sans-3xs">
+                                {item.status} · Source: {item.source} · Received{' '}
+                                {formatDate(item.receivedAt)}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="border-top-1px border-base-lighter padding-top-2">
+                      <h3 className="margin-top-0 margin-bottom-1">
+                        Who can access your information
+                      </h3>
+                      <p className="margin-y-05 text-base-dark">
+                        {verification.overview.access.agencyAccess}
+                      </p>
+                      <p className="margin-y-05 text-base-dark">
+                        {verification.overview.access.activePartners.length ===
+                        0
+                          ? 'No outside community organizations currently have permission to send information for your case.'
+                          : `Active community organizations: ${verification.overview.access.activePartners
+                              .map(
+                                p =>
+                                  `${p.partner} (until ${formatDate(p.endsOn)})`,
+                              )
+                              .join(', ')}.`}
+                      </p>
+                      <p
+                        className="margin-y-05 font-sans-3xs text-base-dark"
+                        data-testid="text-person-tax-privacy"
+                      >
+                        <strong>Tax privacy protection:</strong>{' '}
+                        {verification.overview.access.taxPrivacyProtection}
+                      </p>
+                    </div>
+                  </div>
+                </Panel>
+
+                <Panel
+                  title="Free tax help and benefit connections (VITA)"
+                  subtitle="Connect your household with free VITA tax preparation, or view benefit-enrollment referrals from a VITA site. Tax details stay private unless you give valid written consent."
+                  testId="panel-person-referrals"
+                >
+                  {verification.overview.referrals.length > 0 && (
+                    <div className="stack margin-bottom-3">
+                      {verification.overview.referrals.map(ref => (
+                        <div
+                          key={ref.id}
+                          className="consent-row"
+                          data-testid={`row-person-referral-${ref.id}`}
+                        >
+                          <div>
+                            <strong>
+                              {ref.direction === 'benefits_to_vita'
+                                ? 'Connection to free VITA tax help'
+                                : `Benefit enrollment referral (${ref.targetPrograms.join(', ')})`}
+                            </strong>{' '}
+                            <span
+                              className={tagClass(
+                                ref.status === 'completed'
+                                  ? 'active'
+                                  : ref.status === 'cancelled' ||
+                                      ref.status === 'declined'
+                                    ? 'inactive'
+                                    : 'warning',
+                              )}
+                            >
+                              {ref.status}
+                            </span>
+                            <p className="text-base-dark font-sans-3xs margin-y-05">
+                              {ref.taxDataShared
+                                ? 'Tax summary shared with your written consent'
+                                : 'No tax details shared'}
+                              {' · '}Requested {formatDate(ref.createdAt)}
+                            </p>
+                            {ref.contactNote && (
+                              <p className="margin-y-05 text-base-dark">
+                                {ref.contactNote}
+                              </p>
+                            )}
+                          </div>
+                          {(ref.status === 'requested' ||
+                            ref.status === 'contacted') && (
+                            <button
+                              type="button"
+                              className="usa-button usa-button--secondary"
+                              disabled={working}
+                              onClick={() => void cancelReferral(ref.id)}
+                              data-testid={`button-person-cancel-referral-${ref.id}`}
+                            >
+                              Cancel request
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <form
+                    onSubmit={requestVitaHelp}
+                    className="stack"
+                    data-testid="form-person-vita-referral"
+                  >
+                    <Field
+                      label="Request free VITA tax help (optional note)"
+                      hint="Share the best way or time for a VITA coordinator to reach you."
+                    >
+                      <input
+                        value={vitaNote}
+                        onChange={e => setVitaNote(e.target.value)}
+                        maxLength={300}
+                        data-testid="input-person-vita-note"
+                      />
+                    </Field>
+                    <div>
+                      <button
+                        type="submit"
+                        className="usa-button usa-button--outline"
+                        disabled={working}
+                        data-testid="button-person-request-vita"
+                      >
+                        {working
+                          ? 'Sending request…'
+                          : 'Connect me with free VITA tax help'}
+                      </button>
+                    </div>
+                  </form>
+                </Panel>
+              </>
+            )}
             <Panel
               title="Your monthly verification status"
               subtitle={

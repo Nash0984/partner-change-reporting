@@ -16,9 +16,14 @@
 import crypto from 'node:crypto';
 import {NO_ACTION_CONFIRMATION} from '@workspace/design-tokens';
 import {audit} from './audit-log.js';
+import {
+  createBenefitsToVitaReferral,
+  listCaseReferrals,
+  updateReferralStatus,
+} from './case-referrals.js';
 import {getMonths, getPersonMonths} from './monthly-results.js';
 import {buildPlainLanguageNotice, listCaseNotices} from './notices.js';
-import {isDate, PROGRAMS} from './rules.js';
+import {isDate, programOf, PROGRAMS} from './rules.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows.
 async function runAll(q, statements) {
@@ -424,8 +429,35 @@ export async function staffStopConsent(q, req, staff, caseId) {
   return json(200, {success: true, stopped: true});
 }
 
-// Signed-in resident view of their own monthly verification status, in plain language.
-// Never exposes internal staff details or leaks anything to partners.
+function labelProgram(code) {
+  const upper = String(code || '')
+    .trim()
+    .toUpperCase();
+  if (upper === 'SNAP') return 'SNAP';
+  if (upper === 'MEDICAID') return 'Medicaid';
+  if (upper === 'VITA') return 'VITA Tax Help';
+  return upper || 'General';
+}
+
+function formatSubmissionStatus(status) {
+  if (status === 'approved') return 'Approved by staff';
+  if (status === 'pending') return 'Waiting for staff review';
+  if (status === 'returned' || status === 'rejected') return 'Not accepted';
+  return String(status || 'Received').replace(/_/g, ' ');
+}
+
+function formatApplicationStatus(status) {
+  if (status === 'submitted') return 'Received — waiting for staff review';
+  if (status === 'in_review') return 'Under agency review';
+  if (status === 'approved') return 'Reviewed and approved';
+  if (status === 'returned') return 'More information needed';
+  return String(status || 'Received').replace(/_/g, ' ');
+}
+
+// Signed-in resident view of their own monthly verification status AND unified plain-language overview:
+// what was received, which programs each item applies to, what is missing, who can access it,
+// what happens next, and any Benefits <-> VITA connections.
+// Never exposes internal staff notes, partner secrets, or unconsented VITA tax return details.
 async function personVerificationStatus(q, person) {
   const res = await getMonths(q, {programs: PROGRAMS}, person.caseId);
   if (res.status !== 200) return res;
@@ -450,12 +482,245 @@ async function personVerificationStatus(q, person) {
         };
       }),
     }));
+
+  const [
+    agencyRecords,
+    partnerSubmissions,
+    applications,
+    correspondence,
+    activePartners,
+    referralsResult,
+  ] = await Promise.all([
+    q(
+      `select id, month, program, kind, source, added_at
+       from agency_records
+       where case_id = $1 and superseded_at is null
+       order by month desc, id desc
+       limit 50`,
+      [person.caseId],
+    ),
+    q(
+      `select s.id, s.kind, s.body, s.status, s.created_at, p.name as partner_name
+       from submissions s
+       join partners p on p.id = s.partner_id
+       where s.case_id = $1 and s.staff_superseded_at is null
+       order by s.created_at desc, s.id desc
+       limit 50`,
+      [person.caseId],
+    ),
+    q(
+      `select id, selected_programs, status, filing_date, created_at
+       from benefit_applications
+       where (case_id = $1 or resident_case_id = $1) and status <> 'draft'
+       order by created_at desc, id desc
+       limit 25`,
+      [person.caseId],
+    ),
+    q(
+      `select id, received_at, programs, review_status
+       from case_correspondence
+       where case_id = $1
+       order by received_at desc, id desc
+       limit 25`,
+      [person.caseId],
+    ),
+    q(
+      `select c.partner_id, p.name as partner, c.ends_on
+       from partner_consents c
+       join partners p on p.id = c.partner_id
+       where c.case_id = $1 and c.status = 'active' and current_date between c.starts_on and c.ends_on
+       order by p.name`,
+      [person.caseId],
+    ),
+    listCaseReferrals(q, person.caseId),
+  ]);
+
+  const day = d => (d instanceof Date ? d.toISOString().slice(0, 10) : d);
+  const receivedItems = [];
+  const missingItems = [];
+
+  for (const r of agencyRecords) {
+    const programs = r.program
+      ? [labelProgram(r.program)]
+      : ['SNAP', 'Medicaid'];
+    const kindLabel =
+      r.kind === 'hours'
+        ? 'Work or activity hours'
+        : r.kind === 'income'
+          ? 'Monthly earnings'
+          : 'Exemption record';
+    receivedItems.push({
+      id: `agency-${r.id}`,
+      category: 'agency_record',
+      title: `${kindLabel} (${r.month})`,
+      programs,
+      receivedAt: r.added_at,
+      status: 'On file with the agency',
+      source: r.source,
+    });
+  }
+
+  for (const s of partnerSubmissions) {
+    const prog = labelProgram(programOf(s.body));
+    const kindLabel =
+      s.kind === 'activity' ? 'Activity hours report' : 'Exemption report';
+    receivedItems.push({
+      id: `partner-${s.id}`,
+      category: 'partner_report',
+      title: `${kindLabel} from ${s.partner_name}`,
+      programs: [prog],
+      receivedAt: s.created_at,
+      status: formatSubmissionStatus(s.status),
+      source: s.partner_name,
+    });
+    if (s.status === 'pending') {
+      missingItems.push({
+        id: `pending-partner-${s.id}`,
+        programs: [prog],
+        title: `${kindLabel} from ${s.partner_name} is waiting for staff review`,
+        detail:
+          'The agency received this report from your community organization and has not finished reviewing it yet.',
+        nextStep:
+          'No action needed from you unless staff contact you for more details.',
+      });
+    }
+  }
+
+  for (const app of applications) {
+    const progs = Array.isArray(app.selected_programs)
+      ? app.selected_programs.map(labelProgram)
+      : ['Benefits'];
+    receivedItems.push({
+      id: `application-${app.id}`,
+      category: 'application',
+      title: `Benefit application (${progs.join(', ')})`,
+      programs: progs,
+      receivedAt: app.created_at,
+      status: formatApplicationStatus(app.status),
+      source: 'Your submitted application',
+    });
+    if (app.status === 'returned') {
+      missingItems.push({
+        id: `returned-app-${app.id}`,
+        programs: progs,
+        title: 'More information is needed for your benefit application',
+        detail:
+          'Agency staff reviewed your application and marked that additional details are needed.',
+        nextStep:
+          'Check your notices or contact the agency to provide the missing details.',
+      });
+    } else if (app.status === 'submitted' || app.status === 'in_review') {
+      missingItems.push({
+        id: `review-app-${app.id}`,
+        programs: progs,
+        title: 'Benefit application is waiting for an agency decision',
+        detail: `Your application for ${progs.join(', ')} is in the agency review queue.`,
+        nextStep: 'Watch your notices for any follow-up request or decision.',
+      });
+    }
+  }
+
+  for (const msg of correspondence) {
+    const progs =
+      Array.isArray(msg.programs) && msg.programs.length
+        ? msg.programs.map(labelProgram)
+        : ['General'];
+    receivedItems.push({
+      id: `correspondence-${msg.id}`,
+      category: 'correspondence',
+      title: 'Email message received by the agency',
+      programs: progs,
+      receivedAt: msg.received_at,
+      status:
+        msg.review_status === 'reviewed'
+          ? 'Reviewed by staff'
+          : 'Waiting for staff review',
+      source: 'Inbound email',
+    });
+    if (msg.review_status === 'unreviewed') {
+      missingItems.push({
+        id: `correspondence-pending-${msg.id}`,
+        programs: progs,
+        title: 'Your email message is waiting for staff review',
+        detail:
+          'The agency filed your email on your case. Staff review messages before making any case updates.',
+        nextStep: 'No action needed right now while staff review your message.',
+      });
+    }
+  }
+
+  for (const monthEntry of months) {
+    for (const result of monthEntry.results) {
+      if (result.actionNeeded) {
+        missingItems.push({
+          id: `month-${monthEntry.month}-${result.program}`,
+          programs: [labelProgram(result.program)],
+          title: `${labelProgram(result.program)} needs more information for ${monthEntry.month}`,
+          detail: result.headline,
+          nextStep:
+            'Send proof of work hours, qualifying activities, or an exemption, or ask an approved community partner to submit it.',
+        });
+      }
+    }
+  }
+
+  receivedItems.sort(
+    (a, b) =>
+      new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime(),
+  );
+
+  const nextSteps = [];
+  if (missingItems.some(i => i.id.startsWith('month-'))) {
+    nextSteps.push(
+      'Review the monthly items marked as needing more information and send proof or ask an approved partner to submit it.',
+    );
+  }
+  if (missingItems.some(i => i.id.startsWith('returned-app-'))) {
+    nextSteps.push(
+      'Check your notices for what is needed to complete your benefit application.',
+    );
+  }
+  if (
+    missingItems.some(
+      i =>
+        i.id.startsWith('pending-partner-') ||
+        i.id.startsWith('review-app-') ||
+        i.id.startsWith('correspondence-pending-'),
+    )
+  ) {
+    nextSteps.push(
+      'Agency staff are reviewing items you or your partners already sent. Watch your notices for updates.',
+    );
+  }
+  if (!nextSteps.length) {
+    nextSteps.push('No action is needed from you right now.');
+  }
+
+  const referrals = referralsResult.referrals || [];
+
   return json(200, {
     success: true,
     caseId: person.caseId,
     scope: 'monthly_work_requirement_verification',
-    note: 'Shows your monthly work-requirement verification status based on agency records first and approved community partner records second. An eligibility worker makes official benefit decisions.',
+    note: 'Shows what the agency has received for your case, which programs each item applies to, what is still missing, who can access your information, and what happens next. An eligibility worker makes official benefit decisions.',
     months,
+    overview: {
+      receivedItems,
+      missingItems,
+      access: {
+        activePartners: activePartners.map(p => ({
+          partnerId: Number(p.partner_id),
+          partner: p.partner,
+          endsOn: day(p.ends_on),
+        })),
+        agencyAccess:
+          'Agency staff assigned to your benefit programs can review records for your case.',
+        taxPrivacyProtection:
+          'Tax return details from VITA free tax preparation are kept separate and are never shared with benefit programs unless you give valid written consent.',
+      },
+      nextSteps,
+      referrals,
+    },
   });
 }
 
@@ -550,6 +815,34 @@ export async function personRoutes(q, req, rateCheck) {
     return personVerificationStatus(q, person);
   if (method === 'GET' && path === '/v1/person/notices')
     return personNotices(q, person);
+  if (method === 'GET' && path === '/v1/person/referrals') {
+    const out = await listCaseReferrals(q, person.caseId);
+    if (out.errorStatus)
+      return json(out.errorStatus, {success: false, error: out.error});
+    return json(200, {
+      success: true,
+      caseId: person.caseId,
+      referrals: out.referrals,
+    });
+  }
+  if (method === 'POST' && path === '/v1/person/referrals') {
+    return createBenefitsToVitaReferral(
+      q,
+      person.caseId,
+      req.body,
+      'person:' + person.caseId,
+    );
+  }
+  const cancelMatch = path.match(/^\/v1\/person\/referrals\/([^/]+)\/cancel$/);
+  if (method === 'POST' && cancelMatch) {
+    return updateReferralStatus(
+      q,
+      cancelMatch[1],
+      {status: 'cancelled', statusNote: req.body?.statusNote},
+      'person:' + person.caseId,
+      {personCaseId: person.caseId},
+    );
+  }
   return json(404, {
     success: false,
     error: `No route for ${method} ${path}. See /openapi.json.`,

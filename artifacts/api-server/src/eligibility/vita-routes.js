@@ -18,6 +18,11 @@ import {
   closeVitaFilingSeason,
   previewVitaFilingSeason,
 } from './vita-retention.js';
+import {
+  createVitaToBenefitsReferral,
+  listAgencyReferrals,
+  updateReferralStatus,
+} from '../partner-reporting/case-referrals.js';
 
 const json = (status, body) => ({status, body});
 
@@ -232,6 +237,34 @@ export async function staffVitaRoutes(
       taxReturn: out.taxReturn,
       transmission: out.transmission,
     });
+  }
+
+  if (path === '/v1/staff/vita/referrals') {
+    if (method === 'GET') {
+      const filters = {
+        direction:
+          typeof req.query?.direction === 'string'
+            ? req.query.direction
+            : undefined,
+        status:
+          typeof req.query?.status === 'string' ? req.query.status : undefined,
+        caseId:
+          typeof req.query?.caseId === 'string' ? req.query.caseId : undefined,
+      };
+      const out = await listAgencyReferrals(q, filters);
+      return json(200, {success: true, referrals: out.referrals});
+    }
+    if (method === 'POST') {
+      return createVitaToBenefitsReferral(q, req.body, staff);
+    }
+  }
+
+  m = path.match(/^\/v1\/staff\/vita\/referrals\/([^/]+)\/status$/);
+  if (m && method === 'POST') {
+    const idRaw = decodeSegment(m[1]);
+    if (!idRaw)
+      return json(400, {success: false, error: 'Invalid referral id.'});
+    return updateReferralStatus(q, idRaw, req.body, 'staff:' + staff.username);
   }
 
   return null;

@@ -1553,6 +1553,49 @@ export const api = {
   personConsents: () => request<JsonRecord>('/v1/person/consents'),
   personVerificationStatus: () =>
     request<PersonVerificationStatusResponse>('/v1/person/verification-status'),
+  personCreateVitaReferral: (contactNote?: string) =>
+    request<{success: true; referral: CaseReferral}>(
+      '/v1/person/referrals',
+      'POST',
+      contactNote ? {contactNote} : {},
+    ),
+  personCancelReferral: (referralId: number) =>
+    request<{success: true; referral: CaseReferral}>(
+      `/v1/person/referrals/${encodeURIComponent(String(referralId))}/cancel`,
+      'POST',
+      {},
+    ),
+  vitaReferrals: (signal?: AbortSignal) =>
+    request<{success: true; referrals: CaseReferral[]}>(
+      '/v1/staff/vita/referrals',
+      'GET',
+      undefined,
+      signal,
+    ),
+  createVitaToBenefitsReferral: (payload: {
+    caseId: string;
+    targetPrograms: string[];
+    sourceVitaReturnId?: number | null;
+    includeTaxSummary?: boolean;
+    taxConsentRecorded?: boolean;
+    taxConsentSignedBy?: string;
+    contactNote?: string;
+  }) =>
+    request<{success: true; referral: CaseReferral}>(
+      '/v1/staff/vita/referrals',
+      'POST',
+      payload,
+    ),
+  updateVitaReferralStatus: (
+    referralId: number,
+    status: CaseReferralStatus,
+    statusNote?: string,
+  ) =>
+    request<{success: true; referral: CaseReferral}>(
+      `/v1/staff/vita/referrals/${encodeURIComponent(String(referralId))}/status`,
+      'POST',
+      statusNote ? {status, statusNote} : {status},
+    ),
   giveConsent: (partnerId: number, endsOn: string) =>
     request<JsonRecord>('/v1/person/consents', 'POST', {partnerId, endsOn}),
   personRevoke: (partnerId: number) =>
@@ -1574,12 +1617,67 @@ export type PersonVerificationMonth = {
   results: PersonVerificationResult[];
 };
 
+export type CaseReferralDirection = 'benefits_to_vita' | 'vita_to_benefits';
+export type CaseReferralStatus =
+  'requested' | 'contacted' | 'completed' | 'declined' | 'cancelled';
+
+export type CaseReferral = {
+  id: number;
+  caseId: string;
+  direction: CaseReferralDirection;
+  status: CaseReferralStatus;
+  targetPrograms: string[];
+  sourceVitaReturnId: number | null;
+  taxDataShared: boolean;
+  taxConsentRecordedAt: string | null;
+  taxConsentSignedBy: string | null;
+  taxConsentAuthority: string | null;
+  contactNote: string | null;
+  statusNote: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string | null;
+  updatedAt: string;
+};
+
+export type PersonReceivedItem = {
+  id: string;
+  category:
+    'agency_record' | 'partner_report' | 'application' | 'correspondence';
+  title: string;
+  programs: string[];
+  receivedAt: string;
+  status: string;
+  source: string;
+};
+
+export type PersonMissingItem = {
+  id: string;
+  programs: string[];
+  title: string;
+  detail: string;
+  nextStep: string;
+};
+
+export type PersonVerificationOverview = {
+  receivedItems: PersonReceivedItem[];
+  missingItems: PersonMissingItem[];
+  access: {
+    activePartners: Array<{partnerId: number; partner: string; endsOn: string}>;
+    agencyAccess: string;
+    taxPrivacyProtection: string;
+  };
+  nextSteps: string[];
+  referrals: CaseReferral[];
+};
+
 export type PersonVerificationStatusResponse = {
   success: true;
   caseId: string;
   scope: string;
   note: string;
   months: PersonVerificationMonth[];
+  overview?: PersonVerificationOverview;
 };
 
 export type QueueItem = {

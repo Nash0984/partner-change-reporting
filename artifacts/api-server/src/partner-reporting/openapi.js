@@ -1757,11 +1757,103 @@ export function openApiSpec(origin) {
       '/v1/person/verification-status': {
         get: {
           summary:
-            "The signed-in person's plain-language monthly verification status and sources checked",
+            "The signed-in person's plain-language verification overview (what was received, program mapping, missing items, access, next steps, referrals) and monthly verification status",
           security: [{personSession: []}],
           responses: {
-            200: {description: 'Monthly verification status'},
+            200: {
+              description:
+                'Unified verification overview and monthly verification status',
+            },
             401: err('Not signed in'),
+          },
+        },
+      },
+      '/v1/person/referrals': {
+        get: {
+          summary:
+            'List Benefits and VITA connection referrals for the signed-in person',
+          security: [{personSession: []}],
+          responses: {
+            200: {description: 'Case referrals'},
+            401: err('Not signed in'),
+          },
+        },
+        post: {
+          summary:
+            'Request a connection to VITA free tax preparation for this household case',
+          security: [{personSession: []}],
+          responses: {
+            201: {description: 'Benefits-to-VITA referral created'},
+            401: err('Not signed in'),
+            422: err('Invalid contact note'),
+          },
+        },
+      },
+      '/v1/person/referrals/{referralId}/cancel': {
+        post: {
+          summary:
+            'Cancel an open Benefits or VITA referral on this household case',
+          security: [{personSession: []}],
+          responses: {
+            200: {description: 'Referral cancelled'},
+            401: err('Not signed in'),
+            404: err('Referral not found'),
+            409: err('Referral is no longer open'),
+          },
+        },
+      },
+      '/v1/staff/cases/{caseId}/referrals': {
+        get: {
+          summary: 'List Benefits and VITA connection referrals for a case',
+          security: [{staffSession: []}],
+          responses: {
+            200: {description: 'Case referrals'},
+            401: err('Not signed in'),
+          },
+        },
+        post: {
+          summary:
+            'Create a Benefits-to-VITA tax preparation referral for a case',
+          security: [{staffSession: []}],
+          responses: {
+            201: {description: 'Referral created'},
+            401: err('Not signed in'),
+            422: err('Invalid input'),
+          },
+        },
+      },
+      '/v1/staff/vita/referrals': {
+        get: {
+          summary:
+            'List agency Benefits and VITA connection referrals for VITA staff',
+          security: [{staffSession: []}],
+          responses: {
+            200: {description: 'Agency referrals'},
+            401: err('Not signed in'),
+            403: err('No VITA access'),
+          },
+        },
+        post: {
+          summary:
+            'Create a VITA-to-Benefits enrollment referral (warm handoff without tax details by default; IRC 7216 written taxpayer consent required to share tax summary details)',
+          security: [{staffSession: []}],
+          responses: {
+            201: {description: 'Referral created'},
+            401: err('Not signed in'),
+            403: err('No VITA access'),
+            422: err('Missing target programs or required IRC 7216 consent'),
+          },
+        },
+      },
+      '/v1/staff/vita/referrals/{referralId}/status': {
+        post: {
+          summary: 'Update the status of a Benefits or VITA referral',
+          security: [{staffSession: []}],
+          responses: {
+            200: {description: 'Referral status updated'},
+            401: err('Not signed in'),
+            403: err('No VITA access'),
+            404: err('Referral not found'),
           },
         },
       },

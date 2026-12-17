@@ -43,6 +43,11 @@ import {
   monthResult,
   visibleRecords,
 } from './monthly-results.js';
+import {
+  createBenefitsToVitaReferral,
+  listCaseReferrals,
+  updateReferralStatus,
+} from './case-referrals.js';
 import {getOperationsReport} from './operations-reporting.js';
 import {
   createPlatformHealthRateCheck,
@@ -1272,6 +1277,40 @@ export async function handle(req, q, env) {
           return await listCaseConsents(q, staff, id);
         if (m[2] && method === 'POST')
           return await staffStopConsent(q, req, staff, id);
+      }
+      m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/referrals$/);
+      if (m) {
+        const id = segment(m[1]);
+        if (id === null) return badPath();
+        if (method === 'GET') {
+          const out = await listCaseReferrals(q, id);
+          if (out.errorStatus)
+            return json(out.errorStatus, {success: false, error: out.error});
+          return json(200, {
+            success: true,
+            caseId: id,
+            referrals: out.referrals,
+          });
+        }
+        if (method === 'POST') {
+          return await createBenefitsToVitaReferral(
+            q,
+            id,
+            req.body,
+            'staff:' + staff.username,
+          );
+        }
+      }
+      m = path.match(/^\/v1\/staff\/referrals\/([^/]+)\/status$/);
+      if (m && method === 'POST') {
+        const refId = segment(m[1]);
+        if (refId === null) return badPath();
+        return await updateReferralStatus(
+          q,
+          refId,
+          req.body,
+          'staff:' + staff.username,
+        );
       }
       m = path.match(
         /^\/v1\/staff\/cases\/([^/]+)\/months\/([^/]+)\/(record|notice-preview|notices)$/,
