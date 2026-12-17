@@ -45,7 +45,10 @@ test('agency role isolates cases, permits local case IDs, and cannot mutate shar
     await q(
       `insert into shared_rule_records
          (release_tag, rule_id, jurisdiction, program, record, content_sha256)
-       values ('v-test', 'snap.test', 'US-PA', 'SNAP', $1::jsonb, $2)`,
+       values
+         ('v-test', 'snap.test', 'US-PA', 'SNAP', $1::jsonb, $2),
+         ('v-test', 'fpl.test', 'US', 'FEDERAL_POVERTY_GUIDELINES', $1::jsonb, $2),
+         ('v-test', 'tx.snap.test', 'US-TX', 'SNAP', $1::jsonb, $2)`,
       [
         JSON.stringify({
           format: 'rule-record/1',
@@ -59,6 +62,7 @@ test('agency role isolates cases, permits local case IDs, and cannot mutate shar
     const scopeOptions = await getAgencyScopeOptions(q);
     assert.equal(scopeOptions.releaseTag, 'v-test');
     assert.deepEqual(scopeOptions.programsByJurisdiction['US-PA'], ['SNAP']);
+    assert.equal(scopeOptions.programsByJurisdiction['US-TX'], undefined);
 
     const agencyRole = await q(
       `select rolcanlogin, rolsuper, rolbypassrls, rolinherit
