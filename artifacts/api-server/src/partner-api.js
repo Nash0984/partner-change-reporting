@@ -3,6 +3,7 @@ import {checkOwnerBootstrapState} from './partner-reporting/staff-accounts.js';
 import {
   describeOwnerSetupAtStartup,
   ensureOwnerSetupCode,
+  getOwnerSetupOrigin,
 } from './partner-reporting/owner-setup-code.js';
 import {resolveDatabaseUrl} from './database-url.js';
 import {startPlatformHealthMaintenance} from './platform-health/routes.js';
@@ -26,10 +27,16 @@ export {checkOwnerBootstrapState};
 export async function prepareOwnerSetup(query, env = {}) {
   const envCodeSet =
     typeof env.OWNER_SETUP_CODE === 'string' && env.OWNER_SETUP_CODE !== '';
+  const setupOrigin = getOwnerSetupOrigin(env);
   try {
     const {ownerExists} = await checkOwnerBootstrapState(query);
     const issued = await ensureOwnerSetupCode(query);
-    return describeOwnerSetupAtStartup({ownerExists, issued, envCodeSet});
+    return describeOwnerSetupAtStartup({
+      ownerExists,
+      issued,
+      envCodeSet,
+      setupOrigin,
+    });
   } catch (err) {
     if (err && err.code === '42P01')
       return {

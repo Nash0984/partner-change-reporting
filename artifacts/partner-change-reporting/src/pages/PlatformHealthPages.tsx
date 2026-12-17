@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useEffect, useMemo, useState} from 'react';
 import {Link} from 'wouter';
 import {
   api,
@@ -2128,13 +2128,44 @@ export function OwnerSetupPage({
   onComplete: (user: StaffUser) => void;
 }) {
   const status = useRemote(signal => api.ownerSetupStatus(signal), []);
-  const [code, setCode] = useState('');
+  const [code] = useState(
+    () => {
+      const candidate =
+        new URLSearchParams(window.location.hash.slice(1)).get('code') || '';
+      return /^[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){4}-[0-9A-HJKMNP-TV-Z]$/i.test(
+        candidate,
+      )
+        ? candidate
+        : '';
+    },
+  );
   const [username, setUsername] = useState('');
+  const [usernameEdited, setUsernameEdited] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (window.location.hash) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${window.location.search}`,
+      );
+    }
+  }, []);
+  function suggestUsername(name: string) {
+    const suggestion = name
+      .trim()
+      .normalize('NFKD')
+      .replace(/\p{Diacritic}/gu, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.')
+      .replace(/^[^a-z0-9]+|[._-]+$/g, '')
+      .slice(0, 32);
+    return suggestion.length >= 3 ? suggestion : '';
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError('');
@@ -2142,8 +2173,8 @@ export function OwnerSetupPage({
       setError('Use at least 15 characters for the owner password.');
       return;
     }
-    if (password !== confirm) {
-      setError('The passwords do not match.');
+    if (!code) {
+      setError('Open the single-use setup link provided by your platform administrator.');
       return;
     }
     setBusy(true);
@@ -2155,7 +2186,6 @@ export function OwnerSetupPage({
         password,
       });
       setPassword('');
-      setConfirm('');
       onComplete(result.user);
     } catch (err) {
       setError(
@@ -2176,11 +2206,13 @@ export function OwnerSetupPage({
         eyebrow="Central platform · first access"
         title="Establish the platform owner"
       >
-        This one-time setup works only while no owner account exists, and only
-        with the one-time setup code the service prints in its log when it
-        starts.
+        Create the first administrator account using the single-use setup link
+        from the API server log.
       </PageIntro>
-      <Panel title="Initial owner setup">
+      <Panel
+        title="Initial owner setup"
+        subtitle="The link works once and expires after 24 hours. Five unsuccessful attempts pause setup for 15 minutes."
+      >
         {status.loading ? (
           <Loading label="Checking owner setup availability" />
         ) : status.error ? (
@@ -2190,66 +2222,80 @@ export function OwnerSetupPage({
             Owner setup is not available. Sign in with an existing platform
             account or ask the platform administrator for help.
           </Notice>
+        ) : !code ? (
+          <Notice tone="error">
+            This setup link is missing or no longer available. Open the
+            complete link from the API server log. Setup works once and expires
+            after 24 hours.
+          </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>
-            <Field
-              label="One-time setup code"
-              hint="Printed once in the service log. It works once and expires after 24 hours. Five wrong tries lock setup for 15 minutes."
-            >
+            <Field label="Display name">
               <input
-                type="password"
-                value={code}
-                onChange={event => setCode(event.target.value)}
-                autoComplete="off"
+                value={displayName}
+                onChange={event => {
+                  const value = event.target.value;
+                  setDisplayName(value);
+                  if (!usernameEdited) setUsername(suggestUsername(value));
+                }}
+                autoComplete="name"
+                maxLength={100}
                 required
               />
             </Field>
             <Field
               label="Username"
-              hint="3–32 lowercase letters, numbers, dots, dashes or underscores."
+              hint="Suggested from your display name. You can change it; use 3–32 lowercase letters, numbers, dots, dashes or underscores."
             >
               <input
                 value={username}
-                onChange={event =>
-                  setUsername(event.target.value.toLowerCase())
-                }
+                onChange={event => {
+                  setUsernameEdited(true);
+                  setUsername(event.target.value.toLowerCase());
+                }}
                 autoComplete="username"
                 pattern="[a-z0-9][a-z0-9._-]{2,31}"
                 maxLength={32}
                 required
               />
             </Field>
-            <Field label="Display name">
-              <input
-                value={displayName}
-                onChange={event => setDisplayName(event.target.value)}
-                autoComplete="name"
-                maxLength={100}
-                required
-              />
-            </Field>
-            <Field label="Owner password" hint="At least 15 characters.">
-              <input
-                type="password"
-                value={password}
-                onChange={event => setPassword(event.target.value)}
-                autoComplete="new-password"
-                minLength={15}
-                maxLength={200}
-                required
-              />
-            </Field>
-            <Field label="Confirm owner password">
-              <input
-                type="password"
-                value={confirm}
-                onChange={event => setConfirm(event.target.value)}
-                autoComplete="new-password"
-                minLength={15}
-                maxLength={200}
-                required
-              />
-            </Field>
+            <div className="usa-form-group app-field">
+              <label className="usa-label" htmlFor="owner-setup-password">
+                Owner password
+              </label>
+              <div className="usa-hint" id="owner-setup-password-hint">
+                Use at least 15 characters.
+              </div>
+              <div style={{display: 'grid', gap: 8}}>
+                <input
+                  className="usa-input"
+                  id="owner-setup-password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={event => setPassword(event.target.value)}
+                  autoComplete="new-password"
+                  minLength={15}
+                  maxLength={200}
+                  required
+                  aria-describedby="owner-setup-password-hint"
+                  style={{width: '100%'}}
+                />
+                <button
+                  className="usa-button usa-button--outline"
+                  type="button"
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword(value => !value)}
+                  style={{
+                    minHeight: 44,
+                    margin: 0,
+                    justifySelf: 'start',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {showPassword ? 'Hide password' : 'Show password'}
+                </button>
+              </div>
+            </div>
             {error && <Notice tone="error">{error}</Notice>}
             <div>
               <button className="usa-button" disabled={busy}>

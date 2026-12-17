@@ -289,7 +289,7 @@ test('the code never appears in the audit log, and a wrong code is not stored', 
   assert.ok(!text.includes('NOT-THE-CODE'));
 });
 
-test('startup says how the operator gets the code, and warns about an old OWNER_SETUP_CODE setting', () => {
+test('startup provides a one-time setup link, and warns about an old OWNER_SETUP_CODE setting', () => {
   const issued = describeOwnerSetupAtStartup({
     ownerExists: false,
     issued: {
@@ -299,9 +299,13 @@ test('startup says how the operator gets the code, and warns about an old OWNER_
     envCodeSet: false,
   });
   assert.match(issued.level, /warn/);
-  assert.match(issued.message, /ABCDE-FGHJK-MNPQR-STVWX-YZ012-3/);
+  assert.match(
+    issued.message,
+    /\/staff\/owner-setup#code=ABCDE-FGHJK-MNPQR-STVWX-YZ012-3/,
+  );
   assert.match(issued.message, /expires/i);
   assert.match(issued.message, /once/i);
+  assert.doesNotMatch(issued.message, /\?code=/i);
 
   const open = describeOwnerSetupAtStartup({
     ownerExists: false,
@@ -329,6 +333,20 @@ test('startup says how the operator gets the code, and warns about an old OWNER_
     envCodeSet: true,
   });
   assert.match(ignored.extra, /OWNER_SETUP_CODE is set but no longer used/);
+
+  const absolute = describeOwnerSetupAtStartup({
+    ownerExists: false,
+    issued: {
+      code: 'ABCDE-FGHJK-MNPQR-STVWX-YZ012-3',
+      expiresAt: new Date('2026-12-13T12:00:00Z'),
+    },
+    envCodeSet: false,
+    setupOrigin: 'https://example.replit.dev',
+  });
+  assert.match(
+    absolute.message,
+    /https:\/\/example\.replit\.dev\/staff\/owner-setup#code=ABCDE-FGHJK-MNPQR-STVWX-YZ012-3/,
+  );
 
   assert.equal(
     describeOwnerSetupAtStartup({
@@ -385,13 +403,37 @@ test('an agency owner does not close platform setup: status, startup and code cr
   const notice = await prepareOwnerSetup(q, {});
   assert.match(
     notice.message,
-    /First owner setup code, shown once: [0-9A-Z-]{31}/,
-    'the code is printed',
+    /\/staff\/owner-setup#code=[0-9A-Z-]{31}/,
+    'the one-time setup link is printed',
   );
-  const code = notice.message.match(/shown once: ([0-9A-Z-]{31})/)[1];
+  const code = notice.message.match(/#code=([0-9A-Z-]{31})/)[1];
   assert.equal(
     (await setup(code)).status,
     201,
     'the platform owner can be made',
   );
+});
+
+test('startup makes a clickable development link', async () => {
+  const developmentNotice = await prepareOwnerSetup(q, {
+    NODE_ENV: 'development',
+    REPLIT_DEV_DOMAIN: 'owner-demo.replit.dev',
+  });
+  assert.match(
+    developmentNotice.message,
+    /^No owner account exists\. Open this one-time setup link: https:\/\/owner-demo\.replit\.dev\/staff\/owner-setup#code=/,
+  );
+});
+
+test('production setup links use only the explicitly configured public origin', async () => {
+  const productionNotice = await prepareOwnerSetup(q, {
+    NODE_ENV: 'production',
+    REPLIT_DEV_DOMAIN: 'do-not-use.replit.dev',
+    PUBLIC_ORIGIN: 'https://benefits.example.org/app',
+  });
+  assert.match(
+    productionNotice.message,
+    /^No owner account exists\. Open this one-time setup link: https:\/\/benefits\.example\.org\/staff\/owner-setup#code=/,
+  );
+  assert.doesNotMatch(productionNotice.message, /do-not-use\.replit\.dev/);
 });

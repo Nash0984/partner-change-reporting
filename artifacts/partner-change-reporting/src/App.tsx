@@ -114,8 +114,8 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
       {noOwnerYet && (
         <Notice tone="info">
           <p className="margin-top-0 margin-bottom-1">
-            No owner account has been set up yet. The person who runs this
-            service finishes setup with a one-time code from the service log.
+            No owner account has been set up yet. The service operator creates
+            it with a one-time setup link from the API server log.
           </p>
           <Link
             className="usa-button usa-button--outline"

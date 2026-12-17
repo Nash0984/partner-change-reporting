@@ -61,6 +61,37 @@ function normalize(code) {
 const hashOf = code =>
   crypto.createHash('sha256').update(normalize(code)).digest('hex');
 
+export function getOwnerSetupOrigin(env = {}) {
+  if (typeof env.PUBLIC_ORIGIN === 'string' && env.PUBLIC_ORIGIN.trim()) {
+    try {
+      const parsed = new URL(env.PUBLIC_ORIGIN.trim());
+      const development = env.NODE_ENV !== 'production';
+      if (
+        parsed.host &&
+        (parsed.protocol === 'https:' ||
+          (development && parsed.protocol === 'http:'))
+      ) {
+        return parsed.origin;
+      }
+    } catch {
+      // Invalid optional configuration falls through to the development host or a relative link.
+    }
+  }
+  if (
+    env.NODE_ENV !== 'production' &&
+    typeof env.REPLIT_DEV_DOMAIN === 'string' &&
+    /^[a-z0-9.-]+$/i.test(env.REPLIT_DEV_DOMAIN) &&
+    env.REPLIT_DEV_DOMAIN.includes('.')
+  ) {
+    return `https://${env.REPLIT_DEV_DOMAIN}`;
+  }
+  return '';
+}
+
+export function ownerSetupLink(issued, setupOrigin = '') {
+  return `${setupOrigin}/staff/owner-setup#code=${encodeURIComponent(issued.code)}`;
+}
+
 function sameHash(a, b) {
   return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 }
@@ -164,6 +195,7 @@ export function describeOwnerSetupAtStartup({
   ownerExists: exists,
   issued,
   envCodeSet,
+  setupOrigin,
 }) {
   if (exists) {
     return envCodeSet
@@ -178,16 +210,17 @@ export function describeOwnerSetupAtStartup({
     ? 'OWNER_SETUP_CODE is set but no longer used. Delete it from the service settings.'
     : undefined;
   if (issued) {
+    const setupUrl = ownerSetupLink(issued, setupOrigin);
     return {
       level: 'warn',
-      message: `No owner account exists. First owner setup code, shown once: ${issued.code} . It works once and expires ${new Date(issued.expiresAt).toISOString()}. Open /staff/owner-setup and enter it. For a new code, run the owner-setup:issue script.`,
+      message: `No owner account exists. Open this one-time setup link: ${setupUrl} . It works once and expires ${new Date(issued.expiresAt).toISOString()}. For a new link, run the owner-setup:issue script.`,
       extra,
     };
   }
   return {
     level: 'warn',
     message:
-      'No owner account exists. A setup code was already issued earlier and has not expired. It is not shown again. For a new code, run the owner-setup:issue script.',
+      'No owner account exists. A one-time setup link was already issued and has not expired. It is not shown again. For a new link, run the owner-setup:issue script.',
     extra,
   };
 }
