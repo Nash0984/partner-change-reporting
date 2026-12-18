@@ -222,8 +222,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0021_better_auth_plugins',
         '0022_drop_legacy_owner_setup_codes',
         '0023_partner_users_better_auth',
+        '0024_rls_platform_auth_hooks',
       ],
-      current: '0023_partner_users_better_auth',
+      current: '0024_rls_platform_auth_hooks',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -364,6 +365,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0021_better_auth_plugins',
         '0022_drop_legacy_owner_setup_codes',
         '0023_partner_users_better_auth',
+        '0024_rls_platform_auth_hooks',
       ],
     );
 

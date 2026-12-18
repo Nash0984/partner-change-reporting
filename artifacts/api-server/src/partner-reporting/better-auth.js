@@ -26,6 +26,17 @@ function getPublicOrigin(env = {}) {
   return devDomain ? `https://${devDomain.replace(/^https?:\/\//, '')}` : '';
 }
 
+export const RLS_PLATFORM_AUTH_HOOKS_SCHEMA = [
+  'drop policy if exists staff_users_platform_control_plane on staff_users',
+  `create policy staff_users_platform_control_plane on staff_users
+     using (current_user <> 'agency_tenant_runtime' and nullif(current_setting('app.agency_key', true), '') is null)
+     with check (current_user <> 'agency_tenant_runtime' and nullif(current_setting('app.agency_key', true), '') is null)`,
+  'drop policy if exists partner_users_platform_control_plane on partner_users',
+  `create policy partner_users_platform_control_plane on partner_users
+     using (current_user <> 'agency_tenant_runtime' and nullif(current_setting('app.agency_key', true), '') is null)
+     with check (current_user <> 'agency_tenant_runtime' and nullif(current_setting('app.agency_key', true), '') is null)`,
+];
+
 export const DROP_LEGACY_OWNER_SETUP_CODES_SCHEMA = [
   'drop table if exists owner_setup_codes',
 ];
@@ -438,6 +449,17 @@ export async function resolveBetterAuthUser(auth, headers) {
     return result?.user || null;
   } catch {
     return null;
+  }
+}
+
+export async function revokeCurrentBetterAuthSession(auth, headers) {
+  if (!auth) return;
+  try {
+    await auth.api.signOut({
+      headers: fromNodeHeaders(headers),
+    });
+  } catch {
+    // Ignore already-expired or missing sessions during sign-out.
   }
 }
 

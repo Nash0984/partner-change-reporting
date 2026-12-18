@@ -1,5 +1,9 @@
 import {hasActiveConsent} from './person-consent.js';
-import {resolveBetterAuthUser, sendStaffInvite} from './better-auth.js';
+import {
+  resolveBetterAuthUser,
+  revokeCurrentBetterAuthSession,
+  sendStaffInvite,
+} from './better-auth.js';
 import {isStorableText} from './rules.js';
 
 // Kept verbatim for migration 0017 checksum stability.
@@ -306,18 +310,15 @@ async function currentPartnerUser(q, req, betterAuth) {
   return rows[0] || null;
 }
 
-async function signOut(q, req, user) {
-  const statements = [
-    ...(user.auth_user_id
-      ? [['delete from "session" where "userId" = $1', [user.auth_user_id]]]
-      : []),
+async function signOut(q, req, user, betterAuth) {
+  await revokeCurrentBetterAuthSession(betterAuth, req.headers);
+  await runAll(q, [
     auditStatement(
       `partner-user:${user.partner_id}:${user.username}`,
       'PARTNER_USER_SIGNED_OUT',
       {ip: req.ip},
     ),
-  ];
-  await runAll(q, statements);
+  ]);
   return json(200, {success: true});
 }
 
@@ -405,7 +406,7 @@ export async function partnerMobileRoutes(q, req, betterAuth = null) {
   if (method === 'GET' && path === '/v1/partner/mobile/session')
     return json(200, {success: true, user: publicUser(user)});
   if (method === 'POST' && path === '/v1/partner/mobile/sign-out')
-    return signOut(q, req, user);
+    return signOut(q, req, user, betterAuth);
   if (method === 'GET' && path === '/v1/partner/mobile/submissions')
     return listSubmissions(q, req, user);
   return json(404, {

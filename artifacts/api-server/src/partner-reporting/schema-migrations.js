@@ -32,6 +32,7 @@ import {
   BETTER_AUTH_PLUGINS_SCHEMA,
   BETTER_AUTH_SCHEMA,
   DROP_LEGACY_OWNER_SETUP_CODES_SCHEMA,
+  RLS_PLATFORM_AUTH_HOOKS_SCHEMA,
 } from './better-auth.js';
 
 // Historical 0016 statements retained verbatim for migration checksum history; dropped in 0022.
@@ -205,6 +206,10 @@ const MIGRATIONS = [
   {
     id: '0023_partner_users_better_auth',
     statements: PARTNER_BETTER_AUTH_SCHEMA,
+  },
+  {
+    id: '0024_rls_platform_auth_hooks',
+    statements: RLS_PLATFORM_AUTH_HOOKS_SCHEMA,
   },
 ];
 
