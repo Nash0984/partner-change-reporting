@@ -1,4 +1,5 @@
 import type {DesignThemeId, DesignThemeOption} from '@workspace/design-tokens';
+import {sameOriginPath} from './same-origin-path.ts';
 
 export type Program = 'snap' | 'medicaid';
 export type ProgramKey = string;
@@ -762,10 +763,14 @@ export async function request<T = JsonRecord>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  if (!path.startsWith('/') || path.startsWith('//')) {
+  // Outside a browser (the node test runner) there is no origin; any fixed origin works because only the path is used.
+  const origin =
+    typeof window === 'undefined' ? 'http://localhost' : window.location.origin;
+  const target = sameOriginPath(path, origin);
+  if (target === null) {
     throw new Error('API request path must be a relative same-origin path.');
   }
-  const response = await fetch(path, {
+  const response = await fetch(target, {
     method,
     credentials: 'same-origin',
     signal,
