@@ -6,15 +6,15 @@ Status on 6 December 2026. Roles come from each product's code and configuration
 
 | Product | Roles | Videos done and polished | Videos to add or polish |
 | --- | --- | --- | --- |
-| Partner change reporting | 5 | 2 | 1 new |
+| Partner Portal JAWN | 5 | 2 | 1 new |
 | QC Platform | 18 (16 people, 2 connected systems) | 0 (11 older ones are not polished) | 11 to polish, 13 new, 1 explainer |
 | Tax and Benefits Policy Navigator | public visitor plus 5 signed-in roles, plus API and MCP users | 0 | 15 new |
 | Four public tools | public visitor | 0 (4 older ones are not polished) | 4 to polish |
 | **All** | | **2** | **48** |
 
-## 1. Partner change reporting
+## 1. Partner Portal JAWN
 
-Roles: partner organization (signs reports with a key), person (signs in with a staff-issued code), caseworker (SNAP, Medicaid or both), admin, and the owner, who is the first admin. Live site: https://partner-change-reporting.onrender.com.
+Roles: partner organization (signs reports with a key), person (signs in with a staff-issued code), caseworker (SNAP, Medicaid or both), admin, and the owner, who is the first admin. Live site: https://partner-portal-jawn.onrender.com.
 
 | # | Video | Role | Starts at | Ends when | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -86,7 +86,7 @@ Tax credits and benefits screening, benefits by immigration status, medical exem
 ## Order of work
 
 1. Share the finishing code (cards, caption strip, spotlight) so every recorder uses it.
-2. Partner change reporting videos 4 to 6.
+2. Partner Portal JAWN videos 4 to 6.
 3. The four public tools, in both site repos.
 4. Policy Navigator videos 1 to 7 and 12 to 14: the public pages, the REST API and the MCP server over stdio.
 5. QC Platform: polish the 11, then the 13 new role videos and the explainer.

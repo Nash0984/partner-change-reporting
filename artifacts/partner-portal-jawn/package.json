@@ -1,5 +1,5 @@
 {
-  "name": "@workspace/partner-change-reporting",
+  "name": "@workspace/partner-portal-jawn",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,7 +7,7 @@
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
     "build": "tsc --noEmit && vite build --config vite.config.ts",
     "test": "node --test src/*.test.ts",
-    "lint:ts": "pnpm --dir ../.. run lint:ts -- artifacts/partner-change-reporting/src",
+    "lint:ts": "pnpm --dir ../.. run lint:ts -- artifacts/partner-portal-jawn/src",
     "typecheck": "tsc --noEmit",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0"
   },

@@ -35,7 +35,7 @@ pnpm --filter @workspace/api-server run lint:ts
 pnpm --filter @workspace/design-tokens run lint:ts
 pnpm --filter @workspace/scripts run lint:ts
 pnpm --filter @workspace/mobile run lint:ts
-pnpm --filter @workspace/partner-change-reporting run lint:ts
+pnpm --filter @workspace/partner-portal-jawn run lint:ts
 ```
 
 Generated and build files (`**/dist/`, `**/.expo/`, and `**/expo-env.d.ts`) are

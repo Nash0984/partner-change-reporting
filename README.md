@@ -1,0 +1,45 @@
+# partner-portal-jawn
+
+A benefits verification and reporting portal. Community partners send signed reports about a person's work activity or exemption, caseworkers review them against SNAP and Medicaid rules, and residents choose which partners may report on them.
+
+The product has no live customers yet. Every case in the application is sample data.
+
+## What it does today
+
+- **Partner reports.** Partner organizations (employers, training providers, volunteer sites, case managers) submit work-activity certifications and exemption claims to a signed HTTP API (`/v1/activity-certifications`, `/v1/exemption-claims`). Each request carries an RFC 9421 Ed25519 signature with a body digest and a single-use nonce, and a partner holds up to 5 active keys. The OpenAPI document is served at `/openapi.json`.
+- **Caseworker review.** Staff work a review queue, accept or refuse reports, record monthly SNAP and Medicaid work-requirement results, keep a ledger of case changes, and track program closure dates.
+- **Consent.** A person signs in with a staff-issued code and grants or revokes consent for each partner. A partner can report only on people who consented to it.
+- **Notices and correspondence.** The service sends SMS and email through Telnyx and physical letters through Lob, records delivery webhooks, and files inbound email replies against the one case that owns the sender address.
+- **Eligibility screening.** A catalog of 41 programs (federal benefits, tax credits and Philadelphia local benefits) is screened with a Z3 solver rule engine. Rules come from pinned releases of `Nash0984/benefit-and-tax-rules`. Staff can resolve conflicts between agency, partner and applicant facts, and a public `/apply` flow collects applications.
+- **VITA tax preparation.** Staff prepare returns, calculate them from approved rule packages, review quality, and generate Form 1040 and Maryland 502 XML. That XML is preview-level and is not validated as filing-ready. Closing a site's filing season removes that year's return data.
+- **Staff accounts and audit.** Sign-in uses Better Auth: email and password (15 characters or more), passkeys, magic links and agency SSO. The first account created becomes the platform owner. An audit log writes daily Ed25519-signed checkpoints.
+- **Agencies and health.** Each deployment serves one agency scope (`AGENCY_KEY`) and Postgres row-level security keeps agencies apart. A platform health area tracks deployments, alerts and retention.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `artifacts/api-server` | Express API, partner signature checks, rules engines, migrations and 34 test files |
+| `artifacts/partner-portal-jawn` | React and Vite web app (USWDS) for staff, people and developers |
+| `artifacts/mobile` | Expo app for residents, partners and staff |
+| `lib/design-tokens` | Shared themes |
+| `docs/videos` | Scripts that record the three walkthrough videos against a staging service |
+
+## Run it
+
+Needs Node 26 and pnpm 10.
+
+```
+pnpm install
+cp .env.example .env     # set a database URL and BETTER_AUTH_SECRET (32+ characters)
+pnpm run build
+pnpm start
+pnpm test
+pnpm run lint
+```
+
+`/api/healthz` reports readiness and `/v1/health` reports the database state. Schema migrations are not applied at startup: `pnpm --filter @workspace/api-server run db:migrate` applies them to a development database, and a hosted database needs them applied separately before sign-in works.
+
+## Deploy
+
+The `Dockerfile` builds the API and the web app into one image, and `railway.json` names it with `/api/healthz` as the health check. The Railway services currently report Railpack as their builder, so check which one a service uses before relying on either file.

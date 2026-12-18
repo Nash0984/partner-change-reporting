@@ -111,7 +111,7 @@ The page is recorded at 1024 by 496 and scaled up 1.25 times. Captions sit in a 
    ```
 
    Cleanup revokes consent for the walkthrough partner on the three walkthrough cases, returns pending reports for those cases, disables only the two named non-owner `walkthrough.*` accounts, ends their sessions, and deletes only `report-id.txt` and `person-code.txt` from `OUT_DIR`. It writes audit entries and does not reset or truncate the database.
-3. Copy the files to each site that shows them, under `public/videos/partner-change-reporting/`. Keep each video key (`person`, `caseworker`, or `admin`) associated with its title in the site's inventory. Re-encode to about 1.5 MB first (`-crf 28`, no sound), as the sites do for their other videos.
+3. Copy the files to each site that shows them, under `public/videos/partner-portal-jawn/`. Keep each video key (`person`, `caseworker`, or `admin`) associated with its title in the site's inventory. Re-encode to about 1.5 MB first (`-crf 28`, no sound), as the sites do for their other videos.
 4. Update each site's video inventory, and any page copy that names a screen or a step.
 
 ## Verify the safety checks

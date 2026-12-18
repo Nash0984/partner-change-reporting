@@ -1,4 +1,4 @@
-// The three walkthroughs of Partner change reporting. Each one starts where that person really starts, runs one
+// The three walkthroughs of Partner Portal JAWN. Each one starts where that person really starts, runs one
 // complete task and ends when the task ends. Every caption describes what is on screen when it is spoken:
 // the recorder scrolls the thing into view, outlines it and, for the key moments, dims everything else.
 // The case IDs come from the dedicated recording configuration. Names on screen match the pages: "Review reports",

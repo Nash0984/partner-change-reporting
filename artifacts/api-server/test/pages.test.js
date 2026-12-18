@@ -4,19 +4,19 @@ import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {buildEndCardMarkup} from '../../../docs/videos/engine.mjs';
-import {api} from '../../partner-change-reporting/src/api.ts';
-import {ApiSpecificationPanel} from '../../partner-change-reporting/src/pages/ApiPage.tsx';
-import {RemoteRequestRunner} from '../../partner-change-reporting/src/useRemote.ts';
+import {api} from '../../partner-portal-jawn/src/api.ts';
+import {ApiSpecificationPanel} from '../../partner-portal-jawn/src/pages/ApiPage.tsx';
+import {RemoteRequestRunner} from '../../partner-portal-jawn/src/useRemote.ts';
 
 const requirePartner = createRequire(
-  new URL('../../partner-change-reporting/package.json', import.meta.url),
+  new URL('../../partner-portal-jawn/package.json', import.meta.url),
 );
 const React = requirePartner('react');
 const {createElement} = React;
 const {renderToStaticMarkup} = requirePartner('react-dom/server');
 
 const appPath = file =>
-  new URL(`../../partner-change-reporting/${file}`, import.meta.url);
+  new URL(`../../partner-portal-jawn/${file}`, import.meta.url);
 const readApp = file => readFileSync(appPath(file), 'utf8');
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 

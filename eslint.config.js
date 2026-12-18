@@ -42,7 +42,7 @@ module.exports = [
         project: [
           './artifacts/api-server/tsconfig.json',
           './artifacts/mobile/tsconfig.json',
-          './artifacts/partner-change-reporting/tsconfig.json',
+          './artifacts/partner-portal-jawn/tsconfig.json',
           './lib/design-tokens/tsconfig.json',
           './scripts/tsconfig.json',
         ],

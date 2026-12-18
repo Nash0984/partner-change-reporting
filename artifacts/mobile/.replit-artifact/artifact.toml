@@ -1,7 +1,7 @@
 kind = "mobile"
 previewPath = "/mobile/"
 title = "Benefits Companion"
-description = "Native mobile companion app for residents and agency staff connected to the Partner Change Reporting API server, sharing design tokens and live theme sync with the web portal."
+description = "Native mobile companion app for residents and agency staff connected to the Partner Portal JAWN API server, sharing design tokens and live theme sync with the web portal."
 version = "1.0.0"
 id = "artifacts/mobile"
 router = "expo-domain"

@@ -460,14 +460,13 @@ export default function App() {
       '/staff/partners': 'Partners and keys | Benefits agency',
       '/staff/accounts': 'Staff accounts | Benefits agency',
       '/developer/api': 'API directory | Benefits agency',
-      '/staff/platform-health': 'Platform health | Partner Change Reporting',
+      '/staff/platform-health': 'Platform health | Partner Portal JAWN',
       '/staff/platform-health/accounts':
-        'Platform accounts | Partner Change Reporting',
-      '/staff/platform-health/audit':
-        'Platform audit | Partner Change Reporting',
+        'Platform accounts | Partner Portal JAWN',
+      '/staff/platform-health/audit': 'Platform audit | Partner Portal JAWN',
       '/staff/platform-health/agencies':
-        'Agency management | Partner Change Reporting',
-      '/staff/owner-setup': 'First owner setup | Partner Change Reporting',
+        'Agency management | Partner Portal JAWN',
+      '/staff/owner-setup': 'First owner setup | Partner Portal JAWN',
     };
     document.title = isConsentPath(location)
       ? 'Your sharing choices | Benefits agency'
