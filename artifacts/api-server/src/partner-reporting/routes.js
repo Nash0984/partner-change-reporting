@@ -1187,7 +1187,7 @@ export async function handle(req, q, env) {
     if (publicEligibility) return publicEligibility;
     const person = await personRoutes(q, req, rateCheck);
     if (person) return person;
-    const partnerMobile = await partnerMobileRoutes(q, req, rateCheck);
+    const partnerMobile = await partnerMobileRoutes(q, req, env.betterAuth);
     if (partnerMobile) return partnerMobile;
     if (method === 'POST' && path === '/v1/activity-certifications')
       return await postActivity(q, req, env);
@@ -1214,7 +1214,12 @@ export async function handle(req, q, env) {
           error: 'Agency staff access is required for this route.',
         });
       }
-      const partnerAdmin = await partnerAdminRoutes(q, req, staff);
+      const partnerAdmin = await partnerAdminRoutes(
+        q,
+        req,
+        staff,
+        env.betterAuth,
+      );
       if (partnerAdmin) return partnerAdmin;
       const policyRuleRoute = await staffPolicyRuleRoutes(q, req, staff, env);
       if (policyRuleRoute) return policyRuleRoute;

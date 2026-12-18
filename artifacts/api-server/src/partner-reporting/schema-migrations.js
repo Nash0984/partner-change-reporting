@@ -23,7 +23,10 @@ import {VITA_RETENTION_SCHEMA} from '../eligibility/vita-retention.js';
 
 import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
-import {PARTNER_MOBILE_ACCOUNT_SCHEMA} from './partner-mobile-accounts.js';
+import {
+  PARTNER_BETTER_AUTH_SCHEMA,
+  PARTNER_MOBILE_ACCOUNT_SCHEMA,
+} from './partner-mobile-accounts.js';
 import {CASE_REFERRALS_SCHEMA} from './case-referrals.js';
 import {
   BETTER_AUTH_PLUGINS_SCHEMA,
@@ -198,6 +201,10 @@ const MIGRATIONS = [
   {
     id: '0022_drop_legacy_owner_setup_codes',
     statements: DROP_LEGACY_OWNER_SETUP_CODES_SCHEMA,
+  },
+  {
+    id: '0023_partner_users_better_auth',
+    statements: PARTNER_BETTER_AUTH_SCHEMA,
   },
 ];
 

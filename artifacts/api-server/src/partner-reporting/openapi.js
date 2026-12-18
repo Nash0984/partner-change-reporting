@@ -691,47 +691,10 @@ export function openApiSpec(origin) {
           },
         },
       },
-      '/v1/partner/mobile/sign-in': {
-        post: {
-          summary:
-            'Sign in a partner account. Returns a bearer session when X-Session-Mode is bearer.',
-          parameters: [
-            {
-              name: 'X-Session-Mode',
-              in: 'header',
-              schema: {type: 'string', enum: ['bearer']},
-            },
-          ],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['username', 'password'],
-                  properties: {
-                    username: {type: 'string'},
-                    password: {type: 'string'},
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            200: {
-              description:
-                'Signed in. Temporary passwords must be changed before report lookup.',
-            },
-            401: err('Same answer for every sign-in failure'),
-            429: err(
-              'More than 20 sign-in attempts from this address in a minute',
-            ),
-          },
-        },
-      },
       '/v1/partner/mobile/session': {
         get: {
-          summary: 'Return the signed-in partner account and organization',
+          summary:
+            'Return the signed-in partner account and organization (authenticated via Better Auth /api/auth/*)',
           security: [{partnerMobileSession: []}],
           responses: {
             200: {description: 'Partner account'},
@@ -744,33 +707,6 @@ export function openApiSpec(origin) {
           summary: 'End the current partner account session',
           security: [{partnerMobileSession: []}],
           responses: {200: {description: 'Signed out'}},
-        },
-      },
-      '/v1/partner/mobile/password': {
-        post: {
-          summary:
-            'Change the partner account password. At least 15 characters; ends other sessions.',
-          security: [{partnerMobileSession: []}],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['currentPassword', 'newPassword'],
-                  properties: {
-                    currentPassword: {type: 'string'},
-                    newPassword: {type: 'string', minLength: 15},
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            200: {description: 'Changed'},
-            401: err('Current password is not right'),
-            422: err('New password is not acceptable'),
-          },
         },
       },
       '/v1/partner/mobile/submissions': {

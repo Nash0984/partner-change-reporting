@@ -313,13 +313,21 @@ export function createStaffAuth({
             const email = String(user.email || '')
               .trim()
               .toLowerCase();
-            const invited = await query(
+            const invitedStaff = await query(
               `select id from staff_users
                where lower(email) = $1 and auth_user_id is null and disabled_at is null
                limit 1`,
               [email],
             );
-            if (!invited.length) {
+            const invitedPartner = invitedStaff.length
+              ? []
+              : await query(
+                  `select id from partner_users
+                   where lower(email) = $1 and auth_user_id is null and disabled_at is null
+                   limit 1`,
+                  [email],
+                );
+            if (!invitedStaff.length && !invitedPartner.length) {
               throw new APIError('FORBIDDEN', {
                 message:
                   'Open sign-up is closed. Ask a platform or agency administrator to invite you.',
@@ -360,13 +368,22 @@ export function createStaffAuth({
               return;
             }
 
-            // Otherwise link to a pre-invited staff_users row matching this email.
-            await query(
+            // Otherwise link to a pre-invited staff_users or partner_users row matching this email.
+            const linkedStaff = await query(
               `update staff_users
                set auth_user_id = $1
-               where lower(email) = $2 and auth_user_id is null and disabled_at is null`,
+               where lower(email) = $2 and auth_user_id is null and disabled_at is null
+               returning id`,
               [user.id, email],
             );
+            if (!linkedStaff.length) {
+              await query(
+                `update partner_users
+                 set auth_user_id = $1
+                 where lower(email) = $2 and auth_user_id is null and disabled_at is null`,
+                [user.id, email],
+              );
+            }
           },
         },
       },

@@ -224,16 +224,6 @@ export async function newPasswordProblems(password, context) {
   };
 }
 
-export function temporaryPassword() {
-  const alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  while (out.length < 20) {
-    const byte = crypto.randomBytes(1)[0];
-    if (byte < 220) out += alphabet[byte % alphabet.length]; // 220 = 4 * 55, so no letter is favored.
-  }
-  return out;
-}
-
 function cookieValue(headers) {
   const header = String(headers.cookie || '');
   for (const part of header.split(';')) {

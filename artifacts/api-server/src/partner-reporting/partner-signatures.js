@@ -571,7 +571,7 @@ async function revokeKey(q, staff, partnerId, keyId, body) {
 }
 
 // Returns a response for a partner admin route, or null when the path is not one.
-export async function partnerAdminRoutes(q, req, staff) {
+export async function partnerAdminRoutes(q, req, staff, betterAuth = null) {
   const {method, path} = req;
   if (path !== '/v1/staff/partners' && !path.startsWith('/v1/staff/partners/'))
     return null;
@@ -587,7 +587,7 @@ export async function partnerAdminRoutes(q, req, staff) {
   if (userRoute && method === 'GET')
     return listPartnerUsers(q, Number(userRoute[1]));
   if (userRoute && method === 'POST')
-    return createPartnerUser(q, req, staff, Number(userRoute[1]));
+    return createPartnerUser(q, req, staff, Number(userRoute[1]), betterAuth);
   userRoute = path.match(
     /^\/v1\/staff\/partners\/(\d{1,9})\/users\/([^/]+)\/status$/,
   );

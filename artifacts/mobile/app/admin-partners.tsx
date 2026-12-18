@@ -59,11 +59,9 @@ export default function AdminPartnersScreen() {
   const [newDisplayNames, setNewDisplayNames] = useState<
     Record<number, string>
   >({});
+  const [newEmails, setNewEmails] = useState<Record<number, string>>({});
   const [creatingUserFor, setCreatingUserFor] = useState<number | null>(null);
   const [updatingUser, setUpdatingUser] = useState<string | null>(null);
-  const [temporaryPassword, setTemporaryPassword] = useState<string | null>(
-    null,
-  );
 
   const isAdmin = staffSession?.user.role === 'admin';
 
@@ -115,7 +113,6 @@ export default function AdminPartnersScreen() {
     setError(null);
     setFeedback(null);
     try {
-      setTemporaryPassword(null);
       await createAdminPartner(staffSession.token, {
         name: partnerName.trim(),
         dataSharingAgreement,
@@ -144,28 +141,28 @@ export default function AdminPartnersScreen() {
     if (!staffSession?.token) return;
     const username = (newUsernames[partner.id] ?? '').trim();
     const displayName = (newDisplayNames[partner.id] ?? '').trim();
-    if (!username || !displayName) {
-      setError('Enter a username and display name for the partner account.');
+    const email = (newEmails[partner.id] ?? '').trim().toLowerCase();
+    if (!username || !displayName || !email) {
+      setError(
+        'Enter a username, display name, and email address for the partner account.',
+      );
       return;
     }
     setCreatingUserFor(partner.id);
     setError(null);
     setFeedback(null);
-    setTemporaryPassword(null);
     try {
       const response = await createAdminPartnerUser(
         staffSession.token,
         partner.id,
-        {username, displayName},
+        {username, displayName, email},
       );
-      if (response.temporaryPassword) {
-        setTemporaryPassword(
-          `${partner.name} · ${username}: ${response.temporaryPassword}`,
-        );
-      }
-      setFeedback(`Created a partner account for ${username}.`);
+      setFeedback(
+        response.note || `Created a partner account for ${username}.`,
+      );
       setNewUsernames(old => ({...old, [partner.id]: ''}));
       setNewDisplayNames(old => ({...old, [partner.id]: ''}));
+      setNewEmails(old => ({...old, [partner.id]: ''}));
       await loadPartners(true);
     } catch (err) {
       setError(
@@ -187,19 +184,13 @@ export default function AdminPartnersScreen() {
     setUpdatingUser(key);
     setError(null);
     setFeedback(null);
-    setTemporaryPassword(null);
     try {
-      const response = await updateAdminPartnerUserStatus(
+      await updateAdminPartnerUserStatus(
         staffSession.token,
         partner.id,
         user.username,
         user.status !== 'active',
       );
-      if (response.temporaryPassword) {
-        setTemporaryPassword(
-          `${partner.name} · ${user.username}: ${response.temporaryPassword}`,
-        );
-      }
       setFeedback(
         `${user.username} is now ${user.status === 'active' ? 'turned off' : 'active'}.`,
       );
@@ -306,13 +297,6 @@ export default function AdminPartnersScreen() {
           <>
             {feedback ? <AlertBanner tone="good" message={feedback} /> : null}
             {error ? <AlertBanner tone="urgent" message={error} /> : null}
-            {temporaryPassword ? (
-              <AlertBanner
-                tone="info"
-                title="Temporary partner password"
-                message={`Share this password privately. It expires in 24 hours and must be changed at first sign-in: ${temporaryPassword}`}
-              />
-            ) : null}
 
             <SurfaceCard accentTop={theme.colors.accent}>
               <Text
@@ -531,7 +515,7 @@ export default function AdminPartnersScreen() {
                         </View>
                         <ActionButton
                           label={
-                            user.status === 'active' ? 'Turn off' : 'Reset'
+                            user.status === 'active' ? 'Turn off' : 'Turn on'
                           }
                           variant={
                             user.status === 'active' ? 'danger' : 'secondary'
@@ -544,7 +528,7 @@ export default function AdminPartnersScreen() {
                     <Text
                       style={[styles.fieldLabel, {color: theme.colors.ink}]}
                     >
-                      Add a partner login
+                      Invite a partner user
                     </Text>
                     <TextInput
                       accessibilityLabel={`New username for ${p.name}`}
@@ -584,8 +568,29 @@ export default function AdminPartnersScreen() {
                         },
                       ]}
                     />
+                    <TextInput
+                      accessibilityLabel={`Email address for ${p.name} partner account`}
+                      value={newEmails[p.id] ?? ''}
+                      onChangeText={value =>
+                        setNewEmails(old => ({...old, [p.id]: value}))
+                      }
+                      placeholder="Email address"
+                      placeholderTextColor={theme.colors.muted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="email-address"
+                      style={[
+                        styles.input,
+                        {
+                          backgroundColor: theme.colors.surface,
+                          borderColor: theme.colors.line,
+                          borderRadius: theme.radii.input,
+                          color: theme.colors.ink,
+                        },
+                      ]}
+                    />
                     <ActionButton
-                      label={`Create account for ${p.name}`}
+                      label={`Invite user for ${p.name}`}
                       icon="user-plus"
                       loading={creatingUserFor === p.id}
                       onPress={() => void handleAddUser(p)}

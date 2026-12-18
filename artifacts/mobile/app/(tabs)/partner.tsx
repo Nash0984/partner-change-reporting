@@ -13,6 +13,7 @@ import {useTheme} from '@/contexts/ThemeContext';
 import {useAuth} from '@/contexts/AuthContext';
 import {
   fetchPartnerSubmissionStatuses,
+  requestPartnerMagicLink,
   type PartnerSubmissionStatus,
 } from '@/lib/api';
 import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
@@ -45,20 +46,14 @@ function formatDate(value: string | null): string {
 
 export default function CommunityPartnerScreen() {
   const {theme} = useTheme();
-  const {
-    hydrated,
-    partnerSession,
-    signInPartner,
-    signOutPartner,
-    changePartnerPassword,
-  } = useAuth();
+  const {hydrated, partnerSession, signInPartner, signOutPartner} = useAuth();
   const insets = useSafeAreaInsets();
   const headingFont = useHeadingFont();
 
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const [magicLinkNotice, setMagicLinkNotice] = useState<string | null>(null);
+  const [sendingLink, setSendingLink] = useState(false);
   const [caseId, setCaseId] = useState('');
   const [reports, setReports] = useState<PartnerSubmissionStatus[] | null>(
     null,
@@ -67,7 +62,6 @@ export default function CommunityPartnerScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
-  const [changingPassword, setChangingPassword] = useState(false);
 
   const loadStatuses = useCallback(
     async (refresh = false) => {
@@ -98,15 +92,16 @@ export default function CommunityPartnerScreen() {
   );
 
   const handleSignIn = async () => {
-    if (!username.trim() || !password) {
-      setError('Enter the username and password provided by the agency.');
+    if (!email.trim() || !password) {
+      setError('Enter your invited email address and password.');
       return;
     }
     setSigningIn(true);
     setError(null);
+    setMagicLinkNotice(null);
     try {
-      const session = await signInPartner(username, password);
-      if (!session.user.mustChangePassword) setPassword('');
+      await signInPartner(email, password);
+      setPassword('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not sign in.');
     } finally {
@@ -114,30 +109,27 @@ export default function CommunityPartnerScreen() {
     }
   };
 
-  const handlePasswordChange = async () => {
-    if (newPassword.length < 15) {
-      setError('Use at least 15 characters for your new password.');
+  const handleMagicLink = async () => {
+    if (!email.trim() || !email.includes('@')) {
+      setError('Enter your invited email address to receive a sign-in link.');
       return;
     }
-    if (newPassword !== confirmPassword) {
-      setError('The new passwords do not match.');
-      return;
-    }
-    setChangingPassword(true);
+    setSendingLink(true);
     setError(null);
+    setMagicLinkNotice(null);
     try {
-      await changePartnerPassword(password, newPassword);
-      setPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      await requestPartnerMagicLink(email);
+      setMagicLinkNotice(
+        `If ${email.trim()} has a partner account, a one-time sign-in link has been emailed.`,
+      );
     } catch (reason) {
       setError(
         reason instanceof Error
           ? reason.message
-          : 'Could not change the password.',
+          : 'Could not send a one-time sign-in link.',
       );
     } finally {
-      setChangingPassword(false);
+      setSendingLink(false);
     }
   };
 
@@ -182,19 +174,20 @@ export default function CommunityPartnerScreen() {
               Community partner sign-in
             </Text>
             <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
-              Use the account provided by your agency. Contact the agency if
-              your organization needs an account or you cannot sign in.
+              Sign in with your invited organization email and password, or
+              request a one-time email sign-in link.
             </Text>
             <Text style={[styles.label, {color: theme.colors.ink}]}>
-              Username
+              Email address
             </Text>
             <TextInput
-              accessibilityLabel="Community partner username"
+              accessibilityLabel="Community partner email address"
               autoCapitalize="none"
               autoCorrect={false}
-              value={username}
-              onChangeText={setUsername}
-              placeholder="Enter your username"
+              keyboardType="email-address"
+              value={email}
+              onChangeText={setEmail}
+              placeholder="name@organization.org"
               placeholderTextColor={theme.colors.muted}
               style={[
                 styles.input,
@@ -228,6 +221,9 @@ export default function CommunityPartnerScreen() {
                 },
               ]}
             />
+            {magicLinkNotice ? (
+              <AlertBanner tone="good" message={magicLinkNotice} />
+            ) : null}
             {error ? <AlertBanner tone="urgent" message={error} /> : null}
             <ActionButton
               label="Sign in"
@@ -235,96 +231,12 @@ export default function CommunityPartnerScreen() {
               loading={signingIn}
               onPress={() => void handleSignIn()}
             />
-          </SurfaceCard>
-        ) : partnerSession.user.mustChangePassword ? (
-          <SurfaceCard accentTop={theme.colors.warm}>
-            <Text
-              style={[
-                styles.sectionTitle,
-                {color: theme.colors.ink, fontFamily: headingFont},
-              ]}
-            >
-              Set your password
-            </Text>
-            <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
-              Choose a new password of at least 15 characters before checking
-              report status.
-            </Text>
-            <Text style={[styles.label, {color: theme.colors.ink}]}>
-              Temporary password
-            </Text>
-            <TextInput
-              accessibilityLabel="Temporary password"
-              secureTextEntry
-              autoCapitalize="none"
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Enter the password from the agency"
-              placeholderTextColor={theme.colors.muted}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: theme.colors.surface,
-                  borderColor: theme.colors.line,
-                  borderRadius: theme.radii.input,
-                  color: theme.colors.ink,
-                },
-              ]}
-            />
-            <Text style={[styles.label, {color: theme.colors.ink}]}>
-              New password
-            </Text>
-            <TextInput
-              accessibilityLabel="New password"
-              secureTextEntry
-              autoCapitalize="none"
-              value={newPassword}
-              onChangeText={setNewPassword}
-              placeholder="At least 15 characters"
-              placeholderTextColor={theme.colors.muted}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: theme.colors.surface,
-                  borderColor: theme.colors.line,
-                  borderRadius: theme.radii.input,
-                  color: theme.colors.ink,
-                },
-              ]}
-            />
-            <Text style={[styles.label, {color: theme.colors.ink}]}>
-              Confirm new password
-            </Text>
-            <TextInput
-              accessibilityLabel="Confirm new password"
-              secureTextEntry
-              autoCapitalize="none"
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              placeholder="Enter the new password again"
-              placeholderTextColor={theme.colors.muted}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: theme.colors.surface,
-                  borderColor: theme.colors.line,
-                  borderRadius: theme.radii.input,
-                  color: theme.colors.ink,
-                },
-              ]}
-            />
-            {error ? <AlertBanner tone="urgent" message={error} /> : null}
             <ActionButton
-              label="Save new password"
-              icon="lock"
-              loading={changingPassword}
-              onPress={() => void handlePasswordChange()}
-            />
-            <ActionButton
-              label="Sign out"
+              label="Email me a sign-in link"
               variant="secondary"
-              icon="log-out"
-              onPress={() => void signOutPartner()}
+              icon="mail"
+              loading={sendingLink}
+              onPress={() => void handleMagicLink()}
             />
           </SurfaceCard>
         ) : (

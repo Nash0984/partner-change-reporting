@@ -280,9 +280,9 @@ export interface StaffSignInResponse {
 export interface PartnerMobileUser {
   username: string;
   displayName: string;
+  email?: string | null;
   partnerId: number;
   organization: string;
-  mustChangePassword: boolean;
   status: string;
 }
 
@@ -378,15 +378,77 @@ export async function staffSignIn(
   };
 }
 
-export function partnerMobileSignIn(
-  username: string,
+export async function partnerMobileSignIn(
+  email: string,
   password: string,
 ): Promise<PartnerMobileSignInResponse> {
-  return apiRequest<PartnerMobileSignInResponse>('/v1/partner/mobile/sign-in', {
+  const response = await fetch(`${API_BASE_URL}/api/auth/sign-in/email`, {
     method: 'POST',
-    body: {username, password},
-    sessionMode: 'bearer',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Origin: API_BASE_URL,
+    },
+    body: JSON.stringify({email: email.trim(), password}),
   });
+  let parsed: {message?: string; error?: string; token?: string} | null = null;
+  try {
+    parsed = (await response.json()) as {
+      message?: string;
+      error?: string;
+      token?: string;
+    };
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) {
+    throw new Error(
+      parsed?.message ||
+        parsed?.error ||
+        'Sign-in was not successful. Check your email and password.',
+    );
+  }
+  const sessionToken =
+    response.headers.get('set-auth-token') || parsed?.token || '';
+  if (!sessionToken) {
+    throw new Error(
+      'The server did not return a mobile partner session token.',
+    );
+  }
+  const session = await fetchPartnerMobileSession(sessionToken);
+  return {
+    success: true,
+    user: session.user,
+    sessionToken,
+  };
+}
+
+export async function requestPartnerMagicLink(
+  email: string,
+): Promise<{success: boolean}> {
+  const response = await fetch(`${API_BASE_URL}/api/auth/sign-in/magic-link`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Origin: API_BASE_URL,
+    },
+    body: JSON.stringify({email: email.trim(), callbackURL: '/'}),
+  });
+  if (!response.ok) {
+    let parsed: {message?: string; error?: string} | null = null;
+    try {
+      parsed = (await response.json()) as {message?: string; error?: string};
+    } catch {
+      parsed = null;
+    }
+    throw new Error(
+      parsed?.message ||
+        parsed?.error ||
+        'Could not send a one-time sign-in link.',
+    );
+  }
+  return {success: true};
 }
 
 export function fetchPartnerMobileSession(
@@ -399,18 +461,6 @@ export function partnerMobileSignOut(
   token: string,
 ): Promise<{success: boolean}> {
   return apiRequest('/v1/partner/mobile/sign-out', {method: 'POST', token});
-}
-
-export function changePartnerMobilePassword(
-  token: string,
-  currentPassword: string,
-  newPassword: string,
-): Promise<{success: boolean}> {
-  return apiRequest('/v1/partner/mobile/password', {
-    method: 'POST',
-    token,
-    body: {currentPassword, newPassword},
-  });
 }
 
 export function fetchPartnerSubmissionStatuses(
@@ -691,7 +741,7 @@ export interface PartnerOrgItem {
 export interface PartnerAccountUser {
   username: string;
   displayName: string;
-  mustChangePassword: boolean;
+  email?: string | null;
   status: string;
   createdAt?: string;
 }
@@ -811,11 +861,11 @@ export function fetchAdminPartnerUsers(
 export function createAdminPartnerUser(
   token: string,
   partnerId: number,
-  payload: {username: string; displayName: string},
+  payload: {username: string; displayName: string; email: string},
 ): Promise<{
   success: boolean;
   user?: PartnerAccountUser;
-  temporaryPassword?: string;
+  inviteSent?: boolean;
   note?: string;
 }> {
   return apiRequest(`/v1/staff/partners/${partnerId}/users`, {
@@ -833,7 +883,6 @@ export function updateAdminPartnerUserStatus(
 ): Promise<{
   success: boolean;
   user?: PartnerAccountUser;
-  temporaryPassword?: string;
   note?: string;
 }> {
   return apiRequest(

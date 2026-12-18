@@ -16,7 +16,6 @@ import {
   staffSignIn,
   staffSignOut,
   type StaffUser,
-  changePartnerMobilePassword,
   fetchPartnerMobileSession,
   partnerMobileSignIn,
   partnerMobileSignOut,
@@ -100,15 +99,8 @@ interface AuthContextValue {
   signOutPerson: () => Promise<void>;
   signInStaff: (username: string, password: string) => Promise<StaffSession>;
   signOutStaff: () => Promise<void>;
-  signInPartner: (
-    username: string,
-    password: string,
-  ) => Promise<PartnerSession>;
+  signInPartner: (email: string, password: string) => Promise<PartnerSession>;
   signOutPartner: () => Promise<void>;
-  changePartnerPassword: (
-    currentPassword: string,
-    newPassword: string,
-  ) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -293,8 +285,8 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
   }, [staffSession]);
 
   const signInPartner = useCallback(
-    async (username: string, password: string): Promise<PartnerSession> => {
-      const res = await partnerMobileSignIn(username.trim(), password);
+    async (email: string, password: string): Promise<PartnerSession> => {
+      const res = await partnerMobileSignIn(email.trim(), password);
       if (!res.sessionToken) {
         throw new Error(
           'The server did not return a mobile partner session token.',
@@ -328,22 +320,6 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     }
   }, [partnerSession]);
 
-  const changePartnerPasswordInSession = useCallback(
-    async (currentPassword: string, newPassword: string) => {
-      if (!partnerSession?.token) {
-        throw new Error('Sign in again before changing your password.');
-      }
-      await changePartnerMobilePassword(
-        partnerSession.token,
-        currentPassword,
-        newPassword,
-      );
-      const verified = await fetchPartnerMobileSession(partnerSession.token);
-      setPartnerSession({...partnerSession, user: verified.user});
-    },
-    [partnerSession],
-  );
-
   const value = useMemo<AuthContextValue>(
     () => ({
       hydrated,
@@ -356,7 +332,6 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       signOutStaff,
       signInPartner,
       signOutPartner,
-      changePartnerPassword: changePartnerPasswordInSession,
     }),
     [
       hydrated,
@@ -369,7 +344,6 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       signOutStaff,
       signInPartner,
       signOutPartner,
-      changePartnerPasswordInSession,
     ],
   );
 
