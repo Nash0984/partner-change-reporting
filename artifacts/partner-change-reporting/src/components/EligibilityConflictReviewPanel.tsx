@@ -50,7 +50,7 @@ function factSignature(fact: AgencyEligibilityFact): string {
   const obj = fact.factValue || {};
   return JSON.stringify(
     Object.keys(obj)
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
       .map(key => [key, obj[key]]),
   );
 }

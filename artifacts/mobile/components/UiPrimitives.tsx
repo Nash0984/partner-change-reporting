@@ -402,12 +402,7 @@ export function ActionButton({
 }) {
   const {theme} = useTheme();
 
-  const bg =
-    variant === 'primary'
-      ? theme.colors.accent
-      : variant === 'danger'
-        ? theme.colors.surface
-        : theme.colors.surface;
+  const bg = variant === 'primary' ? theme.colors.accent : theme.colors.surface;
   const fg =
     variant === 'primary'
       ? theme.colors.accentInk

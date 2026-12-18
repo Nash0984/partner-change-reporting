@@ -240,8 +240,7 @@ async function counterfactualThresholds(
       const model = optimizer.model();
       const threshold = parseIntegerValue(model.eval(factValue).toString());
       const outputAfterChange = model.eval(values[output.name]).toString();
-      const expectedOutput =
-        output.smtSort === 'Bool' ? String(targetValue) : String(targetValue);
+      const expectedOutput = String(targetValue);
       if (
         lower === null ||
         upper === null ||

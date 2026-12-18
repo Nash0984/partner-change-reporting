@@ -14,8 +14,20 @@
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import { assertVideoTargets } from './preflight.mjs';
 import { RecordingGuardError, createRecordingCasePolicy, validateRecordingSetup } from './recording-safety.mjs';
+
+const SAFE_VIDEO_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+const FFMPEG_BIN = ['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'].find((p) => existsSync(p)) || '/usr/bin/ffmpeg';
+
+function safeOutPath(outRoot, filename) {
+  const resolved = path.resolve(outRoot, filename);
+  if (!resolved.startsWith(outRoot + path.sep) && resolved !== outRoot) {
+    throw new Error(`Output path escapes output directory: ${filename}`);
+  }
+  return resolved;
+}
 
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -28,11 +40,15 @@ export async function record({
   name, video, base, out, environment, caseIds,
   pwPath = process.env.PW_PATH || 'playwright', extraEnv = {},
 }) {
+if (typeof name !== 'string' || !SAFE_VIDEO_NAME.test(name)) {
+  throw new Error(`Invalid walkthrough video name: ${String(name)}`);
+}
 const setup = validateRecordingSetup({ baseUrl: base, environment, caseIds });
 const BASE = setup.baseUrl;
-const OUT = out;
-const reportId = existsSync(OUT + 'report-id.txt') ? readFileSync(OUT + 'report-id.txt', 'utf8').trim() : null;
-const code = existsSync(OUT + 'person-code.txt') ? readFileSync(OUT + 'person-code.txt', 'utf8').trim() : null;
+const outRoot = path.resolve(out);
+const OUT = outRoot + path.sep;
+const reportId = existsSync(safeOutPath(outRoot, 'report-id.txt')) ? readFileSync(safeOutPath(outRoot, 'report-id.txt'), 'utf8').trim() : null;
+const code = existsSync(safeOutPath(outRoot, 'person-code.txt')) ? readFileSync(safeOutPath(outRoot, 'person-code.txt'), 'utf8').trim() : null;
 if (name === 'caseworker' && !reportId) {
   throw new RecordingGuardError(
     'MISSING_HANDOFF_REPORT',
@@ -286,16 +302,22 @@ await browser.close();
 const TITLE_MS = 3600; // the title card plays before the page, so page-side captions start after it
 const vtt = (ms) => new Date(Math.max(0, ms) + TITLE_MS).toISOString().slice(11, 23);
 const ass = (ms) => { const t = Math.max(0, ms); const cs = Math.round((t % 1000) / 10); const s = Math.floor(t / 1000); return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}.${String(cs).padStart(2, '0')}`; };
-writeFileSync(OUT + name + '.vtt', 'WEBVTT\n\n' + cues.map((c, i) => `${i + 1}\n${vtt(c.from)} --> ${vtt(c.to)}\n${c.text}\n`).join('\n'));
-writeFileSync(OUT + name + '.txt', video.title + '\n\n' + cues.map((c) => c.text).join('\n\n') + '\n');
-writeFileSync(OUT + name + '.ass', `[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,Inter,29,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,2,70,70,20,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n` +
+const vttPath = safeOutPath(outRoot, `${name}.vtt`);
+const txtPath = safeOutPath(outRoot, `${name}.txt`);
+const assPath = safeOutPath(outRoot, `${name}.ass`);
+writeFileSync(vttPath, 'WEBVTT\n\n' + cues.map((c, i) => `${i + 1}\n${vtt(c.from)} --> ${vtt(c.to)}\n${c.text}\n`).join('\n'));
+writeFileSync(txtPath, video.title + '\n\n' + cues.map((c) => c.text).join('\n\n') + '\n');
+writeFileSync(assPath, `[Script Info]\nScriptType: v4.00+\nPlayResX: 1280\nPlayResY: 720\nWrapStyle: 0\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Cap,Inter,29,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,2,70,70,20,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n` +
   cues.map((c) => `Dialogue: 0,${ass(c.from)},${ass(c.to)},Cap,,0,0,0,,${c.text.replace(/[{}\\]/g, '')}`).join('\n') + '\n');
 
-const ff = (...a) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...a]);
-const mainMp4 = OUT + name + '-main.mp4';
-ff(...(leadSec > 0 ? ['-ss', leadSec.toFixed(3)] : []), '-i', webm, '-vf', `scale=1280:620:flags=lanczos,pad=1280:720:0:0:color=0x${NAVY},ass=${OUT}${name}.ass:fontsdir=/usr/share/fonts/opentype/inter`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', '-an', mainMp4);
-const still = (img, secs, out) => ff('-loop', '1', '-t', String(secs), '-i', img, '-vf', `scale=1280:720,fade=t=in:st=0:d=0.4,fade=t=out:st=${secs - 0.4}:d=0.4,format=yuv420p`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-an', out);
-still(OUT + name + '.jpg', 3.6, OUT + name + '-t.mp4'); still(OUT + name + '-end.jpg', 4.4, OUT + name + '-e.mp4');
-ff('-i', OUT + name + '-t.mp4', '-i', mainMp4, '-i', OUT + name + '-e.mp4', '-filter_complex', 'concat=n=3:v=1:a=0', '-c:v', 'libx264', '-crf', '28', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', OUT + name + '.mp4');
-console.log('wrote ' + OUT + name + '.mp4', cues.length + ' captions, page part ' + Math.round(mainMs / 1000) + ' s');
+const ff = (...a) => execFileSync(FFMPEG_BIN, ['-y', '-loglevel', 'error', ...a]);
+const mainMp4 = safeOutPath(outRoot, `${name}-main.mp4`);
+const titleMp4 = safeOutPath(outRoot, `${name}-t.mp4`);
+const endMp4 = safeOutPath(outRoot, `${name}-e.mp4`);
+const finalMp4 = safeOutPath(outRoot, `${name}.mp4`);
+ff(...(leadSec > 0 ? ['-ss', leadSec.toFixed(3)] : []), '-i', webm, '-vf', `scale=1280:620:flags=lanczos,pad=1280:720:0:0:color=0x${NAVY},ass=${assPath}:fontsdir=/usr/share/fonts/opentype/inter`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', '-an', mainMp4);
+const still = (img, secs, outFile) => ff('-loop', '1', '-t', String(secs), '-i', img, '-vf', `scale=1280:720,fade=t=in:st=0:d=0.4,fade=t=out:st=${secs - 0.4}:d=0.4,format=yuv420p`, '-r', '25', '-c:v', 'libx264', '-crf', '20', '-an', outFile);
+still(safeOutPath(outRoot, `${name}.jpg`), 3.6, titleMp4); still(safeOutPath(outRoot, `${name}-end.jpg`), 4.4, endMp4);
+ff('-i', titleMp4, '-i', mainMp4, '-i', endMp4, '-filter_complex', 'concat=n=3:v=1:a=0', '-c:v', 'libx264', '-crf', '28', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', finalMp4);
+console.log('wrote ' + finalMp4, cues.length + ' captions, page part ' + Math.round(mainMs / 1000) + ' s');
 }

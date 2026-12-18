@@ -50,7 +50,7 @@ function ProgramChoices({
     onChange(
       selected.includes(code)
         ? selected.filter(item => item !== code)
-        : [...selected, code].sort(),
+        : [...selected, code].sort((a, b) => a.localeCompare(b)),
     );
   }
   return (
@@ -310,6 +310,7 @@ function AgencyCard({
           />
           <div className="wide agency-form-actions">
             <button
+              type="submit"
               className="usa-button"
               disabled={
                 !hasChanges ||
@@ -376,6 +377,7 @@ function AgencyCard({
               />
             </Field>
             <button
+              type="submit"
               className="usa-button"
               disabled={busy === 'domain' || !domainName.trim()}
             >
@@ -677,6 +679,7 @@ export function AgencyTenancyPage() {
             </Field>
             <div className="wide">
               <button
+                type="submit"
                 className="usa-button"
                 disabled={
                   busy ||

@@ -244,8 +244,16 @@ def check_directory(rules_dir: Path, schema_path: Path | None = None) -> dict[st
     problems: list[str] = []
     warnings: list[str] = []
     validator = None
-    if schema_path and schema_path.exists():
-        validator = Draft202012Validator(json.loads(schema_path.read_text(encoding="utf-8")))
+    if schema_path is not None:
+        resolved_schema = schema_path.resolve()
+        workspace_root = Path.cwd().resolve()
+        if (
+            resolved_schema.suffix != ".json"
+            or not resolved_schema.is_relative_to(workspace_root)
+            or not resolved_schema.is_file()
+        ):
+            raise ValueError(f"Schema path must be a .json file inside {workspace_root}: {schema_path}")
+        validator = Draft202012Validator(json.loads(resolved_schema.read_text(encoding="utf-8")))
 
     files = sorted(rules_dir.rglob("*.json"))
     records: list[tuple[str, dict[str, Any]]] = []

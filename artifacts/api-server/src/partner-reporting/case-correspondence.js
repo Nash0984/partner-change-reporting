@@ -158,7 +158,7 @@ function normalizePrograms(value) {
   )
     return null;
   if (!value.every(program => PROGRAMS.includes(program))) return null;
-  return [...new Set(value)].sort();
+  return [...new Set(value)].sort((a, b) => a.localeCompare(b));
 }
 
 function dateFromParts(year, month, day) {
@@ -203,7 +203,7 @@ function retentionReviewAfter(message, statuses) {
     }
   }
   if (!dates.length) return null;
-  return dates.sort().at(-1);
+  return dates.sort((a, b) => a.localeCompare(b)).at(-1);
 }
 
 async function caseExists(q, caseId) {

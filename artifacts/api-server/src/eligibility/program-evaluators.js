@@ -365,7 +365,7 @@ function canonicalValueSignature(factValue, requiredFields) {
       : {};
   return JSON.stringify(
     Object.keys(obj)
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
       .map(key => [key, obj[key]]),
   );
 }

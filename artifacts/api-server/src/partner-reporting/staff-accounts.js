@@ -351,7 +351,7 @@ function programList(value) {
     value.some(p => !PROGRAMS_STAFF_CAN_REVIEW.includes(p))
   )
     return null;
-  return [...new Set(value)].sort();
+  return [...new Set(value)].sort((a, b) => a.localeCompare(b));
 }
 
 async function setPrograms(q, userId, programs) {

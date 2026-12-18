@@ -355,7 +355,7 @@ function monthsToShow(records) {
         if (exemptionCovers(r.body, m)) set.add(m);
     }
   }
-  return [...set].sort();
+  return [...set].sort((a, b) => a.localeCompare(b));
 }
 
 export async function getMonths(q, staff, caseId) {

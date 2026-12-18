@@ -1048,6 +1048,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   </div>
                   <div className="wide">
                     <button
+                      type="submit"
                       className="usa-button"
                       disabled={saving === 'deployment' || !programCodes.length}
                     >
@@ -1447,6 +1448,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                               </Field>
                               <div className="wide">
                                 <button
+                                  type="submit"
                                   className="usa-button"
                                   disabled={disabled}
                                 >
@@ -1590,6 +1592,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                         )}
                       <div className="wide">
                         <button
+                          type="submit"
                           className="usa-button"
                           disabled={
                             saving === 'new-period' ||
@@ -2066,7 +2069,11 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
             </select>
           </Field>
           <div className="wide">
-            <button className="usa-button" disabled={busy === 'create'}>
+            <button
+              type="submit"
+              className="usa-button"
+              disabled={busy === 'create'}
+            >
               {busy === 'create' ? 'Creating…' : 'Create platform account'}
             </button>
           </div>
@@ -2472,7 +2479,7 @@ export function OwnerSetupPage({
             </div>
             {error && <Notice tone="error">{error}</Notice>}
             <div>
-              <button className="usa-button" disabled={busy}>
+              <button type="submit" className="usa-button" disabled={busy}>
                 {busy ? 'Creating owner…' : 'Create platform owner'}
               </button>
             </div>

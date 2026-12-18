@@ -871,21 +871,21 @@ class RuleRecordCompiler {
     }
     const compiled = cases.map(item => {
       const when = this.expression(item.when);
-      const then = this.expression(item.then);
+      const outcome = this.expression(item.then);
       if (when.sort !== 'Bool')
         throw new RuleRecordCompileError(
           'RULE_CASE_INVALID',
           'Rule case conditions must be boolean.',
         );
-      return {priority: item.priority, when, then};
+      return {priority: item.priority, when, outcome};
     });
     const fallback = this.expression(logic.default);
     if (
       compiled.some(
         item =>
-          item.then.sort !== fallback.sort &&
+          item.outcome.sort !== fallback.sort &&
           !(
-            ['Int', 'Real'].includes(item.then.sort) &&
+            ['Int', 'Real'].includes(item.outcome.sort) &&
             ['Int', 'Real'].includes(fallback.sort)
           ),
       )
@@ -896,7 +896,7 @@ class RuleRecordCompiler {
       );
     }
     const outputSort =
-      compiled.some(item => item.then.sort === 'Real') ||
+      compiled.some(item => item.outcome.sort === 'Real') ||
       fallback.sort === 'Real'
         ? 'Real'
         : fallback.sort;
@@ -919,8 +919,8 @@ class RuleRecordCompiler {
           'case_tie',
           `${a.priority}:${first}:${second}`,
         );
-        const aThen = promote(a.then);
-        const bThen = promote(b.then);
+        const aThen = promote(a.outcome);
+        const bThen = promote(b.outcome);
         this.assertion(
           `(assert (=> (and ${a.when.term} ${b.when.term}) (= ${aThen.term} ${bThen.term})))`,
           name,
@@ -929,10 +929,10 @@ class RuleRecordCompiler {
     }
     let result = defaultTerm;
     for (const item of compiled) {
-      const then = promote(item.then);
+      const outcome = promote(item.outcome);
       result = {
-        ...then,
-        term: `(ite ${item.when.term} ${then.term} ${result.term})`,
+        ...outcome,
+        term: `(ite ${item.when.term} ${outcome.term} ${result.term})`,
       };
     }
     return result;
@@ -982,10 +982,15 @@ export function compileRuleRecordToSmtLib(
     return {
       status: 'unresolved',
       reasonCode: 'REQUIRED_FACTS_MISSING_OR_INVALID',
-      missingFacts: [...compiler.missingFacts].sort(),
+      missingFacts: [...compiler.missingFacts].sort((a, b) =>
+        a.localeCompare(b),
+      ),
     };
   }
 
+  const sortedFactNames = [...compiler.factNames].sort((a, b) =>
+    a.localeCompare(b),
+  );
   return {
     status: 'ready',
     effectiveOn,
@@ -996,8 +1001,8 @@ export function compileRuleRecordToSmtLib(
     quoteHashes: compiler.quoteHashes,
     stringCodes: Object.fromEntries(compiler.stringCodes),
     assertionLabels: compiler.assertionLabels,
-    factNames: [...compiler.factNames].sort(),
-    factSpecs: [...compiler.factNames].sort().map(name => {
+    factNames: sortedFactNames,
+    factSpecs: sortedFactNames.map(name => {
       const unitSort = expectedFactSort(compiler.factUnits.get(name));
       const actualSort = compiler.factSorts.get(name);
       const effectiveSort = unitSort || actualSort;

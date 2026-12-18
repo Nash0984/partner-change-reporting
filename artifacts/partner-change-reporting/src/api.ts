@@ -762,6 +762,9 @@ export async function request<T = JsonRecord>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (!path.startsWith('/') || path.startsWith('//')) {
+    throw new Error('API request path must be a relative same-origin path.');
+  }
   const response = await fetch(path, {
     method,
     credentials: 'same-origin',

@@ -2,7 +2,7 @@
 FROM node:26-slim AS builder
 WORKDIR /app
 
-RUN npm install --global pnpm@10.26.1
+RUN npm install --ignore-scripts --global pnpm@10.26.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc tsconfig.json tsconfig.base.json ./
 COPY artifacts/api-server/package.json artifacts/api-server/tsconfig.json ./artifacts/api-server/
@@ -28,7 +28,7 @@ ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=8080
 
-RUN npm install --global pnpm@10.26.1
+RUN npm install --ignore-scripts --global pnpm@10.26.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY artifacts/api-server/package.json ./artifacts/api-server/
@@ -39,8 +39,11 @@ COPY scripts/package.json ./scripts/
 
 RUN pnpm install --frozen-lockfile --prod --filter @workspace/api-server...
 
-COPY --from=builder /app/artifacts/api-server/dist ./artifacts/api-server/dist
-COPY --from=builder /app/artifacts/partner-change-reporting/dist/public ./artifacts/partner-change-reporting/dist/public
+COPY --from=builder --chown=node:node /app/artifacts/api-server/dist ./artifacts/api-server/dist
+COPY --from=builder --chown=node:node /app/artifacts/partner-change-reporting/dist/public ./artifacts/partner-change-reporting/dist/public
+
+RUN chown -R node:node /app
+USER node
 
 EXPOSE 8080
 

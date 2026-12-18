@@ -206,7 +206,10 @@ export function EligibilityPage({user}: {user: StaffUser}) {
   );
 
   const categories = useMemo(
-    () => Array.from(new Set(programs.map(p => p.category))).sort(),
+    () =>
+      Array.from(new Set(programs.map(p => p.category))).sort((a, b) =>
+        a.localeCompare(b),
+      ),
     [programs],
   );
 
