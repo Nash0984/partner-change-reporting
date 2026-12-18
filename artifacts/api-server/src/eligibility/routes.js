@@ -65,13 +65,7 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
     req.path === '/v1/eligibility/shared-rules/release'
   ) {
     const release = await getActiveSharedRuleRelease(q);
-    if (!release) {
-      return json(503, {
-        success: false,
-        error: 'No pinned shared rules release is loaded.',
-      });
-    }
-    return json(200, {success: true, release});
+    return json(200, {success: true, release: release || null});
   }
   if (req.method === 'GET' && req.path === '/v1/eligibility/programs') {
     const instanceScope = await resolveInstanceScope(q, env);

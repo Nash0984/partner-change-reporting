@@ -567,8 +567,7 @@ export async function createAgency(q, body, staff, req = null) {
   ) {
     return {
       errorStatus: 422,
-      error:
-        'Choose an agency jurisdiction and programs supported by the active shared rules release.',
+      error: 'Choose a supported agency jurisdiction and programs.',
     };
   }
   try {
@@ -672,8 +671,7 @@ export async function updateAgency(q, body, staff, agencyKey) {
   ) {
     return {
       errorStatus: 422,
-      error:
-        'Choose an agency jurisdiction and programs supported by the active shared rules release.',
+      error: 'Choose a supported agency jurisdiction and programs.',
     };
   }
   const rows = await q(

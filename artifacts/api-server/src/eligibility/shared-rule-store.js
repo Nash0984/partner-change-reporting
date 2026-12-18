@@ -71,11 +71,12 @@ export async function getActiveSharedRuleRelease(q) {
 
 export async function listSharedRuleRecords(q, jurisdiction) {
   const release = await getActiveSharedRuleRelease(q);
-  if (!release)
+  if (!release) {
     return {
-      errorStatus: 503,
-      error: 'No active shared rules release is loaded.',
+      releaseTag: null,
+      records: [],
     };
+  }
   const jurisdictionOrder =
     typeof jurisdiction === 'string'
       ? jurisdictionSearchOrder(jurisdiction)
@@ -97,13 +98,41 @@ export async function listSharedRuleRecords(q, jurisdiction) {
   };
 }
 
+function catalogAgencyScopeOptions() {
+  const programsByJurisdiction = {};
+  const jurisdictions = [];
+  const allProgramCodes = PROGRAM_CATALOG.map(program => program.code);
+  for (const [code, item] of Object.entries(JURISDICTION_PACKAGES)) {
+    const available = filterProgramsForScope({
+      jurisdictionCode: code,
+      enabledPrograms: allProgramCodes,
+    }).filter(program =>
+      isJurisdictionWithinInstance(
+        normalizeJurisdictionCode(program.jurisdictionScope || 'US'),
+        code,
+      ),
+    );
+    if (!available.length) continue;
+    programsByJurisdiction[code] = available
+      .map(program => program.code)
+      .sort();
+    jurisdictions.push({
+      code,
+      name: item.name,
+      unitType: item.unitType,
+      parentCode: item.parentCode,
+    });
+  }
+  return {
+    releaseTag: null,
+    jurisdictions,
+    programsByJurisdiction,
+  };
+}
+
 export async function getAgencyScopeOptions(q) {
   const release = await getActiveSharedRuleRelease(q);
-  if (!release)
-    return {
-      errorStatus: 503,
-      error: 'No active shared rules release is loaded.',
-    };
+  if (!release) return catalogAgencyScopeOptions();
   const rows = await q(
     `select distinct jurisdiction, program
      from shared_rule_records
@@ -111,12 +140,7 @@ export async function getAgencyScopeOptions(q) {
      order by jurisdiction, program`,
     [release.releaseTag],
   );
-  if (!rows.length)
-    return {
-      errorStatus: 503,
-      error:
-        'The active shared rules release contains no jurisdiction and program records.',
-    };
+  if (!rows.length) return catalogAgencyScopeOptions();
 
   const programsByJurisdiction = {};
   const jurisdictionCodes = new Set(Object.keys(JURISDICTION_PACKAGES));
@@ -130,7 +154,6 @@ export async function getAgencyScopeOptions(q) {
       !program ||
       !programCodes.has(program.code)
     ) {
-      // Upstream releases include shared helper categories and extra states; expose only supported scopes.
       continue;
     }
     const programs = rulesByJurisdiction.get(jurisdiction) || new Set();
@@ -167,12 +190,7 @@ export async function getAgencyScopeOptions(q) {
       parentCode: item.parentCode,
     });
   }
-  if (!jurisdictions.length)
-    return {
-      errorStatus: 503,
-      error:
-        'The active shared rules release does not cover a supported agency scope.',
-    };
+  if (!jurisdictions.length) return catalogAgencyScopeOptions();
   return {
     releaseTag: release.releaseTag,
     jurisdictions,

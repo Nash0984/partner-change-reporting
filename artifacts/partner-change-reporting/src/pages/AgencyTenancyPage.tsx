@@ -58,8 +58,7 @@ function ProgramChoices({
       <legend className="usa-legend">Enabled programs</legend>
       {!jurisdiction ? (
         <p className="text-base-dark font-sans-3xs">
-          Choose a jurisdiction to see programs supported by the active rules
-          release.
+          Choose a jurisdiction to see available programs.
         </p>
       ) : allowed.length === 0 ? (
         <p className="text-base-dark font-sans-3xs">
@@ -530,9 +529,9 @@ export function AgencyTenancyPage() {
       <Panel
         title="Create an agency"
         subtitle={
-          scopeOptions
+          scopeOptions?.releaseTag
             ? `Scope choices come from active shared rules release ${scopeOptions.releaseTag}.`
-            : 'Agency scopes are available after a shared rules release has loaded.'
+            : 'Choose a jurisdiction, enabled programs, and preset branding for the new agency.'
         }
       >
         {options.loading ? (
