@@ -164,15 +164,17 @@ async function deliverMagicLinkEmail({email, url}, env) {
     env.TELNYX_EMAIL_REPLY_TO &&
     env.TELNYX_EMAIL_INBOX_ID
   ) {
-    const result = await sendEmailTelnyx({
-      to: email,
-      subject,
-      body,
+    const result = await sendEmailTelnyx(
+      {
+        to: email,
+        subject,
+        text: body,
+      },
       env,
-    });
-    if (!result.sent) {
+    );
+    if (result.status !== 'queued') {
       throw new APIError('SERVICE_UNAVAILABLE', {
-        message: result.error || 'Could not send sign-in email.',
+        message: result.errorMessage || 'Could not send sign-in email.',
       });
     }
     return;
@@ -200,9 +202,30 @@ async function deliverMagicLinkEmail({email, url}, env) {
     return;
   }
 
+  if (env.REPLIT_CONNECTORS_HOSTNAME && env.AUTH_EMAIL_FROM) {
+    const {ReplitConnectors} = await import('@replit/connectors-sdk');
+    const connectors = new ReplitConnectors();
+    const response = await connectors.proxy('resend', '/emails', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        from: env.AUTH_EMAIL_FROM,
+        to: [email],
+        subject,
+        text: body,
+      }),
+    });
+    if (!response.ok) {
+      throw new APIError('SERVICE_UNAVAILABLE', {
+        message: 'Connected email provider rejected the sign-in link request.',
+      });
+    }
+    return;
+  }
+
   throw new APIError('SERVICE_UNAVAILABLE', {
     message:
-      'Email sign-in links are not configured on this server yet. Configure Telnyx email or RESEND_API_KEY and AUTH_EMAIL_FROM, or sign in with your password, passkey, or agency SSO.',
+      'Email sign-in links are not configured on this server yet. Configure Telnyx email, Resend, or RESEND_API_KEY and AUTH_EMAIL_FROM, or sign in with your password, passkey, or agency SSO.',
   });
 }
 

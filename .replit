@@ -25,3 +25,6 @@ author = "agent"
 
 [userenv.development]
 API_PROXY_TARGET = "http://127.0.0.1:8080"
+
+[userenv.shared]
+AUTH_EMAIL_FROM = "Benefits Platform <auth@mail.appliedpolicysystems.com>"

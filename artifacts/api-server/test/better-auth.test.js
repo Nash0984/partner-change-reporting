@@ -221,4 +221,26 @@ test('Better Auth plugins support email magic links, passkey schema, and agency 
   );
   assert.equal(providers.length, 1);
   assert.equal(providers[0].domain, 'maryland.example.gov');
+
+  // 3. Unconfigured email sender fails explicitly rather than silently succeeding.
+  const unconfiguredAuth = createStaffAuth({
+    pool: createPglitePool(pg),
+    query: q,
+    env: {
+      NODE_ENV: 'test',
+      SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+      PUBLIC_ORIGIN: 'https://benefits.example.org',
+    },
+  });
+  await assert.rejects(
+    () =>
+      unconfiguredAuth.api.signInMagicLink({
+        body: {email: 'graham@example.org', callbackURL: '/staff/queue'},
+        headers: new Headers(),
+      }),
+    err => {
+      assert.equal(err?.statusCode, 503);
+      return true;
+    },
+  );
 });
