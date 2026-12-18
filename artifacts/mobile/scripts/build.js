@@ -22,7 +22,14 @@ function findWorkspaceRoot(startDir) {
 }
 
 const workspaceRoot = findWorkspaceRoot(projectRoot);
-const basePath = (process.env.BASE_PATH || '/').replace(/\/+$/, '');
+// Removes every trailing "/". A /\/+$/ pattern takes quadratic time on a long run of slashes.
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
+const basePath = stripTrailingSlashes(process.env.BASE_PATH || '/');
 
 function exitWithError(message) {
   console.error(message);

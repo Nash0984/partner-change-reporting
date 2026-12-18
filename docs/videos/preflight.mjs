@@ -41,7 +41,7 @@ function selectorParts(selector) {
     /:(?:has-text|text-is)\(\s*(["'])(.*?)\1\s*\)/g,
     '',
   );
-  const structure = css.replace(/\[[^\]]*\]/g, '');
+  const structure = css.replace(/\[[^[\]]*\]/g, '');
   const ids = [...structure.matchAll(/#([A-Za-z][\w-]*)/g)].map((match) => match[1]);
   const classes = [...structure.matchAll(/\.([A-Za-z_][\w-]*)/g)].map((match) => match[1]);
   const tags = [...structure.matchAll(/(?:^|[\s>+~])([A-Za-z][\w-]*)/g)].map(
@@ -137,7 +137,7 @@ function captionLabels(text) {
 
   for (const match of text.matchAll(expression)) {
     const label = match[1]
-      .split(/\s+(?:for|to|with|next|then)\b/i)[0]
+      .split(/\s(?:for|to|with|next|then)\b/i)[0]
       .trim();
     if (label) labels.add(label);
   }

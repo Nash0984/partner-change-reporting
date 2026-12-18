@@ -5,14 +5,18 @@ import type {
   NoActionConfirmation,
 } from '@workspace/design-tokens';
 
+// Removes every trailing "/". A /\/+$/ pattern takes quadratic time on a long run of slashes.
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
 function resolveApiBaseUrl(): string {
   const domain = process.env.EXPO_PUBLIC_DOMAIN;
   if (domain && domain.trim()) {
-    const clean = domain
-      .trim()
-      .replace(/^https?:\/\//, '')
-      .replace(/\/+$/, '');
-    return `https://${clean}`;
+    const clean = domain.trim().replace(/^https?:\/\//, '');
+    return `https://${stripTrailingSlashes(clean)}`;
   }
   if (
     Platform.OS === 'web' &&

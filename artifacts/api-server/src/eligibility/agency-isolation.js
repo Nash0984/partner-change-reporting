@@ -263,7 +263,7 @@ export const AGENCY_TENANCY_SCHEMA = [
 
 const SAFE_AGENCY_KEY = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
 const SAFE_USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
-const SAFE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SAFE_EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 const SAFE_DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map(program => program.code));
 const DNS_CHALLENGE_PREFIX = '_agency-verify';

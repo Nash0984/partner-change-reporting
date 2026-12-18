@@ -10,6 +10,7 @@ import {APIError} from 'better-auth/api';
 import {fromNodeHeaders, toNodeHandler} from 'better-auth/node';
 import {bearer} from 'better-auth/plugins';
 import {magicLink} from 'better-auth/plugins/magic-link';
+import {stripTrailingSlashes} from '../lib/strip-trailing-slashes.js';
 import {passkey} from '@better-auth/passkey';
 import {sso} from '@better-auth/sso';
 import {audit} from './audit-log.js';
@@ -18,7 +19,7 @@ import {sendEmailTelnyx} from './notice-delivery.js';
 function getPublicOrigin(env = {}) {
   const configured =
     typeof env.PUBLIC_ORIGIN === 'string' ? env.PUBLIC_ORIGIN.trim() : '';
-  if (configured) return configured.replace(/\/+$/, '');
+  if (configured) return stripTrailingSlashes(configured);
   const devDomain =
     env.NODE_ENV !== 'production' && typeof env.REPLIT_DEV_DOMAIN === 'string'
       ? env.REPLIT_DEV_DOMAIN.trim()
@@ -135,15 +136,25 @@ export const BETTER_AUTH_PLUGINS_SCHEMA = [
    $$`,
 ];
 
+// Drops leading characters that are not a letter or digit and trailing ".", "_" or "-". Written as loops because the
+// regular expression /[._-]+$/ rescans a long run of separators from every start position.
+function trimUsernameEdges(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && !/[a-z0-9]/.test(text[start])) start += 1;
+  while (end > start && '._-'.includes(text[end - 1])) end -= 1;
+  return text.slice(start, end);
+}
+
 function deriveUsername(name, email) {
-  const fromName = String(name || '')
-    .trim()
-    .normalize('NFKD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '.')
-    .replace(/^[^a-z0-9]+|[._-]+$/g, '')
-    .slice(0, 32);
+  const fromName = trimUsernameEdges(
+    String(name || '')
+      .trim()
+      .normalize('NFKD')
+      .replace(/\p{Diacritic}/gu, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.'),
+  ).slice(0, 32);
   if (fromName.length >= 3) return fromName;
   const localPart = String(email || '')
     .split('@')[0]

@@ -15,7 +15,14 @@ const path = require('path');
 
 const STATIC_ROOT = path.resolve(__dirname, '..', 'static-build');
 const TEMPLATE_PATH = path.resolve(__dirname, 'templates', 'landing-page.html');
-const basePath = (process.env.BASE_PATH || '/').replace(/\/+$/, '');
+// Removes every trailing "/". A /\/+$/ pattern takes quadratic time on a long run of slashes.
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
+}
+
+const basePath = stripTrailingSlashes(process.env.BASE_PATH || '/');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

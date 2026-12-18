@@ -4,6 +4,7 @@ import {
 } from './rule-record-engine.js';
 import {SHARED_RULE_RELEASES_SCHEMA} from './shared-rule-schema.js';
 import {runZ3} from './z3-engine.js';
+import {stripTrailingSlashes} from '../lib/strip-trailing-slashes.js';
 import {
   JURISDICTION_PACKAGES,
   PROGRAM_CATALOG,
@@ -31,7 +32,7 @@ function resolveRulesApiOrigin(env = process.env) {
       ? env.RULES_API_ORIGIN.trim()
       : '';
   if (configured.toLowerCase() === 'disabled') return null;
-  if (configured) return configured.replace(/\/+$/, '');
+  if (configured) return stripTrailingSlashes(configured);
   if (env?.NODE_ENV === 'test') return null;
   return DEFAULT_RULES_API_ORIGIN;
 }

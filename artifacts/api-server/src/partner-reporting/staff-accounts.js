@@ -150,10 +150,29 @@ export async function isBreached(password) {
 const KEYBOARD_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm', '1234567890'];
 // Runs of 6 or more of the same character, of letters or digits in order, or along a keyboard row,
 // either way; or the whole password made of one chunk repeated.
+// True when the text is one chunk of one or more characters repeated at least twice. A backreference pattern such as
+// /^(.{1,}?)\1+$/ retries every chunk length and takes super-linear time on long input.
+function isRepeatedChunk(text) {
+  const chars = [...text];
+  const length = chars.length;
+  for (let size = 1; size * 2 <= length; size += 1) {
+    if (length % size !== 0) continue;
+    let repeats = true;
+    for (let i = size; i < length; i += 1) {
+      if (chars[i] !== chars[i - size]) {
+        repeats = false;
+        break;
+      }
+    }
+    if (repeats) return true;
+  }
+  return false;
+}
+
 function hasRun(text) {
   if (/(.)\1{5}/u.test(text)) return true;
   const lower = text.toLowerCase();
-  if (/^(.{1,}?)\1+$/su.test(lower.replace(/\s+/g, ''))) return true;
+  if (isRepeatedChunk(lower.replace(/\s+/g, ''))) return true;
   for (const row of KEYBOARD_ROWS) {
     for (let i = 0; i + 6 <= row.length; i++) {
       const run = row.slice(i, i + 6);
@@ -243,7 +262,7 @@ function sessionTokenFrom(headers) {
 const sessionCookie = (token, maxAge) =>
   `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 const publicUser = (row, programs) => ({
   username: row.username,
