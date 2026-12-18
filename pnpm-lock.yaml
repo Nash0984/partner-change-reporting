@@ -61,10 +61,6 @@ overrides:
 importers:
 
   .:
-    dependencies:
-      '@replit/connectors-sdk':
-        specifier: ^0.7.0
-        version: 0.7.0
     devDependencies:
       eslint:
         specifier: 10.16.0
