@@ -27,4 +27,11 @@ describe('sameOriginPath', () => {
     assert.equal(sameOriginPath('/\n/evil.example/x', ORIGIN), null);
     assert.equal(sameOriginPath('/\\/evil.example/x', ORIGIN), null);
   });
+
+  it('rejects dot-segment paths that normalize to a protocol-relative URL', () => {
+    assert.equal(sameOriginPath('/.//evil.example/x', ORIGIN), null);
+    assert.equal(sameOriginPath('/%2e//evil.example/x', ORIGIN), null);
+    assert.equal(sameOriginPath('/a/..//evil.example/x', ORIGIN), null);
+    assert.equal(sameOriginPath('/./\\evil.example/x', ORIGIN), null);
+  });
 });

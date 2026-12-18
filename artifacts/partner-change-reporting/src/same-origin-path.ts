@@ -14,5 +14,8 @@ export function sameOriginPath(path: string, origin: string): string | null {
     return null;
   }
   if (url.origin !== new URL(origin).origin) return null;
+  // Dot segments such as "/.//host" normalize to a path that starts with "//", which fetch reads as a
+  // protocol-relative URL on another host.
+  if (url.pathname.startsWith('//')) return null;
   return url.pathname + url.search;
 }
