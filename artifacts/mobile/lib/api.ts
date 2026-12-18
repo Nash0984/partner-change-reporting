@@ -628,16 +628,39 @@ export function fetchStaffLedger(
   );
 }
 
-export function changeStaffPassword(
+export async function changeStaffPassword(
   token: string,
   currentPassword: string,
   newPassword: string,
 ): Promise<{success: boolean}> {
-  return apiRequest('/v1/staff/password', {
+  const response = await fetch(`${API_BASE_URL}/api/auth/change-password`, {
     method: 'POST',
-    token,
-    body: {currentPassword, newPassword},
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Origin: API_BASE_URL,
+    },
+    body: JSON.stringify({
+      currentPassword,
+      newPassword,
+      revokeOtherSessions: true,
+    }),
   });
+  if (!response.ok) {
+    const text = await response.text();
+    type AuthErrorPayload = {message?: string; error?: string};
+    let parsed: AuthErrorPayload | null = null;
+    try {
+      parsed = text ? (JSON.parse(text) as AuthErrorPayload) : null;
+    } catch {
+      parsed = null;
+    }
+    throw new Error(
+      parsed?.message || parsed?.error || 'Could not change password.',
+    );
+  }
+  return {success: true};
 }
 
 // --- Admin: Staff Users, Partners & Keys, Audit Log ---
@@ -716,10 +739,16 @@ export function createAdminUser(
   payload: {
     username: string;
     displayName: string;
+    email: string;
     role: 'caseworker' | 'admin';
     programs: ('snap' | 'medicaid')[];
   },
-): Promise<{success: boolean; temporaryPassword?: string; user?: StaffUser}> {
+): Promise<{
+  success: boolean;
+  inviteSent?: boolean;
+  note?: string;
+  user?: StaffUser;
+}> {
   return apiRequest('/v1/staff/users', {method: 'POST', token, body: payload});
 }
 
@@ -727,7 +756,7 @@ export function updateAdminUserStatus(
   token: string,
   username: string,
   status: 'active' | 'disabled',
-): Promise<{success: boolean; temporaryPassword?: string; user?: StaffUser}> {
+): Promise<{success: boolean; note?: string; user?: StaffUser}> {
   return apiRequest(`/v1/staff/users/${encodeURIComponent(username)}/status`, {
     method: 'POST',
     token,

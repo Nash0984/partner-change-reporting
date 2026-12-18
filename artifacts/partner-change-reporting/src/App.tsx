@@ -173,25 +173,19 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
 
     setBusy(true);
     try {
-      if (trimmedIdentifier.includes('@')) {
-        const signed = await authClient.signIn.email({
-          email: trimmedIdentifier,
-          password,
-        });
-        if (signed.error) {
-          setError(
-            signed.error.message || 'Sign-in was not successful. Try again.',
-          );
-          return;
-        }
-        const session = await api.staffSession();
-        setPassword('');
-        onSuccess(session.user);
-      } else {
-        const result = await api.signIn(trimmedIdentifier, password);
-        setPassword('');
-        onSuccess(result.user);
+      const signed = await authClient.signIn.email({
+        email: trimmedIdentifier,
+        password,
+      });
+      if (signed.error) {
+        setError(
+          signed.error.message || 'Sign-in was not successful. Try again.',
+        );
+        return;
       }
+      const session = await api.staffSession();
+      setPassword('');
+      onSuccess(session.user);
     } catch (err) {
       setError(
         err instanceof Error
@@ -360,115 +354,6 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
         >
           Start multi-benefit application
         </Link>
-      </Panel>
-    </div>
-  );
-}
-
-function PasswordChange({
-  user,
-  onComplete,
-}: {
-  user: StaffUser;
-  onComplete: () => void;
-}) {
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [error, setError] = useState('');
-  const [done, setDone] = useState(false);
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    if (next.length < 15) {
-      setError('Use at least 15 characters.');
-      return;
-    }
-    if (next !== confirm) {
-      setError('The new passwords do not match.');
-      return;
-    }
-    try {
-      await api.changePassword(current, next);
-      setCurrent('');
-      setNext('');
-      setConfirm('');
-      setDone(true);
-      onComplete();
-    } catch (e) {
-      setError(
-        e instanceof Error ? e.message : 'Password could not be changed.',
-      );
-    }
-  }
-  return (
-    <div
-      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      style={{maxWidth: 650, paddingTop: 28}}
-    >
-      <PageIntro eyebrow="Secure your account" title="Choose a new password">
-        A temporary password was used for this sign-in. Change it before
-        continuing.
-      </PageIntro>
-      <Panel title={`Hello, ${user.displayName}`}>
-        <form
-          onSubmit={submit}
-          className="stack"
-          data-testid="form-password-change"
-        >
-          <Field label="Current password">
-            <input
-              type="password"
-              value={current}
-              onChange={e => setCurrent(e.target.value)}
-              autoComplete="current-password"
-              required
-              data-testid="input-current-password"
-            />
-          </Field>
-          <Field
-            label="New password"
-            hint="Use at least 15 characters. A few ordinary words in a row work well."
-          >
-            <input
-              type="password"
-              value={next}
-              onChange={e => setNext(e.target.value)}
-              autoComplete="new-password"
-              minLength={15}
-              maxLength={200}
-              required
-              data-testid="input-new-password"
-            />
-          </Field>
-          <Field label="Confirm new password">
-            <input
-              type="password"
-              value={confirm}
-              onChange={e => setConfirm(e.target.value)}
-              autoComplete="new-password"
-              minLength={15}
-              maxLength={200}
-              required
-              data-testid="input-confirm-password"
-            />
-          </Field>
-          {error && <Notice tone="error">{error}</Notice>}
-          {done && (
-            <Notice tone="success">
-              Password changed. Your other active sessions have ended.
-            </Notice>
-          )}
-          <div>
-            <button
-              type="submit"
-              className="usa-button"
-              data-testid="button-save-password"
-            >
-              Save password
-            </button>
-          </div>
-        </form>
       </Panel>
     </div>
   );
@@ -683,13 +568,6 @@ export default function App() {
             }}
           />
         </div>
-      );
-    if (user.mustChangePassword)
-      return (
-        <PasswordChange
-          user={user}
-          onComplete={() => setUser({...user, mustChangePassword: false})}
-        />
       );
     const platformRole =
       user.role === 'platform_admin' || user.role === 'platform_operator';

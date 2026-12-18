@@ -8,6 +8,7 @@ import {
   DEFAULT_TEST_AGENCY,
   provisionAgencyAdmin,
   provisionTestAgency,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
@@ -68,25 +69,19 @@ test('GET /v1/design-theme returns agency branding and POST /v1/design-theme is 
 });
 
 test('Bearer session tokens work for mobile staff and resident flows without exposing tokens to web browsers', async () => {
-  // Standard browser sign-in does NOT return sessionToken in JSON
-  const browserSignIn = await call('POST', '/v1/staff/sign-in', {
+  // Legacy /v1/staff/sign-in is removed; staff sign-in goes through Better Auth.
+  const legacySignIn = await call('POST', '/v1/staff/sign-in', {
     username: 'mobile.owner',
     password: 'calm-river-lantern-4829',
   });
-  assert.equal(browserSignIn.status, 200);
-  assert.equal(browserSignIn.body.sessionToken, undefined);
+  assert.equal(legacySignIn.status, 401);
 
-  // Mobile bearer-mode sign-in returns sessionToken
-  const mobileStaffSignIn = await call(
-    'POST',
-    '/v1/staff/sign-in',
-    {username: 'mobile.owner', password: 'calm-river-lantern-4829'},
-    {'x-session-mode': 'bearer'},
-  );
-  assert.equal(mobileStaffSignIn.status, 200);
-  assert.equal(typeof mobileStaffSignIn.body.sessionToken, 'string');
+  const mobileStaffSession = await signInStaffForTest(q, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'mobile.owner',
+  });
   const staffAuth = {
-    authorization: `Bearer ${mobileStaffSignIn.body.sessionToken}`,
+    authorization: `Bearer ${mobileStaffSession.token}`,
   };
 
   const queue = await call('GET', '/v1/staff/queue', null, staffAuth);

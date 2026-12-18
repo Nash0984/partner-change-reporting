@@ -423,3 +423,23 @@ export async function resolveBetterAuthUser(auth, headers) {
     return null;
   }
 }
+
+export async function sendStaffInvite(
+  auth,
+  {email, displayName, headers = {}, callbackURL = '/staff/queue'},
+) {
+  if (!auth || !email) return false;
+  try {
+    await auth.api.signInMagicLink({
+      body: {
+        email,
+        name: displayName || undefined,
+        callbackURL,
+      },
+      headers: fromNodeHeaders(headers),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}

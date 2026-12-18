@@ -23,6 +23,7 @@ import {
   DEFAULT_TEST_AGENCY,
   provisionAgencyAdmin,
   provisionTestAgency,
+  signInAgencyAdmin,
 } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
@@ -208,8 +209,8 @@ test('a body just under 1 MB is still read', async () => {
   assert.notEqual(res.status, 413);
 });
 
-test('staff sign-in sets its HttpOnly cookie through Express, and checkpoint returns 404 without signing key', async () => {
-  const signIn = await httpRequest('/v1/staff/sign-in', {
+test('staff session resolves through Express, legacy staff sign-in is removed, and checkpoint returns 404 without signing key', async () => {
+  const legacySignIn = await httpRequest('/v1/staff/sign-in', {
     method: 'POST',
     headers: {'content-type': 'application/json'},
     body: JSON.stringify({
@@ -217,15 +218,15 @@ test('staff sign-in sets its HttpOnly cookie through Express, and checkpoint ret
       password: 'river lantern copper meadow',
     }),
   });
-  assert.equal(signIn.status, 200);
-  const cookie = signIn.headers.get('set-cookie');
-  assert.match(
-    cookie,
-    /^staff_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Strict/,
-  );
-  const session = await httpRequest('/v1/staff/session', {
-    headers: {cookie: cookie.split(';')[0]},
+  assert.equal(legacySignIn.status, 401);
+  const {cookie} = await signInAgencyAdmin(q, env, {
+    agencyKey: DEFAULT_TEST_AGENCY.agencyKey,
+    username: 'owner',
   });
+  const session = await httpRequest('/v1/staff/session', {
+    headers: {cookie},
+  });
+  assert.equal(session.status, 200);
   assert.equal((await session.json()).user.username, 'owner');
   const checkpoint = await httpRequest('/v1/audit-log/checkpoint');
   assert.equal(checkpoint.status, 404);
@@ -426,16 +427,10 @@ test(
     await new Promise(resolve => cancellableServer.once('listening', resolve));
 
     try {
-      const signedIn = await httpRequest('/v1/staff/sign-in', {
-        method: 'POST',
-        headers: {'content-type': 'application/json'},
-        body: JSON.stringify({
-          username: 'owner',
-          password: 'river lantern copper meadow',
-        }),
+      const {cookie} = await signInAgencyAdmin(q, env, {
+        agencyKey: DEFAULT_TEST_AGENCY.agencyKey,
+        username: 'owner',
       });
-      assert.equal(signedIn.status, 200);
-      const cookie = signedIn.headers.get('set-cookie').split(';')[0];
       let responseStatus;
       const request = http.request(
         {

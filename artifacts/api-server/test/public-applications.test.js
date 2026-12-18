@@ -11,6 +11,7 @@ import {
   provisionAgencyAdmin,
   provisionTestAgency,
   signInAgencyAdmin,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 let pg;
@@ -64,29 +65,19 @@ before(async () => {
     {
       username: 'snapworker',
       displayName: 'SNAP Worker',
+      email: 'snapworker@example.gov',
       role: 'caseworker',
       programs: ['snap'],
     },
     adminCookie,
   );
   assert.equal(cw.status, 201);
-  const signIn = await call('POST', '/v1/staff/sign-in', {
-    username: 'snapworker',
-    password: cw.body.temporaryPassword,
-  });
-  assert.equal(signIn.status, 200);
-  const tempCookie = signIn.headers['Set-Cookie'].split(';')[0];
-  const changePw = await call(
-    'POST',
-    '/v1/staff/password',
-    {
-      currentPassword: cw.body.temporaryPassword,
-      newPassword: 'amber forest river lantern quiet',
-    },
-    tempCookie,
-  );
-  assert.equal(changePw.status, 200);
-  snapOnlyCookie = tempCookie;
+  snapOnlyCookie = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'snapworker',
+    })
+  ).cookie;
 });
 
 after(async () => {

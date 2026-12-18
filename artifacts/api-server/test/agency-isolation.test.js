@@ -323,7 +323,11 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
           jurisdictionCode: 'us_pa',
           enabledPrograms: ['snap'],
           themeId: 'editorial',
-          initialAdmin: {username: 'pa.admin', displayName: 'PA Admin'},
+          initialAdmin: {
+            username: 'pa.admin',
+            displayName: 'PA Admin',
+            email: 'pa.admin@pa.example.gov',
+          },
         },
       },
     );
@@ -331,7 +335,8 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
     assert.equal(createdPa.body.agency.jurisdictionCode, 'US-PA');
     assert.deepEqual(createdPa.body.agency.enabledPrograms, ['SNAP']);
     assert.equal(createdPa.body.agency.themeId, 'editorial');
-    const paTempPassword = createdPa.body.initialAdmin.temporaryPassword;
+    assert.equal(createdPa.body.initialAdmin.temporaryPassword, undefined);
+    assert.equal(createdPa.body.initialAdmin.email, 'pa.admin@pa.example.gov');
 
     const createdPa2 = await dispatchHttp(
       'POST',
@@ -345,7 +350,11 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
           jurisdictionCode: 'us-pa',
           enabledPrograms: ['SNAP'],
           themeId: 'uswds',
-          initialAdmin: {username: 'county.admin', displayName: 'County Admin'},
+          initialAdmin: {
+            username: 'county.admin',
+            displayName: 'County Admin',
+            email: 'county.admin@county.example.gov',
+          },
         },
       },
     );
@@ -462,21 +471,17 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
     assert.equal(branding2.body.displayName, 'Allegheny County DHS');
     assert.equal(branding2.body.themeId, 'uswds');
 
-    // 4. PA Admin signs in, changes temporary password, lists shared rules, and creates an override.
-    const firstSignIn = await dispatchHttp('POST', '/v1/staff/sign-in', {
-      headers: {host: 'pa.example.test'},
-      body: {username: 'pa.admin', password: paTempPassword},
-    });
-    assert.equal(firstSignIn.status, 200);
-    const paCookie = firstSignIn.headers['set-cookie'].split(';')[0];
-    const pwChange = await dispatchHttp('POST', '/v1/staff/password', {
-      headers: {host: 'pa.example.test', cookie: paCookie},
+    // 4. PA Admin activates invited account via Better Auth, lists shared rules, and checks overrides.
+    const paSignUp = await platformAuth.api.signUpEmail({
       body: {
-        currentPassword: paTempPassword,
-        newPassword: 'cedar orchard lantern river stone',
+        name: 'PA Admin',
+        email: 'pa.admin@pa.example.gov',
+        password: 'cedar orchard lantern river stone',
       },
+      asResponse: true,
     });
-    assert.equal(pwChange.status, 200);
+    assert.equal(paSignUp.status, 200);
+    const paCookie = paSignUp.headers.get('set-cookie').split(';')[0];
 
     // Agency admin lists shared rules even though shared_rule_records stored lowercase 'us-pa'.
     const sharedList = await dispatchHttp(
@@ -527,29 +532,16 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
     assert.equal(evalPa.body.evaluation.status, 'resolved');
     assert.equal(evalPa.body.evaluation.value, true);
 
-    const countySignIn = await dispatchHttp('POST', '/v1/staff/sign-in', {
-      env: countyEnv,
-      headers: {host: 'county.example.test'},
+    const countySignUp = await platformAuth.api.signUpEmail({
       body: {
-        username: 'county.admin',
-        password: createdPa2.body.initialAdmin.temporaryPassword,
+        name: 'County Admin',
+        email: 'county.admin@county.example.gov',
+        password: 'harbor meadow lantern silver pine',
       },
+      asResponse: true,
     });
-    assert.equal(countySignIn.status, 200);
-    const countyCookie = countySignIn.headers['set-cookie'].split(';')[0];
-    assert.equal(
-      (
-        await dispatchHttp('POST', '/v1/staff/password', {
-          env: countyEnv,
-          headers: {host: 'county.example.test', cookie: countyCookie},
-          body: {
-            currentPassword: createdPa2.body.initialAdmin.temporaryPassword,
-            newPassword: 'harbor meadow lantern silver pine',
-          },
-        })
-      ).status,
-      200,
-    );
+    assert.equal(countySignUp.status, 200);
+    const countyCookie = countySignUp.headers.get('set-cookie').split(';')[0];
 
     const evalCounty = await dispatchHttp(
       'POST',

@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import {createAgencyScopedQuery} from '../src/eligibility/agency-isolation.js';
 import {PROGRAM_CATALOG} from '../src/eligibility/program-catalog.js';
-import {handle} from '../src/partner-reporting/routes.js';
-import {hashPassword} from '../src/partner-reporting/staff-accounts.js';
+import {SESSION_COOKIE} from '../src/partner-reporting/staff-accounts.js';
 import {ensureSchema, resetDemo} from '../src/partner-reporting/store.js';
+
+const sha256hex = text =>
+  crypto.createHash('sha256').update(text).digest('hex');
 
 export const DEFAULT_TEST_AGENCY = {
   agencyKey: 'test-agency',
@@ -59,26 +61,21 @@ export async function provisionAgencyAdmin(
     agencyKey = DEFAULT_TEST_AGENCY.agencyKey,
     username = 'owner',
     displayName = 'Agency Admin',
+    email,
     password = 'river lantern copper meadow',
     programs = ['snap', 'medicaid'],
     isOwner = true,
-    mustChangePassword = false,
   } = {},
 ) {
-  const passwordHash = await hashPassword(password);
+  const normalizedEmail = (
+    email || `${username}@${agencyKey}.example.gov`
+  ).toLowerCase();
   const rows = await q(
     `insert into staff_users
-       (agency_key, username, display_name, role, password_hash, is_owner, must_change_password)
-     values ($1, $2, $3, 'admin', $4, $5, $6)
-     returning id, username`,
-    [
-      agencyKey,
-      username,
-      displayName,
-      passwordHash,
-      isOwner,
-      mustChangePassword,
-    ],
+       (agency_key, username, display_name, email, role, password_hash, is_owner, must_change_password)
+     values ($1, $2, $3, $4, 'admin', 'better-auth-managed', $5, false)
+     returning id, username, display_name, email, role`,
+    [agencyKey, username, displayName, normalizedEmail, isOwner],
   );
   const userId = rows[0].id;
   for (const program of programs) {
@@ -88,37 +85,57 @@ export async function provisionAgencyAdmin(
       [agencyKey, userId, program],
     );
   }
-  return {userId, username, password};
+  return {userId, username, email: normalizedEmail, password};
+}
+
+export async function signInStaffForTest(
+  agencyQuery,
+  {agencyKey = DEFAULT_TEST_AGENCY.agencyKey, username = 'owner'} = {},
+) {
+  const rows = await agencyQuery(
+    `select id, username, display_name, email, role, is_owner
+     from staff_users
+     where username = $1 and agency_key is not distinct from $2
+       and disabled_at is null and locked_at is null`,
+    [username, agencyKey],
+  );
+  if (!rows.length) {
+    throw new Error(`Test staff user not found or disabled: ${username}`);
+  }
+  const row = rows[0];
+  const token = crypto.randomBytes(32).toString('base64url');
+  await agencyQuery(
+    'insert into staff_sessions (token_hash, user_id, agency_key) values ($1, $2, $3)',
+    [sha256hex(token), row.id, agencyKey],
+  );
+  const programs = (
+    await agencyQuery(
+      'select program from staff_program_assignments where user_id = $1 order by program',
+      [row.id],
+    )
+  ).map(r => r.program);
+  const cookie = `${SESSION_COOKIE}=${token}`;
+  return {
+    cookie,
+    token,
+    headers: {cookie},
+    user: {
+      username: row.username,
+      displayName: row.display_name,
+      email: row.email || null,
+      role: row.role,
+      isOwner: row.is_owner,
+      mustChangePassword: false,
+      programs,
+      status: 'active',
+    },
+  };
 }
 
 export async function signInAgencyAdmin(
   agencyQuery,
-  env,
-  {
-    agencyKey = DEFAULT_TEST_AGENCY.agencyKey,
-    username = 'owner',
-    password = 'river lantern copper meadow',
-    ip = '127.0.0.1',
-  } = {},
+  _env,
+  {agencyKey = DEFAULT_TEST_AGENCY.agencyKey, username = 'owner'} = {},
 ) {
-  const res = await handle(
-    {
-      method: 'POST',
-      path: '/v1/staff/sign-in',
-      body: {username, password},
-      rawBody: JSON.stringify({username, password}),
-      headers: {},
-      ip,
-      agencyKey,
-    },
-    agencyQuery,
-    {...env, AGENCY_KEY: agencyKey},
-  );
-  if (res.status !== 200) {
-    throw new Error(
-      `Test admin sign-in failed (${res.status}): ${JSON.stringify(res.body)}`,
-    );
-  }
-  const cookie = res.headers['Set-Cookie'].split(';')[0];
-  return {cookie, headers: {cookie}, user: res.body.user};
+  return signInStaffForTest(agencyQuery, {agencyKey, username});
 }

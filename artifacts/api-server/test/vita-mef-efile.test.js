@@ -17,6 +17,7 @@ import {
   provisionAgencyAdmin,
   provisionTestAgency,
   signInAgencyAdmin,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 let pg;
@@ -268,31 +269,19 @@ before(async () => {
     {
       username: 'vitareviewer',
       displayName: 'VITA Quality Reviewer',
+      email: 'vitareviewer@example.gov',
       role: 'vita_quality_reviewer',
       programs: ['vita'],
     },
     adminCookie,
   );
   assert.equal(rev.status, 201);
-  const revSignIn = await call('POST', '/v1/staff/sign-in', {
-    username: 'vitareviewer',
-    password: rev.body.temporaryPassword,
-  });
-  reviewerCookie = revSignIn.headers['Set-Cookie'].split(';')[0];
-  assert.equal(
-    (
-      await call(
-        'POST',
-        '/v1/staff/password',
-        {
-          currentPassword: rev.body.temporaryPassword,
-          newPassword: 'velvet orchid compass meadow flint',
-        },
-        reviewerCookie,
-      )
-    ).status,
-    200,
-  );
+  reviewerCookie = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'vitareviewer',
+    })
+  ).cookie;
 
   const cw = await call(
     'POST',
@@ -300,31 +289,19 @@ before(async () => {
     {
       username: 'snapworker',
       displayName: 'SNAP Worker',
+      email: 'snapworker@example.gov',
       role: 'caseworker',
       programs: ['snap'],
     },
     adminCookie,
   );
   assert.equal(cw.status, 201);
-  const cwSignIn = await call('POST', '/v1/staff/sign-in', {
-    username: 'snapworker',
-    password: cw.body.temporaryPassword,
-  });
-  snapOnlyCookie = cwSignIn.headers['Set-Cookie'].split(';')[0];
-  assert.equal(
-    (
-      await call(
-        'POST',
-        '/v1/staff/password',
-        {
-          currentPassword: cw.body.temporaryPassword,
-          newPassword: 'amber cedar harbor lantern quartz',
-        },
-        snapOnlyCookie,
-      )
-    ).status,
-    200,
-  );
+  snapOnlyCookie = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'snapworker',
+    })
+  ).cookie;
 
   // Certify preparer and quality reviewer.
   assert.equal(

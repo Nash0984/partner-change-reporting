@@ -524,11 +524,14 @@ test('operator accounts can read cross-agency health but cannot change settings'
     body: {
       username: 'health-operator',
       displayName: 'Health Operator',
+      email: 'health-operator@example.gov',
       role: 'platform_operator',
     },
   });
   assert.equal(created.status, 201);
   const operator = await created.json();
+  assert.equal(operator.temporaryPassword, undefined);
+  assert.equal(operator.user.email, 'health-operator@example.gov');
   const programAccess = await request(
     '/v1/staff/users/health-operator/program-access',
     {
@@ -543,33 +546,18 @@ test('operator accounts can read cross-agency health but cannot change settings'
      join staff_users u on u.id = a.user_id where u.username = 'health-operator'`,
   );
   assert.equal(assignmentCount[0].count, 0);
-  const signIn = await request('/v1/staff/sign-in', {
+
+  const operatorSignUp = await request('/api/auth/sign-up/email', {
     method: 'POST',
+    headers: {Origin: 'http://127.0.0.1:8080'},
     body: {
-      username: 'health-operator',
-      password: operator.temporaryPassword,
-    },
-  });
-  assert.equal(signIn.status, 200);
-  const temporaryCookie = signIn.headers.get('set-cookie').split(';')[0];
-  const changed = await request('/v1/staff/password', {
-    method: 'POST',
-    cookie: temporaryCookie,
-    body: {
-      currentPassword: operator.temporaryPassword,
-      newPassword: 'harbor meadow copper lantern',
-    },
-  });
-  assert.equal(changed.status, 200);
-  const operatorSignIn = await request('/v1/staff/sign-in', {
-    method: 'POST',
-    body: {
-      username: 'health-operator',
+      name: 'Health Operator',
+      email: 'health-operator@example.gov',
       password: 'harbor meadow copper lantern',
     },
   });
-  assert.equal(operatorSignIn.status, 200);
-  const operatorCookie = operatorSignIn.headers.get('set-cookie').split(';')[0];
+  assert.equal(operatorSignUp.status, 200, await operatorSignUp.clone().text());
+  const operatorCookie = operatorSignUp.headers.get('set-cookie').split(';')[0];
 
   const overview = await request('/v1/platform-health/overview?window=1h', {
     cookie: operatorCookie,

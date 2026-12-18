@@ -1,4 +1,4 @@
-// Staff accounts: owner setup, sign-in, password rules, lockout, session limits, roles and program access.
+// Staff accounts: email invitations, session limits, roles, program access, and password helper checks.
 import {test, before} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
@@ -12,12 +12,12 @@ import {
   checkPassword,
   isBreached,
   setBreachRangeLookup,
-  MAXIMUM_FAILED_SIGN_INS,
 } from '../src/partner-reporting/staff-accounts.js';
 import {
   DEFAULT_TEST_AGENCY,
   provisionAgencyAdmin,
   provisionTestAgency,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 // No network in tests. The fake list holds one breached password, in the Pwned Passwords range format.
@@ -43,50 +43,31 @@ const OWNER_PASSWORD = 'river lantern copper meadow';
 let q;
 const call = (method, path, body = null, headers = {}, ip = '198.51.100.1') =>
   handle({method, path, body, headers, ip, agencyKey: env.AGENCY_KEY}, q, env);
-const cookieOf = r => ({cookie: r.headers['Set-Cookie'].split(';')[0]});
 let owner;
 
-// Each sign-in comes from its own address here, so the per-address limit is tested only where meant.
-let address = 0;
-async function signIn(username, password) {
-  address += 1;
-  return call(
-    'POST',
-    '/v1/staff/sign-in',
-    {username, password},
-    {},
-    `10.0.${Math.floor(address / 250)}.${address % 250}`,
-  );
-}
-
-// Creates an account, signs in with the temporary password and sets a real one.
-async function newStaff(
-  username,
-  role,
-  programs,
-  password = 'pebble harbor window lantern',
-) {
+// Invites an account by email and opens a test session for it.
+async function newStaff(username, role, programs) {
   const made = await call(
     'POST',
     '/v1/staff/users',
-    {username, displayName: username, role, programs},
+    {
+      username,
+      displayName: username,
+      email: `${username}@example.gov`,
+      role,
+      programs,
+    },
     owner,
   );
   assert.equal(made.status, 201, JSON.stringify(made.body));
-  const first = await signIn(username, made.body.temporaryPassword);
-  assert.equal(first.status, 200);
-  assert.equal(
-    (
-      await call(
-        'POST',
-        '/v1/staff/password',
-        {currentPassword: made.body.temporaryPassword, newPassword: password},
-        cookieOf(first),
-      )
-    ).status,
-    200,
-  );
-  return cookieOf(await signIn(username, password));
+  assert.equal(made.body.temporaryPassword, undefined);
+  assert.equal(made.body.user.email, `${username}@example.gov`);
+  return (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username,
+    })
+  ).headers;
 }
 
 before(async () => {
@@ -105,8 +86,15 @@ before(async () => {
     agencyKey: env.AGENCY_KEY,
     username: 'owner',
     displayName: 'Agency Owner',
+    email: 'owner@example.gov',
     password: OWNER_PASSWORD,
   });
+  owner = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'owner',
+    })
+  ).headers;
 });
 
 test('password rules follow NIST SP 800-63B-4: length and context, no composition rules', () => {
@@ -155,38 +143,40 @@ test('the breached-password list is read by SHA-1 prefix and padded entries are 
   listReachable = true;
 });
 
-test('legacy owner-setup route is removed, and agency admin sign-in sets a safe cookie', async () => {
-  const setup = await call('POST', '/v1/staff/owner-setup', {
-    username: 'owner2',
-    displayName: 'Owner',
-    password: OWNER_PASSWORD,
-  });
-  assert.equal(setup.status, 401);
-  const signedIn = await signIn('owner', OWNER_PASSWORD);
-  assert.equal(signedIn.status, 200);
-  assert.deepEqual(signedIn.body.user.programs, ['medicaid', 'snap']);
-  const cookie = signedIn.headers['Set-Cookie'];
-  for (const part of [
-    'HttpOnly',
-    'Secure',
-    'SameSite=Strict',
-    'Path=/',
-    'Max-Age=86400',
-  ])
-    assert.ok(cookie.includes(part), part);
-  assert.match(cookie, /^staff_session=[A-Za-z0-9_-]{43};/);
-  owner = cookieOf(signedIn);
-});
-test('sign-in gives the same answer for every failure and a new token each time', async () => {
-  const unknown = await signIn('nobody', OWNER_PASSWORD);
-  const wrong = await signIn('owner', 'wrong password entirely');
-  assert.equal(unknown.status, 401);
-  assert.deepEqual(unknown.body, wrong.body);
-  const a = await signIn('owner', OWNER_PASSWORD);
-  const b = await signIn('owner', OWNER_PASSWORD);
-  assert.notEqual(cookieOf(a).cookie, cookieOf(b).cookie);
-  const session = await call('GET', '/v1/staff/session', null, cookieOf(a));
-  assert.equal(session.body.user.username, 'owner');
+test('legacy owner-setup, staff sign-in, and staff password routes are removed', async () => {
+  assert.equal(
+    (
+      await call('POST', '/v1/staff/owner-setup', {
+        username: 'owner2',
+        displayName: 'Owner',
+        password: OWNER_PASSWORD,
+      })
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await call('POST', '/v1/staff/sign-in', {
+        username: 'owner',
+        password: OWNER_PASSWORD,
+      })
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await call(
+        'POST',
+        '/v1/staff/password',
+        {
+          currentPassword: OWNER_PASSWORD,
+          newPassword: 'harbor meadow copper lantern',
+        },
+        owner,
+      )
+    ).status,
+    404,
+  );
 });
 
 test('the old shared staff token no longer opens anything', async () => {
@@ -201,156 +191,52 @@ test('the old shared staff token no longer opens anything', async () => {
   assert.equal((await call('GET', '/v1/demo/credentials')).status, 404);
 });
 
-test('a new account must change its temporary password before reviewing', async () => {
+test('creating a staff account requires a valid unique email and returns no temporary password', async () => {
+  const missingEmail = await call(
+    'POST',
+    '/v1/staff/users',
+    {
+      username: 'no.email',
+      displayName: 'No Email',
+      role: 'caseworker',
+      programs: ['snap'],
+    },
+    owner,
+  );
+  assert.equal(missingEmail.status, 422);
+
   const made = await call(
     'POST',
     '/v1/staff/users',
     {
       username: 'jkim',
       displayName: 'J. Kim',
+      email: 'j.kim@example.gov',
       role: 'caseworker',
       programs: ['snap'],
     },
     owner,
   );
   assert.equal(made.status, 201);
-  assert.equal(made.body.temporaryPassword.length, 20);
-  const first = cookieOf(await signIn('jkim', made.body.temporaryPassword));
-  const blocked = await call('GET', '/v1/staff/queue', null, first);
-  assert.equal(blocked.status, 403);
-  assert.equal(blocked.body.code, 'PASSWORD_CHANGE_REQUIRED');
-  const second = cookieOf(await signIn('jkim', made.body.temporaryPassword));
-  assert.equal(
-    (
-      await call(
-        'POST',
-        '/v1/staff/password',
-        {
-          currentPassword: made.body.temporaryPassword,
-          newPassword: 'harbor pebble window garden',
-        },
-        first,
-      )
-    ).status,
-    200,
-  );
-  assert.equal((await call('GET', '/v1/staff/queue', null, first)).status, 200);
-  assert.equal(
-    (await call('GET', '/v1/staff/session', null, second)).status,
-    401,
-    'the change ends the other session',
-  );
-});
+  assert.equal(made.body.temporaryPassword, undefined);
+  assert.equal(made.body.user.email, 'j.kim@example.gov');
 
-test('a breached password is refused; when the list cannot be read the change goes ahead and is logged', async () => {
-  const cookie = await newStaff('breachtest', 'caseworker', ['snap']);
-  const refused = await call(
-    'POST',
-    '/v1/staff/password',
-    {currentPassword: 'pebble harbor window lantern', newPassword: BREACHED},
-    cookie,
-  );
-  assert.equal(refused.status, 422);
-  assert.match(refused.body.error, /breached/);
-  listReachable = false;
-  assert.equal(
-    (
-      await call(
-        'POST',
-        '/v1/staff/password',
-        {
-          currentPassword: 'pebble harbor window lantern',
-          newPassword: 'quiet orchard ladder stone',
-        },
-        cookie,
-      )
-    ).status,
-    200,
-  );
-  listReachable = true;
-  const entry = await q(
-    "select detail from audit_log where action = 'PASSWORD_CHANGED' and actor = 'staff:breachtest' order by id desc limit 1",
-  );
-  assert.equal(entry[0].detail.breachedPasswordCheck, 'unavailable');
-});
-
-test('wrong current passwords count toward the lockout, so a stolen session cannot guess freely', async () => {
-  const cookie = await newStaff('guesstest', 'caseworker', ['snap']);
-  await q(
-    "update staff_users set failed_sign_ins = $1 where username = 'guesstest'",
-    [MAXIMUM_FAILED_SIGN_INS - 1],
-  );
-  assert.equal(
-    (
-      await call(
-        'POST',
-        '/v1/staff/password',
-        {
-          currentPassword: 'a wrong guess here',
-          newPassword: 'quiet orchard ladder stone',
-        },
-        cookie,
-      )
-    ).status,
-    401,
-  );
-  assert.equal(
-    (await call('GET', '/v1/staff/session', null, cookie)).status,
-    401,
-    'the lock ends the session',
-  );
-});
-
-test('a temporary password stops working after 24 hours', async () => {
-  const made = await call(
+  const duplicateEmail = await call(
     'POST',
     '/v1/staff/users',
-    {username: 'late.start', displayName: 'Late Start', role: 'caseworker'},
+    {
+      username: 'jkim2',
+      displayName: 'J. Kim Two',
+      email: 'J.KIM@EXAMPLE.GOV',
+      role: 'caseworker',
+      programs: ['snap'],
+    },
     owner,
   );
-  await q(
-    "update staff_users set password_set_at = now() - interval '25 hours' where username = 'late.start'",
-  );
-  assert.equal(
-    (await signIn('late.start', made.body.temporaryPassword)).status,
-    401,
-  );
+  assert.equal(duplicateEmail.status, 409);
 });
 
-test('100 failed sign-ins in a row lock the account until an admin turns it back on', async () => {
-  const cookie = await newStaff('locktest', 'caseworker', ['snap']);
-  await q(
-    "update staff_users set failed_sign_ins = $1 where username = 'locktest'",
-    [MAXIMUM_FAILED_SIGN_INS - 1],
-  );
-  assert.equal(
-    (await signIn('locktest', 'not the password at all')).status,
-    401,
-  );
-  assert.equal(
-    (await signIn('locktest', 'pebble harbor window lantern')).status,
-    401,
-    'locked even with the right password',
-  );
-  assert.equal(
-    (await call('GET', '/v1/staff/session', null, cookie)).status,
-    401,
-    'locked accounts lose their sessions',
-  );
-  const back = await call(
-    'POST',
-    '/v1/staff/users/locktest/status',
-    {active: true},
-    owner,
-  );
-  assert.equal(back.status, 200);
-  assert.equal(
-    (await signIn('locktest', back.body.temporaryPassword)).status,
-    200,
-  );
-});
-
-test('turning an account off ends its sessions; owners and yourself cannot be turned off', async () => {
+test('turning an account off ends its sessions; re-enabling does not issue a temporary password', async () => {
   const cookie = await newStaff('leaving', 'caseworker', ['snap']);
   assert.equal(
     (
@@ -367,10 +253,16 @@ test('turning an account off ends its sessions; owners and yourself cannot be tu
     (await call('GET', '/v1/staff/session', null, cookie)).status,
     401,
   );
-  assert.equal(
-    (await signIn('leaving', 'pebble harbor window lantern')).status,
-    401,
+  const back = await call(
+    'POST',
+    '/v1/staff/users/leaving/status',
+    {active: true},
+    owner,
   );
+  assert.equal(back.status, 200);
+  assert.equal(back.body.temporaryPassword, undefined);
+  assert.equal(back.body.user.status, 'active');
+
   assert.equal(
     (await call('POST', '/v1/staff/users/owner/status', {active: false}, owner))
       .status,
@@ -378,7 +270,7 @@ test('turning an account off ends its sessions; owners and yourself cannot be tu
   );
 });
 
-test('another admin cannot reset the owner or an active account to take it over', async () => {
+test('another admin cannot toggle the owner or an already-active account', async () => {
   const admin = await newStaff('second.admin', 'admin', ['snap']);
   const onOwner = await call(
     'POST',
@@ -397,15 +289,15 @@ test('another admin cannot reset the owner or an active account to take it over'
   );
   assert.equal(onActive.status, 409);
   assert.equal(onActive.body.temporaryPassword, undefined);
-  assert.equal(
-    (await signIn('owner', OWNER_PASSWORD)).status,
-    200,
-    'the owner password still works',
-  );
 });
 
 test('sessions end after 1 hour idle and after 24 hours', async () => {
-  const idle = cookieOf(await signIn('owner', OWNER_PASSWORD));
+  const idle = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'owner',
+    })
+  ).headers;
   await q(
     "update staff_sessions set last_seen_at = now() - interval '61 minutes' where user_id = (select id from staff_users where username = 'owner')",
   );
@@ -413,10 +305,20 @@ test('sessions end after 1 hour idle and after 24 hours', async () => {
     (await call('GET', '/v1/staff/session', null, idle)).status,
     401,
   );
-  const old = cookieOf(await signIn('owner', OWNER_PASSWORD));
+  const old = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'owner',
+    })
+  ).headers;
   await q("update staff_sessions set created_at = now() - interval '25 hours'");
   assert.equal((await call('GET', '/v1/staff/session', null, old)).status, 401);
-  owner = cookieOf(await signIn('owner', OWNER_PASSWORD));
+  owner = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'owner',
+    })
+  ).headers;
 });
 
 test('caseworkers see and decide only their own programs, and cannot manage accounts', async () => {
@@ -542,32 +444,4 @@ test('only well-formed session cookies are logged as refused, at most 100 a minu
       '192.0.2.99',
     );
   assert.equal(await count(), start + 100);
-});
-
-test('sign-in tries are limited per address, and no password reaches the audit log', async () => {
-  for (let i = 0; i < 20; i++)
-    await call(
-      'POST',
-      '/v1/staff/sign-in',
-      {username: 'nobody', password: 'x'},
-      {},
-      '192.0.2.50',
-    );
-  assert.equal(
-    (
-      await call(
-        'POST',
-        '/v1/staff/sign-in',
-        {username: 'owner', password: OWNER_PASSWORD},
-        {},
-        '192.0.2.50',
-      )
-    ).status,
-    429,
-  );
-  const text = (
-    await q("select string_agg(detail::text, ' ') as t from audit_log")
-  )[0].t;
-  for (const secret of [OWNER_PASSWORD, 'pebble harbor window'])
-    assert.ok(!text.includes(secret), secret);
 });

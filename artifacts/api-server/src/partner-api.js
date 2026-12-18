@@ -177,10 +177,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     req.path === '/v1/staff/owner-setup/status' ||
     req.path === '/v1/staff/users' ||
     req.path.startsWith('/v1/staff/users/') ||
-    req.path === '/v1/staff/sign-in' ||
     req.path === '/v1/staff/sign-out' ||
     req.path === '/v1/staff/session' ||
-    req.path === '/v1/staff/password' ||
     (req.method === 'GET' &&
       (req.path === '/openapi.json' ||
         req.path === '/v1/health' ||
@@ -247,10 +245,11 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const hasBetterAuthCookie =
     typeof req.headers.cookie === 'string' &&
     req.headers.cookie.includes('better-auth');
-  const staffAuth = hasBetterAuthCookie ? getStaffAuth(options) : null;
-  const betterAuthUser = staffAuth
-    ? await resolveBetterAuthUser(staffAuth, req.headers)
-    : null;
+  const staffAuth = getStaffAuth(options);
+  const betterAuthUser =
+    hasBetterAuthCookie && staffAuth
+      ? await resolveBetterAuthUser(staffAuth, req.headers)
+      : null;
 
   const out = await handle(
     {
@@ -265,6 +264,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       agencyKey: agency?.agency_key || null,
       platformHealthMode: !agency,
       betterAuthUser,
+      staffAuth,
     },
     agencyQuery,
     {

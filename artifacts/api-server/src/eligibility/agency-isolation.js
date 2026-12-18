@@ -9,10 +9,7 @@ import {
 } from './program-catalog.js';
 import {getAgencyScopeOptions} from './shared-rule-store.js';
 import {audit} from '../partner-reporting/audit-log.js';
-import {
-  hashPassword,
-  temporaryPassword,
-} from '../partner-reporting/staff-accounts.js';
+import {sendStaffInvite} from '../partner-reporting/better-auth.js';
 import {isStorableText} from '../partner-reporting/rules.js';
 
 export const AGENCY_REGISTRY_SCHEMA = [
@@ -266,6 +263,7 @@ export const AGENCY_TENANCY_SCHEMA = [
 
 const SAFE_AGENCY_KEY = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
 const SAFE_USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+const SAFE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SAFE_DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map(program => program.code));
 const DNS_CHALLENGE_PREFIX = '_agency-verify';
@@ -513,6 +511,19 @@ function validateAgencyInput(body, {requireInitialAdmin = false} = {}) {
           'The initial administrator name must be plain text from 1 to 100 characters.',
         );
       }
+      const adminEmail =
+        typeof body.initialAdmin.email === 'string'
+          ? body.initialAdmin.email.trim().toLowerCase()
+          : '';
+      if (
+        !adminEmail ||
+        adminEmail.length > 254 ||
+        !SAFE_EMAIL.test(adminEmail)
+      ) {
+        problems.push(
+          'The initial administrator email must be a valid email address.',
+        );
+      }
     }
   }
   return problems;
@@ -536,11 +547,12 @@ export async function listAgencies(q) {
   return rows.map(safeAgency);
 }
 
-export async function createAgency(q, body, staff) {
+export async function createAgency(q, body, staff, req = null) {
   const problems = validateAgencyInput(body, {requireInitialAdmin: true});
   if (problems.length)
     return {errorStatus: 422, error: problems[0], details: problems};
   const username = body.initialAdmin.username.trim().toLowerCase();
+  const adminEmail = body.initialAdmin.email.trim().toLowerCase();
   const displayName = body.displayName.trim();
   const jurisdictionCode = normalizeJurisdictionCode(body.jurisdictionCode);
   const programs = normalizeAgencyPrograms(body.enabledPrograms);
@@ -559,8 +571,6 @@ export async function createAgency(q, body, staff) {
         'Choose an agency jurisdiction and programs supported by the active shared rules release.',
     };
   }
-  const password = temporaryPassword();
-  const passwordHash = await hashPassword(password);
   try {
     const results = await q.tx([
       [
@@ -579,13 +589,13 @@ export async function createAgency(q, body, staff) {
       ],
       [
         `insert into staff_users
-          (username, display_name, role, password_hash, agency_key, is_owner, must_change_password)
-         values ($1,$2,'admin',$3,$4,false,true)
-         returning id, username, display_name, role, agency_key`,
+          (username, display_name, email, role, password_hash, agency_key, is_owner, must_change_password)
+         values ($1,$2,$3,'admin','better-auth-managed',$4,false,false)
+         returning id, username, display_name, email, role, agency_key`,
         [
           username,
           body.initialAdmin.displayName.trim(),
-          passwordHash,
+          adminEmail,
           body.agencyKey,
         ],
       ],
@@ -603,19 +613,25 @@ export async function createAgency(q, body, staff) {
         ],
       ],
     ]);
+    const inviteSent = await sendStaffInvite(req?.staffAuth, {
+      email: adminEmail,
+      displayName: results[1][0].display_name,
+      headers: req?.headers,
+    });
     return {
       agency: safeAgency(results[0][0]),
       initialAdmin: {
         username: results[1][0].username,
         displayName: results[1][0].display_name,
-        temporaryPassword: password,
+        email: results[1][0].email,
+        inviteSent,
       },
     };
   } catch (error) {
     if (error?.code === '23505') {
       return {
         errorStatus: 409,
-        error: 'That agency key or staff username is already in use.',
+        error: 'That agency key, username, or email is already in use.',
       };
     }
     throw error;

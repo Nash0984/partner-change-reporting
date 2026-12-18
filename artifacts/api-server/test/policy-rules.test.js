@@ -22,6 +22,7 @@ import {
   provisionAgencyAdmin,
   provisionTestAgency,
   signInAgencyAdmin,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 let pg;
@@ -268,37 +269,20 @@ function makeTaxPackage(overrides = {}) {
   };
 }
 
-async function createUserAndSignIn(
-  username,
-  displayName,
-  role,
-  programs,
-  password,
-) {
+async function createUserAndSignIn(username, displayName, role, programs) {
   const created = await call(
     'POST',
     '/v1/staff/users',
-    {username, displayName, role, programs},
+    {username, displayName, email: `${username}@example.gov`, role, programs},
     adminCookie,
   );
   assert.equal(created.status, 201);
-  const signedIn = await call('POST', '/v1/staff/sign-in', {
-    username,
-    password: created.body.temporaryPassword,
-  });
-  assert.equal(signedIn.status, 200);
-  const cookie = signedIn.headers['Set-Cookie'].split(';')[0];
-  const pwd = await call(
-    'POST',
-    '/v1/staff/password',
-    {
-      currentPassword: created.body.temporaryPassword,
-      newPassword: password,
-    },
-    cookie,
-  );
-  assert.equal(pwd.status, 200);
-  return cookie;
+  return (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username,
+    })
+  ).cookie;
 }
 
 before(async () => {

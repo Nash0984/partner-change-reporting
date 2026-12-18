@@ -20,6 +20,7 @@ import {
   provisionAgencyAdmin,
   provisionTestAgency,
   signInAgencyAdmin,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
@@ -247,31 +248,21 @@ test('a suspended partner cannot send, and approving it again lets it send', asy
 
 test('a caseworker cannot approve, suspend, type or revoke, and nothing changes', async () => {
   const partner = await newPartner('employer');
+  const username = `cw.lifecycle${++counter}`;
   const made = await staffCall('POST', '/v1/staff/users', {
-    username: `cw.lifecycle${++counter}`,
+    username,
     displayName: 'Case Worker',
+    email: `${username}@example.gov`,
     role: 'caseworker',
     programs: ['snap'],
   });
-  const first = await staffCall(
-    'POST',
-    '/v1/staff/sign-in',
-    {
-      username: made.body.user?.username ?? `cw.lifecycle${counter}`,
-      password: made.body.temporaryPassword,
-    },
-    {},
-  );
-  const cookie = {cookie: first.headers['Set-Cookie'].split(';')[0]};
-  await staffCall(
-    'POST',
-    '/v1/staff/password',
-    {
-      currentPassword: made.body.temporaryPassword,
-      newPassword: 'quiet orchard ladder stone',
-    },
-    cookie,
-  );
+  assert.equal(made.status, 201);
+  const cookie = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username,
+    })
+  ).headers;
   const attempts = [
     [`/v1/staff/partners/${partner.id}/suspend`, {reason: 'Not allowed'}],
     [`/v1/staff/partners/${partner.id}/approve`, {reason: 'Not allowed'}],

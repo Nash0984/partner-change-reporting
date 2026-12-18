@@ -42,12 +42,12 @@ export default function AdminUsersScreen() {
 
   const [newUsername, setNewUsername] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<'caseworker' | 'admin'>('caseworker');
   const [newScope, setNewScope] = useState<'both' | 'snap' | 'medicaid'>(
     'both',
   );
   const [creating, setCreating] = useState(false);
-  const [tempPassword, setTempPassword] = useState<string | null>(null);
 
   const isAdmin = staffSession?.user.role === 'admin';
 
@@ -78,27 +78,29 @@ export default function AdminUsersScreen() {
 
   const handleCreate = async () => {
     if (!staffSession?.token) return;
-    if (!newUsername.trim() || !newDisplayName.trim()) {
-      setError('Enter both a username and a display name.');
+    if (!newUsername.trim() || !newDisplayName.trim() || !newEmail.trim()) {
+      setError('Enter a username, display name, and email address.');
       return;
     }
     setCreating(true);
     setError(null);
     setFeedback(null);
-    setTempPassword(null);
     const programs: ('snap' | 'medicaid')[] =
       newScope === 'both' ? ['snap', 'medicaid'] : [newScope];
     try {
       const res = await createAdminUser(staffSession.token, {
         username: newUsername.trim(),
         displayName: newDisplayName.trim(),
+        email: newEmail.trim().toLowerCase(),
         role: newRole,
         programs,
       });
-      setFeedback(`Created ${newRole} account ${newUsername.trim()}.`);
-      if (res.temporaryPassword) setTempPassword(res.temporaryPassword);
+      setFeedback(
+        res.note || `Invited ${newRole} account ${newUsername.trim()}.`,
+      );
       setNewUsername('');
       setNewDisplayName('');
+      setNewEmail('');
       await loadUsers(true);
     } catch (err) {
       setError(
@@ -114,15 +116,13 @@ export default function AdminUsersScreen() {
     const nextStatus = user.status === 'active' ? 'disabled' : 'active';
     setError(null);
     setFeedback(null);
-    setTempPassword(null);
     try {
       const result = await updateAdminUserStatus(
         staffSession.token,
         user.username,
         nextStatus,
       );
-      setFeedback(`${user.username} is now ${nextStatus}.`);
-      if (result.temporaryPassword) setTempPassword(result.temporaryPassword);
+      setFeedback(result.note || `${user.username} is now ${nextStatus}.`);
       await loadUsers(true);
     } catch (err) {
       setError(
@@ -235,6 +235,26 @@ export default function AdminUsersScreen() {
                   },
                 ]}
               />
+              <TextInput
+                accessibilityLabel="New staff email address"
+                value={newEmail}
+                onChangeText={setNewEmail}
+                placeholder="Email address (e.g. j.chen@agency.gov)"
+                placeholderTextColor={theme.colors.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="emailAddress"
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: theme.colors.surface,
+                    borderColor: theme.colors.line,
+                    borderRadius: theme.radii.input,
+                    color: theme.colors.ink,
+                  },
+                ]}
+              />
               <FilterChips
                 options={[
                   {id: 'caseworker', label: 'Caseworker'},
@@ -255,18 +275,11 @@ export default function AdminUsersScreen() {
                 accessibilityLabel="Program scope"
               />
               <ActionButton
-                label="Create staff account"
+                label="Invite staff account"
                 icon="user-plus"
                 loading={creating}
                 onPress={() => void handleCreate()}
               />
-              {tempPassword ? (
-                <AlertBanner
-                  tone="info"
-                  title="Temporary 24-hour password"
-                  message={`Share securely with the new staff member: ${tempPassword}`}
-                />
-              ) : null}
             </SurfaceCard>
 
             {loading && users.length === 0 ? (

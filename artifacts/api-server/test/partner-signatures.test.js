@@ -21,6 +21,7 @@ import {
   provisionAgencyAdmin,
   provisionTestAgency,
   signInAgencyAdmin,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
@@ -451,25 +452,17 @@ test('only admins manage partners', async () => {
   const made = await staffCall('POST', '/v1/staff/users', {
     username: 'cw.one',
     displayName: 'Case Worker',
+    email: 'cw.one@example.gov',
     role: 'caseworker',
     programs: ['snap'],
   });
-  const first = await staffCall(
-    'POST',
-    '/v1/staff/sign-in',
-    {username: 'cw.one', password: made.body.temporaryPassword},
-    {},
-  );
-  const cookie = {cookie: first.headers['Set-Cookie'].split(';')[0]};
-  await staffCall(
-    'POST',
-    '/v1/staff/password',
-    {
-      currentPassword: made.body.temporaryPassword,
-      newPassword: 'quiet orchard ladder stone',
-    },
-    cookie,
-  );
+  assert.equal(made.status, 201);
+  const cookie = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'cw.one',
+    })
+  ).headers;
   assert.equal(
     (await staffCall('GET', '/v1/staff/partners', null, cookie)).status,
     403,

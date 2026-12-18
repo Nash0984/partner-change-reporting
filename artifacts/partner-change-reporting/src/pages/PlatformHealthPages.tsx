@@ -1846,13 +1846,13 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
   const remote = useRemote(signal => api.users(signal), []);
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
   const [role, setRole] = useState<'platform_operator' | 'platform_admin'>(
     'platform_operator',
   );
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [oncePassword, setOncePassword] = useState('');
   const body = remote.data as Record<string, unknown> | null;
   const accounts = Array.isArray(body?.users) ? (body.users as Account[]) : [];
   const platformAccounts = accounts.filter(
@@ -1863,7 +1863,6 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
     event.preventDefault();
     setError('');
     setMessage('');
-    setOncePassword('');
     setBusy('create');
     if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
       setError(
@@ -1876,22 +1875,19 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
       const response = (await api.addUser({
         username,
         displayName: displayName.trim(),
+        email: email.trim().toLowerCase(),
         role,
         programs: [],
       })) as Record<string, unknown>;
-      setOncePassword(
-        typeof response.temporaryPassword === 'string'
-          ? response.temporaryPassword
-          : '',
-      );
       setMessage(
         safeText(
           response.note,
-          'Platform account created. Share any temporary password privately; it is shown only once.',
+          'Platform account invited. They can sign in using their email link, passkey, or agency SSO.',
         ),
       );
       setUsername('');
       setDisplayName('');
+      setEmail('');
       remote.reload();
     } catch (err) {
       setError(
@@ -1912,14 +1908,9 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
         account.username,
         active,
       )) as Record<string, unknown>;
-      if (typeof response.temporaryPassword === 'string')
-        setOncePassword(response.temporaryPassword);
       setMessage(
         active
-          ? safeText(
-              response.note,
-              'Platform account enabled; temporary password shown once.',
-            )
+          ? safeText(response.note, `${account.username} enabled.`)
           : `${account.username} disabled. Active sessions have ended.`,
       );
       remote.reload();
@@ -1936,21 +1927,12 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
   return (
     <>
       <PageIntro eyebrow="Central operations" title="Platform accounts">
-        Create and disable central platform identities. Account management is
+        Invite and disable central platform identities. Account management is
         restricted to platform administrators.
       </PageIntro>
       <HealthNav active="accounts" canAdmin />
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
-      {oncePassword && (
-        <Panel title="Temporary password — shown once">
-          <p>
-            Share it privately. It is not stored in this browser and must be
-            changed after sign-in.
-          </p>
-          <div className="secret">{oncePassword}</div>
-        </Panel>
-      )}
       <Panel
         title="Platform accounts"
         subtitle="Only records returned by the live staff accounts service are shown."
@@ -2022,7 +2004,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                             disabled={busy === account.username}
                             onClick={() => void updateStatus(account, true)}
                           >
-                            Enable and reset
+                            Enable
                           </button>
                         )}
                       </td>
@@ -2035,8 +2017,8 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
         )}
       </Panel>
       <Panel
-        title="Create platform account"
-        subtitle="Use individual accounts; do not share credentials."
+        title="Invite platform account"
+        subtitle="Sends a one-time sign-in link to their email address."
       >
         <form className="form-grid" onSubmit={event => void create(event)}>
           <Field
@@ -2057,6 +2039,16 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
               value={displayName}
               onChange={event => setDisplayName(event.target.value)}
               maxLength={100}
+              required
+            />
+          </Field>
+          <Field label="Email address">
+            <input
+              type="email"
+              value={email}
+              onChange={event => setEmail(event.target.value)}
+              autoComplete="off"
+              maxLength={254}
               required
             />
           </Field>

@@ -788,16 +788,13 @@ export async function request<T = JsonRecord>(
     error.status = response.status;
     error.code = typeof data.code === 'string' ? data.code : undefined;
     const establishesOrEndsSession = [
-      '/v1/staff/sign-in',
       '/v1/staff/session',
       '/v1/staff/sign-out',
     ].includes(path);
-    const expiredDuringPasswordChange =
-      path === '/v1/staff/password' && data.error === 'Sign in to continue.';
     if (
       response.status === 401 &&
       path.startsWith('/v1/staff/') &&
-      (!establishesOrEndsSession || expiredDuringPasswordChange)
+      !establishesOrEndsSession
     ) {
       window.dispatchEvent(new CustomEvent('agency-session-expired'));
     }
@@ -815,11 +812,6 @@ export const api = {
     }>('/v1/health'),
   staffSession: () =>
     request<{success: true; user: StaffUser}>('/v1/staff/session'),
-  signIn: (username: string, password: string) =>
-    request<{success: true; user: StaffUser}>('/v1/staff/sign-in', 'POST', {
-      username,
-      password,
-    }),
   ownerSetupStatus: (signal?: AbortSignal) =>
     request<{success: true; ownerExists: boolean}>(
       '/v1/staff/owner-setup/status',
@@ -827,8 +819,6 @@ export const api = {
       undefined,
       signal,
     ),
-  changePassword: (currentPassword: string, newPassword: string) =>
-    request('/v1/staff/password', 'POST', {currentPassword, newPassword}),
   signOut: () => request('/v1/staff/sign-out', 'POST'),
   queue: (signal?: AbortSignal) =>
     request<{success: true; items: QueueItem[]}>(
@@ -1112,12 +1102,17 @@ export const api = {
     jurisdictionCode: string;
     enabledPrograms: string[];
     themeId: DesignThemeId;
-    initialAdmin: {username: string; displayName: string};
+    initialAdmin: {username: string; displayName: string; email: string};
   }) =>
     request<{
       success: true;
       agency: AgencyTenant;
-      initialAdmin: {username: string; temporaryPassword: string};
+      initialAdmin: {
+        username: string;
+        displayName: string;
+        email: string;
+        inviteSent: boolean;
+      };
     }>('/v1/platform-health/agencies', 'POST', body),
   updatePlatformAgency: (
     agencyKey: string,

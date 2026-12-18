@@ -705,10 +705,10 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
       setScopeSaving(false);
     }
   }
+  const [email, setEmail] = useState('');
   const [role, setRole] = useState<StaffRole>('caseworker');
   const [programs, setPrograms] = useState<ProgramKey[]>([]);
   const [programFilter, setProgramFilter] = useState('');
-  const [tempPassword, setTempPassword] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -744,33 +744,33 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
     e.preventDefault();
     setError('');
     setMessage('');
-    setTempPassword('');
     if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
       setError(
         'Username must be 3 to 32 lower-case letters, numbers, dots, dashes or underscores.',
       );
       return;
     }
-    if (!displayName.trim() || !programs.length) {
-      setError('Enter a name and choose at least one program.');
+    if (!displayName.trim() || !email.trim() || !programs.length) {
+      setError('Enter a name, email address, and choose at least one program.');
       return;
     }
     try {
       const result = (await api.addUser({
         username,
         displayName: displayName.trim(),
+        email: email.trim().toLowerCase(),
         role,
         programs,
       })) as Record<string, unknown>;
-      setTempPassword(safeText(result.temporaryPassword, ''));
       setMessage(
         safeText(
           result.note,
-          'Account created. Give the temporary password privately; it is shown once.',
+          'Account invited. The staff member can sign in using their email link, passkey, or agency SSO.',
         ),
       );
       setUsername('');
       setDisplayName('');
+      setEmail('');
       setPrograms([]);
       remote.reload();
     } catch (e) {
@@ -783,20 +783,14 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
     setBusy(user.username);
     setError('');
     setMessage('');
-    setTempPassword('');
     try {
       const result = (await api.userStatus(user.username, active)) as Record<
         string,
         unknown
       >;
-      if (typeof result.temporaryPassword === 'string')
-        setTempPassword(result.temporaryPassword);
       setMessage(
         active
-          ? safeText(
-              result.note,
-              'Account turned on. Temporary password shown once.',
-            )
+          ? safeText(result.note, `${user.username} turned on.`)
           : `${user.username} turned off; their sessions have ended.`,
       );
       remote.reload();
@@ -828,25 +822,14 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
     <>
       <PageIntro eyebrow="Administration" title="Staff accounts">
         Manage staff access, agency roles, and program scope across all{' '}
-        {allCatalogPrograms.length || 41} catalog programs. Temporary passwords
-        are displayed once and are not stored in this browser.
+        {allCatalogPrograms.length || 41} catalog programs. Invited staff sign
+        in through Better Auth using their email link, passkey, or agency SSO.
       </PageIntro>
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
-      {tempPassword && (
-        <Panel title="Temporary password — shown once">
-          <p>
-            Give this password to the staff member privately. They must change
-            it at first sign-in.
-          </p>
-          <div className="secret" data-testid="text-temporary-password">
-            {tempPassword}
-          </div>
-        </Panel>
-      )}
       <Panel
         title="Accounts"
-        subtitle="Turning an account on issues a new temporary password."
+        subtitle="Disabling an account ends all active sessions immediately."
       >
         <button
           type="button"
@@ -998,7 +981,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
                           onClick={() => void updateStatus(person, true)}
                           data-testid={`button-enable-${person.username}`}
                         >
-                          Turn on and reset
+                          Turn on
                         </button>
                       )}
                     </td>
@@ -1010,8 +993,8 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
         )}
       </Panel>
       <Panel
-        title="Add a staff account"
-        subtitle="Temporary password lasts 24 hours and must be changed at first sign-in."
+        title="Invite a staff account"
+        subtitle="Sends a one-time sign-in link to the staff member's email address."
       >
         <form
           onSubmit={create}
@@ -1039,6 +1022,17 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
               maxLength={100}
               required
               data-testid="input-new-display-name"
+            />
+          </Field>
+          <Field label="Email address">
+            <input
+              type="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              autoComplete="off"
+              maxLength={254}
+              required
+              data-testid="input-new-email"
             />
           </Field>
           <Field label="Role">

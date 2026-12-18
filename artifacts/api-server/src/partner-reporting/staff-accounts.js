@@ -16,6 +16,7 @@
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
 import {audit} from './audit-log.js';
+import {sendStaffInvite} from './better-auth.js';
 import {isStorableText} from './rules.js';
 import {ALL_PROGRAM_KEYS} from '../eligibility/program-catalog.js';
 
@@ -65,8 +66,6 @@ const SCRYPT = {
   maxmem: 256 * 1024 * 1024,
 };
 const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
-const GENERIC_FAILURE =
-  'Wrong username or password, or the account is locked or turned off. Ask an admin if this keeps happening.';
 const sha256hex = text =>
   crypto.createHash('sha256').update(text).digest('hex');
 const json = (status, body, headers) =>
@@ -251,17 +250,18 @@ function bearerValue(headers) {
 function sessionTokenFrom(headers) {
   return cookieValue(headers) || bearerValue(headers);
 }
-const wantsBearerToken = headers =>
-  String(headers['x-session-mode'] || '').toLowerCase() === 'bearer';
 const sessionCookie = (token, maxAge) =>
   `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const publicUser = (row, programs) => ({
   username: row.username,
   displayName: row.display_name,
+  email: row.email || null,
   role: row.role,
   isOwner: row.is_owner,
-  mustChangePassword: row.must_change_password,
+  mustChangePassword: false,
   programs,
   status: row.disabled_at ? 'turned off' : row.locked_at ? 'locked' : 'active',
 });
@@ -273,16 +273,6 @@ async function programsOf(q, userId) {
       [userId],
     )
   ).map(r => r.program);
-}
-
-async function startSession(q, user, req) {
-  const token = crypto.randomBytes(32).toString('base64url');
-  await q('insert into staff_sessions (token_hash, user_id) values ($1, $2)', [
-    sha256hex(token),
-    user.id,
-  ]);
-  await audit(q, `staff:${user.username}`, 'STAFF_SIGNED_IN', {ip: req.ip});
-  return token;
 }
 
 // The signed-in staff member for this request, or null. Ends sessions past their limits.
@@ -333,93 +323,6 @@ export async function currentStaff(q, req) {
   };
 }
 
-async function signIn(q, req) {
-  const b = req.body || {};
-  const username =
-    typeof b.username === 'string' ? b.username.trim().toLowerCase() : '';
-  const password = typeof b.password === 'string' ? b.password : '';
-  const agencyKey = req.agencyKey || null;
-  const row = USERNAME.test(username)
-    ? (
-        await q(
-          'select * from staff_users where username = $1 and agency_key is not distinct from $2',
-          [username, agencyKey],
-        )
-      )[0]
-    : undefined;
-  const passwordOk =
-    (await checkPassword(
-      password,
-      row ? row.password_hash : DUMMY_PASSWORD_HASH,
-    )) && Boolean(row);
-  const expired =
-    row &&
-    row.must_change_password &&
-    Date.now() - new Date(row.password_set_at).getTime() >
-      TEMPORARY_PASSWORD_HOURS * 3600 * 1000;
-  if (
-    !row ||
-    !ROLES.includes(row.role) ||
-    !passwordOk ||
-    row.disabled_at ||
-    row.locked_at ||
-    expired
-  ) {
-    // The count update runs for every failure, with id -1 when no account matches, so an unknown
-    // username takes the same steps as a known one.
-    const counted = !passwordOk && row && !row.disabled_at && !row.locked_at;
-    await countFailure(q, counted ? row : null, req);
-    await audit(
-      q,
-      row ? `staff:${row.username}` : 'staff:unknown',
-      'STAFF_SIGN_IN_REFUSED',
-      {
-        ip: req.ip,
-        reason: !row
-          ? 'unknown username'
-          : !ROLES.includes(row.role)
-            ? 'role not enabled in this service'
-            : !passwordOk
-              ? 'wrong password'
-              : row.disabled_at
-                ? 'turned off'
-                : row.locked_at
-                  ? 'locked'
-                  : 'temporary password expired',
-      },
-    );
-    return json(401, {success: false, error: GENERIC_FAILURE});
-  }
-  await q('update staff_users set failed_sign_ins = 0 where id = $1', [row.id]);
-  const token = await startSession(q, row, req);
-  const payload = {
-    success: true,
-    user: publicUser(row, await programsOf(q, row.id)),
-  };
-  if (wantsBearerToken(req.headers)) payload.sessionToken = token;
-  return json(200, payload, {
-    'Set-Cookie': sessionCookie(token, ABSOLUTE_HOURS * 3600),
-  });
-}
-
-// Add one failed try to an account, and lock it at the limit. Called with null to take the same steps
-// when there is no account to count against.
-async function countFailure(q, row, req) {
-  const updated = await q(
-    `update staff_users set failed_sign_ins = failed_sign_ins + 1,
-       locked_at = case when failed_sign_ins + 1 >= $2 then now() else locked_at end
-     where id = $1 returning failed_sign_ins, locked_at`,
-    [row ? row.id : -1, MAXIMUM_FAILED_SIGN_INS],
-  );
-  if (updated.length && updated[0].locked_at) {
-    await q('delete from staff_sessions where user_id = $1', [row.id]);
-    await audit(q, `staff:${row.username}`, 'STAFF_LOCKED', {
-      ip: req.ip,
-      failedSignIns: updated[0].failed_sign_ins,
-    });
-  }
-}
-
 async function signOut(q, req, staff) {
   if (staff.tokenHash) {
     await q('delete from staff_sessions where token_hash = $1', [
@@ -430,57 +333,13 @@ async function signOut(q, req, staff) {
   return json(200, {success: true}, {'Set-Cookie': sessionCookie('', 0)});
 }
 
-// Wrong current passwords count toward the same lockout as sign-in, so a stolen session cannot be used
-// to guess the password without limit.
-async function changePassword(q, req, staff) {
-  const b = req.body || {};
-  if (
-    !(await checkPassword(
-      typeof b.currentPassword === 'string' ? b.currentPassword : '',
-      staff.password_hash,
-    ))
-  ) {
-    await countFailure(q, staff, req);
-    await audit(q, `staff:${staff.username}`, 'PASSWORD_CHANGE_REFUSED', {
-      ip: req.ip,
-    });
-    return json(401, {
-      success: false,
-      error: 'Your current password is not right.',
-    });
-  }
-  if (b.newPassword === b.currentPassword)
-    return json(422, {
-      success: false,
-      error: 'Choose a password different from the current one.',
-    });
-  const {problems, breachCheck} = await newPasswordProblems(b.newPassword, {
-    username: staff.username,
-    displayName: staff.display_name,
-  });
-  if (problems.length)
-    return json(422, {success: false, error: problems[0], details: problems});
-  await q(
-    'update staff_users set password_hash = $2, must_change_password = false, password_set_at = now(), failed_sign_ins = 0 where id = $1',
-    [staff.id, await hashPassword(b.newPassword)],
-  );
-  await q(
-    'delete from staff_sessions where user_id = $1 and token_hash <> $2',
-    [staff.id, staff.tokenHash],
-  );
-  await audit(q, `staff:${staff.username}`, 'PASSWORD_CHANGED', {
-    ip: req.ip,
-    breachedPasswordCheck: breachCheck,
-  });
-  return json(200, {success: true});
-}
-
 function accountFields(b) {
   const problems = [];
   const username =
     typeof b.username === 'string' ? b.username.trim().toLowerCase() : '';
   const displayName =
     typeof b.displayName === 'string' ? b.displayName.trim() : '';
+  const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
   if (!USERNAME.test(username))
     problems.push(
       'username is 3 to 32 lowercase letters, digits, dots, dashes or underscores.',
@@ -491,7 +350,9 @@ function accountFields(b) {
     displayName.length > 100
   )
     problems.push('displayName is 1 to 100 characters.');
-  return {username, displayName, problems};
+  if (!email || email.length > 254 || !EMAIL_PATTERN.test(email))
+    problems.push('email must be a valid email address.');
+  return {username, displayName, email, problems};
 }
 
 function programList(value) {
@@ -541,37 +402,53 @@ async function createUser(q, req, staff) {
       error: fields.problems[0],
       details: fields.problems,
     });
-  const password = temporaryPassword();
+  const emailTaken = await q(
+    'select 1 from staff_users where lower(email) = $1 limit 1',
+    [fields.email],
+  );
+  if (emailTaken.length)
+    return json(409, {
+      success: false,
+      error: 'That email address is already in use.',
+    });
   let row;
   try {
     row = (
       await q(
-        'insert into staff_users (username, display_name, role, password_hash) values ($1, $2, $3, $4) returning *',
-        [
-          fields.username,
-          fields.displayName,
-          b.role,
-          await hashPassword(password),
-        ],
+        `insert into staff_users
+           (username, display_name, email, role, password_hash, must_change_password)
+         values ($1, $2, $3, $4, 'better-auth-managed', false) returning *`,
+        [fields.username, fields.displayName, fields.email, b.role],
       )
     )[0];
   } catch (err) {
     if (err && err.code === '23505')
-      return json(409, {success: false, error: 'That username is taken.'});
+      return json(409, {
+        success: false,
+        error: 'That username or email address is already in use.',
+      });
     throw err;
   }
   await setPrograms(q, row.id, programs);
+  const inviteSent = await sendStaffInvite(req.staffAuth, {
+    email: row.email,
+    displayName: row.display_name,
+    headers: req.headers,
+  });
   await audit(q, `staff:${staff.username}`, 'STAFF_CREATED', {
     ip: req.ip,
     username: row.username,
     role: row.role,
     programs,
+    inviteSent,
   });
   return json(201, {
     success: true,
     user: publicUser(row, programs),
-    temporaryPassword: password,
-    note: `Give this password to ${row.display_name} privately. It works for ${TEMPORARY_PASSWORD_HOURS} hours, until it is changed, and must be changed at first sign-in. It is not shown again.`,
+    inviteSent,
+    note: inviteSent
+      ? `Invitation sent to ${row.email}. ${row.display_name} can open the one-time link to sign in and set up a passkey or password.`
+      : `Account created for ${row.email}. ${row.display_name} can sign in with Better Auth, a passkey, or agency SSO.`,
   });
 }
 
@@ -617,14 +494,16 @@ async function setStatus(q, req, staff, username) {
   if (b.active && !row.disabled_at && !row.locked_at)
     return json(409, {
       success: false,
-      error:
-        'This account is already on. Turn it off first to give it a new temporary password.',
+      error: 'This account is already active.',
     });
   if (!b.active) {
     await q('update staff_users set disabled_at = now() where id = $1', [
       row.id,
     ]);
     await q('delete from staff_sessions where user_id = $1', [row.id]);
+    if (row.auth_user_id) {
+      await q('delete from "session" where "userId" = $1', [row.auth_user_id]);
+    }
     await audit(q, `staff:${staff.username}`, 'STAFF_TURNED_OFF', {
       ip: req.ip,
       username: row.username,
@@ -637,15 +516,17 @@ async function setStatus(q, req, staff, username) {
       ),
     });
   }
-  const password = temporaryPassword();
   const updated = (
     await q(
-      `update staff_users set disabled_at = null, locked_at = null, failed_sign_ins = 0, password_hash = $2,
-       must_change_password = true, password_set_at = now() where id = $1 returning *`,
-      [row.id, await hashPassword(password)],
+      `update staff_users set disabled_at = null, locked_at = null, failed_sign_ins = 0
+       where id = $1 returning *`,
+      [row.id],
     )
   )[0];
   await q('delete from staff_sessions where user_id = $1', [row.id]);
+  if (row.auth_user_id) {
+    await q('delete from "session" where "userId" = $1', [row.auth_user_id]);
+  }
   await audit(q, `staff:${staff.username}`, 'STAFF_TURNED_ON', {
     ip: req.ip,
     username: row.username,
@@ -653,8 +534,7 @@ async function setStatus(q, req, staff, username) {
   return json(200, {
     success: true,
     user: publicUser(updated, await programsOf(q, row.id)),
-    temporaryPassword: password,
-    note: `Give this password to ${row.display_name} privately. It works for ${TEMPORARY_PASSWORD_HOURS} hours and must be changed at first sign-in.`,
+    note: `${row.display_name} can now sign in again.`,
   });
 }
 
@@ -690,27 +570,9 @@ async function setProgramAccess(q, req, staff, username) {
 export async function staffAccountRoutes(q, req, env, rateCheck) {
   const {method, path} = req;
   if (method === 'GET' && path === '/v1/staff/owner-setup/status') {
-    // Only whether an owner exists. Whether a code is open, and when it ends, is not for visitors to read.
     const state = await checkOwnerBootstrapState(q);
     return {
       response: json(200, {success: true, ownerExists: state.ownerExists}),
-    };
-  }
-  if (method === 'POST' && path === '/v1/staff/sign-in') {
-    const hits = await rateCheck(q, 'sign-in:' + req.ip);
-    if (hits > 20)
-      return {
-        response: json(
-          429,
-          {
-            success: false,
-            error: 'Too many sign-in tries from this address. Wait one minute.',
-          },
-          {'Retry-After': '60'},
-        ),
-      };
-    return {
-      response: await signIn(q, req),
     };
   }
   const staff = await currentStaff(q, req);
@@ -750,16 +612,6 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
     };
   if (method === 'POST' && path === '/v1/staff/sign-out')
     return {response: await signOut(q, req, staff)};
-  if (method === 'POST' && path === '/v1/staff/password')
-    return {response: await changePassword(q, req, staff)};
-  if (staff.must_change_password)
-    return {
-      response: json(403, {
-        success: false,
-        code: 'PASSWORD_CHANGE_REQUIRED',
-        error: 'Choose a new password before you go on.',
-      }),
-    };
   const userManagement =
     path === '/v1/staff/users' || path.startsWith('/v1/staff/users/');
   const agencyAudit = path === '/v1/staff/audit';

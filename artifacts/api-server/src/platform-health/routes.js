@@ -115,7 +115,7 @@ async function handleAgencyAdministration(q, req, staff) {
           'Apply the agency tenancy migration to the shared agency database before provisioning agencies.',
       });
     }
-    const result = await createAgency(q, req.body, staff);
+    const result = await createAgency(q, req.body, staff, req);
     if (result?.errorStatus) {
       return response(result.errorStatus, {
         success: false,

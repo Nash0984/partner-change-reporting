@@ -1893,68 +1893,6 @@ export function openApiSpec(origin) {
           },
         },
       },
-      '/v1/staff/owner-setup': {
-        post: {
-          summary:
-            'Create the first administrator, once, with the one-time code the server printed in its log (24 hours, one use, 5 wrong tries lock setup for 15 minutes). Signs that person in. Open on the platform address only.',
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['code', 'username', 'displayName', 'password'],
-                  properties: {
-                    code: {type: 'string'},
-                    username: {type: 'string'},
-                    displayName: {type: 'string'},
-                    password: {type: 'string', minLength: 15},
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            201: {
-              description:
-                'Owner created and signed in; sets the staff_session cookie',
-            },
-            401: err('Setup code not right'),
-            403: err('Not the platform address'),
-            409: err('An owner already exists'),
-            410: err('The setup code expired or was already used'),
-            422: err('Fields or password not acceptable'),
-            429: err('Locked for 15 minutes after 5 wrong codes'),
-            503: err('No setup code is open, or the schema update is missing'),
-          },
-        },
-      },
-      '/v1/staff/sign-in': {
-        post: {
-          summary:
-            'Sign in. Sets the staff_session cookie (HttpOnly, Secure, SameSite=Strict). Ends after 1 hour idle or 24 hours.',
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['username', 'password'],
-                  properties: {
-                    username: {type: 'string'},
-                    password: {type: 'string'},
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            200: {description: 'Signed in'},
-            401: err('Same answer for every failure'),
-            429: err('More than 20 tries from this address in a minute'),
-          },
-        },
-      },
       '/v1/staff/sign-out': {
         post: {
           summary: 'Sign out and end this session',
@@ -1972,33 +1910,6 @@ export function openApiSpec(origin) {
           },
         },
       },
-      '/v1/staff/password': {
-        post: {
-          summary:
-            'Change your password. At least 15 characters, no other composition rules (NIST SP 800-63B-4). Ends your other sessions.',
-          security: [{staffSession: []}],
-          requestBody: {
-            required: true,
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  required: ['currentPassword', 'newPassword'],
-                  properties: {
-                    currentPassword: {type: 'string'},
-                    newPassword: {type: 'string', minLength: 15},
-                  },
-                },
-              },
-            },
-          },
-          responses: {
-            200: {description: 'Changed'},
-            401: err('Current password not right'),
-            422: err('New password not acceptable'),
-          },
-        },
-      },
       '/v1/staff/users': {
         get: {
           summary: 'Admin: list staff accounts',
@@ -2010,7 +1921,7 @@ export function openApiSpec(origin) {
         },
         post: {
           summary:
-            'Admin: create a staff account. Returns a temporary password once; it lasts 24 hours and must be changed at first sign-in.',
+            'Admin: invite a staff account by email. Sends a Better Auth sign-in link when email delivery is configured.',
           security: [{staffSession: []}],
           requestBody: {
             required: true,
@@ -2018,10 +1929,11 @@ export function openApiSpec(origin) {
               'application/json': {
                 schema: {
                   type: 'object',
-                  required: ['username', 'displayName', 'role'],
+                  required: ['username', 'displayName', 'email', 'role'],
                   properties: {
                     username: {type: 'string'},
                     displayName: {type: 'string'},
+                    email: {type: 'string', format: 'email'},
                     role: {type: 'string', enum: ['caseworker', 'admin']},
                     programs: {
                       type: 'array',
@@ -2033,8 +1945,8 @@ export function openApiSpec(origin) {
             },
           },
           responses: {
-            201: {description: 'Created'},
-            409: err('Username taken'),
+            201: {description: 'Invited'},
+            409: err('Username or email already in use'),
             422: err('Fields not acceptable'),
           },
         },

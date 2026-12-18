@@ -13,6 +13,7 @@ import {
   provisionAgencyAdmin,
   provisionTestAgency,
   signInAgencyAdmin,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
@@ -398,25 +399,17 @@ test('staff see only their programs in results, records and agency records', asy
   const made = await call('POST', '/v1/staff/users', {
     username: 'snap.only',
     displayName: 'SNAP Reviewer',
+    email: 'snap.only@example.gov',
     role: 'caseworker',
     programs: ['snap'],
   });
-  const first = await call(
-    'POST',
-    '/v1/staff/sign-in',
-    {username: 'snap.only', password: made.body.temporaryPassword},
-    {},
-  );
-  const cookie = {cookie: first.headers['Set-Cookie'].split(';')[0]};
-  await call(
-    'POST',
-    '/v1/staff/password',
-    {
-      currentPassword: made.body.temporaryPassword,
-      newPassword: 'quiet orchard ladder stone',
-    },
-    cookie,
-  );
+  assert.equal(made.status, 201);
+  const cookie = (
+    await signInStaffForTest(q, {
+      agencyKey: env.AGENCY_KEY,
+      username: 'snap.only',
+    })
+  ).headers;
   await call('POST', '/v1/staff/cases/C-9101/agency-records', {
     month: '2027-03',
     program: 'medicaid',

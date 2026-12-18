@@ -14,6 +14,7 @@ import {
   provisionAgencyAdmin,
   provisionTestAgency,
   signInAgencyAdmin,
+  signInStaffForTest,
 } from './agency-fixture.js';
 
 setBreachRangeLookup(async () => '');
@@ -60,45 +61,17 @@ async function createStaffSession(username, displayName, programs) {
   const created = await call('POST', '/v1/staff/users', {
     username,
     displayName,
+    email: `${username}@example.gov`,
     role: 'caseworker',
     programs,
   });
   assert.equal(created.status, 201);
-  const signIn = await handle(
-    {
-      method: 'POST',
-      path: '/v1/staff/sign-in',
-      query: {},
-      body: {username, password: created.body.temporaryPassword},
-      rawBody: '',
-      headers: {},
-      ip: '10.30.0.2',
+  return (
+    await signInStaffForTest(q, {
       agencyKey: baseEnv.AGENCY_KEY,
-    },
-    q,
-    baseEnv,
-  );
-  assert.equal(signIn.status, 200);
-  const cookie = {cookie: signIn.headers['Set-Cookie'].split(';')[0]};
-  const changed = await handle(
-    {
-      method: 'POST',
-      path: '/v1/staff/password',
-      query: {},
-      body: {
-        currentPassword: created.body.temporaryPassword,
-        newPassword: 'correct horse battery staple extra words',
-      },
-      rawBody: '',
-      headers: cookie,
-      ip: '10.30.0.2',
-      agencyKey: baseEnv.AGENCY_KEY,
-    },
-    q,
-    baseEnv,
-  );
-  assert.equal(changed.status, 200);
-  return cookie;
+      username,
+    })
+  ).headers;
 }
 
 async function addCorrespondence({

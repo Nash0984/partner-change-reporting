@@ -26,6 +26,7 @@ const emptyCreateForm = {
   themeId: '' as DesignThemeId | '',
   adminUsername: '',
   adminDisplayName: '',
+  adminEmail: '',
 };
 
 function ProgramChoices({
@@ -477,13 +478,11 @@ export function AgencyTenancyPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [initialPassword, setInitialPassword] = useState('');
 
   async function createAgency(event: React.FormEvent) {
     event.preventDefault();
     setError('');
     setMessage('');
-    setInitialPassword('');
     setBusy(true);
     try {
       const result = await api.createPlatformAgency({
@@ -495,11 +494,13 @@ export function AgencyTenancyPage() {
         initialAdmin: {
           username: form.adminUsername.trim().toLowerCase(),
           displayName: form.adminDisplayName.trim(),
+          email: form.adminEmail.trim().toLowerCase(),
         },
       });
-      setInitialPassword(result.initialAdmin.temporaryPassword);
       setMessage(
-        `${result.agency.displayName} is ready. The temporary administrator password is shown once below.`,
+        result.initialAdmin.inviteSent
+          ? `${result.agency.displayName} is ready. A sign-in link has been emailed to ${result.initialAdmin.email}.`
+          : `${result.agency.displayName} is ready. ${result.initialAdmin.email} can now sign in with Better Auth, a passkey, or agency SSO.`,
       );
       setForm(emptyCreateForm);
       agencies.reload();
@@ -526,25 +527,6 @@ export function AgencyTenancyPage() {
       <HealthNav active="agencies" canAdmin />
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
-      {initialPassword && (
-        <Panel title="Initial agency administrator password — shown once">
-          <p>
-            Share this password privately with the named administrator. It is
-            not stored in this browser and must be changed at first sign-in.
-          </p>
-          <div className="secret" tabIndex={0}>
-            {initialPassword}
-          </div>
-          <button
-            className="usa-button usa-button--outline"
-            type="button"
-            style={{marginTop: 12}}
-            onClick={() => setInitialPassword('')}
-          >
-            Hide password
-          </button>
-        </Panel>
-      )}
       <Panel
         title="Create an agency"
         subtitle={
@@ -679,6 +661,18 @@ export function AgencyTenancyPage() {
                   setForm({...form, adminDisplayName: event.target.value})
                 }
                 maxLength={100}
+                required
+              />
+            </Field>
+            <Field label="Administrator email address">
+              <input
+                type="email"
+                value={form.adminEmail}
+                onChange={event =>
+                  setForm({...form, adminEmail: event.target.value})
+                }
+                autoComplete="off"
+                maxLength={254}
                 required
               />
             </Field>
