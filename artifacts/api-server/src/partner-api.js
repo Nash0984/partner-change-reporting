@@ -6,6 +6,7 @@ import {
   resolveBetterAuthUser,
 } from './partner-reporting/better-auth.js';
 import {resolveDatabaseUrl} from './database-url.js';
+import {stripTrailingSlashes} from './lib/strip-trailing-slashes.js';
 import {startPlatformHealthMaintenance} from './platform-health/routes.js';
 
 import {createPgQuery} from './pg-client.js';
@@ -91,7 +92,7 @@ function firstHeaderValue(value) {
 }
 
 function resolvePublicOrigin(req, configuredOrigin) {
-  if (configuredOrigin) return configuredOrigin.replace(/\/+$/, '');
+  if (configuredOrigin) return stripTrailingSlashes(configuredOrigin);
 
   const rawProto =
     firstHeaderValue(req.headers['x-forwarded-proto']) ||

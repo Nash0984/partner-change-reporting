@@ -69,7 +69,7 @@ export const PARTNER_BETTER_AUTH_SCHEMA = [
 ];
 
 const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 async function runAll(q, statements) {
   if (q.tx) return q.tx(statements);

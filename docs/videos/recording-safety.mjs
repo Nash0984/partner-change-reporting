@@ -70,7 +70,7 @@ export function validateRecordingSetup({ baseUrl, environment, caseIds }) {
   }
 
   return {
-    baseUrl: target.toString().replace(/\/+$/, ''),
+    baseUrl: stripTrailingSlashes(target.toString()),
     caseIds: normalizedIds,
   };
 }
@@ -277,4 +277,11 @@ export function createRecordingCasePolicy(caseIds) {
     assertStaffStatusMutation,
     evaluateWriteRequest,
   };
+}
+
+// Removes every trailing "/". A /\/+$/ pattern takes quadratic time on a long run of slashes.
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return value.slice(0, end);
 }
