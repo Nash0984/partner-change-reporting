@@ -21,7 +21,6 @@ export interface PartnerApiEnv {
   PLATFORM_HEALTH_PERIOD_KEYS_JSON?: string;
   RECORDING_ENVIRONMENT?: string;
   RECORDING_DATABASE_URL?: string;
-  OWNER_SETUP_CODE?: string;
   AUDIT_CHECKPOINT_SIGNING_KEY?: string;
   PUBLIC_ORIGIN?: string;
   TELNYX_API_KEY?: string;

@@ -7,7 +7,6 @@ import React, {
   useState,
 } from 'react';
 import {Platform} from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import {
   fetchPersonSession,
@@ -32,84 +31,45 @@ import {
   clearStaffAccountCache,
 } from '@/lib/cache';
 
-const PERSON_STORAGE_KEY = 'benefits_companion_person_session';
-const STAFF_STORAGE_KEY = 'benefits_companion_staff_session';
-const PARTNER_STORAGE_KEY = 'benefits_companion_partner_session';
 const PERSON_SECURE_STORAGE_KEY = 'person_session';
 const STAFF_SECURE_STORAGE_KEY = 'staff_session';
 const PARTNER_SECURE_STORAGE_KEY = 'partner_session';
 const webSessionTokens = new Map<string, string>();
 
-function tokenFromLegacy(raw: string | null): string | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as {token?: unknown};
-    return typeof parsed?.token === 'string' ? parsed.token : null;
-  } catch {
-    return null;
-  }
-}
-
-async function readSessionToken(
-  secureKey: string,
-  legacyKey: string,
-): Promise<{token: string | null; needsMigration: boolean}> {
+async function readSessionToken(secureKey: string): Promise<string | null> {
   if (Platform.OS === 'web') {
-    const token = webSessionTokens.get(secureKey) ?? null;
-    await AsyncStorage.removeItem(legacyKey);
-    return {token, needsMigration: false};
+    return webSessionTokens.get(secureKey) ?? null;
   }
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
     throw new Error(`Secure session storage is unsupported on ${Platform.OS}.`);
   }
-  const secureToken = await SecureStore.getItemAsync(secureKey).catch(
-    () => null,
-  );
-  if (secureToken) {
-    await AsyncStorage.removeItem(legacyKey);
-    return {token: secureToken, needsMigration: false};
-  }
-  const legacyRaw = await AsyncStorage.getItem(legacyKey);
-  const token = tokenFromLegacy(legacyRaw);
-  if (!token) {
-    if (legacyRaw !== null) await AsyncStorage.removeItem(legacyKey);
-    return {token: null, needsMigration: false};
-  }
-  return {token, needsMigration: true};
+  return SecureStore.getItemAsync(secureKey).catch(() => null);
 }
 
 async function storeSessionToken(
   secureKey: string,
-  legacyKey: string,
   token: string,
 ): Promise<void> {
   if (Platform.OS === 'web') {
     webSessionTokens.set(secureKey, token);
-    await AsyncStorage.removeItem(legacyKey);
     return;
   }
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     await SecureStore.setItemAsync(secureKey, token, {
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
-    await AsyncStorage.removeItem(legacyKey);
     return;
   }
   throw new Error(`Secure session storage is unsupported on ${Platform.OS}.`);
 }
 
-async function removeSessionToken(
-  secureKey: string,
-  legacyKey: string,
-): Promise<void> {
+async function removeSessionToken(secureKey: string): Promise<void> {
   if (Platform.OS === 'web') {
     webSessionTokens.delete(secureKey);
-    await AsyncStorage.removeItem(legacyKey).catch(() => {});
     return;
   }
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
     await SecureStore.deleteItemAsync(secureKey).catch(() => {});
-    await AsyncStorage.removeItem(legacyKey).catch(() => {});
     return;
   }
   throw new Error(`Secure session storage is unsupported on ${Platform.OS}.`);
@@ -167,106 +127,77 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     let active = true;
     async function restore() {
       try {
-        const [personSaved, staffSaved, partnerSaved] = await Promise.all([
-          readSessionToken(PERSON_SECURE_STORAGE_KEY, PERSON_STORAGE_KEY),
-          readSessionToken(STAFF_SECURE_STORAGE_KEY, STAFF_STORAGE_KEY),
-          readSessionToken(PARTNER_SECURE_STORAGE_KEY, PARTNER_STORAGE_KEY),
+        const [personToken, staffToken, partnerToken] = await Promise.all([
+          readSessionToken(PERSON_SECURE_STORAGE_KEY),
+          readSessionToken(STAFF_SECURE_STORAGE_KEY),
+          readSessionToken(PARTNER_SECURE_STORAGE_KEY),
         ]);
         const restorePerson = async () => {
-          if (!personSaved.token) return;
+          if (!personToken) return;
           try {
-            const verified = await fetchPersonSession(personSaved.token);
+            const verified = await fetchPersonSession(personToken);
             if (!verified.success) {
               await Promise.all([
-                removeSessionToken(
-                  PERSON_SECURE_STORAGE_KEY,
-                  PERSON_STORAGE_KEY,
-                ),
+                removeSessionToken(PERSON_SECURE_STORAGE_KEY),
                 clearAllPersonCaches(),
               ]);
               return;
             }
-            if (personSaved.needsMigration)
-              await storeSessionToken(
-                PERSON_SECURE_STORAGE_KEY,
-                PERSON_STORAGE_KEY,
-                personSaved.token,
-              );
             if (active)
               setPersonSession({
                 caseId: verified.caseId,
-                token: personSaved.token,
+                token: personToken,
                 notice: verified.notice,
               });
           } catch {
             await Promise.all([
-              removeSessionToken(PERSON_SECURE_STORAGE_KEY, PERSON_STORAGE_KEY),
+              removeSessionToken(PERSON_SECURE_STORAGE_KEY),
               clearAllPersonCaches(),
             ]);
           }
         };
         const restoreStaff = async () => {
-          if (!staffSaved.token) return;
+          if (!staffToken) return;
           try {
-            const verified = await fetchStaffSession(staffSaved.token);
+            const verified = await fetchStaffSession(staffToken);
             if (!verified.success) {
               await Promise.all([
-                removeSessionToken(STAFF_SECURE_STORAGE_KEY, STAFF_STORAGE_KEY),
+                removeSessionToken(STAFF_SECURE_STORAGE_KEY),
                 clearAllStaffCaches(),
               ]);
               return;
             }
-            if (staffSaved.needsMigration)
-              await storeSessionToken(
-                STAFF_SECURE_STORAGE_KEY,
-                STAFF_STORAGE_KEY,
-                staffSaved.token,
-              );
             if (active)
               setStaffSession({
                 user: verified.user,
-                token: staffSaved.token,
+                token: staffToken,
               });
           } catch {
             await Promise.all([
-              removeSessionToken(STAFF_SECURE_STORAGE_KEY, STAFF_STORAGE_KEY),
+              removeSessionToken(STAFF_SECURE_STORAGE_KEY),
               clearAllStaffCaches(),
             ]);
           }
         };
         const restorePartner = async () => {
-          if (!partnerSaved.token) return;
+          if (!partnerToken) return;
           try {
-            const verified = await fetchPartnerMobileSession(
-              partnerSaved.token,
-            );
+            const verified = await fetchPartnerMobileSession(partnerToken);
             if (!verified.success) {
               await Promise.all([
-                removeSessionToken(
-                  PARTNER_SECURE_STORAGE_KEY,
-                  PARTNER_STORAGE_KEY,
-                ),
+                removeSessionToken(PARTNER_SECURE_STORAGE_KEY),
                 clearAllPartnerCaches(),
               ]);
               return;
             }
-            if (partnerSaved.needsMigration)
-              await storeSessionToken(
-                PARTNER_SECURE_STORAGE_KEY,
-                PARTNER_STORAGE_KEY,
-                partnerSaved.token,
-              );
             if (active)
               setPartnerSession({
                 user: verified.user,
-                token: partnerSaved.token,
+                token: partnerToken,
               });
           } catch {
             await Promise.all([
-              removeSessionToken(
-                PARTNER_SECURE_STORAGE_KEY,
-                PARTNER_STORAGE_KEY,
-              ),
+              removeSessionToken(PARTNER_SECURE_STORAGE_KEY),
               clearAllPartnerCaches(),
             ]);
           }
@@ -294,11 +225,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         notice: res.notice,
       };
       try {
-        await storeSessionToken(
-          PERSON_SECURE_STORAGE_KEY,
-          PERSON_STORAGE_KEY,
-          next.token,
-        );
+        await storeSessionToken(PERSON_SECURE_STORAGE_KEY, next.token);
         setPersonSession(next);
       } catch {
         await personSignOut(next.token).catch(() => {});
@@ -318,10 +245,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       ? clearPersonAccountCache(previousSession.caseId)
       : Promise.resolve();
     setPersonSession(null);
-    const tokenCleanup = removeSessionToken(
-      PERSON_SECURE_STORAGE_KEY,
-      PERSON_STORAGE_KEY,
-    );
+    const tokenCleanup = removeSessionToken(PERSON_SECURE_STORAGE_KEY);
     if (previousSession?.token) {
       void personSignOut(previousSession.token).catch(() => {});
     }
@@ -341,11 +265,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         token: res.sessionToken,
       };
       try {
-        await storeSessionToken(
-          STAFF_SECURE_STORAGE_KEY,
-          STAFF_STORAGE_KEY,
-          next.token,
-        );
+        await storeSessionToken(STAFF_SECURE_STORAGE_KEY, next.token);
         setStaffSession(next);
       } catch {
         await staffSignOut(next.token).catch(() => {});
@@ -365,10 +285,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       ? clearStaffAccountCache(previousSession.user.username)
       : Promise.resolve();
     setStaffSession(null);
-    const tokenCleanup = removeSessionToken(
-      STAFF_SECURE_STORAGE_KEY,
-      STAFF_STORAGE_KEY,
-    );
+    const tokenCleanup = removeSessionToken(STAFF_SECURE_STORAGE_KEY);
     if (previousSession?.token) {
       void staffSignOut(previousSession.token).catch(() => {});
     }
@@ -385,11 +302,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       }
       const next: PartnerSession = {user: res.user, token: res.sessionToken};
       try {
-        await storeSessionToken(
-          PARTNER_SECURE_STORAGE_KEY,
-          PARTNER_STORAGE_KEY,
-          next.token,
-        );
+        await storeSessionToken(PARTNER_SECURE_STORAGE_KEY, next.token);
         setPartnerSession(next);
       } catch {
         await partnerMobileSignOut(next.token).catch(() => {});
@@ -409,7 +322,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       await partnerMobileSignOut(partnerSession.token).catch(() => {});
     }
     setPartnerSession(null);
-    await removeSessionToken(PARTNER_SECURE_STORAGE_KEY, PARTNER_STORAGE_KEY);
+    await removeSessionToken(PARTNER_SECURE_STORAGE_KEY);
     if (prevUsername) {
       await clearCacheKeys([`partner-submissions:${prevUsername}`]);
     }

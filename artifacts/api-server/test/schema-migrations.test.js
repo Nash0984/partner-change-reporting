@@ -462,7 +462,7 @@ test('rolls back a failed initial schema migration and retries it safely', async
   }
 });
 
-test('a database that applied the first text of migration 0015 still starts', async () => {
+test('rejects changed migration checksums and unknown migrations before upgrading', async () => {
   const pg = new PGlite();
   const q = async (text, params = []) => (await pg.query(text, params)).rows;
   q.tx = statements =>
@@ -474,13 +474,8 @@ test('a database that applied the first text of migration 0015 still starts', as
     });
   try {
     await migrateSchema(q);
-    await q(
-      "update schema_migrations set checksum = '08d610e8a5bc9715bcd9d1034022a6cd32cdaa447a49356767bf4fe2b74c45f0' where migration_id like '0015_%'",
-    );
-    assert.deepEqual(
-      (await migrateSchema(q)).applied,
-      [],
-      'the first text of 0015 is accepted',
+    const [{checksum: originalChecksum}] = await q(
+      "select checksum from schema_migrations where migration_id like '0015_%'",
     );
     await q(
       "update schema_migrations set checksum = repeat('0', 64) where migration_id like '0015_%'",
@@ -488,7 +483,19 @@ test('a database that applied the first text of migration 0015 still starts', as
     await assert.rejects(
       () => migrateSchema(q),
       /changed after application/,
-      'any other text is refused',
+      'changed migration checksum is refused',
+    );
+    await q(
+      "update schema_migrations set checksum = $1 where migration_id like '0015_%'",
+      [originalChecksum],
+    );
+    await q(
+      "insert into schema_migrations (migration_id, checksum) values ('9999_unknown_migration', repeat('f', 64))",
+    );
+    await assert.rejects(
+      () => migrateSchema(q),
+      /unknown schema migration/,
+      'unknown migration id is refused',
     );
   } finally {
     await pg.close();

@@ -30,7 +30,6 @@ import {
 
 const {privateKey, publicKey} = crypto.generateKeyPairSync('ed25519');
 const env = {
-  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
   PUBLIC_ORIGIN: 'https://reports.example.gov',
   AUDIT_CHECKPOINT_SIGNING_KEY: privateKey.export({
     format: 'pem',

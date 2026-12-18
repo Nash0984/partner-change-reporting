@@ -3,7 +3,6 @@
 // staff program-scope isolation.
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {handle} from '../src/partner-reporting/routes.js';
 import {closeZ3Pool} from '../src/eligibility/z3-engine.js';
@@ -18,7 +17,6 @@ let pg;
 let rawQ;
 let q;
 const env = {
-  OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'),
   PUBLIC_ORIGIN: 'https://portal.test',
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };

@@ -147,11 +147,6 @@ const MIGRATIONS = [
   {
     id: '0015_partner_lifecycle_and_report_replacement',
     statements: PARTNER_LIFECYCLE_SCHEMA,
-    // The first text of this migration, merged in pull request 30 and revised before it reached a database
-    // that this project knows of. A database that applied that text ends in the same shape.
-    earlierChecksums: [
-      '08d610e8a5bc9715bcd9d1034022a6cd32cdaa447a49356767bf4fe2b74c45f0',
-    ],
   },
   {id: '0016_owner_setup_codes', statements: OWNER_SETUP_SCHEMA},
   {
@@ -210,11 +205,7 @@ export async function migrateSchema(q) {
         `Database contains an unknown schema migration: ${record.migration_id}`,
       );
     }
-    const accepted = [
-      migrationChecksum(migration.statements),
-      ...(migration.earlierChecksums ?? []),
-    ];
-    if (!accepted.includes(record.checksum)) {
+    if (migrationChecksum(migration.statements) !== record.checksum) {
       throw new Error(
         `Schema migration ${record.migration_id} changed after application. Add a new migration instead.`,
       );

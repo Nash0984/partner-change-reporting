@@ -3,7 +3,6 @@
 // separation of duties, consent, FTI redaction), and audit-log integrity.
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {handle} from '../src/partner-reporting/routes.js';
 import {checkAuditLog} from '../src/partner-reporting/audit-log.js';
@@ -24,7 +23,6 @@ import {
 let pg;
 let q;
 const env = {
-  OWNER_SETUP_CODE: crypto.randomBytes(24).toString('hex'),
   PUBLIC_ORIGIN: 'https://portal.test',
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };

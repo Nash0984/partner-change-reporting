@@ -80,13 +80,6 @@ export type VitaTaxCalculation = {
   };
   outputs?: Record<string, string | number | boolean | null>;
   citations: string[];
-  // Optional legacy shape for historical pre-unification rows
-  adjustedGrossIncome?: number;
-  taxableIncome?: number;
-  federalRefund?: number;
-  netFederalTax?: number;
-  credits?: {totalCredits?: number};
-  stateTax?: Record<string, unknown> | null;
 };
 export type VitaCreditVerification = {
   packageId?: string;
@@ -833,17 +826,6 @@ export const api = {
       'GET',
       undefined,
       signal,
-    ),
-  ownerSetup: (body: {
-    code: string;
-    username: string;
-    displayName: string;
-    password: string;
-  }) =>
-    request<{success: true; user: StaffUser}>(
-      '/v1/staff/owner-setup',
-      'POST',
-      body,
     ),
   changePassword: (currentPassword: string, newPassword: string) =>
     request('/v1/staff/password', 'POST', {currentPassword, newPassword}),

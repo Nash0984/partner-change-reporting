@@ -405,47 +405,12 @@ function CalculationDetails({taxReturn}: {taxReturn: VitaTaxReturn}) {
         </p>
       )}
       <div className="vita-stat-grid" style={{marginTop: 12}}>
-        {outputEntries.length > 0 ? (
-          outputEntries.map(([key, value]) => (
-            <div className="vita-stat" key={key}>
-              <span>{key.replace(/_/g, ' ')}</span>
-              <strong>{formatRuleOutputValue(key, value)}</strong>
-            </div>
-          ))
-        ) : (
-          <>
-            {calculation.adjustedGrossIncome !== undefined && (
-              <div className="vita-stat">
-                <span>Adjusted gross income</span>
-                <strong>{formatMoney(calculation.adjustedGrossIncome)}</strong>
-              </div>
-            )}
-            {calculation.taxableIncome !== undefined && (
-              <div className="vita-stat">
-                <span>Taxable income</span>
-                <strong>{formatMoney(calculation.taxableIncome)}</strong>
-              </div>
-            )}
-            {calculation.federalRefund !== undefined && (
-              <div className="vita-stat">
-                <span>Federal refund</span>
-                <strong>{formatMoney(calculation.federalRefund)}</strong>
-              </div>
-            )}
-            {calculation.netFederalTax !== undefined && (
-              <div className="vita-stat">
-                <span>Net federal tax</span>
-                <strong>{formatMoney(calculation.netFederalTax)}</strong>
-              </div>
-            )}
-            {calculation.credits?.totalCredits !== undefined && (
-              <div className="vita-stat">
-                <span>Federal credits</span>
-                <strong>{formatMoney(calculation.credits.totalCredits)}</strong>
-              </div>
-            )}
-          </>
-        )}
+        {outputEntries.map(([key, value]) => (
+          <div className="vita-stat" key={key}>
+            <span>{key.replace(/_/g, ' ')}</span>
+            <strong>{formatRuleOutputValue(key, value)}</strong>
+          </div>
+        ))}
       </div>
       <p className="text-base-dark font-sans-3xs" style={{marginTop: 12}}>
         These outputs are returned by the shared Z3 rule engine. This screen

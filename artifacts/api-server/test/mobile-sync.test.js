@@ -12,7 +12,6 @@ import {
 
 setBreachRangeLookup(async () => '');
 const env = {
-  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
   PUBLIC_ORIGIN: 'https://reports.example.gov',
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };

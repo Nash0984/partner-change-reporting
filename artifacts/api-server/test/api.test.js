@@ -29,7 +29,6 @@ import {
 } from './agency-fixture.js';
 
 const env = {
-  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
   PUBLIC_ORIGIN: 'http://test',
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
