@@ -1,4 +1,3 @@
-import pinnedRelease from './shared-rules-release.json' with {type: 'json'};
 import {
   createRuleRecordResolver,
   evaluateRuleRecord,
@@ -18,7 +17,72 @@ import {
 
 export {SHARED_RULE_RELEASES_SCHEMA};
 
-export const PINNED_SHARED_RULES_RELEASE = Object.freeze(pinnedRelease);
+export const DEFAULT_RULES_API_ORIGIN =
+  'https://rules.appliedpolicysystems.com';
+
+const LIVE_RELEASE_CACHE_TTL_MS = 60_000;
+let cachedLiveRelease = null;
+let cachedLiveReleaseAt = 0;
+let cachedLiveReleaseOrigin = '';
+
+function resolveRulesApiOrigin(env = process.env) {
+  const configured =
+    typeof env?.RULES_API_ORIGIN === 'string'
+      ? env.RULES_API_ORIGIN.trim()
+      : '';
+  if (configured.toLowerCase() === 'disabled') return null;
+  if (configured) return configured.replace(/\/+$/, '');
+  if (env?.NODE_ENV === 'test') return null;
+  return DEFAULT_RULES_API_ORIGIN;
+}
+
+function toRulesJawnJurisdiction(jurisdiction) {
+  const normalized = normalizeJurisdictionCode(jurisdiction);
+  if (!normalized || normalized === 'US') return 'US';
+  if (normalized === 'US-PA-PHL' || normalized === 'PHL') return 'PHL';
+  if (normalized.startsWith('US-')) return normalized.slice(3);
+  return normalized;
+}
+
+async function fetchLiveRulesRelease(env = process.env) {
+  const origin = resolveRulesApiOrigin(env);
+  if (!origin) return null;
+  const now = Date.now();
+  if (
+    cachedLiveRelease &&
+    cachedLiveReleaseOrigin === origin &&
+    now - cachedLiveReleaseAt < LIVE_RELEASE_CACHE_TTL_MS
+  ) {
+    return cachedLiveRelease;
+  }
+  try {
+    const response = await fetch(`${origin}/v1/releases/latest`, {
+      headers: {Accept: 'application/json'},
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const release = {
+      releaseTag: data.version || data.commit,
+      repository: data.repository || 'Nash0984/benefit-and-tax-rules',
+      commitSha: data.commit || null,
+      tagSha: null,
+      ruleCount: Number(data.rules || 0),
+      programCount: Number(data.programs || 0),
+      jurisdictionCount: Number(data.jurisdictions || 0),
+      factCount: Number(data.facts || 0),
+      loadedAt: data.publishedAt || null,
+      source: 'rules-jawn-api',
+      apiOrigin: origin,
+    };
+    cachedLiveRelease = release;
+    cachedLiveReleaseAt = now;
+    cachedLiveReleaseOrigin = origin;
+    return release;
+  } catch {
+    return null;
+  }
+}
 
 function collectReferencedIds(node, refs) {
   if (Array.isArray(node)) {
@@ -36,7 +100,7 @@ function collectReferencedIds(node, refs) {
   for (const value of Object.values(node)) collectReferencedIds(value, refs);
 }
 
-export async function getActiveSharedRuleRelease(q) {
+async function getLocalSharedRuleRelease(q) {
   if (typeof q !== 'function') return null;
   try {
     const rows = await q(
@@ -59,24 +123,24 @@ export async function getActiveSharedRuleRelease(q) {
       jurisdictionCount: Number(row.jurisdiction_count),
       factCount: Number(row.fact_count),
       loadedAt: row.loaded_at,
-      pinnedTag: PINNED_SHARED_RULES_RELEASE.releaseTag,
-      matchesPinned:
-        row.release_tag === PINNED_SHARED_RULES_RELEASE.releaseTag &&
-        row.commit_sha === PINNED_SHARED_RULES_RELEASE.commitSha,
+      source: 'local-db',
     };
   } catch {
     return null;
   }
 }
 
-export async function listSharedRuleRecords(q, jurisdiction) {
-  const release = await getActiveSharedRuleRelease(q);
-  if (!release) {
-    return {
-      releaseTag: null,
-      records: [],
-    };
-  }
+export async function getActiveSharedRuleRelease(q, env = process.env) {
+  const local = await getLocalSharedRuleRelease(q);
+  if (local) return local;
+  return fetchLiveRulesRelease(env);
+}
+
+export async function listSharedRuleRecords(
+  q,
+  jurisdiction,
+  env = process.env,
+) {
   const jurisdictionOrder =
     typeof jurisdiction === 'string'
       ? jurisdictionSearchOrder(jurisdiction)
@@ -84,21 +148,73 @@ export async function listSharedRuleRecords(q, jurisdiction) {
   if (!jurisdictionOrder.length) {
     return {errorStatus: 400, error: 'Choose a recognized jurisdiction code.'};
   }
-  const rows = await q(
-    `select rule_id, jurisdiction, program, kind, unit, record, content_sha256
-     from shared_rule_records
-     where release_tag = $1 and jurisdiction = any($2::text[])
-     order by program, rule_id, array_position($2::text[], jurisdiction)
-     limit 500`,
-    [release.releaseTag, jurisdictionOrder],
-  );
-  return {
-    releaseTag: release.releaseTag,
-    records: rows,
-  };
+
+  const local = await getLocalSharedRuleRelease(q);
+  if (local) {
+    const rows = await q(
+      `select rule_id, jurisdiction, program, kind, unit, record, content_sha256
+       from shared_rule_records
+       where release_tag = $1 and jurisdiction = any($2::text[])
+       order by program, rule_id, array_position($2::text[], jurisdiction)
+       limit 500`,
+      [local.releaseTag, jurisdictionOrder],
+    );
+    return {
+      releaseTag: local.releaseTag,
+      source: 'local-db',
+      records: rows,
+    };
+  }
+
+  const origin = resolveRulesApiOrigin(env);
+  if (!origin) {
+    return {releaseTag: null, source: 'catalog', records: []};
+  }
+  const jawnJurisdiction = toRulesJawnJurisdiction(jurisdiction);
+  try {
+    const [release, response] = await Promise.all([
+      fetchLiveRulesRelease(env),
+      fetch(
+        `${origin}/v1/rules?jurisdiction=${encodeURIComponent(jawnJurisdiction)}&limit=200`,
+        {
+          headers: {Accept: 'application/json'},
+          signal: AbortSignal.timeout(5000),
+        },
+      ),
+    ]);
+    if (!response.ok) {
+      return {
+        releaseTag: release?.releaseTag || null,
+        source: 'rules-jawn-api',
+        records: [],
+      };
+    }
+    const payload = await response.json();
+    const records = Array.isArray(payload.rules)
+      ? payload.rules.map(rule => ({
+          rule_id: rule.id,
+          jurisdiction: rule.jurisdiction,
+          program: rule.program,
+          kind: rule.kind || null,
+          unit: rule.unit || null,
+          title: rule.title || null,
+          record: rule,
+        }))
+      : [];
+    return {
+      releaseTag:
+        response.headers.get('rules-release-version') ||
+        release?.releaseTag ||
+        null,
+      source: 'rules-jawn-api',
+      records,
+    };
+  } catch {
+    return {releaseTag: null, source: 'rules-jawn-api', records: []};
+  }
 }
 
-function catalogAgencyScopeOptions() {
+function catalogAgencyScopeOptions(releaseTag = null) {
   const programsByJurisdiction = {};
   const jurisdictions = [];
   const allProgramCodes = PROGRAM_CATALOG.map(program => program.code);
@@ -124,23 +240,26 @@ function catalogAgencyScopeOptions() {
     });
   }
   return {
-    releaseTag: null,
+    releaseTag,
     jurisdictions,
     programsByJurisdiction,
   };
 }
 
-export async function getAgencyScopeOptions(q) {
-  const release = await getActiveSharedRuleRelease(q);
-  if (!release) return catalogAgencyScopeOptions();
+export async function getAgencyScopeOptions(q, env = process.env) {
+  const local = await getLocalSharedRuleRelease(q);
+  if (!local) {
+    const live = await fetchLiveRulesRelease(env);
+    return catalogAgencyScopeOptions(live?.releaseTag || null);
+  }
   const rows = await q(
     `select distinct jurisdiction, program
      from shared_rule_records
      where release_tag = $1
      order by jurisdiction, program`,
-    [release.releaseTag],
+    [local.releaseTag],
   );
-  if (!rows.length) return catalogAgencyScopeOptions();
+  if (!rows.length) return catalogAgencyScopeOptions(local.releaseTag);
 
   const programsByJurisdiction = {};
   const jurisdictionCodes = new Set(Object.keys(JURISDICTION_PACKAGES));
@@ -190,9 +309,9 @@ export async function getAgencyScopeOptions(q) {
       parentCode: item.parentCode,
     });
   }
-  if (!jurisdictions.length) return catalogAgencyScopeOptions();
+  if (!jurisdictions.length) return catalogAgencyScopeOptions(local.releaseTag);
   return {
-    releaseTag: release.releaseTag,
+    releaseTag: local.releaseTag,
     jurisdictions,
     programsByJurisdiction,
   };
@@ -252,6 +371,7 @@ export async function evaluateSharedRuleFromDb(
     operation,
   } = {},
   solver = runZ3,
+  env = process.env,
 ) {
   if (typeof ruleId !== 'string' || !ruleId.trim()) {
     return {errorStatus: 400, error: 'ruleId is required.'};
@@ -271,12 +391,60 @@ export async function evaluateSharedRuleFromDb(
   ) {
     return {errorStatus: 400, error: 'Choose a recognized jurisdiction code.'};
   }
-  const release = await getActiveSharedRuleRelease(q);
-  if (!release) {
-    return {
-      errorStatus: 503,
-      error: 'No pinned shared rules release is loaded in PostgreSQL yet.',
-    };
+
+  const local = await getLocalSharedRuleRelease(q);
+  if (!local) {
+    const origin = resolveRulesApiOrigin(env);
+    if (!origin) {
+      return {
+        errorStatus: 503,
+        error: 'Rules Jawn API is disabled in this environment.',
+      };
+    }
+    try {
+      const response = await fetch(
+        `${origin}/v1/rules/${encodeURIComponent(ruleId.trim())}/evaluate`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            facts,
+            ...(effectiveOn ? {day: effectiveOn} : {}),
+            verify: true,
+          }),
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return {
+          errorStatus: response.status,
+          error:
+            payload?.message ||
+            payload?.error ||
+            `Rules Jawn API could not evaluate rule "${ruleId}".`,
+        };
+      }
+      const releaseVersion =
+        response.headers.get('rules-release-version') || null;
+      return {
+        release: {
+          releaseTag: releaseVersion,
+          source: 'rules-jawn-api',
+          apiOrigin: origin,
+        },
+        ruleSources: {[ruleId.trim()]: 'rules_jawn_api'},
+        evaluation: payload,
+      };
+    } catch {
+      return {
+        errorStatus: 502,
+        error: 'Could not reach the live Rules Jawn API.',
+      };
+    }
   }
 
   const loaded = new Map();
@@ -289,7 +457,7 @@ export async function evaluateSharedRuleFromDb(
     if (loaded.has(currentId)) continue;
     const row = await fetchRuleRow(
       q,
-      release.releaseTag,
+      local.releaseTag,
       currentId,
       jurisdiction,
     );
@@ -309,7 +477,7 @@ export async function evaluateSharedRuleFromDb(
   if (!rootRecord) {
     return {
       errorStatus: 404,
-      error: `Rule "${ruleId}" was not found in release ${release.releaseTag}.`,
+      error: `Rule "${ruleId}" was not found in release ${local.releaseTag}.`,
     };
   }
 
@@ -322,9 +490,9 @@ export async function evaluateSharedRuleFromDb(
 
   return {
     release: {
-      releaseTag: release.releaseTag,
-      commitSha: release.commitSha,
-      matchesPinned: release.matchesPinned,
+      releaseTag: local.releaseTag,
+      commitSha: local.commitSha,
+      source: 'local-db',
     },
     ruleSources: sources,
     evaluation,
