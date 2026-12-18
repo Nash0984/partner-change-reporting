@@ -30,7 +30,7 @@ export interface AppRuntimeOptions extends PartnerApiRuntimeOptions {
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultStaticDir = path.resolve(
   moduleDir,
-  '../../partner-change-reporting/dist/public',
+  '../../partner-portal-jawn/dist/public',
 );
 
 export function resolveClientIp(req: Request): string {

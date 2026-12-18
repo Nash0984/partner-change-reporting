@@ -292,9 +292,9 @@ const card = (inner) => `<!doctype html><meta charset=utf-8><style>*{box-sizing:
 .pill{display:inline-block;align-self:flex-start;background:#face00;color:#1b1b1b;font-weight:700;font-size:30px;padding:8px 22px;border-radius:4px;margin-bottom:34px}
 .s{font-size:32px;line-height:1.4;max-width:980px;opacity:.95}.u{font-size:46px;font-weight:700;margin:6px 0 30px}.bar{position:absolute;left:0;top:0;bottom:0;width:18px;background:#face00}</style><div class=bar></div>${inner}`;
 const cardPage = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
-await cardPage.setContent(card(`<div class=k>Partner change reporting</div><div class=pill>${escapeHtml(video.role)}</div><div class=t>${escapeHtml(video.title)}</div><div class=s>${escapeHtml(video.subtitle)}</div>`));
+await cardPage.setContent(card(`<div class=k>Partner Portal JAWN</div><div class=pill>${escapeHtml(video.role)}</div><div class=t>${escapeHtml(video.title)}</div><div class=s>${escapeHtml(video.subtitle)}</div>`));
 await cardPage.screenshot({ path: OUT + name + '.jpg', type: 'jpeg', quality: 90 });
-await cardPage.setContent(card(`<div class=k>Partner change reporting</div>${buildEndCardMarkup(BASE, video.next)}`));
+await cardPage.setContent(card(`<div class=k>Partner Portal JAWN</div>${buildEndCardMarkup(BASE, video.next)}`));
 await cardPage.screenshot({ path: OUT + name + '-end.jpg', type: 'jpeg', quality: 90 });
 await browser.close();
 

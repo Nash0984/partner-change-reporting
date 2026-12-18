@@ -1,4 +1,4 @@
-// Records one walkthrough of Partner change reporting. See README.md in this folder.
+// Records one walkthrough of Partner Portal JAWN. See README.md in this folder.
 // Requires RECORDING_ENVIRONMENT=staging, BASE_URL, dedicated WALKTHROUGH-* case IDs, and role accounts.
 import { videos } from './beats.mjs';
 import { record } from './engine.mjs';

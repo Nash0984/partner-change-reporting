@@ -3,8 +3,8 @@ name: Product surface and jurisdiction decisions
 description: Owner decisions about product surface, jurisdiction identity, and role-specific access
 ---
 
-- Project name: `community-partner-verification-reporting-portal` (confirmed by the user on December 8, 2026). Use this name in reports, headings, and documentation.
-- Keep the standalone web app (`artifacts/partner-change-reporting`), mobile app (`artifacts/mobile`), and API server (`artifacts/api-server`); do not recreate a Canvas mockup sandbox.
+- Project name: `partner-portal-jawn` (renamed by the owner on December 18, 2026; it was `community-partner-verification-reporting-portal`, confirmed on December 8, 2026). Use this name in reports, headings, and documentation.
+- Keep the standalone web app (`artifacts/partner-portal-jawn`), mobile app (`artifacts/mobile`), and API server (`artifacts/api-server`); do not recreate a Canvas mockup sandbox.
 - Do not expose public demo partner signing credentials (`/v1/demo/credentials`) or a browser-side partner signing tester; partners integrate via the signed API documented at `/openapi.json`.
 - **Why:** The owner explicitly removed the Canvas sandbox to avoid confusion with the real application, and rejected exposing demo signing credentials in the UI.
 - **How to apply:** Edit the standalone web artifact directly for UI changes, and keep sample signing keys restricted to ephemeral in-memory test runs.
@@ -16,7 +16,7 @@ description: Owner decisions about product surface, jurisdiction identity, and r
 - **How to apply:** Treat the existing rules as observed implementation, not evidence of owner intent; trace their provenance before using them as the target access model.
 - All 41 IEE program codes are in scope, and their complete workflows, including tax, must be implemented inside the current app rather than provided as links to another app.
 - **Why:** The owner selected all 41 codes, requested full tax and benefit workflows, and corrected the app boundary explicitly.
-- **How to apply:** Use the IEE list as the target inventory, verify each code's actual rules and workflows, and implement the workflows in Partner Change Reporting.
+- **How to apply:** Use the IEE list as the target inventory, verify each code's actual rules and workflows, and implement the workflows in Partner Portal JAWN.
 - The product's priority is one extensible verification and reporting system for SNAP, Medicaid, and other benefit verifications, with benefit enrollment and VITA connections as linked purposes. The user experience should stay simple and transparent: show what was received, which programs each item applies to, what is missing, who can access it, and the next step; protect tax details unless the person gives valid consent; avoid overwhelming people with legal language.
 - **Why:** The owner confirmed this transparency and protection standard and clarified that SNAP and Medicaid requirements are similar enough to support one system that handles all verification types.
 - **How to apply:** Share the evidence intake and reporting workflow while applying each program's own compliant rules. Surface status, program mapping, missing items, access, and next steps in plain language, gate tax details behind valid consent, and verify implemented end-to-end flows separately before claiming availability.

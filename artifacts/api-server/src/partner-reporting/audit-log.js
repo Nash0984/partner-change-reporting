@@ -91,7 +91,8 @@ export function signCheckpoint(origin, treeSize, rootHash, privateKeyPem) {
 
 // The log's name in every checkpoint. It comes from the signing key, never from the request, so the
 // same log always signs under the same name: "partner-change-reporting/audit-log/" and the first 16 hex
-// characters of SHA-256 over the raw Ed25519 public key.
+// characters of SHA-256 over the raw Ed25519 public key. The prefix keeps the project's former name on purpose:
+// signed checkpoints already carry it, and a new prefix would make them fail verification.
 export function checkpointOrigin(privateKeyPem) {
   const raw = crypto
     .createPublicKey(crypto.createPrivateKey(privateKeyPem))

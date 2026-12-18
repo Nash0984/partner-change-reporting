@@ -1,4 +1,4 @@
-// Request handling for the partner change reporting API. The database is passed in as q(text, params) => rows.
+// Request handling for the partner portal API. The database is passed in as q(text, params) => rows.
 import {
   ACTIVITY_COMPONENTS,
   EXEMPTION_BASES,
@@ -93,7 +93,7 @@ import {
 } from '../eligibility/routes.js';
 import {staffPolicyRuleRoutes} from '../eligibility/policy-engine.js';
 
-// Request handling for the partner change reporting API. The database is passed in as q(text, params) => rows.
+// Request handling for the partner portal API. The database is passed in as q(text, params) => rows.
 
 const json = (status, body, headers) =>
   headers ? {status, body, headers} : {status, body};

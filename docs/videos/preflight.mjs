@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { videos } from './beats.mjs';
 
-const appRoot = new URL('../../artifacts/partner-change-reporting/', import.meta.url);
+const appRoot = new URL('../../artifacts/partner-portal-jawn/', import.meta.url);
 
 // The app is one React bundle: every route renders from the same authored pages and source files, so each route is
 // checked against all of them together. The routes are the two HTML entry points and every <Route path> in App.tsx.
