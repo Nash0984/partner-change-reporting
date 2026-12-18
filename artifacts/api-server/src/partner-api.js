@@ -1,11 +1,6 @@
 import {handle} from './partner-reporting/routes.js';
 import {checkOwnerBootstrapState} from './partner-reporting/staff-accounts.js';
 import {
-  describeOwnerSetupAtStartup,
-  ensureOwnerSetupCode,
-  getOwnerSetupOrigin,
-} from './partner-reporting/owner-setup-code.js';
-import {
   createBetterAuthExpressHandler,
   createStaffAuth,
   resolveBetterAuthUser,
@@ -27,38 +22,13 @@ export {
 } from './database-url.js';
 export {checkOwnerBootstrapState};
 
-// At start: makes the one-time owner setup code when no owner exists, and says what the operator needs to know.
-// Returns { level, message, extra? } to log, or null. A database without the code table yet is reported, not fatal.
-export async function prepareOwnerSetup(query, env = {}) {
-  const envCodeSet =
-    typeof env.OWNER_SETUP_CODE === 'string' && env.OWNER_SETUP_CODE !== '';
-  const setupOrigin = getOwnerSetupOrigin(env);
-  try {
-    const {ownerExists} = await checkOwnerBootstrapState(query);
-    const issued = await ensureOwnerSetupCode(query);
-    return describeOwnerSetupAtStartup({
-      ownerExists,
-      issued,
-      envCodeSet,
-      setupOrigin,
-    });
-  } catch (err) {
-    if (err && err.code === '42P01')
-      return {
-        level: 'warn',
-        message:
-          'No owner setup code could be made: the database needs its latest schema update (migration 0017_partner_mobile_accounts).',
-      };
-    throw err;
-  }
-}
-
 const MAX_REQUEST_BYTES = 1024 * 1024;
 
 let cachedConnectionString;
 let cachedQuery;
 let cachedAuthKey;
 let cachedAuth;
+const customAuthByQuery = new WeakMap();
 
 export function getPostgresQuery(connectionString) {
   if (!connectionString) {
@@ -77,8 +47,16 @@ export function getStaffAuth(options = {}) {
   const runtimeEnv = options.env || process.env;
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
-  const pool = query?.pool;
+  const pool = options.pool || query?.pool;
   if (!pool) return null;
+  if (options.query) {
+    let instance = customAuthByQuery.get(options.query);
+    if (!instance) {
+      instance = createStaffAuth({pool, query, env: runtimeEnv});
+      if (instance) customAuthByQuery.set(options.query, instance);
+    }
+    return instance;
+  }
   const secret = runtimeEnv.BETTER_AUTH_SECRET || runtimeEnv.SESSION_SECRET;
   const key = `${dbUrl || 'custom'}:${secret ? secret.length : 0}:${runtimeEnv.PUBLIC_ORIGIN || ''}:${runtimeEnv.REPLIT_DEV_DOMAIN || ''}`;
   if (!cachedAuth || cachedAuthKey !== key) {
@@ -196,7 +174,6 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const routeAllowsPlatformScope =
     req.method === 'OPTIONS' ||
     req.path.startsWith('/v1/platform-health/') ||
-    req.path === '/v1/staff/owner-setup' ||
     req.path === '/v1/staff/owner-setup/status' ||
     req.path === '/v1/staff/users' ||
     req.path.startsWith('/v1/staff/users/') ||

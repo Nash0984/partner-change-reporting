@@ -51,10 +51,6 @@ export const MAX_REQUEST_BYTES: number;
 export function checkOwnerBootstrapState(
   q: QueryFn,
 ): Promise<{ownerExists: boolean}>;
-export function prepareOwnerSetup(
-  q: QueryFn,
-  env?: PartnerApiEnv,
-): Promise<{level: 'warn'; message: string; extra?: string} | null>;
 export function resolveDatabaseUrl(env?: PartnerApiEnv): string;
 export function shouldStartPeriodicDatabaseJobs(env?: PartnerApiEnv): boolean;
 export function getPostgresQuery(connectionString: string): QueryFn;

@@ -15,7 +15,6 @@
 // (NIST SP 800-63B-4 AAL2 reauthentication).
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
-import {checkOwnerSetupCode} from './owner-setup-code.js';
 import {audit} from './audit-log.js';
 import {isStorableText} from './rules.js';
 import {ALL_PROGRAM_KEYS} from '../eligibility/program-catalog.js';
@@ -31,7 +30,6 @@ export const ROLES = [
   ...PLATFORM_ROLES,
 ];
 export const PROGRAMS_STAFF_CAN_REVIEW = ALL_PROGRAM_KEYS;
-const DEFAULT_OWNER_PROGRAMS = ['snap', 'medicaid'];
 export const MINIMUM_PASSWORD_LENGTH = 15;
 export const MAXIMUM_PASSWORD_LENGTH = 200;
 export const MAXIMUM_FAILED_SIGN_INS = 100;
@@ -477,138 +475,6 @@ async function changePassword(q, req, staff) {
   return json(200, {success: true});
 }
 
-// First administrator, once, with the one-time code the server printed (owner-setup-code.js). The code is not
-// used up by a typing mistake: it is used up in the same statement that creates the owner.
-async function ownerSetup(q, req) {
-  const b = req.body || {};
-  // An agency address looks only at its own agency's owner. The platform address looks at the platform owner.
-  const ownerRows = req.agencyKey
-    ? await q(
-        'select 1 from staff_users where is_owner and agency_key = $1 limit 1',
-        [req.agencyKey],
-      )
-    : await q(
-        'select 1 from staff_users where is_owner and agency_key is null limit 1',
-      );
-  if (ownerRows.length)
-    return json(409, {
-      success: false,
-      error: 'An owner is already set up. Sign in with that account.',
-    });
-  // The setup code belongs to the platform. An agency's first administrator is made by the platform administrator.
-  if (req.agencyKey)
-    return json(403, {
-      success: false,
-      error:
-        'Owner setup is open only on the platform address. The platform administrator creates an agency administrator.',
-    });
-  let check;
-  try {
-    check = await checkOwnerSetupCode(q, b.code, req);
-  } catch (err) {
-    // 42P01: the schema update that adds the code table has not been applied to this database yet.
-    if (err && err.code === '42P01')
-      return json(503, {
-        success: false,
-        error:
-          'Owner setup is not ready: the database needs its latest schema update. Ask the operator.',
-      });
-    throw err;
-  }
-  if (check.status === 'none')
-    return json(503, {
-      success: false,
-      error:
-        'There is no setup code right now. Restart the service, or ask the operator to run the owner-setup:issue script.',
-    });
-  if (check.status === 'expired')
-    return json(410, {
-      success: false,
-      error:
-        'The setup code has expired. Restart the service, or ask the operator to run the owner-setup:issue script.',
-    });
-  if (check.status === 'locked')
-    return json(
-      429,
-      {
-        success: false,
-        error: `Owner setup is locked for ${Math.ceil(check.retryAfterSeconds / 60)} more minutes after too many wrong codes.`,
-        retryAfterSeconds: check.retryAfterSeconds,
-      },
-      {
-        'Retry-After': String(Math.max(1, Math.ceil(check.retryAfterSeconds))),
-      },
-    );
-  if (check.status !== 'ok')
-    return json(401, {success: false, error: 'The setup code is not right.'});
-  const fields = accountFields(b);
-  if (fields.problems.length)
-    return json(422, {
-      success: false,
-      error: fields.problems[0],
-      details: fields.problems,
-    });
-  const {problems, breachCheck} = await newPasswordProblems(b.password, {
-    username: fields.username,
-    displayName: fields.displayName,
-  });
-  if (problems.length)
-    return json(422, {success: false, error: problems[0], details: problems});
-  let row;
-  try {
-    // The code is used up in the same statement that creates the owner, so one code makes one owner.
-    row = (
-      await q(
-        `with used as (
-           update owner_setup_codes set closed_at = now(), closed_reason = 'used'
-           where id = $5 and closed_at is null and expires_at > now()
-             and (locked_until is null or locked_until <= now())
-           returning id)
-         insert into staff_users (username, display_name, role, password_hash, is_owner, must_change_password)
-         select $1, $2, $3, $4, true, false from used returning *`,
-        [
-          fields.username,
-          fields.displayName,
-          req.agencyKey ? 'admin' : 'platform_admin',
-          await hashPassword(b.password),
-          check.id,
-        ],
-      )
-    )[0];
-  } catch (err) {
-    if (err && err.code === '23505')
-      return json(409, {
-        success: false,
-        error: 'An owner is already set up, or that username is taken.',
-      });
-    throw err;
-  }
-  if (!row)
-    return json(410, {
-      success: false,
-      error:
-        'The setup code was already used or has just expired. Ask the operator for a new one.',
-    });
-  for (const program of DEFAULT_OWNER_PROGRAMS)
-    await q(
-      'insert into staff_program_assignments (user_id, program) values ($1, $2)',
-      [row.id, program],
-    );
-  await audit(q, `staff:${row.username}`, 'OWNER_SET_UP', {
-    ip: req.ip,
-    breachedPasswordCheck: breachCheck,
-  });
-  const token = await startSession(q, row, req);
-  const payload = {
-    success: true,
-    user: publicUser(row, [...DEFAULT_OWNER_PROGRAMS].sort()),
-  };
-  if (wantsBearerToken(req.headers)) payload.sessionToken = token;
-  return json(201, payload, {
-    'Set-Cookie': sessionCookie(token, ABSOLUTE_HOURS * 3600),
-  });
-}
-
 function accountFields(b) {
   const problems = [];
   const username =
@@ -830,10 +696,7 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
       response: json(200, {success: true, ownerExists: state.ownerExists}),
     };
   }
-  if (
-    method === 'POST' &&
-    (path === '/v1/staff/sign-in' || path === '/v1/staff/owner-setup')
-  ) {
+  if (method === 'POST' && path === '/v1/staff/sign-in') {
     const hits = await rateCheck(q, 'sign-in:' + req.ip);
     if (hits > 20)
       return {
@@ -847,10 +710,7 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
         ),
       };
     return {
-      response:
-        path === '/v1/staff/sign-in'
-          ? await signIn(q, req)
-          : await ownerSetup(q, req),
+      response: await signIn(q, req),
     };
   }
   const staff = await currentStaff(q, req);

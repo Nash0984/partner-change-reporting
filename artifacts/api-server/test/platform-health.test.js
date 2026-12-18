@@ -5,7 +5,6 @@ import {after, before, test} from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
 import {createApp} from '../src/app.ts';
 import {migrateSchema} from '../src/partner-reporting/schema-migrations.js';
-import {ensureOwnerSetupCode} from '../src/partner-reporting/owner-setup-code.js';
 import {
   computeRetentionExpiry,
   listRetentionPolicies,
@@ -13,8 +12,9 @@ import {
 import {purgeExpiredHealthData} from '../src/platform-health/routes.js';
 import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
 
-const env = {};
-let ownerSetupCode;
+const env = {
+  SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+};
 const ownerPassword = 'river lantern copper meadow';
 let db;
 let query;
@@ -27,9 +27,9 @@ setBreachRangeLookup(async () => '00000000000000000000000000000000000:0');
 
 async function request(
   path,
-  {method = 'GET', body, cookie, authorization} = {},
+  {method = 'GET', body, cookie, authorization, headers: extraHeaders} = {},
 ) {
-  const headers = {};
+  const headers = {...extraHeaders};
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (cookie) headers.cookie = cookie;
   if (authorization) headers.authorization = authorization;
@@ -57,8 +57,16 @@ before(async () => {
       }
       return output;
     });
+  query.pool = {
+    query: (text, params) => db.query(text, params),
+    connect: async () => ({
+      query: (text, params) => db.query(text, params),
+      release: () => {},
+    }),
+    end: async () => {},
+    on: () => {},
+  };
   await migrateSchema(query);
-  ownerSetupCode = (await ensureOwnerSetupCode(query)).code;
   const app = createApp({query, env, serveStatic: false});
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -81,18 +89,16 @@ test('unified owner setup creates a server-backed platform admin session with pl
     ownerExists: false,
   });
 
-  const result = await request('/v1/staff/owner-setup', {
+  const result = await request('/api/auth/sign-up/email', {
     method: 'POST',
+    headers: {Origin: 'http://127.0.0.1:8080'},
     body: {
-      code: ownerSetupCode,
-      username: 'platform-owner',
-      displayName: 'Platform Owner',
+      name: 'Platform Owner',
+      email: 'platform-owner@example.gov',
       password: ownerPassword,
     },
   });
-  assert.equal(result.status, 201, await result.clone().text());
-  const payload = await result.json();
-  assert.equal(payload.user.role, 'platform_admin');
+  assert.equal(result.status, 200, await result.clone().text());
   adminCookie = result.headers.get('set-cookie').split(';')[0];
 
   const session = await request('/v1/staff/session', {cookie: adminCookie});

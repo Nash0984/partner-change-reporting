@@ -8,12 +8,27 @@
 import {betterAuth} from 'better-auth';
 import {APIError} from 'better-auth/api';
 import {fromNodeHeaders, toNodeHandler} from 'better-auth/node';
+import {bearer} from 'better-auth/plugins';
 import {magicLink} from 'better-auth/plugins/magic-link';
 import {passkey} from '@better-auth/passkey';
 import {sso} from '@better-auth/sso';
 import {audit} from './audit-log.js';
-import {getOwnerSetupOrigin} from './owner-setup-code.js';
 import {sendEmailTelnyx} from './notice-delivery.js';
+
+function getPublicOrigin(env = {}) {
+  const configured =
+    typeof env.PUBLIC_ORIGIN === 'string' ? env.PUBLIC_ORIGIN.trim() : '';
+  if (configured) return configured.replace(/\/+$/, '');
+  const devDomain =
+    env.NODE_ENV !== 'production' && typeof env.REPLIT_DEV_DOMAIN === 'string'
+      ? env.REPLIT_DEV_DOMAIN.trim()
+      : '';
+  return devDomain ? `https://${devDomain.replace(/^https?:\/\//, '')}` : '';
+}
+
+export const DROP_LEGACY_OWNER_SETUP_CODES_SCHEMA = [
+  'drop table if exists owner_setup_codes',
+];
 
 export const BETTER_AUTH_SCHEMA = [
   `create table if not exists "user" (
@@ -131,7 +146,7 @@ function deriveUsername(name, email) {
 function buildTrustedOrigins(env, baseURL) {
   const origins = new Set();
   if (baseURL) origins.add(baseURL);
-  const setupOrigin = getOwnerSetupOrigin(env);
+  const setupOrigin = getPublicOrigin(env);
   if (setupOrigin) origins.add(setupOrigin);
   if (typeof env.SSO_TRUSTED_ISSUER_ORIGINS === 'string') {
     for (const raw of env.SSO_TRUSTED_ISSUER_ORIGINS.split(',')) {
@@ -240,7 +255,7 @@ export function createStaffAuth({
   if (!secret || secret.length < 32) return null;
 
   const baseURL =
-    getOwnerSetupOrigin(env) ||
+    getPublicOrigin(env) ||
     (env.NODE_ENV !== 'production' ? 'http://127.0.0.1:8080' : undefined);
   const trustedOrigins = buildTrustedOrigins(env, baseURL);
   let rpID;
@@ -268,6 +283,7 @@ export function createStaffAuth({
       updateAge: 60 * 60, // refresh hourly
     },
     plugins: [
+      bearer(),
       passkey({
         rpName: 'Benefits Platform',
         ...(rpID ? {rpID} : {}),

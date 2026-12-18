@@ -23,10 +23,36 @@ import {VITA_RETENTION_SCHEMA} from '../eligibility/vita-retention.js';
 
 import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
-import {OWNER_SETUP_SCHEMA} from './owner-setup-code.js';
 import {PARTNER_MOBILE_ACCOUNT_SCHEMA} from './partner-mobile-accounts.js';
 import {CASE_REFERRALS_SCHEMA} from './case-referrals.js';
-import {BETTER_AUTH_PLUGINS_SCHEMA, BETTER_AUTH_SCHEMA} from './better-auth.js';
+import {
+  BETTER_AUTH_PLUGINS_SCHEMA,
+  BETTER_AUTH_SCHEMA,
+  DROP_LEGACY_OWNER_SETUP_CODES_SCHEMA,
+} from './better-auth.js';
+
+// Historical 0016 statements retained verbatim for migration checksum history; dropped in 0022.
+const HISTORICAL_OWNER_SETUP_SCHEMA = [
+  `create table if not exists owner_setup_codes (
+     id serial primary key,
+     code_hash text not null check (code_hash ~ '^[0-9a-f]{64}$'),
+     created_at timestamptz not null default now(),
+     expires_at timestamptz not null,
+     wrong_tries int not null default 0,
+     locked_until timestamptz,
+     closed_at timestamptz,
+     closed_reason text check (closed_reason in ('used','replaced','expired','owner_exists')),
+     check ((closed_at is null) = (closed_reason is null)))`,
+  'create unique index if not exists owner_setup_codes_one_open on owner_setup_codes ((true)) where closed_at is null',
+  `do $$
+     begin
+       if exists (select 1 from pg_roles where rolname = 'agency_tenant_runtime') then
+         grant select, insert, update on owner_setup_codes to agency_tenant_runtime;
+         grant usage, select on sequence owner_setup_codes_id_seq to agency_tenant_runtime;
+       end if;
+     end
+   $$`,
+];
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -148,7 +174,7 @@ const MIGRATIONS = [
     id: '0015_partner_lifecycle_and_report_replacement',
     statements: PARTNER_LIFECYCLE_SCHEMA,
   },
-  {id: '0016_owner_setup_codes', statements: OWNER_SETUP_SCHEMA},
+  {id: '0016_owner_setup_codes', statements: HISTORICAL_OWNER_SETUP_SCHEMA},
   {
     id: '0017_partner_mobile_accounts',
     statements: PARTNER_MOBILE_ACCOUNT_SCHEMA,
@@ -168,6 +194,10 @@ const MIGRATIONS = [
   {
     id: '0021_better_auth_plugins',
     statements: BETTER_AUTH_PLUGINS_SCHEMA,
+  },
+  {
+    id: '0022_drop_legacy_owner_setup_codes',
+    statements: DROP_LEGACY_OWNER_SETUP_CODES_SCHEMA,
   },
 ];
 

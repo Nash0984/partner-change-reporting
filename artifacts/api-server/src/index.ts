@@ -1,8 +1,8 @@
 import app from './app';
 import {logger} from './lib/logger';
 import {
+  checkOwnerBootstrapState,
   getPostgresQuery,
-  prepareOwnerSetup,
   resolveDatabaseUrl,
   shouldStartPeriodicDatabaseJobs,
   startPlatformHealthMaintenance,
@@ -68,15 +68,16 @@ if (databaseUrl) {
       'Periodic database jobs are disabled in recording staging mode',
     );
   }
-  // First owner setup code: made here, printed once in the service log, kept only as a hash.
-  prepareOwnerSetup(query, process.env)
-    .then(notice => {
-      if (!notice) return;
-      logger.warn(notice.message);
-      if (notice.extra) logger.warn(notice.extra);
+  checkOwnerBootstrapState(query)
+    .then(({ownerExists}) => {
+      if (!ownerExists) {
+        logger.info(
+          'No platform owner exists yet. Open /staff/queue to create the first platform owner account via Better Auth.',
+        );
+      }
     })
     .catch(err => {
-      logger.warn({err}, 'Could not prepare the owner setup code at startup');
+      logger.warn({err}, 'Could not check platform owner bootstrap state');
     });
 } else if (process.env['OTEL_EXPORTER_OTLP_METRICS_ENDPOINT']) {
   throw new Error(

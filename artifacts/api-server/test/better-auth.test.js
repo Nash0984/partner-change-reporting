@@ -243,4 +243,29 @@ test('Better Auth plugins support email magic links, passkey schema, and agency 
       return true;
     },
   );
+
+  // 4. Mobile Bearer token flow: sign-in issues set-auth-token header, Bearer resolves session, sign-out revokes it.
+  const mobileSignIn = await auth.api.signInEmail({
+    body: {
+      email: 'graham@example.org',
+      password: 'river-lantern-copper-meadow',
+    },
+    asResponse: true,
+  });
+  const bearerToken = mobileSignIn.headers.get('set-auth-token');
+  assert.ok(
+    bearerToken,
+    'Better Auth bearer plugin should emit set-auth-token',
+  );
+  const bearerSession = await auth.api.getSession({
+    headers: new Headers({authorization: `Bearer ${bearerToken}`}),
+  });
+  assert.equal(bearerSession?.user?.email, 'graham@example.org');
+  await auth.api.signOut({
+    headers: new Headers({authorization: `Bearer ${bearerToken}`}),
+  });
+  const afterSignOut = await auth.api.getSession({
+    headers: new Headers({authorization: `Bearer ${bearerToken}`}),
+  });
+  assert.equal(afterSignOut, null);
 });

@@ -36,7 +36,6 @@ setBreachRangeLookup(async prefix => {
 });
 
 const env = {
-  OWNER_SETUP_CODE: 'owner-setup-code-for-tests-0123456789abcdef',
   PUBLIC_ORIGIN: 'http://test',
   AGENCY_KEY: DEFAULT_TEST_AGENCY.agencyKey,
 };
@@ -156,15 +155,13 @@ test('the breached-password list is read by SHA-1 prefix and padded entries are 
   listReachable = true;
 });
 
-test('existing owner blocks duplicate setup, and agency admin sign-in sets a safe cookie', async () => {
+test('legacy owner-setup route is removed, and agency admin sign-in sets a safe cookie', async () => {
   const setup = await call('POST', '/v1/staff/owner-setup', {
-    code: env.OWNER_SETUP_CODE,
     username: 'owner2',
     displayName: 'Owner',
     password: OWNER_PASSWORD,
   });
-  assert.equal(setup.status, 409);
-  assert.match(setup.body.error, /owner is already set up/i);
+  assert.equal(setup.status, 401);
   const signedIn = await signIn('owner', OWNER_PASSWORD);
   assert.equal(signedIn.status, 200);
   assert.deepEqual(signedIn.body.user.programs, ['medicaid', 'snap']);
@@ -571,10 +568,6 @@ test('sign-in tries are limited per address, and no password reaches the audit l
   const text = (
     await q("select string_agg(detail::text, ' ') as t from audit_log")
   )[0].t;
-  for (const secret of [
-    OWNER_PASSWORD,
-    'pebble harbor window',
-    env.OWNER_SETUP_CODE,
-  ])
+  for (const secret of [OWNER_PASSWORD, 'pebble harbor window'])
     assert.ok(!text.includes(secret), secret);
 });

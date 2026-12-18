@@ -351,15 +351,17 @@ export default function StaffTriageScreen() {
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.label, {color: theme.colors.ink}]}>
-                Username
+                Email address
               </Text>
               <TextInput
                 testID="staff-username-input"
-                accessibilityLabel="Staff username"
+                accessibilityLabel="Staff email address"
                 value={username}
                 onChangeText={setUsername}
-                placeholder="Example: m.rivera"
+                placeholder="Example: m.rivera@agency.gov"
                 placeholderTextColor={theme.colors.muted}
+                keyboardType="email-address"
+                textContentType="emailAddress"
                 autoCapitalize="none"
                 autoCorrect={false}
                 style={[

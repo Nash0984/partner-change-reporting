@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {DEFAULT_THEME_ID} from '@workspace/design-tokens';
 import {migrateSchema} from '../src/partner-reporting/schema-migrations.js';
-import {ensureOwnerSetupCode} from '../src/partner-reporting/owner-setup-code.js';
+import {createStaffAuth} from '../src/partner-reporting/better-auth.js';
 import {
   createAgencyScopedQuery,
   verifyAgencyDomain,
@@ -215,7 +215,21 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
 
   try {
     await migrateSchema(q);
-    const platformOwnerSetupCode = (await ensureOwnerSetupCode(q)).code;
+    q.pool = {
+      query: (text, params) => pg.query(text, params),
+      connect: async () => ({
+        query: (text, params) => pg.query(text, params),
+        release: () => {},
+      }),
+      end: async () => {},
+      on: () => {},
+    };
+    platformEnv.SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+    const platformAuth = createStaffAuth({
+      pool: q.pool,
+      query: q,
+      env: platformEnv,
+    });
 
     // Seed a legacy unassigned case to prove it stays invisible to all agencies.
     await q(
@@ -283,18 +297,19 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
       ],
     );
 
-    // 1. Platform owner setup and agency provisioning (passing lowercase 'us_pa' and 'snap').
-    const platformOwner = await dispatchHttp('POST', '/v1/staff/owner-setup', {
-      env: platformEnv,
+    // 1. Platform owner setup via Better Auth and agency provisioning (passing lowercase 'us_pa' and 'snap').
+    const ownerSignUpRes = await platformAuth.api.signUpEmail({
       body: {
-        code: platformOwnerSetupCode,
-        username: 'platform.owner',
-        displayName: 'Platform Owner',
+        name: 'Platform Owner',
+        email: 'platform.owner@example.gov',
         password: 'river lantern copper meadow quartz',
       },
+      asResponse: true,
     });
-    assert.equal(platformOwner.status, 201, JSON.stringify(platformOwner.body));
-    const platformCookie = platformOwner.headers['set-cookie'].split(';')[0];
+    assert.equal(ownerSignUpRes.status, 200);
+    const platformCookie = ownerSignUpRes.headers
+      .get('set-cookie')
+      .split(';')[0];
 
     const createdPa = await dispatchHttp(
       'POST',

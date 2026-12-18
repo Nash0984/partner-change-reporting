@@ -334,15 +334,48 @@ export interface IssuedCodeResponse {
   note: string;
 }
 
-export function staffSignIn(
-  username: string,
+export async function staffSignIn(
+  email: string,
   password: string,
 ): Promise<StaffSignInResponse> {
-  return apiRequest<StaffSignInResponse>('/v1/staff/sign-in', {
+  const response = await fetch(`${API_BASE_URL}/api/auth/sign-in/email`, {
     method: 'POST',
-    body: {username, password},
-    sessionMode: 'bearer',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Origin: API_BASE_URL,
+    },
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(),
+      password,
+    }),
   });
+  const text = await response.text();
+  type AuthSignInPayload = {message?: string; error?: string; token?: string};
+  let parsed: AuthSignInPayload | null = null;
+  try {
+    parsed = text ? (JSON.parse(text) as AuthSignInPayload) : null;
+  } catch {
+    parsed = null;
+  }
+  if (!response.ok) {
+    throw new Error(
+      parsed?.message ||
+        parsed?.error ||
+        'Sign-in was not successful. Check your email and password.',
+    );
+  }
+  const sessionToken =
+    response.headers.get('set-auth-token') || parsed?.token || '';
+  if (!sessionToken) {
+    throw new Error('The server did not return a mobile staff session token.');
+  }
+  const session = await fetchStaffSession(sessionToken);
+  return {
+    success: true,
+    user: session.user,
+    sessionToken,
+  };
 }
 
 export function partnerMobileSignIn(
@@ -396,8 +429,18 @@ export function fetchStaffSession(
   return apiRequest('/v1/staff/session', {token});
 }
 
-export function staffSignOut(token: string): Promise<{success: boolean}> {
-  return apiRequest('/v1/staff/sign-out', {method: 'POST', token});
+export async function staffSignOut(token: string): Promise<{success: boolean}> {
+  await fetch(`${API_BASE_URL}/api/auth/sign-out`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Origin: API_BASE_URL,
+    },
+    body: JSON.stringify({}),
+  });
+  return {success: true};
 }
 
 export function fetchStaffQueue(token: string): Promise<StaffQueueResponse> {
