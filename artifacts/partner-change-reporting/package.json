@@ -12,6 +12,8 @@
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.30",
+    "@better-auth/sso": "1.7.30",
     "@uswds/uswds": "3.14.0",
     "@workspace/design-tokens": "workspace:*",
     "better-auth": "^1.7.30"

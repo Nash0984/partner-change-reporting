@@ -97,7 +97,10 @@ export function createBetterAuthMiddleware(options = {}) {
         error: 'Authentication service is not configured.',
       });
     }
-    return createBetterAuthExpressHandler(auth)(req, res, next);
+    const runtimeEnv = options.env || process.env;
+    const dbUrl = resolveDatabaseUrl(runtimeEnv);
+    const query = options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
+    return createBetterAuthExpressHandler(auth, query)(req, res, next);
   };
 }
 

@@ -1,5 +1,6 @@
 // Open-source, self-hosted staff authentication via Better Auth backed by PostgreSQL.
 //
+// Supports email + password, passkeys (WebAuthn), email magic links, and agency OIDC/SAML SSO.
 // First-owner bootstrap: while no platform owner exists in staff_users, the first person who
 // creates an account via Better Auth automatically becomes the platform_admin owner. Once a
 // platform owner exists, open sign-up closes automatically so only administrator-created staff
@@ -7,8 +8,12 @@
 import {betterAuth} from 'better-auth';
 import {APIError} from 'better-auth/api';
 import {fromNodeHeaders, toNodeHandler} from 'better-auth/node';
+import {magicLink} from 'better-auth/plugins/magic-link';
+import {passkey} from '@better-auth/passkey';
+import {sso} from '@better-auth/sso';
 import {audit} from './audit-log.js';
 import {getOwnerSetupOrigin} from './owner-setup-code.js';
+import {sendEmailTelnyx} from './notice-delivery.js';
 
 export const BETTER_AUTH_SCHEMA = [
   `create table if not exists "user" (
@@ -69,6 +74,41 @@ export const BETTER_AUTH_SCHEMA = [
    $$`,
 ];
 
+export const BETTER_AUTH_PLUGINS_SCHEMA = [
+  `create table if not exists passkey (
+     id text primary key,
+     name text,
+     "publicKey" text not null,
+     "userId" text not null references "user"(id) on delete cascade,
+     "credentialID" text not null unique,
+     counter integer not null default 0,
+     "deviceType" text not null,
+     "backedUp" boolean not null default false,
+     transports text,
+     "createdAt" timestamptz default now(),
+     aaguid text
+   )`,
+  'create index if not exists passkey_user_id_idx on passkey ("userId")',
+  `create table if not exists "ssoProvider" (
+     id text primary key,
+     issuer text not null,
+     "oidcConfig" text,
+     "samlConfig" text,
+     "userId" text references "user"(id) on delete set null,
+     "providerId" text not null unique,
+     "organizationId" text,
+     domain text not null
+   )`,
+  'create index if not exists sso_provider_domain_idx on "ssoProvider" (lower(domain))',
+  `do $$
+     begin
+       if exists (select 1 from pg_roles where rolname = 'agency_tenant_runtime') then
+         grant select, insert, update, delete on passkey, "ssoProvider" to agency_tenant_runtime;
+       end if;
+     end
+   $$`,
+];
+
 function deriveUsername(name, email) {
   const fromName = String(name || '')
     .trim()
@@ -93,6 +133,18 @@ function buildTrustedOrigins(env, baseURL) {
   if (baseURL) origins.add(baseURL);
   const setupOrigin = getOwnerSetupOrigin(env);
   if (setupOrigin) origins.add(setupOrigin);
+  if (typeof env.SSO_TRUSTED_ISSUER_ORIGINS === 'string') {
+    for (const raw of env.SSO_TRUSTED_ISSUER_ORIGINS.split(',')) {
+      try {
+        const parsed = new URL(raw.trim());
+        if (parsed.protocol === 'https:' && parsed.host) {
+          origins.add(parsed.origin);
+        }
+      } catch {
+        // Ignore malformed optional origin entries.
+      }
+    }
+  }
   if (env.NODE_ENV !== 'production') {
     origins.add('http://localhost:22930');
     origins.add('http://127.0.0.1:22930');
@@ -102,7 +154,64 @@ function buildTrustedOrigins(env, baseURL) {
   return [...origins];
 }
 
-export function createStaffAuth({pool, query, env = process.env}) {
+async function deliverMagicLinkEmail({email, url}, env) {
+  const subject = 'Your one-time sign-in link';
+  const body = `Open this one-time link to sign in:\n\n${url}\n\nThis link expires shortly. If you did not request it, ignore this email.`;
+
+  if (
+    env.TELNYX_API_KEY &&
+    env.TELNYX_EMAIL_FROM_ADDRESS &&
+    env.TELNYX_EMAIL_REPLY_TO &&
+    env.TELNYX_EMAIL_INBOX_ID
+  ) {
+    const result = await sendEmailTelnyx({
+      to: email,
+      subject,
+      body,
+      env,
+    });
+    if (!result.sent) {
+      throw new APIError('SERVICE_UNAVAILABLE', {
+        message: result.error || 'Could not send sign-in email.',
+      });
+    }
+    return;
+  }
+
+  if (env.RESEND_API_KEY && env.AUTH_EMAIL_FROM) {
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: env.AUTH_EMAIL_FROM,
+        to: [email],
+        subject,
+        text: body,
+      }),
+    });
+    if (!response.ok) {
+      throw new APIError('SERVICE_UNAVAILABLE', {
+        message: 'Email provider rejected the sign-in link request.',
+      });
+    }
+    return;
+  }
+
+  throw new APIError('SERVICE_UNAVAILABLE', {
+    message:
+      'Email sign-in links are not configured on this server yet. Configure Telnyx email or RESEND_API_KEY and AUTH_EMAIL_FROM, or sign in with your password, passkey, or agency SSO.',
+  });
+}
+
+export function createStaffAuth({
+  pool,
+  query,
+  env = process.env,
+  sendMagicLink,
+}) {
   if (!pool || !query) return null;
   const secret = env.BETTER_AUTH_SECRET || env.SESSION_SECRET;
   if (!secret || secret.length < 32) return null;
@@ -111,6 +220,14 @@ export function createStaffAuth({pool, query, env = process.env}) {
     getOwnerSetupOrigin(env) ||
     (env.NODE_ENV !== 'production' ? 'http://127.0.0.1:8080' : undefined);
   const trustedOrigins = buildTrustedOrigins(env, baseURL);
+  let rpID;
+  if (baseURL) {
+    try {
+      rpID = new URL(baseURL).hostname;
+    } catch {
+      rpID = undefined;
+    }
+  }
 
   return betterAuth({
     database: pool,
@@ -127,6 +244,25 @@ export function createStaffAuth({pool, query, env = process.env}) {
       expiresIn: 60 * 60 * 24, // 24 hours (NIST SP 800-63B-4 AAL2)
       updateAge: 60 * 60, // refresh hourly
     },
+    plugins: [
+      passkey({
+        rpName: 'Benefits Platform',
+        ...(rpID ? {rpID} : {}),
+        ...(baseURL ? {origin: baseURL} : {}),
+      }),
+      magicLink({
+        sendMagicLink: async ({email, url}) => {
+          if (typeof sendMagicLink === 'function') {
+            await sendMagicLink({email, url});
+            return;
+          }
+          await deliverMagicLinkEmail({email, url}, env);
+        },
+      }),
+      sso({
+        domainVerification: {enabled: false},
+      }),
+    ],
     databaseHooks: {
       user: {
         create: {
@@ -199,10 +335,41 @@ export function createStaffAuth({pool, query, env = process.env}) {
   });
 }
 
-export function createBetterAuthExpressHandler(auth) {
+export function createBetterAuthExpressHandler(auth, query) {
   const handler = toNodeHandler(auth);
-  return (req, res, next) => {
-    Promise.resolve(handler(req, res)).catch(next);
+  return async (req, res, next) => {
+    try {
+      if (
+        query &&
+        req.method === 'POST' &&
+        (req.path === '/api/auth/sso/register' ||
+          req.originalUrl?.startsWith('/api/auth/sso/register'))
+      ) {
+        const user = await resolveBetterAuthUser(auth, req.headers);
+        if (!user?.id) {
+          return res.status(401).json({
+            success: false,
+            error: 'Sign in as an administrator to register an SSO provider.',
+          });
+        }
+        const rows = await query(
+          `select role from staff_users
+           where auth_user_id = $1 and disabled_at is null and locked_at is null
+             and role in ('platform_admin', 'admin')
+           limit 1`,
+          [user.id],
+        );
+        if (!rows.length) {
+          return res.status(403).json({
+            success: false,
+            error: 'Only administrators can register an agency SSO provider.',
+          });
+        }
+      }
+      await handler(req, res);
+    } catch (err) {
+      next(err);
+    }
   };
 }
 

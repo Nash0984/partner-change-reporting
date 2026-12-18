@@ -2080,7 +2080,239 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
           </div>
         </form>
       </Panel>
+      <AuthMethodsPanel />
     </>
+  );
+}
+
+function AuthMethodsPanel() {
+  const [passkeyMessage, setPasskeyMessage] = useState('');
+  const [passkeyError, setPasskeyError] = useState('');
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+
+  const [ssoProtocol, setSsoProtocol] = useState<'oidc' | 'saml'>('oidc');
+  const [providerId, setProviderId] = useState('');
+  const [domain, setDomain] = useState('');
+  const [issuer, setIssuer] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [discoveryEndpoint, setDiscoveryEndpoint] = useState('');
+  const [samlEntryPoint, setSamlEntryPoint] = useState('');
+  const [samlCert, setSamlCert] = useState('');
+  const [ssoMessage, setSsoMessage] = useState('');
+  const [ssoError, setSsoError] = useState('');
+  const [ssoBusy, setSsoBusy] = useState(false);
+
+  async function addPasskey() {
+    setPasskeyMessage('');
+    setPasskeyError('');
+    setPasskeyBusy(true);
+    try {
+      const result = await authClient.passkey.addPasskey({
+        name: 'Primary device passkey',
+      });
+      if (result?.error) {
+        setPasskeyError(
+          result.error.message || 'Passkey could not be registered.',
+        );
+        return;
+      }
+      setPasskeyMessage(
+        'Passkey added on this device. Next time you can sign in with Face ID, Touch ID, or your device PIN.',
+      );
+    } catch (err) {
+      setPasskeyError(
+        err instanceof Error ? err.message : 'Passkey could not be registered.',
+      );
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function registerSso(event: React.FormEvent) {
+    event.preventDefault();
+    setSsoMessage('');
+    setSsoError('');
+    setSsoBusy(true);
+    try {
+      const cleanProviderId = providerId.trim().toLowerCase();
+      const cleanDomain = domain.trim().toLowerCase();
+      const cleanIssuer = issuer.trim();
+      const result =
+        ssoProtocol === 'oidc'
+          ? await authClient.sso.register({
+              providerId: cleanProviderId,
+              domain: cleanDomain,
+              issuer: cleanIssuer,
+              oidcConfig: {
+                clientId: clientId.trim(),
+                clientSecret: clientSecret.trim(),
+                discoveryEndpoint: discoveryEndpoint.trim() || undefined,
+              },
+            })
+          : await authClient.sso.register({
+              providerId: cleanProviderId,
+              domain: cleanDomain,
+              issuer: cleanIssuer,
+              samlConfig: {
+                entryPoint: samlEntryPoint.trim(),
+                cert: samlCert.trim(),
+                callbackUrl: `${window.location.origin}/api/auth/sso/saml2/callback/${encodeURIComponent(cleanProviderId)}`,
+                idpMetadata: {
+                  entityID: cleanIssuer,
+                  singleSignOnService: [
+                    {
+                      Binding:
+                        'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect',
+                      Location: samlEntryPoint.trim(),
+                    },
+                  ],
+                  cert: samlCert.trim(),
+                },
+              },
+            });
+      if (result?.error) {
+        setSsoError(
+          result.error.message || 'Agency SSO provider could not be saved.',
+        );
+        return;
+      }
+      setSsoMessage(
+        `Registered ${ssoProtocol.toUpperCase()} SSO provider "${cleanProviderId}" for ${cleanDomain}.`,
+      );
+      setClientSecret('');
+    } catch (err) {
+      setSsoError(
+        err instanceof Error
+          ? err.message
+          : 'Agency SSO provider could not be saved.',
+      );
+    } finally {
+      setSsoBusy(false);
+    }
+  }
+
+  return (
+    <Panel
+      title="Passkeys and agency SSO"
+      subtitle="Enroll a passkey for one-tap sign-in on this device, or connect an agency OIDC or SAML 2.0 identity provider (such as Microsoft Entra ID, Okta, or Login.gov)."
+    >
+      <div className="stack">
+        <div>
+          <h3 className="margin-top-0 margin-bottom-1">Device passkey</h3>
+          {passkeyMessage && <Notice tone="success">{passkeyMessage}</Notice>}
+          {passkeyError && <Notice tone="error">{passkeyError}</Notice>}
+          <button
+            type="button"
+            className="usa-button usa-button--outline"
+            disabled={passkeyBusy}
+            onClick={() => void addPasskey()}
+            data-testid="button-add-passkey"
+          >
+            {passkeyBusy ? 'Waiting for device…' : 'Add passkey on this device'}
+          </button>
+        </div>
+
+        <form
+          className="border-top-1px border-base-lighter padding-top-2 stack"
+          onSubmit={event => void registerSso(event)}
+          data-testid="form-register-sso"
+        >
+          <h3 className="margin-top-0 margin-bottom-1">
+            Register agency OIDC or SAML SSO
+          </h3>
+          {ssoMessage && <Notice tone="success">{ssoMessage}</Notice>}
+          {ssoError && <Notice tone="error">{ssoError}</Notice>}
+          <Field label="Protocol">
+            <select
+              value={ssoProtocol}
+              onChange={event =>
+                setSsoProtocol(event.target.value as 'oidc' | 'saml')
+              }
+            >
+              <option value="oidc">OpenID Connect (OIDC)</option>
+              <option value="saml">SAML 2.0</option>
+            </select>
+          </Field>
+          <Field label="Provider ID" hint="Example: maryland-dhs-entra">
+            <input
+              value={providerId}
+              onChange={event => setProviderId(event.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Agency email domain" hint="Example: maryland.gov">
+            <input
+              value={domain}
+              onChange={event => setDomain(event.target.value)}
+              required
+            />
+          </Field>
+          <Field label="Issuer URL">
+            <input
+              type="url"
+              value={issuer}
+              onChange={event => setIssuer(event.target.value)}
+              required
+            />
+          </Field>
+          {ssoProtocol === 'oidc' ? (
+            <>
+              <Field label="OIDC Client ID">
+                <input
+                  value={clientId}
+                  onChange={event => setClientId(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="OIDC Client Secret">
+                <input
+                  type="password"
+                  value={clientSecret}
+                  onChange={event => setClientSecret(event.target.value)}
+                  autoComplete="off"
+                  required
+                />
+              </Field>
+              <Field
+                label="Discovery endpoint (optional)"
+                hint="Defaults to issuer/.well-known/openid-configuration."
+              >
+                <input
+                  type="url"
+                  value={discoveryEndpoint}
+                  onChange={event => setDiscoveryEndpoint(event.target.value)}
+                />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label="SAML Entry Point (SSO URL)">
+                <input
+                  type="url"
+                  value={samlEntryPoint}
+                  onChange={event => setSamlEntryPoint(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="IdP X.509 certificate (PEM)">
+                <textarea
+                  value={samlCert}
+                  onChange={event => setSamlCert(event.target.value)}
+                  rows={4}
+                  required
+                />
+              </Field>
+            </>
+          )}
+          <div>
+            <button type="submit" className="usa-button" disabled={ssoBusy}>
+              {ssoBusy ? 'Saving provider…' : 'Register agency SSO provider'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </Panel>
   );
 }
 

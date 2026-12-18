@@ -26,7 +26,7 @@ import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
 import {OWNER_SETUP_SCHEMA} from './owner-setup-code.js';
 import {PARTNER_MOBILE_ACCOUNT_SCHEMA} from './partner-mobile-accounts.js';
 import {CASE_REFERRALS_SCHEMA} from './case-referrals.js';
-import {BETTER_AUTH_SCHEMA} from './better-auth.js';
+import {BETTER_AUTH_PLUGINS_SCHEMA, BETTER_AUTH_SCHEMA} from './better-auth.js';
 
 const MIGRATIONS = [
   {id: '0001_initial_schema', statements: INITIAL_SCHEMA},
@@ -169,6 +169,10 @@ const MIGRATIONS = [
   {
     id: '0020_better_auth',
     statements: BETTER_AUTH_SCHEMA,
+  },
+  {
+    id: '0021_better_auth_plugins',
+    statements: BETTER_AUTH_PLUGINS_SCHEMA,
   },
 ];
 

@@ -103,3 +103,122 @@ test('Better Auth creates the first platform owner, resolves /v1/staff/session, 
   const usersAfter = await q('select count(*)::int as n from staff_users');
   assert.equal(usersAfter[0].n, 1);
 });
+
+test('Better Auth plugins support email magic links, passkey schema, and agency OIDC/SAML SSO registration', async () => {
+  const pg = new PGlite();
+  const q = async (text, params = []) => (await pg.query(text, params)).rows;
+  q.tx = statements =>
+    pg.transaction(async tx => {
+      const out = [];
+      for (const [text, params = []] of statements)
+        out.push((await tx.query(text, params)).rows);
+      return out;
+    });
+  await ensureSchema(q);
+
+  const sentLinks = [];
+  const auth = createStaffAuth({
+    pool: createPglitePool(pg),
+    query: q,
+    env: {
+      NODE_ENV: 'test',
+      SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+      PUBLIC_ORIGIN: 'https://benefits.example.org',
+      SSO_TRUSTED_ISSUER_ORIGINS: 'https://idp.maryland.example.gov',
+    },
+    sendMagicLink: async payload => {
+      sentLinks.push(payload);
+    },
+  });
+
+  // 1. Magic link generates and delivers a real one-time verification URL.
+  const ownerSignup = await auth.api.signUpEmail({
+    body: {
+      name: 'Graham Owner',
+      email: 'graham@example.org',
+      password: 'river-lantern-copper-meadow',
+    },
+  });
+  assert.ok(ownerSignup.user.id);
+
+  await auth.api.signInMagicLink({
+    body: {
+      email: 'graham@example.org',
+      callbackURL: '/staff/queue',
+    },
+    headers: new Headers(),
+  });
+  assert.equal(sentLinks.length, 1);
+  assert.equal(sentLinks[0].email, 'graham@example.org');
+  assert.match(sentLinks[0].url, /\/api\/auth\/magic-link\/verify\?token=/);
+
+  // 2. Passkey and SSO provider tables exist and accept an agency OIDC provider registration.
+  const passkeyRows = await q('select count(*)::int as n from passkey');
+  assert.equal(passkeyRows[0].n, 0);
+
+  const signInHeaders = await auth.api.signInEmail({
+    body: {
+      email: 'graham@example.org',
+      password: 'river-lantern-copper-meadow',
+    },
+    asResponse: true,
+  });
+  const cookieHeader = signInHeaders.headers.get('set-cookie');
+  assert.ok(cookieHeader, 'sign-in should set Better Auth session cookie');
+
+  // Untrusted OIDC issuer origin is refused by SSRF protection.
+  await assert.rejects(
+    () =>
+      auth.api.registerSSOProvider({
+        body: {
+          providerId: 'untrusted-oidc',
+          issuer: 'https://untrusted.example.net',
+          domain: 'untrusted.example.net',
+          oidcConfig: {
+            clientId: 'client',
+            clientSecret: 'secret',
+          },
+        },
+        headers: new Headers({cookie: cookieHeader.split(';')[0]}),
+      }),
+    err => {
+      assert.equal(err?.body?.code, 'discovery_untrusted_origin');
+      return true;
+    },
+  );
+
+  // SAML 2.0 agency SSO provider registers and persists in "ssoProvider".
+  const registered = await auth.api.registerSSOProvider({
+    body: {
+      providerId: 'maryland-dhs-saml',
+      issuer: 'https://idp.maryland.example.gov/saml',
+      domain: 'maryland.example.gov',
+      samlConfig: {
+        entryPoint: 'https://idp.maryland.example.gov/saml/sso',
+        cert: '-----BEGIN CERTIFICATE-----\nMIIBTESTCERT\n-----END CERTIFICATE-----',
+        callbackUrl:
+          'https://benefits.example.org/api/auth/sso/saml2/callback/maryland-dhs-saml',
+        idpMetadata: {
+          entityID: 'https://idp.maryland.example.gov/saml',
+          singleSignOnService: [
+            {
+              Binding: 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect',
+              Location: 'https://idp.maryland.example.gov/saml/sso',
+            },
+          ],
+          cert: '-----BEGIN CERTIFICATE-----\nMIIBTESTCERT\n-----END CERTIFICATE-----',
+        },
+      },
+    },
+    headers: new Headers({cookie: cookieHeader.split(';')[0]}),
+  });
+  assert.equal(registered.providerId, 'maryland-dhs-saml');
+  assert.equal(registered.domain, 'maryland.example.gov');
+
+  const providers = await q(
+    'select "providerId", domain from "ssoProvider" where "providerId" = $1',
+    ['maryland-dhs-saml'],
+  );
+  assert.equal(providers.length, 1);
+  assert.equal(providers[0].domain, 'maryland.example.gov');
+});

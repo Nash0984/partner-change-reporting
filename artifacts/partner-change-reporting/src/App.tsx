@@ -30,6 +30,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [noOwnerYet, setNoOwnerYet] = useState(false);
@@ -45,9 +46,97 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
       active = false;
     };
   }, []);
+
+  async function signInWithPasskey() {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      const result = await authClient.signIn.passkey();
+      if (result?.error) {
+        setError(result.error.message || 'Passkey sign-in was not completed.');
+        return;
+      }
+      const session = await api.staffSession();
+      onSuccess(session.user);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Passkey sign-in was not completed.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendMagicLink() {
+    setError('');
+    setNotice('');
+    const email = identifier.trim().toLowerCase();
+    if (!email.includes('@')) {
+      setError('Enter your email address first to get a sign-in link.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await authClient.signIn.magicLink({
+        email,
+        callbackURL: '/staff/queue',
+      });
+      if (result?.error) {
+        setError(
+          result.error.message || 'Could not send a sign-in link right now.',
+        );
+        return;
+      }
+      setNotice(`Check ${email} for your one-time sign-in link.`);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not send a sign-in link right now.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signInWithSso() {
+    setError('');
+    setNotice('');
+    const email = identifier.trim().toLowerCase();
+    if (!email.includes('@')) {
+      setError('Enter your agency email address first to use agency SSO.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await authClient.signIn.sso({
+        email,
+        callbackURL: '/staff/queue',
+      });
+      if (result?.error) {
+        setError(
+          result.error.message ||
+            'No agency SSO provider is configured for that email domain.',
+        );
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Agency SSO sign-in could not be started.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
+    setNotice('');
     const trimmedIdentifier = identifier.trim().toLowerCase();
     if (noOwnerYet) {
       if (password.length < 15) {
@@ -196,6 +285,11 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
               </button>
             </div>
           </div>
+          {notice && (
+            <Notice tone="success" testId="status-staff-sign-in-notice">
+              {notice}
+            </Notice>
+          )}
           {error && (
             <Notice tone="error" testId="status-staff-sign-in-error">
               {error}
@@ -217,6 +311,42 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
                   : 'Sign in'}
             </button>
           </div>
+          {!noOwnerYet && (
+            <div className="border-top-1px border-base-lighter padding-top-2 stack">
+              <p className="margin-0 text-base-dark font-sans-3xs">
+                Other ways to sign in
+              </p>
+              <div style={{display: 'flex', flexWrap: 'wrap', gap: 8}}>
+                <button
+                  type="button"
+                  className="usa-button usa-button--outline margin-0"
+                  disabled={busy}
+                  onClick={() => void signInWithPasskey()}
+                  data-testid="button-staff-passkey-sign-in"
+                >
+                  Sign in with passkey
+                </button>
+                <button
+                  type="button"
+                  className="usa-button usa-button--outline margin-0"
+                  disabled={busy}
+                  onClick={() => void sendMagicLink()}
+                  data-testid="button-staff-magic-link"
+                >
+                  Email me a sign-in link
+                </button>
+                <button
+                  type="button"
+                  className="usa-button usa-button--outline margin-0"
+                  disabled={busy}
+                  onClick={() => void signInWithSso()}
+                  data-testid="button-staff-sso-sign-in"
+                >
+                  Sign in with agency SSO
+                </button>
+              </div>
+            </div>
+          )}
         </form>
       </Panel>
       <Panel

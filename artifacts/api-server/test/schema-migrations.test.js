@@ -219,8 +219,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0018_eligibility_conflict_resolution',
         '0019_case_referrals',
         '0020_better_auth',
+        '0021_better_auth_plugins',
       ],
-      current: '0020_better_auth',
+      current: '0021_better_auth_plugins',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -358,6 +359,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0018_eligibility_conflict_resolution',
         '0019_case_referrals',
         '0020_better_auth',
+        '0021_better_auth_plugins',
       ],
     );
 
