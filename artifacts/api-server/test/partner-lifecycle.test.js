@@ -1,7 +1,7 @@
 // Partner approval and suspension, partner types, key revocation reasons, duplicate refusal, report
 // replacement and Social Security number checks.
 //
-// Ported from agency-benefits-and-tax-platform-jawn (tests/partners.test.js, tests/partnerKeyRotation.test.js) and from
+// Ported from jawn_the_younger (tests/partners.test.js, tests/partnerKeyRotation.test.js) and from
 // tax-benefits-policy-system (tests/test_partner_certifications.py), written against this API: signed
 // reports to /v1/activity-certifications and /v1/exemption-claims, staff routes under /v1/staff/partners.
 import {test, before} from 'node:test';

@@ -9,7 +9,7 @@
 // partner), controller (the agency), period, decision (permit) and purpose. It ends within 365 days and
 // the person can stop it at any time.
 //
-// Sign-in, from agency-benefits-and-tax-platform-jawn src/auth/personAuth.js: a staff member checks who the person is, in an
+// Sign-in, from jawn_the_younger src/auth/personAuth.js: a staff member checks who the person is, in an
 // office or on a call, and issues a one-time code. The person trades it for a short session in the
 // HttpOnly person_session cookie. Codes and tokens are stored only as SHA-256. Five wrong codes in a row
 // lock the case for 15 minutes.
