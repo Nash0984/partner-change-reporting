@@ -1,5 +1,7 @@
 # active-memory handoff: partner-portal-jawn (takeover, deploy, rename)
 
+> Point-in-time handoff from one chat on 2026-12-19. It is background notes, not project policy; project rules live in `.agents/memory`. Resource IDs and account emails are withheld on purpose: find resources by name with the Railway, Neon and Cloudflare tools.
+
 **Handoff #1** · 2026-12-19 · Lineage: #1 (2026-12-19): took the repo over from Replit, cleared Sonar findings, fixed Railway builds, migrated both databases, set auth secrets, moved production to verify.appliedpolicysystems.com, renamed packages and services, wrote the README.
 
 ## 0. Instructions for Claude (read first)
@@ -85,25 +87,25 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 **Railway**
 | | Production | Staging |
 |---|---|---|
-| Project (still old name) | `community-partner-portal` `44a1bc5b-6f37-42fd-9f8d-adc5663ffed8` | `community-partner-portal-staging` `fe0948b9-6240-44b2-9825-cf2189884137` |
-| Environment | `09a2026c-f998-40ea-8ef5-0d48e139c31a` | `be0a3316-bcf1-4702-b47c-a2d1cafd29d2` |
-| Service | `partner-portal-jawn` `41388531-4e12-4f60-b7f6-c3553500b67f` | `partner-portal-jawn-staging` `0ae9ad5b-241a-4e60-957d-c72ba52c196d` |
+| Project (still old name) | `community-partner-portal` | `community-partner-portal-staging` |
+| Environment | `production` | `staging` |
+| Service | `partner-portal-jawn` | `partner-portal-jawn-staging` |
 | Address | `https://verify.appliedpolicysystems.com` (port 8080) | `https://partner-reporting-api-staging-staging.up.railway.app` |
 | Variables (names) | `AUDIT_CHECKPOINT_SIGNING_KEY`, `NEON_DATABASE_URL`, `NODE_ENV`, `OWNER_SETUP_CODE` (unused), `PUBLIC_ORIGIN`, `BETTER_AUTH_SECRET` | `AGENCY_KEY`, `BASE_URL`, `BETTER_AUTH_SECRET`, `PUBLIC_ORIGIN`, `RECORDING_DATABASE_URL`, `RECORDING_ENVIRONMENT` |
 Both services report builder RAILPACK, healthcheck path `/v1/health`; `railway.json` names the Dockerfile and `/api/healthz`. Last verified: both deploy `main` successfully; `/api/healthz`, `/v1/health`, `/api/auth/ok` return 200; `ownerExists` is `false` on both.
 
-**Neon** project `partner-portal-jawn` id `polished-wave-33906205`. Production database: `neondb` on branch `main` (`br-calm-sky-bb2k8ce0`). Staging database: `partner_reporting_fresh` on branch `recording-staging` (`br-winter-surf-bbctbuwg`). Backup branch before the production migrations: `backup-before-migrations-0018-0024-2026-12-18` (`br-floral-bird-bb5j5wl1`). Both databases at migration `0024_rls_platform_auth_hooks`, 25 applied. Production dropped 4 obsolete `owner_setup_codes` rows; staging dropped 2. Other Neon projects belong to other products.
+**Neon** project `partner-portal-jawn`. Production database: `neondb` on branch `main`. Staging database: `partner_reporting_fresh` on branch `recording-staging`. Backup branch before the production migrations: `backup-before-migrations-0018-0024-2026-12-18`. Both databases at migration `0024_rls_platform_auth_hooks`, 25 applied. Production dropped 4 obsolete `owner_setup_codes` rows; staging dropped 2. Other Neon projects belong to other products.
 
-**Cloudflare** zone `appliedpolicysystems.com` id `b7c8afaeb2556427cda46ab948063ed3`, name servers `leah.ns.cloudflare.com` and `patrick.ns.cloudflare.com`. Records added: CNAME `verify` to `4afa443k.up.railway.app` (id `dcc78fbded104258e67ee4988ac2c978`, DNS only, TTL 120) and TXT `_railway-verify.verify` (id `2e1f501f8baff8a5de7c92f0cdb4cb0f`). Deleted: the `cpvp` CNAME and its TXT. Sibling records: `navigator`, `qc` (other products, do not touch).
+**Cloudflare** zone `appliedpolicysystems.com`, name servers `leah.ns.cloudflare.com` and `patrick.ns.cloudflare.com`. Records added: CNAME `verify` to `4afa443k.up.railway.app` (DNS only, TTL 120) and a Railway verification TXT `_railway-verify.verify`. Deleted: the `cpvp` CNAME and its verification TXT. Sibling records `navigator` and `qc` belong to other products; do not touch them.
 
-**SonarCloud** org `nash0984`, project `Nash0984_partner-change-reporting` (PR analyses also run on `sonarqube.us`). Gate on `main` last read: ERROR, only `new_security_rating` = 4 (needs 1). Open before the rescan: 31 issues (21 `S6845` tabindex, 3 `S7773`, rest vulnerabilities). Vulnerabilities: `S4790` `staff-accounts.js:134` (SHA-1 for the Have I Been Pwned range prefix, false positive), `S5332` `mef-xml.js:7` and `:8` (XML namespace URLs, false positives), `S8476` (fixed in #38), `S5122` CORS `app.ts:85` (owner's call). Issue keys to mark: `AaJkiJzj4LWp60rdZOjo` (S4790), `AaJhZt3p-bAxuni_jx3A` and `AaJhZt3p-bAxuni_jx3B` (S5332), transition `falsepositive` plus a comment.
+**SonarCloud** org `nash0984`, project `Nash0984_partner-change-reporting` (PR analyses also run on `sonarqube.us`). Gate on `main` last read: ERROR, only `new_security_rating` = 4 (needs 1). Open before the rescan: 31 issues (21 `S6845` tabindex, 3 `S7773`, rest vulnerabilities). Vulnerabilities: `S4790` `staff-accounts.js:134` (SHA-1 for the Have I Been Pwned range prefix, false positive), `S5332` `mef-xml.js:7` and `:8` (XML namespace URLs, false positives), `S8476` (fixed in #38), `S5122` CORS `app.ts:85` (owner's call). Issue keys to mark: (issue key withheld) (S4790), (issue key withheld) and (issue key withheld) (S5332), transition `falsepositive` plus a comment.
 
 **Sibling repo change (other sessions, 2026-12-19):** the source repo `jawn_the_younger` (this code was ported from it; 5 files here mention it) was to be renamed `agency-benefits-and-tax-platform-jawn`. PR #44 here renamed references to it; PR #45 reverted that because the owner decided the GitHub repo keeps the name `jawn_the_younger` for now. This does not change this repo's target name `partner-portal-jawn`. `main` is at `6f6d6a5` (merge of #45).
 
-**Other:** Render service `partner-change-reporting` `srv-dca6v1rrjlhs7390cc30`, suspended by the user Dec 12, auto-deploy on commit. Gitar bot approves PRs; auto-merge is off in repo settings (`allow_auto_merge: false`). Audit-log prefix in `audit-log.js`: `partner-change-reporting/audit-log/`.
+**Other:** Render service `partner-change-reporting`, suspended by the user Dec 12, auto-deploy on commit. Gitar bot approves PRs; auto-merge is off in repo settings (`allow_auto_merge: false`). Audit-log prefix in `audit-log.js`: `partner-change-reporting/audit-log/`.
 
 ## 9. People, terms & names
-- **People:** Graham O'Neill (owner, merges PRs, graham@appliedpolicysystems.com is the Railway account email).
+- **People:** Graham O'Neill (owner, merges PRs, his Railway account email is on his Railway account).
 - **Terms:** JAWN = Graham's family of benefits tools. IEE = `jawn_iee`, the 41-program eligibility engine this repo's catalog is aligned with. cpvp = old product name (community partner verification portal), retired. FTI = federal tax information (not handled).
 - **Names in use:** `partner-portal-jawn`, `@workspace/partner-portal-jawn`, `artifacts/api-server`, `artifacts/partner-portal-jawn`, `artifacts/mobile`, `BETTER_AUTH_SECRET`, `PUBLIC_ORIGIN`, `AGENCY_KEY`, `sameOriginPath`, `migrateSchema`.
 
