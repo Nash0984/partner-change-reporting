@@ -282,6 +282,7 @@ const publicUser = (row, programs) => ({
   email: row.email || null,
   role: row.role,
   isOwner: row.is_owner,
+  agencyKey: row.agency_key || null,
   mustChangePassword: false,
   programs,
   status: row.disabled_at ? 'turned off' : row.locked_at ? 'locked' : 'active',

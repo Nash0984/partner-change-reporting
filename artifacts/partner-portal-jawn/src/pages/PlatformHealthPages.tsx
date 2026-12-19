@@ -256,7 +256,8 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
   const [passwordMinimumDraft, setPasswordMinimumDraft] = useState<
     string | null
   >(null);
-  const canEditPasswordMinimum = user.isOwner === true;
+  // Matches the server: the platform owner has no agency key. An agency owner is also isOwner.
+  const canEditPasswordMinimum = user.isOwner === true && !user.agencyKey;
   const [deploymentId, setDeploymentId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [programCodes, setProgramCodes] = useState<string[]>([]);
