@@ -27,6 +27,11 @@ import {
   tagClass,
   Card,
 } from '../components';
+import {
+  passwordHint,
+  passwordTooShortMessage,
+  usePasswordPolicy,
+} from '../passwordPolicy';
 import {formatDate, safeText, useRemote} from '../useRemote';
 
 const windows: HealthWindow[] = ['1h', '24h', '7d', '30d'];
@@ -244,6 +249,14 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
     signal => api.platformHealthSettings(signal),
     [refresh],
   );
+  const passwordPolicy = useRemote(
+    signal => api.passwordPolicy(signal),
+    [refresh],
+  );
+  const [passwordMinimumDraft, setPasswordMinimumDraft] = useState<
+    string | null
+  >(null);
+  const canEditPasswordMinimum = user.isOwner === true;
   const [deploymentId, setDeploymentId] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [programCodes, setProgramCodes] = useState<string[]>([]);
@@ -385,6 +398,30 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Settings could not be saved.',
+      );
+    } finally {
+      setSaving('');
+    }
+  }
+  async function savePasswordMinimum(event: React.FormEvent) {
+    event.preventDefault();
+    if (passwordMinimumDraft === null) return;
+    setError('');
+    setMessage('');
+    setSaving('password-policy');
+    try {
+      const saved = await api.savePasswordPolicy(Number(passwordMinimumDraft));
+      setPasswordMinimumDraft(null);
+      passwordPolicy.setData({
+        success: true,
+        passwordPolicy: saved.passwordPolicy,
+      });
+      setMessage('Minimum password length updated.');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'The minimum password length could not be saved.',
       );
     } finally {
       setSaving('');
@@ -1149,6 +1186,68 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                     {settings.data.settings.errorRatePercent}%, over{' '}
                     {settings.data.settings.errorWindowMinutes} minutes; stale
                     after {settings.data.settings.staleAfterMinutes} minutes.
+                  </Notice>
+                ))
+              )}
+            </Panel>
+            <Panel
+              title="Password policy"
+              subtitle="Applies to every sign-up and password change."
+            >
+              {passwordPolicy.loading ? (
+                <Loading label="Loading the minimum password length" />
+              ) : passwordPolicy.error ? (
+                <ErrorState
+                  message={passwordPolicy.error}
+                  retry={passwordPolicy.reload}
+                />
+              ) : (
+                passwordPolicy.data &&
+                (canEditPasswordMinimum ? (
+                  <form
+                    className="form-grid"
+                    onSubmit={event => void savePasswordMinimum(event)}
+                  >
+                    <Field
+                      label="Minimum password length"
+                      hint={`Applies only to new or changed passwords. Existing passwords keep working. Allowed: ${passwordPolicy.data.passwordPolicy.floor} to ${passwordPolicy.data.passwordPolicy.ceiling}.`}
+                    >
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={passwordPolicy.data.passwordPolicy.floor}
+                        max={passwordPolicy.data.passwordPolicy.ceiling}
+                        step="1"
+                        value={
+                          passwordMinimumDraft ??
+                          passwordPolicy.data.passwordPolicy.minimumLength
+                        }
+                        onChange={event =>
+                          setPasswordMinimumDraft(event.target.value)
+                        }
+                        required
+                      />
+                    </Field>
+                    <div className="wide">
+                      <button
+                        className="usa-button"
+                        type="submit"
+                        disabled={
+                          saving === 'password-policy' ||
+                          passwordMinimumDraft === null
+                        }
+                      >
+                        {saving === 'password-policy'
+                          ? 'Saving…'
+                          : 'Save minimum password length'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <Notice tone="info" silent>
+                    Minimum password length:{' '}
+                    {passwordPolicy.data.passwordPolicy.minimumLength}{' '}
+                    characters. Only the platform owner can change it.
                   </Notice>
                 ))
               )}
@@ -2360,6 +2459,7 @@ export function OwnerSetupPage({
   onComplete: (user: StaffUser) => void;
 }) {
   const status = useRemote(signal => api.ownerSetupStatus(signal), []);
+  const passwordPolicy = usePasswordPolicy();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -2369,8 +2469,8 @@ export function OwnerSetupPage({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError('');
-    if (password.length < 8) {
-      setError('Use at least 8 characters for the owner password.');
+    if (password.length < passwordPolicy.minimumLength) {
+      setError(passwordTooShortMessage(passwordPolicy.minimumLength));
       return;
     }
     setBusy(true);
@@ -2445,7 +2545,7 @@ export function OwnerSetupPage({
                 Owner password
               </label>
               <div className="usa-hint" id="owner-setup-password-hint">
-                Use at least 8 characters.
+                {passwordHint(passwordPolicy.minimumLength)}
               </div>
               <div style={{display: 'grid', gap: 8}}>
                 <input
@@ -2455,7 +2555,7 @@ export function OwnerSetupPage({
                   value={password}
                   onChange={event => setPassword(event.target.value)}
                   autoComplete="new-password"
-                  minLength={15}
+                  minLength={passwordPolicy.minimumLength}
                   maxLength={200}
                   required
                   aria-describedby="owner-setup-password-hint"

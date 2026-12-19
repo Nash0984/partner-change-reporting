@@ -223,8 +223,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0022_drop_legacy_owner_setup_codes',
         '0023_partner_users_better_auth',
         '0024_rls_platform_auth_hooks',
+        '0025_password_minimum_length',
       ],
-      current: '0024_rls_platform_auth_hooks',
+      current: '0025_password_minimum_length',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -366,6 +367,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0022_drop_legacy_owner_setup_codes',
         '0023_partner_users_better_auth',
         '0024_rls_platform_auth_hooks',
+        '0025_password_minimum_length',
       ],
     );
 

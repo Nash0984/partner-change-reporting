@@ -20,6 +20,7 @@ import {NOTICE_WEBHOOK_SCHEMA} from './notice-webhooks.js';
 import {CASE_CORRESPONDENCE_SCHEMA} from './case-correspondence.js';
 import {PLATFORM_HEALTH_TABLES_SCHEMA} from '../platform-health/schema.js';
 import {VITA_RETENTION_SCHEMA} from '../eligibility/vita-retention.js';
+import {PASSWORD_MINIMUM_LENGTH_SCHEMA} from './password-policy.js';
 
 import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
@@ -210,6 +211,10 @@ const MIGRATIONS = [
   {
     id: '0024_rls_platform_auth_hooks',
     statements: RLS_PLATFORM_AUTH_HOOKS_SCHEMA,
+  },
+  {
+    id: '0025_password_minimum_length',
+    statements: PASSWORD_MINIMUM_LENGTH_SCHEMA,
   },
 ];
 

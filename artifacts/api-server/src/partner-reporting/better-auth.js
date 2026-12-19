@@ -6,7 +6,7 @@
 // platform owner exists, open sign-up closes automatically so only administrator-created staff
 // accounts (matched by email) can register.
 import {betterAuth} from 'better-auth';
-import {APIError} from 'better-auth/api';
+import {APIError, createAuthMiddleware} from 'better-auth/api';
 import {fromNodeHeaders, toNodeHandler} from 'better-auth/node';
 import {bearer} from 'better-auth/plugins';
 import {magicLink} from 'better-auth/plugins/magic-link';
@@ -15,6 +15,19 @@ import {passkey} from '@better-auth/passkey';
 import {sso} from '@better-auth/sso';
 import {audit} from './audit-log.js';
 import {sendEmailTelnyx} from './notice-delivery.js';
+import {
+  getPasswordMinimumLength,
+  passwordLength,
+  PASSWORD_LENGTH_FLOOR,
+} from './password-policy.js';
+
+// Better Auth endpoints that store a new password, and the body field that holds it.
+const NEW_PASSWORD_FIELD = {
+  '/sign-up/email': 'password',
+  '/change-password': 'newPassword',
+  '/reset-password': 'newPassword',
+  '/set-password': 'newPassword',
+};
 
 function getPublicOrigin(env = {}) {
   const configured =
@@ -297,8 +310,24 @@ export function createStaffAuth({
     trustedOrigins,
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 8,
+      // The fixed floor. The owner-set minimum is read live in the before hook below, because this value is
+      // fixed when the auth instance is created and the instance is cached per process.
+      minPasswordLength: PASSWORD_LENGTH_FLOOR,
       maxPasswordLength: 200,
+    },
+    hooks: {
+      before: createAuthMiddleware(async ctx => {
+        const field = NEW_PASSWORD_FIELD[ctx.path];
+        const password = field ? ctx.body?.[field] : undefined;
+        if (typeof password !== 'string') return;
+        const minimum = await getPasswordMinimumLength(query);
+        if (passwordLength(password) < minimum) {
+          throw new APIError('BAD_REQUEST', {
+            code: 'PASSWORD_TOO_SHORT',
+            message: `Use at least ${minimum} characters.`,
+          });
+        }
+      }),
     },
     session: {
       expiresIn: 60 * 60 * 24, // 24 hours (NIST SP 800-63B-4 AAL2)

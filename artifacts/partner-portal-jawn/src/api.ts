@@ -750,6 +750,12 @@ export type PlatformHealthAlert = {
   acknowledged_at?: string | null;
   resolved_at?: string | null;
 };
+export type PasswordPolicy = {
+  minimumLength: number;
+  floor: number;
+  ceiling: number;
+  default: number;
+};
 export type PlatformHealthSettings = {
   errorRatePercent: number;
   errorWindowMinutes: number;
@@ -1082,6 +1088,19 @@ export const api = {
       '/v1/platform-health/settings',
       'PUT',
       body,
+    ),
+  passwordPolicy: (signal?: AbortSignal) =>
+    request<{success: true; passwordPolicy: PasswordPolicy}>(
+      '/v1/platform-health/password-policy',
+      'GET',
+      undefined,
+      signal,
+    ),
+  savePasswordPolicy: (minimumLength: number) =>
+    request<{success: true; passwordPolicy: PasswordPolicy}>(
+      '/v1/platform-health/password-policy',
+      'PUT',
+      {minimumLength},
     ),
   platformHealthAudit: (signal?: AbortSignal) =>
     request<{success: true; entries: JsonRecord[]}>(

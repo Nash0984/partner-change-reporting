@@ -22,6 +22,7 @@ import {audit} from './audit-log.js';
 import {sendStaffInvite} from './better-auth.js';
 import {isStorableText} from './rules.js';
 import {ALL_PROGRAM_KEYS} from '../eligibility/program-catalog.js';
+import {clampMinimumLength} from './password-policy.js';
 
 export const PLATFORM_ROLES = ['platform_operator', 'platform_admin'];
 export const ROLES = [
@@ -195,16 +196,23 @@ function hasRun(text) {
 }
 
 // Problems with a new password, in plain words. Empty when it is acceptable.
+// minimumLength is the live owner-set minimum (password-policy.js). It is held between the fixed floor of 6 and
+// the ceiling of 64, so a missing or bad value cannot lower the minimum below the floor.
 export function passwordProblems(
   password,
-  {username = '', displayName = ''} = {},
+  {
+    username = '',
+    displayName = '',
+    minimumLength = MINIMUM_PASSWORD_LENGTH,
+  } = {},
 ) {
+  const minimum = clampMinimumLength(minimumLength);
   if (typeof password !== 'string' || !isStorableText(password))
     return ['Send the password as plain text.'];
   const length = Array.from(password.normalize('NFKC')).length;
-  if (length < MINIMUM_PASSWORD_LENGTH)
+  if (length < minimum)
     return [
-      `Use at least ${MINIMUM_PASSWORD_LENGTH} characters. A few ordinary words in a row works well.`,
+      `Use at least ${minimum} characters. A few ordinary words in a row works well.`,
     ];
   if (length > MAXIMUM_PASSWORD_LENGTH)
     return [`Use ${MAXIMUM_PASSWORD_LENGTH} characters or fewer.`];

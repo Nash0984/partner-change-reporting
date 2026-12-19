@@ -24,6 +24,11 @@ import {
   PlatformHealthPage,
 } from './pages/PlatformHealthPages';
 import {AgencyTenancyPage} from './pages/AgencyTenancyPage';
+import {
+  passwordHint,
+  passwordTooShortMessage,
+  usePasswordPolicy,
+} from './passwordPolicy';
 
 function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [name, setName] = useState('');
@@ -34,6 +39,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [noOwnerYet, setNoOwnerYet] = useState(false);
+  const passwordPolicy = usePasswordPolicy();
   useEffect(() => {
     let active = true;
     api
@@ -139,8 +145,8 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
     setNotice('');
     const trimmedIdentifier = identifier.trim().toLowerCase();
     if (noOwnerYet) {
-      if (password.length < 8) {
-        setError('Use at least 8 characters for the owner password.');
+      if (password.length < passwordPolicy.minimumLength) {
+        setError(passwordTooShortMessage(passwordPolicy.minimumLength));
         return;
       }
       setBusy(true);
@@ -243,7 +249,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
             </label>
             {noOwnerYet && (
               <div className="usa-hint" id="staff-sign-in-password-hint">
-                Use at least 8 characters.
+                {passwordHint(passwordPolicy.minimumLength)}
               </div>
             )}
             <div style={{display: 'grid', gap: 8}}>
@@ -254,7 +260,9 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 autoComplete={noOwnerYet ? 'new-password' : 'current-password'}
-                minLength={noOwnerYet ? 8 : undefined}
+                minLength={
+                  noOwnerYet ? passwordPolicy.minimumLength : undefined
+                }
                 maxLength={200}
                 required
                 aria-describedby={
