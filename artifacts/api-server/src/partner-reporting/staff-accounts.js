@@ -1,6 +1,7 @@
 // Staff accounts, sign-in sessions and program access.
 //
-// Passwords follow NIST SP 800-63B-4 section 3.1.1.2: at least 15 characters, up to 200, no other
+// Passwords follow NIST SP 800-63B-4 section 3.1.1.2, with the minimum length set to 8 by the owner (December 19,
+// 2026; NIST sets 15 for password-only sign-in and 8 when a second factor is also used): at least 8 characters, up to 200, no other
 // composition rules, never a forced change, checked against the username, the display name, the
 // service's own name, runs of repeated, sequential or keyboard-row characters, one chunk repeated, and
 // the Have I Been Pwned Pwned Passwords list of breached passwords (k-anonymity range API: only the
@@ -31,7 +32,7 @@ export const ROLES = [
   ...PLATFORM_ROLES,
 ];
 export const PROGRAMS_STAFF_CAN_REVIEW = ALL_PROGRAM_KEYS;
-export const MINIMUM_PASSWORD_LENGTH = 15;
+export const MINIMUM_PASSWORD_LENGTH = 8;
 export const MAXIMUM_PASSWORD_LENGTH = 200;
 export const MAXIMUM_FAILED_SIGN_INS = 100;
 export const IDLE_MINUTES = 60;

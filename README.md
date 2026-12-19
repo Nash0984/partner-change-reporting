@@ -12,7 +12,7 @@ The product has no live customers yet. Every case in the application is sample d
 - **Notices and correspondence.** The service sends SMS and email through Telnyx and physical letters through Lob, records delivery webhooks, and files inbound email replies against the one case that owns the sender address.
 - **Eligibility screening.** A catalog of 41 programs (federal benefits, tax credits and Philadelphia local benefits) is screened with a Z3 solver rule engine. Rules come from pinned releases of `Nash0984/benefit-and-tax-rules`. Staff can resolve conflicts between agency, partner and applicant facts, and a public `/apply` flow collects applications.
 - **VITA tax preparation.** Staff prepare returns, calculate them from approved rule packages, review quality, and generate Form 1040 and Maryland 502 XML. That XML is preview-level and is not validated as filing-ready. Closing a site's filing season removes that year's return data.
-- **Staff accounts and audit.** Sign-in uses Better Auth: email and password (15 characters or more), passkeys, magic links and agency SSO. The first account created becomes the platform owner. An audit log writes daily Ed25519-signed checkpoints.
+- **Staff accounts and audit.** Sign-in uses Better Auth: email and password (8 characters or more), passkeys, magic links and agency SSO. The first account created becomes the platform owner. An audit log writes daily Ed25519-signed checkpoints.
 - **Agencies and health.** Each deployment serves one agency scope (`AGENCY_KEY`) and Postgres row-level security keeps agencies apart. A platform health area tracks deployments, alerts and retention.
 
 ## Layout

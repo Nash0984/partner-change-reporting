@@ -116,9 +116,9 @@ export default function StaffAccountScreen() {
                 Change password
               </Text>
               <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
-                Use a long passphrase (12+ characters recommended). Passwords
-                are checked against known breached lists following NIST SP
-                800-63B-4.
+                Use at least 8 characters; a longer passphrase is stronger.
+                Passwords are checked against known breached lists following
+                NIST SP 800-63B-4.
               </Text>
               <TextInput
                 accessibilityLabel="Current password"

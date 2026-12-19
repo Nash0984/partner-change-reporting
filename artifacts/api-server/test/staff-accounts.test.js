@@ -104,8 +104,13 @@ test('password rules follow NIST SP 800-63B-4: length and context, no compositio
     'lowercase words with spaces are fine',
   );
   assert.ok(
-    passwordProblems('Sh0rt!Pass#1').length,
-    'under 15 characters fails even with symbols',
+    passwordProblems('Sh0rt!1').length,
+    'under 8 characters fails even with symbols',
+  );
+  assert.deepEqual(
+    passwordProblems('river pond'),
+    [],
+    'a short passphrase of 8 or more characters passes',
   );
   assert.ok(
     passwordProblems('maria lopez blue garden', {

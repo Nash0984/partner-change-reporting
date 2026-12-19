@@ -139,8 +139,8 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
     setNotice('');
     const trimmedIdentifier = identifier.trim().toLowerCase();
     if (noOwnerYet) {
-      if (password.length < 15) {
-        setError('Use at least 15 characters for the owner password.');
+      if (password.length < 8) {
+        setError('Use at least 8 characters for the owner password.');
         return;
       }
       setBusy(true);
@@ -243,7 +243,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
             </label>
             {noOwnerYet && (
               <div className="usa-hint" id="staff-sign-in-password-hint">
-                Use at least 15 characters.
+                Use at least 8 characters.
               </div>
             )}
             <div style={{display: 'grid', gap: 8}}>
@@ -254,7 +254,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 autoComplete={noOwnerYet ? 'new-password' : 'current-password'}
-                minLength={noOwnerYet ? 15 : undefined}
+                minLength={noOwnerYet ? 8 : undefined}
                 maxLength={200}
                 required
                 aria-describedby={
