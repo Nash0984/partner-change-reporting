@@ -124,7 +124,6 @@ export function SecondFactorCodeForm({
           onChange={event => setCode(event.target.value)}
           inputMode={useBackup ? 'text' : 'numeric'}
           autoComplete="one-time-code"
-          autoFocus
           maxLength={32}
           required
           data-testid="input-second-factor-code"

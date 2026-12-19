@@ -7,7 +7,7 @@ const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 export function base32Decode(text) {
   let bits = '';
-  for (const char of text.replace(/=+$/, '').toUpperCase()) {
+  for (const char of text.split('=')[0].toUpperCase()) {
     const value = BASE32.indexOf(char);
     if (value < 0) throw new Error(`Not a base32 character: ${char}`);
     bits += value.toString(2).padStart(5, '0');
