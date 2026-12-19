@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {audit} from '../partner-reporting/audit-log.js';
 import {currentStaff} from '../partner-reporting/staff-accounts.js';
+import {secondFactorRefusal} from '../partner-reporting/staff-second-factor.js';
 import {
   getPasswordPolicy,
   isPlatformOwner,
@@ -1603,6 +1604,9 @@ export async function handlePlatformHealth(req, q, env, rateCheck) {
       error: 'Sign in with a platform account to continue.',
     });
   }
+  const secondFactorBlock = secondFactorRefusal(staff);
+  if (secondFactorBlock)
+    return response(secondFactorBlock.status, secondFactorBlock.body);
   if (staff.must_change_password) {
     return response(403, {
       success: false,

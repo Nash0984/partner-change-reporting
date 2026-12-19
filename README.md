@@ -13,6 +13,7 @@ The product has no live customers yet. Every case in the application is sample d
 - **Eligibility screening.** A catalog of 41 programs (federal benefits, tax credits and Philadelphia local benefits) is screened with a Z3 solver rule engine. Rules come from pinned releases of `Nash0984/benefit-and-tax-rules`. Staff can resolve conflicts between agency, partner and applicant facts, and a public `/apply` flow collects applications.
 - **VITA tax preparation.** Staff prepare returns, calculate them from approved rule packages, review quality, and generate Form 1040 and Maryland 502 XML. That XML is preview-level and is not validated as filing-ready. Closing a site's filing season removes that year's return data.
 - **Staff accounts and audit.** Sign-in uses Better Auth: email and password (8 characters or more by default; the platform owner can set 6 to 64 in the admin pages), passkeys, magic links and agency SSO. The first account created becomes the platform owner. An audit log writes daily Ed25519-signed checkpoints.
+- **Required second factor.** The 8 character password minimum is paired with a second factor on every staff sign-in, which is the condition NIST SP 800-63B-4 sets for a minimum below 15. The server refuses any `/v1/staff` or platform route to a session that has not passed one: an authenticator app code (TOTP) or a single-use backup code, both from Better Auth's two-factor plugin, or a passkey sign-in with user verification required. A password, an email link or agency SSO alone reaches only sign-out, the session status and enrollment. Staff with no second factor see a setup screen on their next sign-in (the QR code is drawn in the browser, so no outside service sees the key). The platform owner can reset another staff member's second factor from the platform accounts page; each reset is audit-logged.
 - **Agencies and health.** Each deployment serves one agency scope (`AGENCY_KEY`) and Postgres row-level security keeps agencies apart. A platform health area tracks deployments, alerts and retention.
 
 ## Layout
@@ -37,6 +38,8 @@ pnpm start
 pnpm test
 pnpm run lint
 ```
+
+Migration `0026_staff_second_factor` adds the two-factor tables and must be applied before the release that requires a second factor is deployed. Better Auth is cached per process, so restart the API service after migrating.
 
 `/api/healthz` reports readiness and `/v1/health` reports the database state. Schema migrations are not applied at startup: `pnpm --filter @workspace/api-server run db:migrate` applies them to a development database, and a hosted database needs them applied separately before sign-in works.
 

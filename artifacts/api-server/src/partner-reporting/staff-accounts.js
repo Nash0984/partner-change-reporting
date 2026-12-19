@@ -3,8 +3,11 @@
 // Passwords follow NIST SP 800-63B-4 section 3.1.1.2 except for the minimum length. The owner set the
 // minimum to 8 on December 19, 2026, and the platform owner can change it from 6 to 64 (password-policy.js;
 // MINIMUM_PASSWORD_LENGTH below is the default). NIST sets 15 for sign-in with a password alone and allows 8 only
-// when a second factor is also required. This service does not require a second factor, so 8 is below the
-// NIST figure for password-only sign-in. The other rules: at most 200 characters, no other
+// when a second factor is also required. This service requires one: every staff session must pass an
+// authenticator app code, a backup code or a passkey sign-in with user verification before any staff or platform
+// route answers (staff-second-factor.js). A password or an email link alone reaches only sign-out, the session
+// status and second factor enrollment, so the 8 character minimum is paired with a required second factor. The
+// other rules: at most 200 characters, no other
 // composition rules, never a forced change, checked against the username, the display name, the
 // service's own name, runs of repeated, sequential or keyboard-row characters, one chunk repeated, and
 // the Have I Been Pwned Pwned Passwords list of breached passwords (k-anonymity range API: only the
@@ -23,7 +26,13 @@ import {audit} from './audit-log.js';
 import {sendStaffInvite} from './better-auth.js';
 import {isStorableText} from './rules.js';
 import {ALL_PROGRAM_KEYS} from '../eligibility/program-catalog.js';
-import {clampMinimumLength} from './password-policy.js';
+import {clampMinimumLength, isPlatformOwner} from './password-policy.js';
+import {
+  describeSecondFactor,
+  resetSecondFactor,
+  secondFactorRefusal,
+  sessionSecondFactorMethod,
+} from './staff-second-factor.js';
 
 export const PLATFORM_ROLES = ['platform_operator', 'platform_admin'];
 export const ROLES = [
@@ -286,6 +295,15 @@ const publicUser = (row, programs) => ({
   mustChangePassword: false,
   programs,
   status: row.disabled_at ? 'turned off' : row.locked_at ? 'locked' : 'active',
+  // Present on the account list only.
+  ...(row.two_factor_enabled === undefined
+    ? {}
+    : {
+        secondFactor: {
+          authenticator: Boolean(row.two_factor_enabled),
+          passkeys: Number(row.passkey_count) || 0,
+        },
+      }),
 });
 
 async function programsOf(q, userId) {
@@ -318,6 +336,12 @@ export async function currentStaff(q, req) {
         programs: await programsOf(q, user.id),
         tokenHash: null,
         authProvider: 'better-auth',
+        authUserId: req.betterAuthUser.id,
+        // The second factor this Better Auth session passed, or null for a password, email link or SSO alone.
+        secondFactorMethod: await sessionSecondFactorMethod(
+          q,
+          req.betterAuthSession?.id,
+        ),
       };
     }
   }
@@ -328,7 +352,7 @@ export async function currentStaff(q, req) {
      from staff_users u
      where s.token_hash = $1 and u.id = s.user_id and u.disabled_at is null and u.locked_at is null
        and s.last_seen_at > now() - make_interval(mins => $2) and s.created_at > now() - make_interval(hours => $3)
-     returning u.*`,
+     returning u.*, s.second_factor_method`,
     [sha256hex(token), IDLE_MINUTES, ABSOLUTE_HOURS],
   );
   if (!rows.length) {
@@ -342,6 +366,8 @@ export async function currentStaff(q, req) {
     ...user,
     programs: await programsOf(q, user.id),
     tokenHash: sha256hex(token),
+    authUserId: user.auth_user_id || null,
+    secondFactorMethod: user.second_factor_method || null,
   };
 }
 
@@ -397,7 +423,11 @@ async function setPrograms(q, userId, programs) {
 
 async function listUsers(q, agencyKey = null) {
   const rows = await q(
-    'select * from staff_users where agency_key is not distinct from $1 order by username',
+    `select s.*,
+            coalesce(u."twoFactorEnabled", false) as two_factor_enabled,
+            (select count(*)::int from passkey p where p."userId" = s.auth_user_id) as passkey_count
+     from staff_users s left join "user" u on u.id = s.auth_user_id
+     where s.agency_key is not distinct from $1 order by s.username`,
     [agencyKey],
   );
   const out = [];
@@ -560,6 +590,45 @@ async function setStatus(q, req, staff, username) {
   });
 }
 
+// The platform owner removes another staff member's authenticator app, backup codes and passkeys, and ends their
+// sessions. The person enrolls again at their next sign-in. Each reset is audit-logged.
+async function resetStaffSecondFactor(q, req, staff, username) {
+  if (!isPlatformOwner(staff))
+    return json(403, {
+      success: false,
+      error: 'Only the platform owner can reset a second factor.',
+    });
+  const row = await targetUser(q, username, req);
+  if (!row)
+    return json(404, {
+      success: false,
+      error: 'No staff account has that username.',
+    });
+  if (row.id === staff.id)
+    return json(409, {
+      success: false,
+      error:
+        'You cannot reset your own second factor here. Use one of your backup codes to sign in, then set up a new authenticator.',
+    });
+  if (!row.auth_user_id)
+    return json(409, {
+      success: false,
+      error: 'This person has not signed in yet, so there is nothing to reset.',
+    });
+  const removed = await resetSecondFactor(q, row.auth_user_id);
+  await audit(q, `staff:${staff.username}`, 'STAFF_SECOND_FACTOR_RESET', {
+    ip: req.ip,
+    username: row.username,
+    ...removed,
+  });
+  return json(200, {
+    success: true,
+    user: publicUser(row, await programsOf(q, row.id)),
+    removed,
+    note: `${row.display_name} will set up a new second factor at their next sign-in.`,
+  });
+}
+
 async function setProgramAccess(q, req, staff, username) {
   const row = await targetUser(q, username, req);
   if (!row)
@@ -630,10 +699,23 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
       response: json(200, {
         success: true,
         user: publicUser(staff, staff.programs),
+        secondFactor: await describeSecondFactor(q, staff),
       }),
     };
   if (method === 'POST' && path === '/v1/staff/sign-out')
     return {response: await signOut(q, req, staff)};
+  // Everything else needs a session that passed a second factor. Enrollment and the code prompt are Better Auth
+  // routes under /api/auth, not here.
+  const refusal = secondFactorRefusal(staff);
+  if (refusal) {
+    if ((await rateCheck(q, 'staff-second-factor-refused:' + req.ip)) <= 100)
+      await audit(q, `staff:${staff.username}`, 'ACCESS_REFUSED', {
+        ip: req.ip,
+        path: req.path.slice(0, 100),
+        reason: 'second factor needed',
+      });
+    return {response: json(refusal.status, refusal.body)};
+  }
   const userManagement =
     path === '/v1/staff/users' || path.startsWith('/v1/staff/users/');
   const agencyAudit = path === '/v1/staff/audit';
@@ -658,7 +740,7 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
   if (path === '/v1/staff/users' && method === 'POST')
     return {response: await createUser(q, req, staff)};
   const m = path.match(
-    /^\/v1\/staff\/users\/([^/]+)\/(status|program-access)$/,
+    /^\/v1\/staff\/users\/([^/]+)\/(status|program-access|second-factor-reset)$/,
   );
   if (m && method === 'POST') {
     let username;
@@ -667,12 +749,12 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
     } catch {
       username = '';
     }
-    return {
-      response:
-        m[2] === 'status'
-          ? await setStatus(q, req, staff, username)
-          : await setProgramAccess(q, req, staff, username),
+    const handlers = {
+      status: setStatus,
+      'program-access': setProgramAccess,
+      'second-factor-reset': resetStaffSecondFactor,
     };
+    return {response: await handlers[m[2]](q, req, staff, username)};
   }
   return {staff};
 }

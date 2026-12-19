@@ -16,7 +16,8 @@
     "@better-auth/sso": "1.7.30",
     "@uswds/uswds": "3.14.0",
     "@workspace/design-tokens": "workspace:*",
-    "better-auth": "^1.7.30"
+    "better-auth": "^1.7.30",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@types/node": "catalog:",

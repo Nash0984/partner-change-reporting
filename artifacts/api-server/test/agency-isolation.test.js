@@ -13,6 +13,7 @@ import {getAgencyScopeOptions} from '../src/eligibility/shared-rule-store.js';
 import {dispatchPartnerApi} from '../src/partner-api.js';
 import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
 import {closeZ3Pool} from '../src/eligibility/z3-engine.js';
+import {enrollSecondFactorWithApi} from './second-factor-fixture.js';
 
 setBreachRangeLookup(async () => '');
 
@@ -307,9 +308,13 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
       asResponse: true,
     });
     assert.equal(ownerSignUpRes.status, 200);
-    const platformCookie = ownerSignUpRes.headers
-      .get('set-cookie')
-      .split(';')[0];
+    // Staff and platform routes need a session that passed a second factor, so each person enrolls an authenticator.
+    const platformCookie = (
+      await enrollSecondFactorWithApi(platformAuth, {
+        cookie: ownerSignUpRes.headers.get('set-cookie').split(';')[0],
+        password: 'river lantern copper meadow quartz',
+      })
+    ).cookie;
 
     const createdPa = await dispatchHttp(
       'POST',
@@ -494,7 +499,12 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
       asResponse: true,
     });
     assert.equal(paSignUp.status, 200);
-    const paCookie = paSignUp.headers.get('set-cookie').split(';')[0];
+    const paCookie = (
+      await enrollSecondFactorWithApi(platformAuth, {
+        cookie: paSignUp.headers.get('set-cookie').split(';')[0],
+        password: 'cedar orchard lantern river stone',
+      })
+    ).cookie;
 
     // Agency admin lists shared rules even though shared_rule_records stored lowercase 'us-pa'.
     const sharedList = await dispatchHttp(
@@ -554,7 +564,12 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
       asResponse: true,
     });
     assert.equal(countySignUp.status, 200);
-    const countyCookie = countySignUp.headers.get('set-cookie').split(';')[0];
+    const countyCookie = (
+      await enrollSecondFactorWithApi(platformAuth, {
+        cookie: countySignUp.headers.get('set-cookie').split(';')[0],
+        password: 'harbor meadow lantern silver pine',
+      })
+    ).cookie;
 
     const evalCounty = await dispatchHttp(
       'POST',

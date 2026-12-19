@@ -18,6 +18,10 @@ import {
   PASSWORD_POLICY_ACTION,
 } from '../src/partner-reporting/password-policy.js';
 import {passwordProblems} from '../src/partner-reporting/staff-accounts.js';
+import {
+  enrollSecondFactor,
+  signInWithAuthenticator,
+} from './second-factor-fixture.js';
 
 const env = {SESSION_SECRET: crypto.randomBytes(32).toString('hex')};
 const ORIGIN = {Origin: 'http://127.0.0.1:8080'};
@@ -57,6 +61,18 @@ const putPolicy = (cookie, body) =>
     body,
   });
 const cookieOf = res => res.headers.get('set-cookie').split(';')[0];
+const post = (path, {cookie, body}) =>
+  request(path, {method: 'POST', cookie, body});
+// Staff routes refuse a session that has not passed a second factor, so each person here enrolls an authenticator.
+const authenticators = new Map();
+async function withSecondFactor(email, password, signUpResponse) {
+  const enrolled = await enrollSecondFactor(post, {
+    cookie: cookieOf(signUpResponse),
+    password,
+  });
+  authenticators.set(email, enrolled.secret);
+  return enrolled.cookie;
+}
 
 // A staff row for an invited person; signing up with the same email links the Better Auth user to it.
 async function invite(email, username, role, isOwner = false) {
@@ -116,7 +132,7 @@ test('under the default, 7 characters are refused and 8 are accepted for the fir
 
   const ok = await signUp(OWNER_EMAIL, OWNER_PASSWORD, 'Platform Owner');
   assert.equal(ok.status, 200, await ok.clone().text());
-  ownerCookie = cookieOf(ok);
+  ownerCookie = await withSecondFactor(OWNER_EMAIL, OWNER_PASSWORD, ok);
   const owner = await query('select is_owner, agency_key from staff_users');
   assert.equal(owner[0].is_owner, true);
 });
@@ -138,7 +154,17 @@ test('only the platform owner can change the minimum', async () => {
   assert.equal(adminUp.status, 200, await adminUp.clone().text());
   assert.equal(operatorUp.status, 200);
 
-  for (const cookie of [cookieOf(adminUp), cookieOf(operatorUp)]) {
+  const adminCookie = await withSecondFactor(
+    'admin@example.gov',
+    'harbor meadow',
+    adminUp,
+  );
+  const operatorCookie = await withSecondFactor(
+    'operator@example.gov',
+    'harbor meadow',
+    operatorUp,
+  );
+  for (const cookie of [adminCookie, operatorCookie]) {
     const denied = await putPolicy(cookie, {minimumLength: 10});
     assert.equal(denied.status, 403);
   }
@@ -208,9 +234,11 @@ test('a change applies to new and changed passwords only and never locks out an 
   assert.equal((await putPolicy(ownerCookie, {minimumLength: 12})).status, 200);
 
   // The owner's 8 character password still signs in.
-  const again = await signIn(OWNER_EMAIL, OWNER_PASSWORD);
-  assert.equal(again.status, 200);
-  const cookie = cookieOf(again);
+  const cookie = await signInWithAuthenticator(post, {
+    email: OWNER_EMAIL,
+    password: OWNER_PASSWORD,
+    secret: authenticators.get(OWNER_EMAIL),
+  });
 
   // A new sign-up under 12 is refused, 12 is accepted.
   await invite('new@example.gov', 'new-user', 'caseworker');

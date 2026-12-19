@@ -15,3 +15,4 @@
 - [Project material authorship](project-material-authorship.md) — the user authored everything available to read in this project; do not challenge project-material provenance.
 - [Existing project materials first](existing-project-materials-first.md) — use compiled project materials untruncated before starting a new search approach.
 - [Staff fact-entry controls](staff-fact-entry-controls.md) — rule schemas should drive labeled staff fields; never ask staff to type JSON.
+- [Staff second factor required](staff-second-factor.md) — staff sessions need an authenticator code, backup code or passkey before any staff or platform route answers; the 8 character password minimum depends on it.

@@ -148,14 +148,25 @@ export type VitaRetentionCloseResult = {
   closedAt: string;
   deletedCounts: VitaRetentionCounts;
 };
+export type SecondFactorMethod = 'passkey' | 'totp' | 'backup_code';
+export type SecondFactorState = {
+  required: boolean;
+  satisfied: boolean;
+  method: SecondFactorMethod | null;
+  authenticatorEnrolled: boolean;
+  passkeys: number;
+};
 export type StaffUser = {
   username: string;
   displayName: string;
+  email?: string | null;
   role: StaffRole;
   programs: ProgramKey[];
   mustChangePassword: boolean;
   isOwner?: boolean;
   agencyKey?: string | null;
+  // Set by the session route. A session with no second factor yet reaches only sign-out and enrollment.
+  secondFactor?: SecondFactorState;
 };
 
 export type EligibilityProgram = {
@@ -824,8 +835,17 @@ export const api = {
       database?: string;
       ownerConfigured?: boolean;
     }>('/v1/health'),
-  staffSession: () =>
-    request<{success: true; user: StaffUser}>('/v1/staff/session'),
+  staffSession: async () => {
+    const session = await request<{
+      success: true;
+      user: StaffUser;
+      secondFactor?: SecondFactorState;
+    }>('/v1/staff/session');
+    return {
+      ...session,
+      user: {...session.user, secondFactor: session.secondFactor},
+    };
+  },
   ownerSetupStatus: (signal?: AbortSignal) =>
     request<{success: true; ownerExists: boolean}>(
       '/v1/staff/owner-setup/status',
@@ -965,6 +985,12 @@ export const api = {
     request<JsonRecord>('/v1/staff/users', 'GET', undefined, signal),
   addUser: (body: JsonRecord) =>
     request<JsonRecord>('/v1/staff/users', 'POST', body),
+  resetSecondFactor: (username: string) =>
+    request(
+      `/v1/staff/users/${encodeURIComponent(username)}/second-factor-reset`,
+      'POST',
+      {},
+    ),
   userStatus: (username: string, active: boolean) =>
     request<JsonRecord>(
       `/v1/staff/users/${encodeURIComponent(username)}/status`,

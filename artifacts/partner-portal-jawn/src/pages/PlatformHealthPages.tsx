@@ -1193,7 +1193,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
             </Panel>
             <Panel
               title="Password policy"
-              subtitle="Applies to every sign-up and password change."
+              subtitle="Applies to every sign-up and password change. Every staff sign-in also needs a second factor (an authenticator app code, a backup code or a passkey), which is what allows a minimum as short as 8 under NIST SP 800-63B-4."
             >
               {passwordPolicy.loading ? (
                 <Loading label="Loading the minimum password length" />
@@ -1944,7 +1944,20 @@ type Account = {
   status?: string;
   active?: boolean;
   isOwner?: boolean;
+  secondFactor?: {authenticator: boolean; passkeys: number};
 };
+
+function secondFactorLabel(account: Account) {
+  const factor = account.secondFactor;
+  if (!factor) return 'Unknown';
+  const parts = [
+    factor.authenticator ? 'Authenticator app' : '',
+    factor.passkeys > 0
+      ? `${factor.passkeys} passkey${factor.passkeys === 1 ? '' : 's'}`
+      : '',
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(', ') : 'Not set up yet';
+}
 export function PlatformAccountsPage({user}: {user: StaffUser}) {
   const remote = useRemote(signal => api.users(signal), []);
   const [username, setUsername] = useState('');
@@ -1956,8 +1969,11 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [confirmReset, setConfirmReset] = useState('');
   const body = remote.data as Record<string, unknown> | null;
   const accounts = Array.isArray(body?.users) ? (body.users as Account[]) : [];
+  // Only the platform owner can reset another person's second factor.
+  const canResetSecondFactor = user.isOwner === true && !user.agencyKey;
   const platformAccounts = accounts.filter(
     account =>
       account.role === 'platform_admin' || account.role === 'platform_operator',
@@ -2002,6 +2018,32 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
       setBusy('');
     }
   }
+  async function resetSecondFactor(account: Account) {
+    setError('');
+    setMessage('');
+    setBusy(account.username);
+    try {
+      const response = (await api.resetSecondFactor(
+        account.username,
+      )) as Record<string, unknown>;
+      setMessage(
+        safeText(
+          response.note,
+          `${account.username} will set up a new second factor at their next sign-in.`,
+        ),
+      );
+      setConfirmReset('');
+      remote.reload();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'The second factor could not be reset.',
+      );
+    } finally {
+      setBusy('');
+    }
+  }
   async function updateStatus(account: Account, active: boolean) {
     setError('');
     setMessage('');
@@ -2031,7 +2073,11 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
     <>
       <PageIntro eyebrow="Central operations" title="Platform accounts">
         Invite and disable central platform identities. Account management is
-        restricted to platform administrators.
+        restricted to platform administrators. If someone loses their phone and
+        their backup codes, the platform owner can reset their second factor: it
+        removes their authenticator app, backup codes and passkeys, ends their
+        sessions and is written to the audit log. They set up a new one at their
+        next sign-in.
       </PageIntro>
       <HealthNav active="accounts" canAdmin />
       {message && <Notice tone="success">{message}</Notice>}
@@ -2064,6 +2110,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                   <th>Name</th>
                   <th>Role</th>
                   <th>Status</th>
+                  <th>Second factor</th>
                   <th>Account control</th>
                 </tr>
               </thead>
@@ -2088,7 +2135,40 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                           {active ? 'Active' : 'Disabled'}
                         </span>
                       </td>
+                      <td>{secondFactorLabel(account)}</td>
                       <td>
+                        {canResetSecondFactor &&
+                          account.username !== user.username &&
+                          (confirmReset === account.username ? (
+                            <span className="button-row">
+                              <button
+                                className="usa-button usa-button--secondary"
+                                type="button"
+                                disabled={busy === account.username}
+                                onClick={() => void resetSecondFactor(account)}
+                                data-testid={`button-confirm-reset-${account.username}`}
+                              >
+                                Confirm reset
+                              </button>
+                              <button
+                                className="usa-button usa-button--outline"
+                                type="button"
+                                onClick={() => setConfirmReset('')}
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              className="usa-button usa-button--outline"
+                              type="button"
+                              disabled={busy === account.username}
+                              onClick={() => setConfirmReset(account.username)}
+                              data-testid={`button-reset-second-factor-${account.username}`}
+                            >
+                              Reset second factor
+                            </button>
+                          ))}
                         {protectedAccount ? (
                           'Protected account'
                         ) : active ? (
@@ -2510,7 +2590,8 @@ export function OwnerSetupPage({
         title="Establish the platform owner"
       >
         Create the first administrator account. Once this account is created,
-        open sign-up closes automatically.
+        open sign-up closes automatically, and you set up a second sign-in step
+        (a code from an authenticator app) before the portal opens.
       </PageIntro>
       <Panel title="Platform owner account">
         {status.loading ? (
