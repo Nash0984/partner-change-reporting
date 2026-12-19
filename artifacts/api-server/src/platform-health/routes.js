@@ -1581,7 +1581,10 @@ async function getAudit(q) {
   return {success: true, entries: rows};
 }
 
-export async function handlePlatformHealth(req, q, _env, rateCheck) {
+export async function handlePlatformHealth(req, q, env, rateCheck) {
+  // The password policy lives in a platform table. Agency deployments run queries as a role without access
+  // to it, so those routes read and write through the unscoped query when the dispatcher provides one.
+  const platformQuery = env?.PLATFORM_QUERY || q;
   const {method, path} = req;
   if (method === 'POST' && path === '/v1/platform-health/ingest') {
     return ingestHealthBucket(q, req, rateCheck);
@@ -1590,7 +1593,7 @@ export async function handlePlatformHealth(req, q, _env, rateCheck) {
   if (method === 'GET' && path === '/v1/platform-health/password-policy') {
     return response(200, {
       success: true,
-      passwordPolicy: await getPasswordPolicy(q),
+      passwordPolicy: await getPasswordPolicy(platformQuery),
     });
   }
   const staff = await currentStaff(q, req);
@@ -1705,7 +1708,7 @@ export async function handlePlatformHealth(req, q, _env, rateCheck) {
         error:
           'Only the platform owner can change the minimum password length.',
       });
-    return savePasswordPolicy(q, req, staff);
+    return savePasswordPolicy(platformQuery, req, staff);
   }
   const alertMatch = path.match(
     /^\/v1\/platform-health\/alerts\/([^/]+)\/acknowledge$/,

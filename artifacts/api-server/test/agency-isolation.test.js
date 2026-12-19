@@ -430,6 +430,19 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
     );
     assert.equal(missingConfiguredScope.status, 503);
 
+    // The public password policy lives in a platform table that the agency runtime role cannot read.
+    const agencyPasswordPolicy = await dispatchHttp(
+      'GET',
+      '/v1/platform-health/password-policy',
+      {headers: {host: 'pa.example.test'}},
+    );
+    assert.equal(
+      agencyPasswordPolicy.status,
+      200,
+      JSON.stringify(agencyPasswordPolicy.body),
+    );
+    assert.equal(agencyPasswordPolicy.body.passwordPolicy.minimumLength, 8);
+
     // Verify domain1 with mock DNS TXT lookup.
     const verified1 = await verifyAgencyDomain(
       q,
