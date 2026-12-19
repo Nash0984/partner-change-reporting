@@ -1,5 +1,5 @@
 // Isolated Z3 SMT solver worker thread.
-// Ported from jawn_the_younger's worker architecture (z3Worker.js) with proof production
+// Ported from agency-benefits-and-tax-platform-jawn's worker architecture (z3Worker.js) with proof production
 // and uniqueness verification for MAGI Medicaid, Non-MAGI Medicaid, SNAP, FPL benefit programs,
 // and federal/state tax credits.
 import {parentPort, threadId} from 'node:worker_threads';
@@ -480,7 +480,7 @@ async function solveJob(c, solver, solverVersion, job) {
       'non_magi_resource_limit',
     ];
   } else if (kind === 'snap_benefit') {
-    // Ported directly from jawn_the_younger's SNAP formal model (7 CFR 273.9 / 273.10).
+    // Ported directly from agency-benefits-and-tax-platform-jawn's SNAP formal model (7 CFR 273.9 / 273.10).
     const earned = integer('earned_income', facts.earnedIncome);
     const unearned = integer('unearned_income', facts.unearnedIncome);
     const care = integer('dependent_care', facts.dependentCare);

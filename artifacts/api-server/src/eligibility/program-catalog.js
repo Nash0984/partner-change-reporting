@@ -82,7 +82,7 @@ export const SNAP_RULES_2026 = {
 };
 
 // Verified local Philadelphia program rule packages (imported from benefit-and-tax-rules,
-// jawn_the_younger, and JAWNmono1 statutory registers).
+// agency-benefits-and-tax-platform-jawn, and JAWNmono1 statutory registers).
 export const PHL_LOCAL_RULES_2026 = {
   cityId: {
     id: 'phl-city-id-2026-z3',
