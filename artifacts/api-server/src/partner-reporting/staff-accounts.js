@@ -1,7 +1,9 @@
 // Staff accounts, sign-in sessions and program access.
 //
-// Passwords follow NIST SP 800-63B-4 section 3.1.1.2, with the minimum length set to 8 by the owner (December 19,
-// 2026; NIST sets 15 for password-only sign-in and 8 when a second factor is also used): at least 8 characters, up to 200, no other
+// Passwords follow NIST SP 800-63B-4 section 3.1.1.2 except for the minimum length. The owner set the
+// minimum to 8 on December 19, 2026. NIST sets 15 for sign-in with a password alone and allows 8 only
+// when a second factor is also required. This service does not require a second factor, so 8 is below the
+// NIST figure for password-only sign-in. The other rules: at most 200 characters, no other
 // composition rules, never a forced change, checked against the username, the display name, the
 // service's own name, runs of repeated, sequential or keyboard-row characters, one chunk repeated, and
 // the Have I Been Pwned Pwned Passwords list of breached passwords (k-anonymity range API: only the
