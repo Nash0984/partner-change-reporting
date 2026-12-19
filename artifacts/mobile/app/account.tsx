@@ -1,9 +1,14 @@
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Alert, StyleSheet, Text, TextInput, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useTheme} from '@/contexts/ThemeContext';
 import {useAuth} from '@/contexts/AuthContext';
-import {changeStaffPassword} from '@/lib/api';
+import {changeStaffPassword, fetchMinimumPasswordLength} from '@/lib/api';
+import {
+  DEFAULT_MINIMUM_PASSWORD_LENGTH,
+  passwordHint,
+  passwordTooShortMessage,
+} from '@/lib/passwordPolicy';
 import {KeyboardAwareScrollViewCompat} from '@/components/KeyboardAwareScrollViewCompat';
 import {
   ActionButton,
@@ -25,11 +30,28 @@ export default function StaffAccountScreen() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [minimumLength, setMinimumLength] = useState(
+    DEFAULT_MINIMUM_PASSWORD_LENGTH,
+  );
+
+  useEffect(() => {
+    let active = true;
+    void fetchMinimumPasswordLength().then(value => {
+      if (active) setMinimumLength(value);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handlePasswordChange = async () => {
     if (!staffSession?.token) return;
     if (!currentPassword || !newPassword) {
       setError('Enter both your current password and a new password.');
+      return;
+    }
+    if (newPassword.length < minimumLength) {
+      setError(passwordTooShortMessage(minimumLength));
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -116,9 +138,7 @@ export default function StaffAccountScreen() {
                 Change password
               </Text>
               <Text style={[styles.bodyText, {color: theme.colors.muted}]}>
-                Use at least 8 characters; a longer passphrase is stronger.
-                Passwords are checked against known breached lists following
-                NIST SP 800-63B-4.
+                {passwordHint(minimumLength)}
               </Text>
               <TextInput
                 accessibilityLabel="Current password"

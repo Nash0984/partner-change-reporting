@@ -1,4 +1,8 @@
 import {Platform} from 'react-native';
+import {
+  DEFAULT_MINIMUM_PASSWORD_LENGTH,
+  normalizeMinimumLength,
+} from './passwordPolicy';
 import type {
   DesignThemeId,
   DesignThemeOption,
@@ -680,6 +684,18 @@ export function fetchStaffLedger(
       token,
     },
   );
+}
+
+// The current minimum password length from the public route. Falls back to 8 when the service cannot be read.
+export async function fetchMinimumPasswordLength(): Promise<number> {
+  try {
+    const data = await apiRequest<{
+      passwordPolicy?: {minimumLength?: unknown};
+    }>('/v1/platform-health/password-policy');
+    return normalizeMinimumLength(data.passwordPolicy?.minimumLength);
+  } catch {
+    return DEFAULT_MINIMUM_PASSWORD_LENGTH;
+  }
 }
 
 export async function changeStaffPassword(
