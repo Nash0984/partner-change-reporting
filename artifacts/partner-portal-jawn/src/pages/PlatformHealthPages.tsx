@@ -2369,8 +2369,8 @@ export function OwnerSetupPage({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError('');
-    if (password.length < 15) {
-      setError('Use at least 15 characters for the owner password.');
+    if (password.length < 8) {
+      setError('Use at least 8 characters for the owner password.');
       return;
     }
     setBusy(true);
@@ -2445,7 +2445,7 @@ export function OwnerSetupPage({
                 Owner password
               </label>
               <div className="usa-hint" id="owner-setup-password-hint">
-                Use at least 15 characters.
+                Use at least 8 characters.
               </div>
               <div style={{display: 'grid', gap: 8}}>
                 <input

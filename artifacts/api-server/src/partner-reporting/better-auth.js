@@ -297,7 +297,7 @@ export function createStaffAuth({
     trustedOrigins,
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 15,
+      minPasswordLength: 8,
       maxPasswordLength: 200,
     },
     session: {
