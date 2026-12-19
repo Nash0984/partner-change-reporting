@@ -384,7 +384,7 @@ function EnrollmentFlow({
               {copied ? 'Copied' : 'Copy codes'}
             </button>
           </div>
-          <label className="usa-checkbox">
+          <div className="usa-checkbox">
             <input
               className="usa-checkbox__input"
               id="second-factor-saved"
@@ -392,8 +392,13 @@ function EnrollmentFlow({
               checked={saved}
               onChange={event => setSaved(event.target.checked)}
             />
-            <span className="usa-checkbox__label">I saved my backup codes</span>
-          </label>
+            <label
+              className="usa-checkbox__label"
+              htmlFor="second-factor-saved"
+            >
+              I saved my backup codes
+            </label>
+          </div>
           {error && <Notice tone="error">{error}</Notice>}
           <div>
             <button
@@ -422,7 +427,7 @@ function EnrollmentFlow({
           <p className="margin-bottom-1">Cannot scan? Type this key instead:</p>
           <p
             className="mono"
-            style={{fontSize: '1.2rem', wordBreak: 'break-all'}}
+            style={{fontSize: '1.2rem'}}
             data-testid="text-second-factor-key"
           >
             {groupSecret(secret)}
