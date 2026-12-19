@@ -4,7 +4,7 @@
 // 435.948; 7 CFR 273.24(l)). Each result lists the sources checked, in that order, and what each showed,
 // so the agency can show it checked its own data before asking the person.
 //
-// Result words follow jawn_the_younger: met, short, exempt (SNAP time-limit exception), excluded
+// Result words follow agency-benefits-and-tax-platform-jawn: met, short, exempt (SNAP time-limit exception), excluded
 // (Medicaid specified excluded individual) and unknown (no rule applies to that month).
 import {audit} from './audit-log.js';
 import {
