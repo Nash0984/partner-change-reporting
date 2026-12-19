@@ -1,7 +1,8 @@
 // Staff accounts, sign-in sessions and program access.
 //
 // Passwords follow NIST SP 800-63B-4 section 3.1.1.2 except for the minimum length. The owner set the
-// minimum to 8 on December 19, 2026. NIST sets 15 for sign-in with a password alone and allows 8 only
+// minimum to 8 on December 19, 2026, and the platform owner can change it from 6 to 64 (password-policy.js;
+// MINIMUM_PASSWORD_LENGTH below is the default). NIST sets 15 for sign-in with a password alone and allows 8 only
 // when a second factor is also required. This service does not require a second factor, so 8 is below the
 // NIST figure for password-only sign-in. The other rules: at most 200 characters, no other
 // composition rules, never a forced change, checked against the username, the display name, the
