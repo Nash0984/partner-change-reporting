@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import {after, before, test} from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
 import {createApp} from '../src/app.ts';
+import {createPgliteQuery} from './pglite-query.js';
 import {migrateSchema} from '../src/partner-reporting/schema-migrations.js';
 import {
   clampMinimumLength,
@@ -76,23 +77,7 @@ async function auditEntries() {
 
 before(async () => {
   db = new PGlite();
-  query = async (text, params = []) => (await db.query(text, params)).rows;
-  query.tx = statements =>
-    db.transaction(async tx => {
-      const output = [];
-      for (const [text, params] of statements)
-        output.push((await tx.query(text, params)).rows);
-      return output;
-    });
-  query.pool = {
-    query: (text, params) => db.query(text, params),
-    connect: async () => ({
-      query: (text, params) => db.query(text, params),
-      release: () => {},
-    }),
-    end: async () => {},
-    on: () => {},
-  };
+  query = createPgliteQuery(db);
   await migrateSchema(query);
   const app = createApp({query, env, serveStatic: false});
   server = app.listen(0, '127.0.0.1');
