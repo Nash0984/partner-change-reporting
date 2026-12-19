@@ -12,6 +12,7 @@ import {
 } from '../src/platform-health/retention-policy.js';
 import {purgeExpiredHealthData} from '../src/platform-health/routes.js';
 import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
+import {enrollSecondFactor} from './second-factor-fixture.js';
 
 const env = {
   SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
@@ -83,7 +84,22 @@ test('unified owner setup creates a server-backed platform admin session with pl
     },
   });
   assert.equal(result.status, 200, await result.clone().text());
-  adminCookie = result.headers.get('set-cookie').split(';')[0];
+  // Platform routes need a session that passed a second factor, so the owner enrolls an authenticator first.
+  adminCookie = (
+    await enrollSecondFactor(
+      (path, {cookie, body}) =>
+        request(path, {
+          method: 'POST',
+          cookie,
+          body,
+          headers: {Origin: 'http://127.0.0.1:8080'},
+        }),
+      {
+        cookie: result.headers.get('set-cookie').split(';')[0],
+        password: ownerPassword,
+      },
+    )
+  ).cookie;
 
   const session = await request('/v1/staff/session', {cookie: adminCookie});
   assert.equal(session.status, 200);
@@ -541,7 +557,21 @@ test('operator accounts can read cross-agency health but cannot change settings'
     },
   });
   assert.equal(operatorSignUp.status, 200, await operatorSignUp.clone().text());
-  const operatorCookie = operatorSignUp.headers.get('set-cookie').split(';')[0];
+  const operatorCookie = (
+    await enrollSecondFactor(
+      (path, {cookie, body}) =>
+        request(path, {
+          method: 'POST',
+          cookie,
+          body,
+          headers: {Origin: 'http://127.0.0.1:8080'},
+        }),
+      {
+        cookie: operatorSignUp.headers.get('set-cookie').split(';')[0],
+        password: 'harbor meadow copper lantern',
+      },
+    )
+  ).cookie;
 
   const overview = await request('/v1/platform-health/overview?window=1h', {
     cookie: operatorCookie,

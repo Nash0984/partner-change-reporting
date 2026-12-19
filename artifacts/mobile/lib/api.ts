@@ -342,6 +342,9 @@ export interface IssuedCodeResponse {
   note: string;
 }
 
+export const SECOND_FACTOR_MOBILE_MESSAGE =
+  'Staff sign-in now needs a second step (a code from an authenticator app or a passkey). Set it up on the web portal first. The mobile app cannot ask for the code yet.';
+
 export async function staffSignIn(
   email: string,
   password: string,
@@ -359,7 +362,12 @@ export async function staffSignIn(
     }),
   });
   const text = await response.text();
-  type AuthSignInPayload = {message?: string; error?: string; token?: string};
+  type AuthSignInPayload = {
+    message?: string;
+    error?: string;
+    token?: string;
+    twoFactorRedirect?: boolean;
+  };
   let parsed: AuthSignInPayload | null = null;
   try {
     parsed = text ? (JSON.parse(text) as AuthSignInPayload) : null;
@@ -373,12 +381,21 @@ export async function staffSignIn(
         'Sign-in was not successful. Check your email and password.',
     );
   }
+  // An account with an authenticator app answers the password with a code challenge, not a session.
+  if (parsed?.twoFactorRedirect) {
+    throw new Error(SECOND_FACTOR_MOBILE_MESSAGE);
+  }
   const sessionToken =
     response.headers.get('set-auth-token') || parsed?.token || '';
   if (!sessionToken) {
     throw new Error('The server did not return a mobile staff session token.');
   }
   const session = await fetchStaffSession(sessionToken);
+  // A password alone does not open staff routes. Better to say so here than to fail on the first screen.
+  if (session.secondFactor && !session.secondFactor.satisfied) {
+    await staffSignOut(sessionToken).catch(() => undefined);
+    throw new Error(SECOND_FACTOR_MOBILE_MESSAGE);
+  }
   return {
     success: true,
     user: session.user,
@@ -481,9 +498,11 @@ export function fetchPartnerSubmissionStatuses(
   );
 }
 
-export function fetchStaffSession(
-  token?: string | null,
-): Promise<{success: boolean; user: StaffUser}> {
+export function fetchStaffSession(token?: string | null): Promise<{
+  success: boolean;
+  user: StaffUser;
+  secondFactor?: {required: boolean; satisfied: boolean};
+}> {
   return apiRequest('/v1/staff/session', {token});
 }
 

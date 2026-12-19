@@ -374,12 +374,7 @@ test(
         tx: statements => q.tx(statements),
         withAbortSignal(signal) {
           const waitForDatabaseRead = async sql => {
-            if (
-              !sql.startsWith(
-                'select * from staff_users where agency_key is not distinct from',
-              )
-            )
-              return;
+            if (!sql.includes('from staff_users s left join "user" u')) return;
             staffReadStarted();
             await new Promise((resolve, reject) => {
               signal.addEventListener(

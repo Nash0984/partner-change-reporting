@@ -3,7 +3,7 @@ import {checkOwnerBootstrapState} from './partner-reporting/staff-accounts.js';
 import {
   createBetterAuthExpressHandler,
   createStaffAuth,
-  resolveBetterAuthUser,
+  resolveBetterAuthSession,
 } from './partner-reporting/better-auth.js';
 import {resolveDatabaseUrl} from './database-url.js';
 import {stripTrailingSlashes} from './lib/strip-trailing-slashes.js';
@@ -247,10 +247,10 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
     typeof req.headers.cookie === 'string' &&
     req.headers.cookie.includes('better-auth');
   const staffAuth = getStaffAuth(options);
-  const betterAuthUser =
+  const {user: betterAuthUser, session: betterAuthSession} =
     hasBetterAuthCookie && staffAuth
-      ? await resolveBetterAuthUser(staffAuth, req.headers)
-      : null;
+      ? await resolveBetterAuthSession(staffAuth, req.headers)
+      : {user: null, session: null};
 
   const out = await handle(
     {
@@ -265,6 +265,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       agencyKey: agency?.agency_key || null,
       platformHealthMode: !agency,
       betterAuthUser,
+      betterAuthSession,
       staffAuth,
     },
     agencyQuery,

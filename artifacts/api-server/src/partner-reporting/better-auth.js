@@ -1,15 +1,24 @@
 // Open-source, self-hosted staff authentication via Better Auth backed by PostgreSQL.
 //
 // Supports email + password, passkeys (WebAuthn), email magic links, and agency OIDC/SAML SSO.
+// Staff must also pass a second factor (an authenticator app with backup codes, or a passkey sign-in, which requires
+// user verification). The password minimum of 8 characters is allowed by NIST SP 800-63B-4 only because of that
+// requirement. staff-second-factor.js records which second factor each session passed, and the routes refuse a
+// session with none.
 // First-owner bootstrap: while no platform owner exists in staff_users, the first person who
 // creates an account via Better Auth automatically becomes the platform_admin owner. Once a
 // platform owner exists, open sign-up closes automatically so only administrator-created staff
 // accounts (matched by email) can register.
 import {betterAuth} from 'better-auth';
-import {APIError, createAuthMiddleware} from 'better-auth/api';
+import {
+  APIError,
+  createAuthMiddleware,
+  getSessionFromCtx,
+} from 'better-auth/api';
 import {fromNodeHeaders, toNodeHandler} from 'better-auth/node';
 import {bearer} from 'better-auth/plugins';
 import {magicLink} from 'better-auth/plugins/magic-link';
+import {twoFactor} from 'better-auth/plugins/two-factor';
 import {stripTrailingSlashes} from '../lib/strip-trailing-slashes.js';
 import {passkey} from '@better-auth/passkey';
 import {sso} from '@better-auth/sso';
@@ -20,6 +29,18 @@ import {
   passwordLength,
   PASSWORD_LENGTH_FLOOR,
 } from './password-policy.js';
+import {
+  clearWrongSecondFactorCodes,
+  CODE_ENDPOINTS,
+  enrolledSecondFactors,
+  FACTOR_CHANGE_ENDPOINTS,
+  hasEnrolledFactor,
+  recordSessionSecondFactor,
+  recordWrongSecondFactorCode,
+  SECOND_FACTOR_ENDPOINTS,
+  secondFactorLocked,
+  sessionSecondFactorMethod,
+} from './staff-second-factor.js';
 
 // Better Auth endpoints that store a new password, and the body field that holds it.
 const NEW_PASSWORD_FIELD = {
@@ -319,13 +340,80 @@ export function createStaffAuth({
       before: createAuthMiddleware(async ctx => {
         const field = NEW_PASSWORD_FIELD[ctx.path];
         const password = field ? ctx.body?.[field] : undefined;
-        if (typeof password !== 'string') return;
-        const minimum = await getPasswordMinimumLength(query);
-        if (passwordLength(password) < minimum) {
-          throw new APIError('BAD_REQUEST', {
-            code: 'PASSWORD_TOO_SHORT',
-            message: `Use at least ${minimum} characters.`,
-          });
+        if (typeof password === 'string') {
+          const minimum = await getPasswordMinimumLength(query);
+          if (passwordLength(password) < minimum) {
+            throw new APIError('BAD_REQUEST', {
+              code: 'PASSWORD_TOO_SHORT',
+              message: `Use at least ${minimum} characters.`,
+            });
+          }
+        }
+        // Too many wrong codes from an existing session lock code checks for a while.
+        if (CODE_ENDPOINTS.has(ctx.path)) {
+          const current = await getSessionFromCtx(ctx);
+          if (
+            current?.user?.id &&
+            (await secondFactorLocked(query, current.user.id))
+          )
+            throw new APIError('TOO_MANY_REQUESTS', {
+              code: 'ACCOUNT_TEMPORARILY_LOCKED',
+              message: 'Too many wrong codes. Wait 15 minutes, then try again.',
+            });
+        }
+        // Changing a second factor needs a session that has passed one, unless the person has none yet.
+        if (FACTOR_CHANGE_ENDPOINTS.has(ctx.path)) {
+          const current = await getSessionFromCtx(ctx);
+          if (!current?.user?.id) return;
+          const enrolled = await enrolledSecondFactors(query, current.user.id);
+          if (
+            hasEnrolledFactor(enrolled) &&
+            !(await sessionSecondFactorMethod(query, current.session.id))
+          ) {
+            throw new APIError('FORBIDDEN', {
+              code: 'SECOND_FACTOR_REQUIRED',
+              message:
+                'Enter a code from your authenticator app, or sign in with your passkey, before you change your second factor.',
+            });
+          }
+        }
+      }),
+      after: createAuthMiddleware(async ctx => {
+        const method = SECOND_FACTOR_ENDPOINTS[ctx.path];
+        if (!method) return;
+        if (
+          CODE_ENDPOINTS.has(ctx.path) &&
+          ctx.context.returned instanceof Error
+        ) {
+          const current = await getSessionFromCtx(ctx);
+          if (current?.user?.id)
+            await recordWrongSecondFactorCode(query, current.user.id);
+          return;
+        }
+        // A session that was just created (passkey sign-in, a 2FA challenge answered at sign-in, or the first
+        // verification of a new authenticator), else the session that sent the verification.
+        let sessionId = ctx.context.newSession?.session?.id || null;
+        if (!sessionId) {
+          const returned = ctx.context.returned;
+          const token =
+            returned && !(returned instanceof Error) ? returned.token : null;
+          if (typeof token === 'string' && token) {
+            const rows = await query(
+              'select id from "session" where token = $1',
+              [token],
+            );
+            sessionId = rows[0]?.id || null;
+          }
+        }
+        if (!sessionId) return;
+        await recordSessionSecondFactor(query, sessionId, method);
+        if (CODE_ENDPOINTS.has(ctx.path)) {
+          const owner = await query(
+            'select "userId" from "session" where id = $1',
+            [sessionId],
+          );
+          if (owner[0])
+            await clearWrongSecondFactorCodes(query, owner[0].userId);
         }
       }),
     },
@@ -339,6 +427,23 @@ export function createStaffAuth({
         rpName: 'Benefits Platform',
         ...(rpID ? {rpID} : {}),
         ...(baseURL ? {origin: baseURL} : {}),
+        // User verification (PIN or biometric) is required at registration and at every sign-in. That is what lets
+        // a passkey sign-in count as a second factor on its own.
+        authenticatorSelection: {
+          residentKey: 'preferred',
+          userVerification: 'required',
+        },
+      }),
+      twoFactor({
+        issuer: 'Partner Portal JAWN',
+        // People who have no password (invited by email link or agency SSO) can still enroll.
+        allowPasswordless: true,
+        totpOptions: {digits: 6, period: 30},
+        backupCodeOptions: {
+          amount: 10,
+          length: 10,
+          storeBackupCodes: 'encrypted',
+        },
       }),
       magicLink({
         sendMagicLink: async ({email, url}) => {
@@ -452,11 +557,22 @@ export function createBetterAuthExpressHandler(auth, query) {
         (req.path === '/api/auth/sso/register' ||
           req.originalUrl?.startsWith('/api/auth/sso/register'))
       ) {
-        const user = await resolveBetterAuthUser(auth, req.headers);
+        const {user, session} = await resolveBetterAuthSession(
+          auth,
+          req.headers,
+        );
         if (!user?.id) {
           return res.status(401).json({
             success: false,
             error: 'Sign in as an administrator to register an SSO provider.',
+          });
+        }
+        if (!(await sessionSecondFactorMethod(query, session?.id))) {
+          return res.status(403).json({
+            success: false,
+            code: 'SECOND_FACTOR_REQUIRED',
+            error:
+              'Enter your second factor before registering an SSO provider.',
           });
         }
         const rows = await query(
@@ -480,16 +596,21 @@ export function createBetterAuthExpressHandler(auth, query) {
   };
 }
 
-export async function resolveBetterAuthUser(auth, headers) {
-  if (!auth) return null;
+// The signed-in user and the session they hold, or nulls.
+export async function resolveBetterAuthSession(auth, headers) {
+  if (!auth) return {user: null, session: null};
   try {
     const result = await auth.api.getSession({
       headers: fromNodeHeaders(headers),
     });
-    return result?.user || null;
+    return {user: result?.user || null, session: result?.session || null};
   } catch {
-    return null;
+    return {user: null, session: null};
   }
+}
+
+export async function resolveBetterAuthUser(auth, headers) {
+  return (await resolveBetterAuthSession(auth, headers)).user;
 }
 
 export async function revokeCurrentBetterAuthSession(auth, headers) {

@@ -25,10 +25,18 @@ import {
 } from './pages/PlatformHealthPages';
 import {AgencyTenancyPage} from './pages/AgencyTenancyPage';
 import {
+  SecondFactorCodeForm,
+  SecondFactorGate,
+} from './components/SecondFactorGate';
+import {secondFactorPending} from './secondFactor';
+import {
   passwordHint,
   passwordTooShortMessage,
   usePasswordPolicy,
 } from './passwordPolicy';
+
+const SIGN_IN_MAX_WIDTH_PX = 600;
+const SIGN_IN_TOP_PADDING_PX = 26;
 
 function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [name, setName] = useState('');
@@ -39,6 +47,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [noOwnerYet, setNoOwnerYet] = useState(false);
+  const [codeStep, setCodeStep] = useState(false);
   const passwordPolicy = usePasswordPolicy();
   useEffect(() => {
     let active = true;
@@ -189,6 +198,14 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
         );
         return;
       }
+      // A person with an authenticator gets no session yet. The code step below turns the password step into one.
+      if (
+        (signed.data as {twoFactorRedirect?: boolean} | null)?.twoFactorRedirect
+      ) {
+        setPassword('');
+        setCodeStep(true);
+        return;
+      }
       const session = await api.staffSession();
       setPassword('');
       onSuccess(session.user);
@@ -202,17 +219,45 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
       setBusy(false);
     }
   }
+  if (codeStep)
+    return (
+      <div
+        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
+        style={{
+          maxWidth: SIGN_IN_MAX_WIDTH_PX,
+          paddingTop: SIGN_IN_TOP_PADDING_PX,
+        }}
+      >
+        <PageIntro eyebrow="Second sign-in step" title="Enter your code">
+          Your password was accepted. Enter the 6-digit code from your
+          authenticator app, or use a backup code.
+        </PageIntro>
+        <Panel title="Check it is you">
+          <SecondFactorCodeForm onVerified={onSuccess} allowPasskey={false} />
+          <button
+            type="button"
+            className="usa-button usa-button--unstyled margin-top-2"
+            onClick={() => setCodeStep(false)}
+          >
+            Back to sign in
+          </button>
+        </Panel>
+      </div>
+    );
   return (
     <div
       className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      style={{maxWidth: 600, paddingTop: 26}}
+      style={{
+        maxWidth: SIGN_IN_MAX_WIDTH_PX,
+        paddingTop: SIGN_IN_TOP_PADDING_PX,
+      }}
     >
       <PageIntro
         eyebrow={noOwnerYet ? 'First-time setup' : 'Staff access'}
         title={noOwnerYet ? 'Create platform owner' : 'Sign in'}
       >
         {noOwnerYet
-          ? 'No owner account exists yet. Create your platform owner account below—once created, open sign-up closes automatically.'
+          ? 'No owner account exists yet. Create your platform owner account below—once created, open sign-up closes automatically, and you set up a second sign-in step (a code from an authenticator app) before the portal opens.'
           : 'Use your individual staff or platform account. If you need access, ask an administrator.'}
       </PageIntro>
       <Panel title={noOwnerYet ? 'Platform owner account' : 'Staff sign in'}>
@@ -542,6 +587,19 @@ export default function App() {
             </button>
           </Panel>
         </div>
+      </Shell>
+    );
+  // A session with no second factor yet reaches only this screen: the server refuses it everywhere else.
+  if (user && secondFactorPending(user))
+    return (
+      <Shell user={user} onSignOut={() => void signOut()}>
+        <SecondFactorGate
+          user={user}
+          onVerified={verified => {
+            setUser(verified);
+            setSessionError('');
+          }}
+        />
       </Shell>
     );
   if (location === '/')

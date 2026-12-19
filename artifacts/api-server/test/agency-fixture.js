@@ -105,7 +105,9 @@ export async function signInStaffForTest(
   const row = rows[0];
   const token = crypto.randomBytes(32).toString('base64url');
   await agencyQuery(
-    'insert into staff_sessions (token_hash, user_id, agency_key) values ($1, $2, $3)',
+    // second_factor_method marks this cookie session as having passed a second factor. No production code sets it.
+    `insert into staff_sessions (token_hash, user_id, agency_key, second_factor_method)
+     values ($1, $2, $3, 'test_fixture')`,
     [sha256hex(token), row.id, agencyKey],
   );
   const programs = (
