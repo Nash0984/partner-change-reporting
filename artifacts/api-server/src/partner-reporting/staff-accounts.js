@@ -1,7 +1,8 @@
 // Staff accounts, sign-in sessions and program access.
 //
 // Passwords follow NIST SP 800-63B-4 section 3.1.1.2 except for the minimum length. The owner set the
-// minimum to 8 on December 19, 2026. NIST sets 15 for sign-in with a password alone and allows 8 only
+// minimum to 8 on December 19, 2026, and the platform owner can change it from 6 to 64 (password-policy.js;
+// MINIMUM_PASSWORD_LENGTH below is the default). NIST sets 15 for sign-in with a password alone and allows 8 only
 // when a second factor is also required. This service does not require a second factor, so 8 is below the
 // NIST figure for password-only sign-in. The other rules: at most 200 characters, no other
 // composition rules, never a forced change, checked against the username, the display name, the
@@ -22,6 +23,7 @@ import {audit} from './audit-log.js';
 import {sendStaffInvite} from './better-auth.js';
 import {isStorableText} from './rules.js';
 import {ALL_PROGRAM_KEYS} from '../eligibility/program-catalog.js';
+import {clampMinimumLength} from './password-policy.js';
 
 export const PLATFORM_ROLES = ['platform_operator', 'platform_admin'];
 export const ROLES = [
@@ -195,16 +197,23 @@ function hasRun(text) {
 }
 
 // Problems with a new password, in plain words. Empty when it is acceptable.
+// minimumLength is the live owner-set minimum (password-policy.js). It is held between the fixed floor of 6 and
+// the ceiling of 64, so a missing or bad value cannot lower the minimum below the floor.
 export function passwordProblems(
   password,
-  {username = '', displayName = ''} = {},
+  {
+    username = '',
+    displayName = '',
+    minimumLength = MINIMUM_PASSWORD_LENGTH,
+  } = {},
 ) {
+  const minimum = clampMinimumLength(minimumLength);
   if (typeof password !== 'string' || !isStorableText(password))
     return ['Send the password as plain text.'];
   const length = Array.from(password.normalize('NFKC')).length;
-  if (length < MINIMUM_PASSWORD_LENGTH)
+  if (length < minimum)
     return [
-      `Use at least ${MINIMUM_PASSWORD_LENGTH} characters. A few ordinary words in a row works well.`,
+      `Use at least ${minimum} characters. A few ordinary words in a row works well.`,
     ];
   if (length > MAXIMUM_PASSWORD_LENGTH)
     return [`Use ${MAXIMUM_PASSWORD_LENGTH} characters or fewer.`];
@@ -273,6 +282,7 @@ const publicUser = (row, programs) => ({
   email: row.email || null,
   role: row.role,
   isOwner: row.is_owner,
+  agencyKey: row.agency_key || null,
   mustChangePassword: false,
   programs,
   status: row.disabled_at ? 'turned off' : row.locked_at ? 'locked' : 'active',

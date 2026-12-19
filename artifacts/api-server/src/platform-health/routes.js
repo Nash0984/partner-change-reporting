@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import {audit} from '../partner-reporting/audit-log.js';
 import {currentStaff} from '../partner-reporting/staff-accounts.js';
+import {
+  getPasswordPolicy,
+  isPlatformOwner,
+  isValidMinimumLength,
+  PASSWORD_LENGTH_CEILING,
+  PASSWORD_LENGTH_FLOOR,
+  setPasswordMinimumLength,
+} from '../partner-reporting/password-policy.js';
 import {PROGRAM_CATALOG} from '../eligibility/program-catalog.js';
 import {THEME_OPTIONS} from '@workspace/design-tokens';
 import {getAgencyScopeOptions} from '../eligibility/shared-rule-store.js';
@@ -1500,6 +1508,35 @@ async function saveSettings(q, req, staff) {
   return response(200, await getSettings(q));
 }
 
+async function savePasswordPolicy(q, req, staff) {
+  const body = req.body || {};
+  if (
+    !exactKeys(body, new Set(['minimumLength'])) ||
+    !isValidMinimumLength(body.minimumLength)
+  ) {
+    return response(422, {
+      success: false,
+      error: `The minimum password length must be a whole number from ${PASSWORD_LENGTH_FLOOR} to ${PASSWORD_LENGTH_CEILING}.`,
+    });
+  }
+  try {
+    await setPasswordMinimumLength(q, staff, body.minimumLength);
+  } catch (error) {
+    // Migration 0025 has not been applied to this database yet.
+    if (error?.code === '42703')
+      return response(503, {
+        success: false,
+        error:
+          'The password setting is not available until the database update for it is applied.',
+      });
+    throw error;
+  }
+  return response(200, {
+    success: true,
+    passwordPolicy: await getPasswordPolicy(q),
+  });
+}
+
 async function getAlerts(q) {
   const rows = await q(
     `select id, severity, status, deployment_id, program_code, alert_type, summary,
@@ -1548,6 +1585,13 @@ export async function handlePlatformHealth(req, q, _env, rateCheck) {
   const {method, path} = req;
   if (method === 'POST' && path === '/v1/platform-health/ingest') {
     return ingestHealthBucket(q, req, rateCheck);
+  }
+  // Public: the sign-up form reads the current minimum for its hint and its minLength. It holds no secret.
+  if (method === 'GET' && path === '/v1/platform-health/password-policy') {
+    return response(200, {
+      success: true,
+      passwordPolicy: await getPasswordPolicy(q),
+    });
   }
   const staff = await currentStaff(q, req);
   if (!staff || !staffRoleAllowed(staff)) {
@@ -1653,6 +1697,15 @@ export async function handlePlatformHealth(req, q, _env, rateCheck) {
         error: 'Platform administrator access is required.',
       });
     return saveSettings(q, req, staff);
+  }
+  if (method === 'PUT' && path === '/v1/platform-health/password-policy') {
+    if (!isPlatformOwner(staff))
+      return response(403, {
+        success: false,
+        error:
+          'Only the platform owner can change the minimum password length.',
+      });
+    return savePasswordPolicy(q, req, staff);
   }
   const alertMatch = path.match(
     /^\/v1\/platform-health\/alerts\/([^/]+)\/acknowledge$/,
