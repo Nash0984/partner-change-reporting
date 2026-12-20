@@ -346,6 +346,46 @@ test('an email link alone is refused, and cannot add or change a second factor',
   assert.equal((await staff(cookie, 'GET', '/v1/staff/users')).status, 200);
 });
 
+test('a session that passed a second factor can make new backup codes, which end the old ones', async () => {
+  const unusedOld = factors.ownerBackupCodes[1];
+  const made = await post('/two-factor/generate-backup-codes', {
+    cookie: factors.ownerSession,
+    body: {password: OWNER.password},
+  });
+  assert.equal(made.status, 200, await made.clone().text());
+  const {backupCodes} = await made.json();
+  assert.equal(backupCodes.length, 10);
+  assert.ok(!backupCodes.includes(unusedOld));
+
+  const signIn = async () =>
+    cookieOf(
+      await post('/sign-in/email', {
+        body: {email: OWNER.email, password: OWNER.password},
+      }),
+    );
+  const oldRefused = await post('/two-factor/verify-backup-code', {
+    cookie: await signIn(),
+    body: {code: unusedOld},
+  });
+  assert.ok(oldRefused.status >= 400, 'an old backup code is refused');
+  const newAccepted = await post('/two-factor/verify-backup-code', {
+    cookie: await signIn(),
+    body: {code: backupCodes[0]},
+  });
+  assert.equal(newAccepted.status, 200, await newAccepted.clone().text());
+  assert.equal(
+    (await sessionState(cookieOf(newAccepted))).method,
+    'backup_code',
+  );
+
+  // A wrong password does not make codes.
+  const wrong = await post('/two-factor/generate-backup-codes', {
+    cookie: factors.ownerSession,
+    body: {password: 'not the password'},
+  });
+  assert.ok(wrong.status >= 400);
+});
+
 test('ten wrong codes from an existing session lock code checks, and a right code clears the count', async () => {
   const cookie = await signInByEmailLink(OWNER.email);
   for (let attempt = 0; attempt < 10; attempt += 1) {

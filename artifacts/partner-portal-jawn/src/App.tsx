@@ -28,6 +28,7 @@ import {
   SecondFactorCodeForm,
   SecondFactorGate,
 } from './components/SecondFactorGate';
+import {SecondFactorSettings} from './components/SecondFactorSettings';
 import {secondFactorPending} from './secondFactor';
 import {
   passwordHint,
@@ -512,6 +513,7 @@ export default function App() {
       '/staff/audit': 'Audit log | Benefits agency',
       '/staff/partners': 'Partners and keys | Benefits agency',
       '/staff/accounts': 'Staff accounts | Benefits agency',
+      '/staff/security': 'Sign-in security | Benefits agency',
       '/developer/api': 'API directory | Benefits agency',
       '/staff/platform-health': 'Platform health | Partner Portal JAWN',
       '/staff/platform-health/accounts':
@@ -853,6 +855,24 @@ export default function App() {
               />
             ),
             true,
+          )}
+        </Route>
+        <Route path="/staff/security">
+          {protectedPage(
+            current => (
+              <SecondFactorSettings key={current.username} user={current} />
+            ),
+            false,
+            [
+              'caseworker',
+              'eligibility_supervisor',
+              'vita_preparer',
+              'vita_quality_reviewer',
+              'vita_site_coordinator',
+              'admin',
+              'platform_admin',
+              'platform_operator',
+            ],
           )}
         </Route>
         <Route path="/staff/correspondence">
