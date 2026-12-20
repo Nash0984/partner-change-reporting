@@ -18,6 +18,7 @@ async function buildAll() {
     entryPoints: {
       index: path.resolve(artifactDir, "src/index.ts"),
       "z3-worker": path.resolve(artifactDir, "src/eligibility/z3-worker.js"),
+      "migrate-deploy": path.resolve(artifactDir, "src/migrate-deploy.mjs"),
     },
     platform: "node",
     bundle: true,

@@ -11,6 +11,7 @@
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "db:migrate": "node ./src/migrate-dev.mjs",
+    "db:migrate:deploy": "node --enable-source-maps ./dist/migrate-deploy.mjs",
     "recording:setup": "node ./scripts/walkthrough-staging.mjs setup",
     "recording:cleanup": "node ./scripts/walkthrough-staging.mjs cleanup",
     "test": "tsx --test test/*.test.js",

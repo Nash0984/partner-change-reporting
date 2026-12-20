@@ -6,6 +6,7 @@
   },
   "deploy": {
     "startCommand": "node --enable-source-maps artifacts/api-server/dist/index.mjs",
+    "preDeployCommand": ["node --enable-source-maps artifacts/api-server/dist/migrate-deploy.mjs"],
     "healthcheckPath": "/api/healthz",
     "healthcheckTimeout": 60,
     "restartPolicyType": "ON_FAILURE",
