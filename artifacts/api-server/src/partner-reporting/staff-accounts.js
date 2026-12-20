@@ -145,8 +145,10 @@ export function setBreachRangeLookup(fn) {
 
 // true when the password is in the breached list, false when not, null when the list could not be read.
 export async function isBreached(password) {
+  // The Pwned Passwords range API is keyed by the SHA-1 of the password, so SHA-1 is the protocol here. The digest is
+  // never stored or used to authenticate; only its first 5 characters leave the server.
   const sha1 = crypto
-    .createHash('sha1')
+    .createHash('sha1') // NOSONAR
     .update(password.normalize('NFKC'), 'utf8')
     .digest('hex')
     .toUpperCase();

@@ -4,8 +4,9 @@
 // authority package must be configured before a payload can be filing-ready.
 import crypto from 'node:crypto';
 
-const IRS_NAMESPACE = 'http://www.irs.gov/efile';
-const MD_NAMESPACE = 'http://www.marylandtaxes.gov/mef/502';
+// XML namespace identifiers are fixed names written into the payload, not addresses this code fetches.
+const IRS_NAMESPACE = 'http://www.irs.gov/efile'; // NOSONAR
+const MD_NAMESPACE = 'http://www.marylandtaxes.gov/mef/502'; // NOSONAR
 const XSI_NAMESPACE = 'http://www.w3.org/2001/XMLSchema-instance';
 
 const FILING_STATUS_TO_IRS_CODE = {
