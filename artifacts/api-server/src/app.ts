@@ -83,8 +83,10 @@ export function createApp(options?: AppRuntimeOptions): Express {
     }),
   );
   app.use(
+    // Wildcard origin is deliberate: partner servers and browsers call this API with signed headers, and credentials
+    // are never enabled, so a browser will not attach cookies to a cross-origin request.
     cors({
-      origin: '*',
+      origin: '*', // NOSONAR
       methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: [
         'Content-Type',
