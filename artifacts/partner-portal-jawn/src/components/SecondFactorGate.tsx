@@ -5,8 +5,8 @@ import {useState} from 'react';
 import {api, type StaffUser} from '../api';
 import {authClient} from '../auth-client';
 import {Field, Notice, PageIntro, Panel} from '../components';
+import {BackupCodesList} from './BackupCodesList';
 import {
-  backupCodesText,
   cleanAuthenticatorCode,
   cleanBackupCode,
   groupSecret,
@@ -16,7 +16,6 @@ import {
 } from '../secondFactor';
 
 const QR_SIZE_PX = 220;
-const BACKUP_CODE_COLUMNS = 2;
 const GATE_MAX_WIDTH_PX = 650;
 const GATE_TOP_PADDING_PX = 28;
 
@@ -196,7 +195,6 @@ function EnrollmentFlow({
   const [code, setCode] = useState('');
   const [verified, setVerified] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -225,6 +223,45 @@ function EnrollmentFlow({
       });
     } catch (err) {
       setError(errorMessage(err, 'Setup could not be started.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // A passkey with user verification counts as a second factor on its own. Registering it adds it to the account,
+  // and signing in with it gives this browser a session that has passed the second factor.
+  async function enrollWithPasskey() {
+    setError('');
+    setBusy(true);
+    try {
+      const added = await authClient.passkey.addPasskey({
+        name: 'Sign-in passkey',
+      });
+      const addFailed = failureMessage(
+        added ?? undefined,
+        'The passkey could not be added.',
+      );
+      if (addFailed) {
+        setError(addFailed);
+        return;
+      }
+      const signedIn = await authClient.signIn.passkey();
+      const signInFailed = failureMessage(
+        signedIn ?? undefined,
+        'The passkey was added, but signing in with it did not finish.',
+      );
+      if (signInFailed) {
+        setError(signInFailed);
+        return;
+      }
+      const session = await api.staffSession();
+      if (!session.user.secondFactor?.satisfied) {
+        setError('This session is not open yet. Try the passkey again.');
+        return;
+      }
+      onVerified(session.user);
+    } catch (err) {
+      setError(errorMessage(err, 'The passkey could not be added.'));
     } finally {
       setBusy(false);
     }
@@ -277,69 +314,71 @@ function EnrollmentFlow({
     }
   }
 
-  function downloadCodes() {
-    if (!setup) return;
-    const text = backupCodesText(
-      setup.backupCodes,
-      user.email || user.username,
-    );
-    const url = URL.createObjectURL(new Blob([text], {type: 'text/plain'}));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'backup-codes.txt';
-    link.click();
-    URL.revokeObjectURL(url);
-  }
-
-  async function copyCodes() {
-    if (!setup) return;
-    try {
-      await navigator.clipboard.writeText(setup.backupCodes.join('\n'));
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  }
-
   if (!setup)
     return (
-      <Panel
-        title="Step 1 of 3: What this is"
-        subtitle="A second sign-in step keeps your account safe even if someone learns your password."
-      >
-        <form className="stack" onSubmit={event => void start(event)}>
-          <p>
-            From now on, a password alone does not open this system. You also
-            type a 6-digit code from an authenticator app on your phone, such as
-            Google Authenticator, Microsoft Authenticator or 1Password. The code
-            changes every 30 seconds. Setup takes about two minutes.
-          </p>
-          <Field
-            label="Your password"
-            hint="Type the password you use to sign in. Leave it empty only if you have never set a password and sign in with an email link."
-          >
-            <input
-              type="password"
-              value={password}
-              onChange={event => setPassword(event.target.value)}
-              autoComplete="current-password"
-              maxLength={200}
-              data-testid="input-second-factor-password"
-            />
-          </Field>
-          {error && <Notice tone="error">{error}</Notice>}
-          <div>
-            <button
-              type="submit"
-              className="usa-button"
-              disabled={busy}
-              data-testid="button-second-factor-start"
-            >
-              {busy ? 'Starting…' : 'Start setup'}
-            </button>
+      <>
+        <Panel
+          title="Best option: a passkey"
+          subtitle="A passkey uses your device's fingerprint, face or PIN. It cannot be tricked by a fake sign-in page."
+        >
+          <div className="stack">
+            <p>
+              Use a passkey if this device or a security key supports one. It
+              takes one step and needs no phone app. If you lose the device, the
+              platform owner can reset your sign-in so you can set up a new one.
+            </p>
+            {error && <Notice tone="error">{error}</Notice>}
+            <div>
+              <button
+                type="button"
+                className="usa-button"
+                disabled={busy}
+                onClick={() => void enrollWithPasskey()}
+                data-testid="button-second-factor-passkey"
+              >
+                {busy ? 'Waiting for your device…' : 'Set up a passkey'}
+              </button>
+            </div>
           </div>
-        </form>
-      </Panel>
+        </Panel>
+        <Panel
+          title="Or use an authenticator app: step 1 of 3"
+          subtitle="A second sign-in step keeps your account safe even if someone learns your password."
+        >
+          <form className="stack" onSubmit={event => void start(event)}>
+            <p>
+              From now on, a password alone does not open this system. You also
+              type a 6-digit code from an authenticator app on your phone, such
+              as Google Authenticator, Microsoft Authenticator or 1Password. The
+              code changes every 30 seconds. Setup takes about two minutes.
+            </p>
+            <Field
+              label="Your password"
+              hint="Type the password you use to sign in. Leave it empty only if you have never set a password and sign in with an email link."
+            >
+              <input
+                type="password"
+                value={password}
+                onChange={event => setPassword(event.target.value)}
+                autoComplete="current-password"
+                maxLength={200}
+                data-testid="input-second-factor-password"
+              />
+            </Field>
+            {error && <Notice tone="error">{error}</Notice>}
+            <div>
+              <button
+                type="submit"
+                className="usa-button"
+                disabled={busy}
+                data-testid="button-second-factor-start"
+              >
+                {busy ? 'Starting…' : 'Start setup'}
+              </button>
+            </div>
+          </form>
+        </Panel>
+      </>
     );
 
   if (verified)
@@ -354,35 +393,10 @@ function EnrollmentFlow({
             your phone. They are not shown again. If you lose both your phone
             and these codes, the platform owner can reset your second factor.
           </Notice>
-          <ul
-            className="mono"
-            style={{
-              columns: BACKUP_CODE_COLUMNS,
-              listStyle: 'none',
-              padding: 0,
-            }}
-            data-testid="list-backup-codes"
-          >
-            {setup.backupCodes.map(backupCode => (
-              <li key={backupCode}>{backupCode}</li>
-            ))}
-          </ul>
-          <div className="button-row">
-            <button
-              type="button"
-              className="usa-button usa-button--outline"
-              onClick={downloadCodes}
-            >
-              Download as a text file
-            </button>
-            <button
-              type="button"
-              className="usa-button usa-button--outline"
-              onClick={() => void copyCodes()}
-            >
-              {copied ? 'Copied' : 'Copy codes'}
-            </button>
-          </div>
+          <BackupCodesList
+            codes={setup.backupCodes}
+            account={user.email || user.username}
+          />
           <div className="usa-checkbox">
             <input
               className="usa-checkbox__input"

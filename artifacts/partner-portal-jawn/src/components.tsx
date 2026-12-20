@@ -290,6 +290,13 @@ export function Shell({
       publicRoute: false,
     },
     {
+      href: '/staff/security',
+      label: 'Sign-in security',
+      icon: ShieldCheck,
+      admin: false,
+      publicRoute: false,
+    },
+    {
       href: '/staff/accounts',
       label: 'Staff accounts',
       icon: Users,
