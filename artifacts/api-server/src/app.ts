@@ -3,6 +3,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import express, {type Express, type Request} from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import {
   MAX_REQUEST_BYTES,
@@ -58,6 +59,7 @@ export function resolveClientIp(req: Request): string {
 
 export function createApp(options?: AppRuntimeOptions): Express {
   const app: Express = express();
+  app.use(helmet());
   app.disable('x-powered-by');
 
   const isProduction =
