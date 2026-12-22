@@ -47,7 +47,7 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [noOwnerYet, setNoOwnerYet] = useState(false);
+  const [noOwnerYet, setNoOwnerYet] = useState<boolean | null>(null);
   const [codeStep, setCodeStep] = useState(false);
   const passwordPolicy = usePasswordPolicy();
   useEffect(() => {
@@ -57,7 +57,9 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
       .then(status => {
         if (active) setNoOwnerYet(!status.ownerExists);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setNoOwnerYet(false);
+      });
     return () => {
       active = false;
     };
@@ -243,6 +245,18 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
             Back to sign in
           </button>
         </Panel>
+      </div>
+    );
+  if (noOwnerYet === null)
+    return (
+      <div
+        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
+        style={{
+          maxWidth: SIGN_IN_MAX_WIDTH_PX,
+          paddingTop: SIGN_IN_TOP_PADDING_PX,
+        }}
+      >
+        <Loading label="Checking portal setup" />
       </div>
     );
   return (
@@ -558,11 +572,7 @@ export default function App() {
       );
     } finally {
       setUser(null);
-      setLocation(
-        user?.role === 'platform_admin' || user?.role === 'platform_operator'
-          ? '/staff/platform-health'
-          : '/staff/queue',
-      );
+      setLocation('/staff/queue');
     }
   }
   const personRoute = isConsentPath(location);
