@@ -68,7 +68,10 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
     return json(200, {success: true, release: release || null});
   }
   if (req.method === 'GET' && req.path === '/v1/eligibility/programs') {
-    const instanceScope = await resolveInstanceScope(q, env);
+    const instanceScope = await resolveInstanceScope(
+      req.platformHealthMode ? null : q,
+      env,
+    );
     const scopedPrograms = filterProgramsForScope(instanceScope);
     const scopedJurisdictions = filterJurisdictionsForScope(instanceScope);
     const sharedRulesRelease = await getActiveSharedRuleRelease(q);

@@ -393,6 +393,38 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
     });
     assert.equal(referenceData.status, 200);
     assert.equal(referenceData.body.success, true);
+    const publicPrograms = await dispatchHttp(
+      'GET',
+      '/v1/eligibility/programs',
+      {
+        env: platformEnv,
+        headers: {host: 'unverified.example.test'},
+      },
+    );
+    assert.equal(publicPrograms.status, 200);
+    assert.equal(publicPrograms.body.success, true);
+    assert.equal(publicPrograms.body.instanceScope.locked, false);
+    assert.ok(publicPrograms.body.programs.length > 0);
+    const sharedRelease = await dispatchHttp(
+      'GET',
+      '/v1/eligibility/shared-rules/release',
+      {
+        env: platformEnv,
+        headers: {host: 'unverified.example.test'},
+      },
+    );
+    assert.equal(sharedRelease.status, 200);
+    assert.equal(sharedRelease.body.success, true);
+    const unconfiguredPublicApp = await dispatchHttp(
+      'POST',
+      '/v1/public/applications',
+      {
+        env: platformEnv,
+        headers: {host: 'unverified.example.test'},
+        body: {},
+      },
+    );
+    assert.equal(unconfiguredPublicApp.status, 503);
     const unconfiguredBranding = await dispatchHttp(
       'GET',
       '/v1/agency/branding',

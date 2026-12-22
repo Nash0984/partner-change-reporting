@@ -184,7 +184,9 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       (req.path === '/openapi.json' ||
         req.path === '/v1/health' ||
         req.path === '/v1/reference-data' ||
-        req.path === '/v1/design-theme')) ||
+        req.path === '/v1/design-theme' ||
+        req.path === '/v1/eligibility/programs' ||
+        req.path === '/v1/eligibility/shared-rules/release')) ||
     (req.method === 'POST' && req.path === '/v1/design-theme');
   const configuredAgencyKey =
     typeof runtimeEnv.AGENCY_KEY === 'string' && runtimeEnv.AGENCY_KEY.length
