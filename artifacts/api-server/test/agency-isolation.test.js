@@ -425,6 +425,24 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
       },
     );
     assert.equal(unconfiguredPublicApp.status, 503);
+    const unconfiguredPublicScreen = await dispatchHttp(
+      'POST',
+      '/v1/public/eligibility-screen',
+      {
+        env: platformEnv,
+        headers: {host: 'unverified.example.test'},
+        body: {
+          profile: {
+            jurisdictionCode: 'US',
+            householdSize: 1,
+            applicantAge: 30,
+            monthlyEarnedIncome: 0,
+          },
+          programCodes: ['SNAP'],
+        },
+      },
+    );
+    assert.equal(unconfiguredPublicScreen.status, 503);
     const unconfiguredBranding = await dispatchHttp(
       'GET',
       '/v1/agency/branding',

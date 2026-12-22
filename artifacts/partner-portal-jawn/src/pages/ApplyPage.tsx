@@ -112,6 +112,9 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
     [catalog.data?.jurisdictions],
   );
   const instanceScope = catalog.data?.instanceScope || null;
+  const agencyUnconfigured = Boolean(catalog.data && !instanceScope?.agencyKey);
+  const applicationReady =
+    !catalog.loading && !catalog.error && !agencyUnconfigured;
 
   const activeSingleProgram = useMemo(() => {
     if (!initialProgramCode) return null;
@@ -427,14 +430,18 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
     <>
       <PageIntro
         eyebrow={
-          isSingleMode
-            ? 'Individual program application · no sign-in required'
-            : 'Multi-benefit application · no sign-in required'
+          agencyUnconfigured
+            ? 'Agency setup required'
+            : isSingleMode
+              ? 'Individual program application · no sign-in required'
+              : 'Multi-benefit application · no sign-in required'
         }
         title={
-          activeSingleProgram
-            ? `Apply for ${activeSingleProgram.label}`
-            : 'Apply for benefits'
+          agencyUnconfigured
+            ? 'Applications unavailable'
+            : activeSingleProgram
+              ? `Apply for ${activeSingleProgram.label}`
+              : 'Apply for benefits'
         }
         actions={
           isSingleMode ? (
@@ -448,9 +455,11 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
           ) : undefined
         }
       >
-        {activeSingleProgram
-          ? `${activeSingleProgram.fullName} (${activeSingleProgram.authority}). Answer a few household questions once to verify eligibility with our live rules engine and submit your application directly on this site.`
-          : 'Start with a brief household screening that carries every answer straight into your multi-benefit application — no re-typing, and you can submit directly on this site across all applicable programs.'}
+        {agencyUnconfigured
+          ? 'This portal is not connected to a benefits agency yet. It will not collect or save household information until an agency completes setup.'
+          : activeSingleProgram
+            ? `${activeSingleProgram.fullName} (${activeSingleProgram.authority}). Answer a few household questions once to verify eligibility with our live rules engine and submit your application directly on this site.`
+            : 'Start with a brief household screening that carries every answer straight into your multi-benefit application — no re-typing, and you can submit directly on this site across all applicable programs.'}
       </PageIntro>
 
       {error && (
@@ -466,7 +475,14 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         </Notice>
       )}
 
-      {step === 'screen' && (
+      {agencyUnconfigured && (
+        <Notice tone="warning" testId="status-public-apply-unavailable">
+          This service cannot accept or save applications until an agency is
+          configured. No household information will be collected here.
+        </Notice>
+      )}
+
+      {applicationReady && step === 'screen' && (
         <Panel
           title={
             activeSingleProgram
@@ -821,7 +837,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         </Panel>
       )}
 
-      {step === 'apply' && screenData && (
+      {applicationReady && step === 'apply' && screenData && (
         <div className="stack">
           <Panel
             title="Your carried-over household details"
@@ -1016,7 +1032,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         </div>
       )}
 
-      {step === 'submitted' && submitted && (
+      {applicationReady && step === 'submitted' && submitted && (
         <Panel
           title={`Application submitted · ${submitted.id}`}
           subtitle="Your household details and Z3 eligibility findings have been filed directly with the agency for review."
@@ -1084,8 +1100,16 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
       )}
 
       <Panel
-        title="Apply for an individual program"
-        subtitle={`Showing ${jurisdictionPrograms.length} programs offered for ${answers.jurisdictionCode} — out-of-jurisdiction programs are hidden automatically.`}
+        title={
+          agencyUnconfigured
+            ? 'Available programs'
+            : 'Apply for an individual program'
+        }
+        subtitle={
+          agencyUnconfigured
+            ? `Showing ${jurisdictionPrograms.length} programs for ${answers.jurisdictionCode}. Application workflows require agency setup.`
+            : `Showing ${jurisdictionPrograms.length} programs offered for ${answers.jurisdictionCode} — out-of-jurisdiction programs are hidden automatically.`
+        }
         testId="panel-individual-program-workflows"
       >
         <div className="toolbar">
@@ -1122,7 +1146,9 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                   <th>Agency</th>
                   <th>Jurisdiction</th>
                   <th>Authority</th>
-                  <th>Direct workflow</th>
+                  <th>
+                    {agencyUnconfigured ? 'Availability' : 'Direct workflow'}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -1138,13 +1164,17 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                     <td className="mono">{p.jurisdictionScope}</td>
                     <td>{p.authority}</td>
                     <td>
-                      <Link
-                        className="usa-button usa-button--outline"
-                        href={`/apply/${encodeURIComponent(p.code)}`}
-                        data-testid={`link-apply-program-${p.code}`}
-                      >
-                        Apply directly
-                      </Link>
+                      {agencyUnconfigured ? (
+                        'Requires agency setup'
+                      ) : (
+                        <Link
+                          className="usa-button usa-button--outline"
+                          href={`/apply/${encodeURIComponent(p.code)}`}
+                          data-testid={`link-apply-program-${p.code}`}
+                        >
+                          Apply directly
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 ))}
