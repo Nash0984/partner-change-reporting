@@ -4,7 +4,20 @@ const PROGRAM_CODES = new Set(PROGRAM_CATALOG.map(program => program.code));
 const PERIOD_KEY = /^(?:\d{4}|\d{4}-\d{2}|FY\d{4}|TY\d{4})$/;
 const DEPLOYMENT_ID = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
 const TOKEN = /^[A-Za-z0-9_-]{43,128}$/;
-const REPORT_INTERVAL_MS = 60_000;
+const DEFAULT_REPORT_INTERVAL_MS = 15 * 60_000;
+const MIN_REPORT_INTERVAL_MS = 60_000;
+
+function resolveReportIntervalMs(env) {
+  const raw = env?.PLATFORM_HEALTH_REPORT_INTERVAL_MS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_REPORT_INTERVAL_MS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < MIN_REPORT_INTERVAL_MS) {
+    return DEFAULT_REPORT_INTERVAL_MS;
+  }
+  return Math.trunc(parsed);
+}
 
 function readConfiguration(env) {
   const deploymentId = env.PLATFORM_HEALTH_DEPLOYMENT_ID;
@@ -164,7 +177,7 @@ export function startPlatformHealthReporter({
       void reportProgram({query, config, programCode, periodKey, logger});
     }
   };
-  const timer = setInterval(tick, REPORT_INTERVAL_MS);
+  const timer = setInterval(tick, resolveReportIntervalMs(env));
   timer.unref();
   return timer;
 }

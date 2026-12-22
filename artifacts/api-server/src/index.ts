@@ -55,7 +55,11 @@ const databaseUrl = resolveDatabaseUrl(process.env);
 if (databaseUrl) {
   const query = getPostgresQuery(databaseUrl);
   if (shouldStartPeriodicDatabaseJobs(process.env)) {
-    healthMaintenanceTimer = startPlatformHealthMaintenance({query, logger});
+    healthMaintenanceTimer = startPlatformHealthMaintenance({
+      query,
+      logger,
+      env: process.env,
+    });
     healthMetricsExporter = startPlatformHealthOtlpExporter({query, logger});
     startPlatformHealthReporter({
       query,

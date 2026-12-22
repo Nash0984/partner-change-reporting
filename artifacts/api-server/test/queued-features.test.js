@@ -7,6 +7,10 @@ import {
   buildMaryland502MefXml,
   validateMaryland502MefXml,
 } from '../src/eligibility/mef-xml.js';
+import {
+  DEFAULT_MAINTENANCE_INTERVAL_MS,
+  resolveMaintenanceIntervalMs,
+} from '../src/platform-health/routes.js';
 
 after(async () => {
   await closeZ3Pool();
@@ -125,4 +129,30 @@ test('validateMaryland502MefXml passes valid MD502 XML and flags schema and busi
   );
   const mathRes = validateMaryland502MefXml(badMath);
   assert.equal(mathRes.businessRulesValidation, 'failed');
+});
+
+test('resolveMaintenanceIntervalMs defaults to 60 minutes so Neon can auto-suspend and supports 0 to disable', () => {
+  assert.equal(resolveMaintenanceIntervalMs({}), 60 * 60_000);
+  assert.equal(
+    resolveMaintenanceIntervalMs({}),
+    DEFAULT_MAINTENANCE_INTERVAL_MS,
+  );
+  assert.equal(
+    resolveMaintenanceIntervalMs({
+      PLATFORM_HEALTH_MAINTENANCE_INTERVAL_MS: '0',
+    }),
+    0,
+  );
+  assert.equal(
+    resolveMaintenanceIntervalMs({
+      PLATFORM_HEALTH_MAINTENANCE_INTERVAL_MS: '1000',
+    }),
+    60_000,
+  );
+  assert.equal(
+    resolveMaintenanceIntervalMs({
+      PLATFORM_HEALTH_MAINTENANCE_INTERVAL_MS: '1800000',
+    }),
+    1_800_000,
+  );
 });

@@ -59,7 +59,8 @@ export function startPlatformHealthMaintenance(input: {
   logger: {
     error(data: Record<string, unknown>, message: string): void;
   };
-}): NodeJS.Timeout;
+  env?: NodeJS.ProcessEnv;
+}): NodeJS.Timeout | null;
 export function checkDatabaseReadiness(
   options?: PartnerApiRuntimeOptions,
 ): Promise<boolean>;

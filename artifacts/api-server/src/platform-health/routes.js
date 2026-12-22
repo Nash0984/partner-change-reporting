@@ -487,7 +487,29 @@ export async function purgeExpiredHealthData(q) {
   return removed.length;
 }
 
-export function startPlatformHealthMaintenance({query, logger}) {
+export const DEFAULT_MAINTENANCE_INTERVAL_MS = 60 * 60_000;
+const MIN_MAINTENANCE_INTERVAL_MS = 60_000;
+
+export function resolveMaintenanceIntervalMs(env = process.env) {
+  const raw = env?.PLATFORM_HEALTH_MAINTENANCE_INTERVAL_MS;
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return DEFAULT_MAINTENANCE_INTERVAL_MS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return DEFAULT_MAINTENANCE_INTERVAL_MS;
+  }
+  if (parsed === 0) return 0;
+  return Math.max(MIN_MAINTENANCE_INTERVAL_MS, Math.trunc(parsed));
+}
+
+export function startPlatformHealthMaintenance({
+  query,
+  logger,
+  env = process.env,
+}) {
+  const intervalMs = resolveMaintenanceIntervalMs(env);
+  if (intervalMs === 0) return null;
   const run = async () => {
     try {
       await purgeExpiredHealthData(query);
@@ -503,7 +525,7 @@ export function startPlatformHealthMaintenance({query, logger}) {
     }
   };
   void run();
-  const timer = setInterval(() => void run(), 5 * 60_000);
+  const timer = setInterval(() => void run(), intervalMs);
   timer.unref();
   return timer;
 }
