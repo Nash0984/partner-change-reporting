@@ -100,7 +100,7 @@ const json = (status, body, headers) =>
 
 // Rolling 60-second window, one row per bucket per second. The upsert takes a row lock, so
 // requests in the same second count exactly; earlier seconds are already committed.
-async function rateCheck(q, bucket) {
+async function rateCheckDetailed(q, bucket) {
   const rows = await q(
     `with hit as (
        insert into rate_hits (bucket, window_start, hits) values ($1, date_trunc('second', now()), 1)
@@ -109,40 +109,64 @@ async function rateCheck(q, bucket) {
      select (hit.hits + coalesce((select sum(r.hits) from rate_hits r
               where r.agency_key = nullif(current_setting('app.agency_key', true), '')
                 and r.bucket = $1 and r.window_start > now() - interval '60 seconds'
-                and r.window_start < hit.window_start), 0))::int as hits
+                and r.window_start < hit.window_start), 0))::int as hits,
+            greatest(1, least(60, ceil(extract(epoch from (
+              coalesce(
+                (select min(r.window_start) from rate_hits r
+                 where r.agency_key = nullif(current_setting('app.agency_key', true), '')
+                   and r.bucket = $1 and r.window_start > now() - interval '60 seconds'),
+                hit.window_start
+              ) + interval '60 seconds' - now()
+            )))))::int as retry_after_seconds
      from hit`,
     [bucket],
   );
   await q(
     "delete from rate_hits where window_start < now() - interval '5 minutes'",
   );
-  return Number(rows[0].hits);
+  return {
+    hits: Number(rows[0].hits),
+    retryAfterSeconds: Math.max(
+      1,
+      Math.min(60, Number(rows[0].retry_after_seconds) || 60),
+    ),
+  };
 }
+
+async function rateCheck(q, bucket) {
+  const {hits} = await rateCheckDetailed(q, bucket);
+  return hits;
+}
+rateCheck.detailed = rateCheckDetailed;
 
 // Steps every partner request goes through, in order. The request signature is checked first
 // (RFC 9421, lib/partner-signatures.js). A verified partner is limited per partner; anything else is
 // limited per client address, so an unsigned request cannot use up a real partner's allowance.
 async function partnerGate(q, req, env, checks) {
   const verified = await verifyPartnerRequest(q, req, env);
-  const hits = await rateCheck(
+  const {hits, retryAfterSeconds} = await rateCheckDetailed(
     q,
     verified.partner ? 'partner:' + verified.partner.id : 'ip:' + req.ip,
   );
   if (hits > RATE_LIMIT_PER_MINUTE) {
+    const waitLabel =
+      retryAfterSeconds === 1 ? '1 second' : `${retryAfterSeconds} seconds`;
     checks.push({
       check: 'Rate limit',
       result: 'fail',
-      detail: `Request ${hits} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}.`,
+      detail: `Request ${hits} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}. Try again in ${waitLabel}.`,
     });
     return {
       stop: json(
         429,
         {
           success: false,
-          error: `Too many requests. Wait one minute. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
+          code: 'RATE_LIMITED',
+          error: `Too many requests. Wait ${waitLabel} before trying again. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
+          retryAfterSeconds,
           checks,
         },
-        {'Retry-After': '60'},
+        {'Retry-After': String(retryAfterSeconds)},
       ),
     };
   }

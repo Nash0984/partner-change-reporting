@@ -530,6 +530,216 @@ export function buildMaryland502MefXml(taxReturn, options = {}) {
   };
 }
 
+function readXmlTag(xml, tagName) {
+  const match = xml.match(new RegExp(`<${tagName}>([^<]*)</${tagName}>`));
+  return match ? match[1].trim() : null;
+}
+
+const VALID_MD_COUNTY_CODES = new Set(Object.values(MD_COUNTY_CODES));
+
+export function validateMaryland502MefXml(xmlPayload, taxReturn = null) {
+  const schemaErrors = [];
+  const businessErrors = [];
+  let checksRun = 0;
+
+  const xml = typeof xmlPayload === 'string' ? xmlPayload : '';
+  checksRun += 1;
+  if (!xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')) {
+    schemaErrors.push('XML declaration is missing or not UTF-8.');
+  }
+  checksRun += 1;
+  if (
+    !xml.includes(`<StateReturn xmlns="${MD_NAMESPACE}"`) ||
+    !xml.includes('</StateReturn>') ||
+    !xml.includes('<ReturnHeaderState>') ||
+    !xml.includes('</ReturnHeaderState>') ||
+    !xml.includes('<Form502 documentId="MD502">') ||
+    !xml.includes('</Form502>')
+  ) {
+    schemaErrors.push(
+      'Required Maryland Form 502 root, header, or Form502 container elements are missing.',
+    );
+  }
+
+  const requiredTags = [
+    'Jurisdiction',
+    'Timestamp',
+    'TaxYear',
+    'SubmissionId',
+    'SoftwareId',
+    'ReturnType',
+    'EFIN',
+    'FilingStatusCd',
+    'FederalAdjustedGrossIncomeAmt',
+    'MarylandStandardDeductionAmt',
+    'MarylandTaxableNetIncomeAmt',
+    'MarylandStateTaxAmt',
+    'MarylandCountyCd',
+    'MarylandLocalTaxRate',
+    'MarylandLocalTaxAmt',
+    'MarylandEarnedIncomeCreditAmt',
+    'NetMarylandTaxAmt',
+    'MarylandRefundAmt',
+    'MarylandBalanceDueAmt',
+  ];
+  const values = {};
+  for (const tag of requiredTags) {
+    checksRun += 1;
+    const val = readXmlTag(xml, tag);
+    if (val === null || val === '') {
+      schemaErrors.push(
+        `Required Maryland Form 502 element <${tag}> is missing or empty.`,
+      );
+    } else {
+      values[tag] = val;
+    }
+  }
+
+  checksRun += 1;
+  if (values.Jurisdiction && values.Jurisdiction !== 'US-MD') {
+    schemaErrors.push(
+      `Jurisdiction must be US-MD (got "${values.Jurisdiction}").`,
+    );
+  }
+  checksRun += 1;
+  if (values.ReturnType && values.ReturnType !== 'MD502') {
+    schemaErrors.push(`ReturnType must be MD502 (got "${values.ReturnType}").`);
+  }
+  checksRun += 1;
+  if (values.EFIN && !/^\d{6}$/.test(values.EFIN)) {
+    schemaErrors.push('EFIN must be exactly 6 digits.');
+  }
+  checksRun += 1;
+  if (values.SoftwareId && !/^\d{8}$/.test(values.SoftwareId)) {
+    schemaErrors.push('SoftwareId must be exactly 8 digits.');
+  }
+  checksRun += 1;
+  if (
+    values.SubmissionId &&
+    !/^\d{13}[0-9a-z]{7}$/i.test(values.SubmissionId)
+  ) {
+    schemaErrors.push(
+      'SubmissionId must be a 20-character MeF identifier (EFIN + CCYY + DDD + 7-character sequence).',
+    );
+  }
+  checksRun += 1;
+  if (values.FilingStatusCd && !/^[1-5]$/.test(values.FilingStatusCd)) {
+    schemaErrors.push('FilingStatusCd must be between 1 and 5.');
+  }
+  checksRun += 1;
+  if (
+    values.MarylandCountyCd &&
+    !VALID_MD_COUNTY_CODES.has(values.MarylandCountyCd)
+  ) {
+    schemaErrors.push(
+      `MarylandCountyCd "${values.MarylandCountyCd}" is not a valid Maryland county code.`,
+    );
+  }
+
+  // Business-rule cross-checks
+  const taxYear = Number(values.TaxYear);
+  const agi = Number(values.FederalAdjustedGrossIncomeAmt);
+  const stdDed = Number(values.MarylandStandardDeductionAmt);
+  const taxable = Number(values.MarylandTaxableNetIncomeAmt);
+  const stateTax = Number(values.MarylandStateTaxAmt);
+  const localRate = Number(values.MarylandLocalTaxRate);
+  const localTax = Number(values.MarylandLocalTaxAmt);
+  const mdEitc = Number(values.MarylandEarnedIncomeCreditAmt);
+  const netTax = Number(values.NetMarylandTaxAmt);
+  const refund = Number(values.MarylandRefundAmt);
+  const balanceDue = Number(values.MarylandBalanceDueAmt);
+
+  checksRun += 1;
+  if (!Number.isInteger(taxYear) || taxYear < 2020 || taxYear > 2035) {
+    businessErrors.push(
+      `TaxYear "${values.TaxYear}" is outside supported range.`,
+    );
+  }
+  checksRun += 1;
+  if (stdDed < 0 || taxable < 0 || stateTax < 0 || localTax < 0 || mdEitc < 0) {
+    businessErrors.push(
+      'Maryland deduction, taxable income, tax, and EITC amounts must be non-negative.',
+    );
+  }
+  checksRun += 1;
+  if (Number.isFinite(agi) && agi >= 0 && taxable > agi) {
+    businessErrors.push(
+      'MarylandTaxableNetIncomeAmt cannot exceed FederalAdjustedGrossIncomeAmt.',
+    );
+  }
+  checksRun += 1;
+  if (!Number.isFinite(localRate) || localRate < 0.0225 || localRate > 0.0325) {
+    businessErrors.push(
+      `MarylandLocalTaxRate ${values.MarylandLocalTaxRate} is outside Maryland county statutory bounds (0.0225–0.0325).`,
+    );
+  }
+  checksRun += 1;
+  if (Number.isFinite(taxable) && taxable > 0 && Number.isFinite(localRate)) {
+    const expectedLocalTax = Math.round(taxable * localRate);
+    if (Math.abs(localTax - expectedLocalTax) > 2) {
+      businessErrors.push(
+        `MarylandLocalTaxAmt (${localTax}) disagrees with taxable income * county rate (${expectedLocalTax}).`,
+      );
+    }
+  }
+  checksRun += 1;
+  if (refund > 0 && balanceDue > 0) {
+    businessErrors.push(
+      'MarylandRefundAmt and MarylandBalanceDueAmt are mutually exclusive.',
+    );
+  }
+  checksRun += 1;
+  if (balanceDue - refund !== netTax) {
+    businessErrors.push(
+      `MarylandBalanceDueAmt (${balanceDue}) minus MarylandRefundAmt (${refund}) must equal NetMarylandTaxAmt (${netTax}).`,
+    );
+  }
+  if (taxReturn?.calculation?.stateTax) {
+    checksRun += 1;
+    const expectedNet = Math.round(
+      Number(taxReturn.calculation.stateTax.netStateTax) || 0,
+    );
+    if (netTax !== expectedNet) {
+      businessErrors.push(
+        `XML NetMarylandTaxAmt (${netTax}) does not match Z3-calculated netStateTax (${expectedNet}).`,
+      );
+    }
+    checksRun += 1;
+    const expectedLocal = Math.round(
+      Number(taxReturn.calculation.stateTax.countyTax) || 0,
+    );
+    if (localTax !== expectedLocal) {
+      businessErrors.push(
+        `XML MarylandLocalTaxAmt (${localTax}) does not match Z3-calculated countyTax (${expectedLocal}).`,
+      );
+    }
+  }
+
+  const schemaPassed = schemaErrors.length === 0;
+  const businessPassed = businessErrors.length === 0;
+  const allErrors = [
+    ...schemaErrors,
+    ...businessErrors,
+    ...(schemaPassed && businessPassed
+      ? [
+          `Official Maryland Comptroller XSD certification is not configured for tax year ${taxYear || 'unknown'}; this XML is validated for preview only and cannot be transmitted live.`,
+        ]
+      : []),
+  ];
+
+  return {
+    valid: false,
+    validationLevel: 'preview',
+    formType: 'state_md_502',
+    schemaVersion: null,
+    checksRun,
+    productionEligible: false,
+    schemaValidation: schemaPassed ? 'passed' : 'failed',
+    businessRulesValidation: businessPassed ? 'passed' : 'failed',
+    errors: allErrors,
+  };
+}
+
 function previewValidation(formType, taxYear) {
   const authority =
     formType === 'federal_1040' ? 'IRS' : 'Maryland Comptroller';
@@ -616,7 +826,7 @@ export function generateMefPreviewPayloads(taxReturn, options = {}) {
     });
     payloads.push({
       ...md,
-      validation: previewValidation('state_md_502', md.taxYear),
+      validation: validateMaryland502MefXml(md.xmlPayload, mappedReturn),
     });
   }
 

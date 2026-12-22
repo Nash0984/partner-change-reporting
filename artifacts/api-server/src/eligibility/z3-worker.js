@@ -1237,6 +1237,19 @@ async function solveJob(c, solver, solverVersion, job) {
         c.And(isPeco, grantInLast24.eq(0)),
         c.And(isPwd, grantInLast24.eq(0)),
       );
+      const liheapSeasonOpen = integer(
+        'liheap_season_open',
+        facts.liheapSeasonOpen ? 1 : 0,
+      );
+      const appliedForLiheap = integer(
+        'applied_for_liheap',
+        facts.appliedForLiheap ? 1 : 0,
+      );
+      const liheapRequirementMet = c.Or(
+        c.Not(isPeco),
+        liheapSeasonOpen.eq(0),
+        appliedForLiheap.eq(1),
+      );
       const status = derived(
         'outcome_code',
         c.If(
@@ -1248,7 +1261,15 @@ async function solveJob(c, solver, solverVersion, job) {
             c.If(
               monthlyIncome.gt(incomeLimit),
               2,
-              c.If(c.Not(repeatOk), 3, c.If(c.Not(emergency), 1, 0)),
+              c.If(
+                c.Not(repeatOk),
+                3,
+                c.If(
+                  c.Not(liheapRequirementMet),
+                  6,
+                  c.If(c.Not(emergency), 1, 0),
+                ),
+              ),
             ),
           ),
         ),

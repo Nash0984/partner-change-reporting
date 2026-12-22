@@ -128,6 +128,8 @@ const phlProgramFields = {
     ['grantInLast12Months', 'boolean'],
     ['grantInLast24Months', 'boolean'],
     ['approvedGrantLimitDollars', 'number'],
+    ['liheapSeasonOpen', 'boolean', {optional: true}],
+    ['appliedForLiheap', 'boolean', {optional: true}],
   ],
   PHL_TAX_FREEZE: [
     ['annualGrossHouseholdIncomeDollars', 'number'],
@@ -347,7 +349,8 @@ export function validateStructuredFactValue(schema, value, requireComplete) {
   for (const item of schema.fields) {
     const raw = value[item.name];
     if (raw === undefined || raw === null || raw === '') {
-      if (requireComplete) problems.push(`${item.label} is required.`);
+      if (requireComplete && !item.optional)
+        problems.push(`${item.label} is required.`);
       continue;
     }
     if (item.type === 'number') {

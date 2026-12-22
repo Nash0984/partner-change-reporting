@@ -922,6 +922,10 @@ export async function evaluateProgramWithZ3({
         });
       }
       summary = `Verified eligibility facts are incomplete or conflicting for ${prog.code}.`;
+    } else if (prog.code === 'PHL_UESF' && code === 6) {
+      outcome = 'ineligible';
+      summary =
+        'UESF requires a LIHEAP application first while LIHEAP season is open for PECO customers (Z3-proved).';
     } else if (prog.code === 'PHL_WAGE_TAX_REFUND' && code === 7) {
       outcome = 'manual_review_required';
       summary =

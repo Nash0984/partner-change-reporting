@@ -331,6 +331,23 @@ function jurisdictionSearchOrder(jurisdiction) {
   return result;
 }
 
+export function detectRuleSourceConflict(rows) {
+  if (!Array.isArray(rows) || rows.length < 2) return null;
+  const hashes = new Set(
+    rows.map(row =>
+      typeof row.content_sha256 === 'string' && row.content_sha256.trim()
+        ? row.content_sha256.trim()
+        : JSON.stringify(row.record ?? null),
+    ),
+  );
+  if (hashes.size <= 1) return null;
+  return {
+    conflictingCount: rows.length,
+    jurisdictions: [...new Set(rows.map(r => r.jurisdiction).filter(Boolean))],
+    hashes: [...hashes],
+  };
+}
+
 async function fetchRuleRow(q, releaseTag, ruleId, jurisdiction) {
   const jurisdictionOrder = jurisdiction
     ? jurisdictionSearchOrder(jurisdiction)
@@ -345,7 +362,7 @@ async function fetchRuleRow(q, releaseTag, ruleId, jurisdiction) {
          and jurisdiction = any($3::text[])
        order by case when rule_id = $2 then 0 else 1 end,
                 array_position($3::text[], jurisdiction)
-       limit 1`,
+       limit 10`,
         [releaseTag, ruleId, jurisdictionOrder],
       )
     : await q(
@@ -354,11 +371,27 @@ async function fetchRuleRow(q, releaseTag, ruleId, jurisdiction) {
        where release_tag = $1 and (rule_id = $2 or former_ids ? $2)
        order by case when rule_id = $2 then 0 else 1 end,
                 case when jurisdiction = 'US' then 0 else 1 end
-       limit 1`,
+       limit 10`,
         [releaseTag, ruleId],
       );
   if (!Array.isArray(rows) || !rows[0]) return null;
-  return {...rows[0], source: 'shared_release'};
+  const top = rows[0];
+  const topExact = top.rule_id === ruleId;
+  const topTierRows = rows.filter(
+    row =>
+      (row.rule_id === ruleId) === topExact &&
+      row.jurisdiction === top.jurisdiction,
+  );
+  const conflict = detectRuleSourceConflict(topTierRows);
+  if (conflict) {
+    return {
+      conflict: true,
+      ruleId,
+      jurisdiction: top.jurisdiction,
+      ...conflict,
+    };
+  }
+  return {...top, source: 'shared_release'};
 }
 
 export async function evaluateSharedRuleFromDb(
@@ -463,6 +496,18 @@ export async function evaluateSharedRuleFromDb(
       jurisdiction,
     );
     if (!row) continue;
+    if (row.conflict) {
+      return {
+        errorStatus: 409,
+        code: 'RULE_SOURCE_CONFLICT',
+        error: `Rule "${currentId}" has ${row.conflictingCount} conflicting active rule sources in jurisdiction ${row.jurisdiction || 'US'}; automated decision blocked pending staff review.`,
+        details: {
+          ruleId: currentId,
+          jurisdiction: row.jurisdiction,
+          conflictingHashes: row.hashes,
+        },
+      };
+    }
     loaded.set(currentId, row.record);
     sources[currentId] = row.source;
     const refs = new Set();

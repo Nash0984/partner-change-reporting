@@ -1,32 +1,7 @@
-import {useRemote, safeText} from '../useRemote';
+import {useRemote} from '../useRemote';
 import {api} from '../api';
+import {parseApiSpecification} from '../api-directory';
 import {Empty, ErrorState, Loading, PageIntro, Panel} from '../components';
-
-const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function getOperations(data: unknown) {
-  const paths = asRecord(asRecord(data)?.paths);
-  if (!paths) return [];
-
-  return Object.entries(paths).flatMap(([path, rawMethods]) => {
-    const methods = asRecord(rawMethods);
-    if (!methods) return [];
-
-    return Object.entries(methods)
-      .filter(([method]) => METHODS.includes(method.toLowerCase()))
-      .map(([method, rawOperation]) => ({
-        path,
-        method: method.toUpperCase(),
-        operation: asRecord(rawOperation) ?? {},
-      }));
-  });
-}
 
 function operationDetails(operation: Record<string, unknown>) {
   try {
@@ -49,16 +24,16 @@ export function ApiSpecificationPanel({
   error?: string;
   reload: () => void;
 }) {
-  const specification = asRecord(data);
-  const info = asRecord(specification?.info);
-  const rows = getOperations(specification);
+  const parsed = !loading && !error ? parseApiSpecification(data) : null;
+  const specError = error || (parsed && !parsed.ok ? parsed.error : '');
+  const rows = parsed && parsed.ok ? parsed.operations : [];
 
   return (
     <Panel
-      title={safeText(info?.title, 'Live API specification')}
+      title={parsed && parsed.ok ? parsed.title : 'Live API specification'}
       subtitle={
-        specification
-          ? `OpenAPI ${safeText(specification.openapi)} · version ${safeText(info?.version)}`
+        parsed && parsed.ok
+          ? `OpenAPI ${parsed.openapi} · version ${parsed.version}`
           : 'Loaded directly from the service.'
       }
       action={
@@ -75,29 +50,78 @@ export function ApiSpecificationPanel({
     >
       {loading ? (
         <Loading />
-      ) : error ? (
-        <ErrorState message={error} retry={reload} />
+      ) : specError ? (
+        <ErrorState message={specError} retry={reload} />
       ) : rows.length === 0 ? (
         <Empty title="No API operations returned">
           The live specification did not include any paths.
         </Empty>
       ) : (
         <div data-testid="list-api-operations">
-          {rows.map(({path, method, operation}, index) => (
+          {rows.map((op, index) => (
             <article
               className="api-path"
-              key={`${method}-${path}-${index}`}
+              key={`${op.method}-${op.path}-${index}`}
               data-testid={`api-operation-${index}`}
             >
-              <span className="api-method">{method}</span>
+              <span className="api-method">{op.method}</span>
               <div>
-                <div className="api-route">{path}</div>
-                <p className="text-base-dark font-sans-3xs">
-                  {safeText(operation.summary, 'No summary available.')}
-                </p>
+                <div className="api-route">{op.path}</div>
+                <p className="text-base-dark font-sans-3xs">{op.summary}</p>
+                <div className="font-sans-3xs text-base-dark margin-bottom-1">
+                  <strong>Auth:</strong>{' '}
+                  {op.securitySchemes.length > 0
+                    ? op.securitySchemes.join(', ')
+                    : 'Public / no signature required'}
+                  {op.parameters.length > 0 && (
+                    <>
+                      {' · '}
+                      <strong>Parameters:</strong>{' '}
+                      {op.parameters
+                        .map(
+                          p =>
+                            `${p.name} (${p.location}${p.required ? ', required' : ''})`,
+                        )
+                        .join(', ')}
+                    </>
+                  )}
+                  {op.requestBody && (
+                    <>
+                      <br />
+                      <strong>Request body:</strong>{' '}
+                      {op.requestBody.contentTypes.join(', ') || 'JSON'}
+                      {op.requestBody.required ? ' (required)' : ' (optional)'}
+                      {op.requestBody.fields.length > 0 && (
+                        <>
+                          {' — '}
+                          {op.requestBody.fields
+                            .map(
+                              f =>
+                                `${f.name}${f.required ? '*' : ''} (${f.type})`,
+                            )
+                            .join(', ')}
+                        </>
+                      )}
+                    </>
+                  )}
+                  {op.responses.length > 0 && (
+                    <>
+                      <br />
+                      <strong>Responses:</strong>{' '}
+                      {op.responses
+                        .map(
+                          r =>
+                            `${r.status} (${r.description}${r.headers.length ? `; headers: ${r.headers.join(', ')}` : ''})`,
+                        )
+                        .join(' · ')}
+                    </>
+                  )}
+                </div>
                 <details>
                   <summary>Operation details</summary>
-                  <pre className="mono">{operationDetails(operation)}</pre>
+                  <pre className="mono">
+                    {operationDetails(op.rawOperation)}
+                  </pre>
                 </details>
               </div>
             </article>
@@ -330,9 +354,11 @@ export function ApiPage() {
 
         <h3>429 — Wait, then sign a new request</h3>
         <p>
-          The partner exceeded 100 requests in the last 60 seconds. Wait one
-          minute before trying again. Sign the retry with a fresh nonce; the
-          refused request's nonce has already been used.
+          The partner exceeded 100 requests in the last 60 seconds. Wait the
+          number of seconds returned in the <code>Retry-After</code> header (and{' '}
+          <code>retryAfterSeconds</code> in the JSON body) before trying again.
+          Sign the retry with a fresh nonce; the refused request's nonce has
+          already been used.
         </p>
       </Panel>
       <ApiSpecificationPanel

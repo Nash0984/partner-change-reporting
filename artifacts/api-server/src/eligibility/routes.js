@@ -105,20 +105,29 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
     });
   }
   if (req.method === 'POST' && req.path === '/v1/public/eligibility-screen') {
-    if (
-      q &&
-      rateCheck &&
-      (await rateCheck(q, 'public-screen:' + req.ip)) > 30
-    ) {
-      return json(
-        429,
-        {
-          success: false,
-          error:
-            'Too many screening requests from this address. Wait one minute.',
-        },
-        {'Retry-After': '60'},
-      );
+    if (q && rateCheck) {
+      const rate =
+        typeof rateCheck.detailed === 'function'
+          ? await rateCheck.detailed(q, 'public-screen:' + req.ip)
+          : {
+              hits: await rateCheck(q, 'public-screen:' + req.ip),
+              retryAfterSeconds: 60,
+            };
+      if (rate.hits > 30) {
+        const waitLabel =
+          rate.retryAfterSeconds === 1
+            ? '1 second'
+            : `${rate.retryAfterSeconds} seconds`;
+        return json(
+          429,
+          {
+            success: false,
+            error: `Too many screening requests from this address. Wait ${waitLabel} before trying again.`,
+            retryAfterSeconds: rate.retryAfterSeconds,
+          },
+          {'Retry-After': String(rate.retryAfterSeconds)},
+        );
+      }
     }
     const instanceScope = await resolveInstanceScope(q, env);
     const out = await screenPublicEligibility(
@@ -141,16 +150,29 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
         success: false,
         error: 'The application service is not configured.',
       });
-    if (rateCheck && (await rateCheck(q, 'public-app:' + req.ip)) > 15) {
-      return json(
-        429,
-        {
-          success: false,
-          error:
-            'Too many applications submitted from this address. Wait one minute.',
-        },
-        {'Retry-After': '60'},
-      );
+    if (rateCheck) {
+      const rate =
+        typeof rateCheck.detailed === 'function'
+          ? await rateCheck.detailed(q, 'public-app:' + req.ip)
+          : {
+              hits: await rateCheck(q, 'public-app:' + req.ip),
+              retryAfterSeconds: 60,
+            };
+      if (rate.hits > 15) {
+        const waitLabel =
+          rate.retryAfterSeconds === 1
+            ? '1 second'
+            : `${rate.retryAfterSeconds} seconds`;
+        return json(
+          429,
+          {
+            success: false,
+            error: `Too many applications submitted from this address. Wait ${waitLabel} before trying again.`,
+            retryAfterSeconds: rate.retryAfterSeconds,
+          },
+          {'Retry-After': String(rate.retryAfterSeconds)},
+        );
+      }
     }
     const instanceScope = await resolveInstanceScope(q, env);
     const out = await submitPublicApplication(

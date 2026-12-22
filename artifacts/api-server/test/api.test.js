@@ -427,17 +427,24 @@ test('rate limit allows 100 requests in 60 seconds, then refuses', async () => {
     asPartner('Northgate'),
   );
   assert.equal(limited.status, 429);
-  assert.equal(limited.headers?.['Retry-After'], '60');
+  const retryAfter = Number(limited.headers?.['Retry-After']);
+  assert.ok(
+    Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 60,
+    `Expected Retry-After between 1 and 60 seconds, got ${limited.headers?.['Retry-After']}`,
+  );
+  assert.equal(limited.body.retryAfterSeconds, retryAfter);
+  assert.equal(limited.body.code, 'RATE_LIMITED');
   assert.equal(limited.body.success, false);
   assert.match(
     limited.body.error,
     new RegExp(`limit is ${RATE_LIMIT_PER_MINUTE}`),
   );
+  const waitLabel = retryAfter === 1 ? '1 second' : `${retryAfter} seconds`;
   assert.deepEqual(limited.body.checks, [
     {
       check: 'Rate limit',
       result: 'fail',
-      detail: `Request ${RATE_LIMIT_PER_MINUTE + 1} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}.`,
+      detail: `Request ${RATE_LIMIT_PER_MINUTE + 1} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}. Try again in ${waitLabel}.`,
     },
   ]);
 });

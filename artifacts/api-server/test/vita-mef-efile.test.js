@@ -798,8 +798,13 @@ test('queued US-MD VITA return generates previews but cannot transmit them as fi
   assert.equal(md.validationSummary.valid, false);
   assert.equal(md.validationSummary.validationLevel, 'preview');
   assert.equal(md.validationSummary.productionEligible, false);
-  assert.equal(md.validationSummary.schemaValidation, 'not_run');
-  assert.equal(md.validationSummary.businessRulesValidation, 'not_run');
+  assert.equal(md.validationSummary.schemaValidation, 'passed');
+  assert.equal(
+    md.validationSummary.businessRulesValidation,
+    'passed',
+    JSON.stringify(md.validationSummary.errors),
+  );
+  assert.ok(md.validationSummary.checksRun > 20);
   assert.equal(md.schemaVersion, null);
   assert.doesNotMatch(md.xmlPayload, /returnVersion=/);
   assert.match(

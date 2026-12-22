@@ -758,15 +758,28 @@ export async function personRoutes(q, req, rateCheck) {
   const {method, path} = req;
   if (!path.startsWith('/v1/person/')) return null;
   if (method === 'POST' && path === '/v1/person/sign-in') {
-    if ((await rateCheck(q, 'person-sign-in:' + req.ip)) > 20)
+    const rate =
+      typeof rateCheck?.detailed === 'function'
+        ? await rateCheck.detailed(q, 'person-sign-in:' + req.ip)
+        : {
+            hits: await rateCheck(q, 'person-sign-in:' + req.ip),
+            retryAfterSeconds: 60,
+          };
+    if (rate.hits > 20) {
+      const waitLabel =
+        rate.retryAfterSeconds === 1
+          ? '1 second'
+          : `${rate.retryAfterSeconds} seconds`;
       return json(
         429,
         {
           success: false,
-          error: 'Too many tries from this address. Wait one minute.',
+          error: `Too many tries from this address. Wait ${waitLabel} before trying again.`,
+          retryAfterSeconds: rate.retryAfterSeconds,
         },
-        {'Retry-After': '60'},
+        {'Retry-After': String(rate.retryAfterSeconds)},
       );
+    }
     return signIn(q, req);
   }
   const person = await currentPerson(q, req);
