@@ -232,7 +232,15 @@ test('staff session resolves through Express, legacy staff sign-in is removed, a
   assert.equal(checkpoint.status, 404);
 });
 
-test('resolveDatabaseUrl prefers NEON_DATABASE_URL and falls back to DATABASE_URL outside recording staging', () => {
+test('resolveDatabaseUrl prefers Supabase, retains Neon fallback and supports DATABASE_URL', () => {
+  assert.equal(
+    resolveDatabaseUrl({
+      SUPABASE_DATABASE_URL: 'postgres://supabase',
+      NEON_DATABASE_URL: 'postgres://neon',
+      DATABASE_URL: 'postgres://fallback',
+    }),
+    'postgres://supabase',
+  );
   assert.equal(
     resolveDatabaseUrl({
       NEON_DATABASE_URL: 'postgres://neon',
@@ -266,6 +274,7 @@ test('recording staging uses only its separate database and confirms identical n
       RECORDING_DATABASE_URL: 'postgres://staging.db.example/recording',
       DATABASE_URL: 'postgres://dev.db.example/app',
       NEON_DATABASE_URL: 'postgres://prod.db.example/app',
+      SUPABASE_DATABASE_URL: 'postgres://supabase.db.example/app',
     }),
     'postgres://staging.db.example/recording',
   );
@@ -274,6 +283,15 @@ test('recording staging uses only its separate database and confirms identical n
       RECORDING_ENVIRONMENT: 'staging',
       RECORDING_DATABASE_URL: 'postgres://recording.db.example/app',
       NEON_DATABASE_URL: 'postgresql://other-user@recording.db.example/app',
+    }),
+    '',
+  );
+  assert.equal(
+    resolveDatabaseUrl({
+      RECORDING_ENVIRONMENT: 'staging',
+      RECORDING_DATABASE_URL: 'postgres://recording.db.example/app',
+      SUPABASE_DATABASE_URL:
+        'postgresql://other-user@recording.db.example/app',
     }),
     '',
   );

@@ -14,7 +14,7 @@ function throwIfAborted(signal) {
 
 export function createPgQuery(connectionString) {
   if (!connectionString) {
-    throw new Error('Neither NEON_DATABASE_URL nor DATABASE_URL is configured');
+    throw new Error('No PostgreSQL database URL is configured');
   }
 
   const pool = new Pool({
