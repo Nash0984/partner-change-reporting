@@ -99,9 +99,6 @@ importers:
       '@opentelemetry/sdk-metrics':
         specifier: ^3.2.0
         version: 3.2.0(@opentelemetry/api@1.10.0)
-      '@replit/connectors-sdk':
-        specifier: ^0.7.0
-        version: 0.7.0
       '@workspace/design-tokens':
         specifier: workspace:*
         version: link:../../lib/design-tokens
@@ -1860,9 +1857,6 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
-
-  '@replit/connectors-sdk@0.7.0':
-    resolution: {integrity: sha512-8AXbiKo5b+0k/x/WjD5O5YIgTGYHx484bydTKLWXDLq6LW3sg0Aq1ClSjp3Mlc91NDpun47TDgIYgFIOKcj0EA==}
 
   '@rolldown/pluginutils@1.0.0-rc.3':
     resolution: {integrity: sha512-eybk3TjzzzV97Dlj5c+XrBFW57eTNhzod66y9HrBlzJ6NsCrWCp/2kaPS3K9wJmurBC0Tdw4yPjXKZqlznim3Q==}
@@ -6777,8 +6771,6 @@ snapshots:
       react-native: 0.88.2(@babel/core@7.29.17)(@types/react@19.3.3)(react@19.3.0)
     optionalDependencies:
       '@types/react': 19.3.3
-
-  '@replit/connectors-sdk@0.7.0': {}
 
   '@rolldown/pluginutils@1.0.0-rc.3': {}
 

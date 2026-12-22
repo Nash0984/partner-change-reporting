@@ -225,7 +225,11 @@ function buildTrustedOrigins(env, baseURL) {
   return [...origins];
 }
 
-async function deliverMagicLinkEmail({email, url}, env) {
+export async function deliverMagicLinkEmail(
+  {email, url},
+  env,
+  fetcher = fetch,
+) {
   const subject = 'Your one-time sign-in link';
   const body = `Open this one-time link to sign in:\n\n${url}\n\nThis link expires shortly. If you did not request it, ignore this email.`;
 
@@ -252,7 +256,7 @@ async function deliverMagicLinkEmail({email, url}, env) {
   }
 
   if (env.RESEND_API_KEY && env.AUTH_EMAIL_FROM) {
-    const response = await fetch('https://api.resend.com/emails', {
+    const response = await fetcher('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${env.RESEND_API_KEY}`,
@@ -273,30 +277,9 @@ async function deliverMagicLinkEmail({email, url}, env) {
     return;
   }
 
-  if (env.REPLIT_CONNECTORS_HOSTNAME && env.AUTH_EMAIL_FROM) {
-    const {ReplitConnectors} = await import('@replit/connectors-sdk');
-    const connectors = new ReplitConnectors();
-    const response = await connectors.proxy('resend', '/emails', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        from: env.AUTH_EMAIL_FROM,
-        to: [email],
-        subject,
-        text: body,
-      }),
-    });
-    if (!response.ok) {
-      throw new APIError('SERVICE_UNAVAILABLE', {
-        message: 'Connected email provider rejected the sign-in link request.',
-      });
-    }
-    return;
-  }
-
   throw new APIError('SERVICE_UNAVAILABLE', {
     message:
-      'Email sign-in links are not configured on this server yet. Configure Telnyx email, Resend, or RESEND_API_KEY and AUTH_EMAIL_FROM, or sign in with your password, passkey, or agency SSO.',
+      'Email sign-in links are not configured on this server yet. Configure Telnyx email, or Resend with RESEND_API_KEY and AUTH_EMAIL_FROM, or sign in with your password, passkey, or agency SSO.',
   });
 }
 

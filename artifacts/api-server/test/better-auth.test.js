@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {ensureSchema} from '../src/partner-reporting/store.js';
-import {createStaffAuth} from '../src/partner-reporting/better-auth.js';
+import {
+  createStaffAuth,
+  deliverMagicLinkEmail,
+} from '../src/partner-reporting/better-auth.js';
 import {handle} from '../src/partner-reporting/routes.js';
 
 function createPglitePool(pg) {
@@ -21,6 +24,49 @@ function createPglitePool(pg) {
     on: () => {},
   };
 }
+
+test('magic-link email uses configured providers and fails when none are configured', async () => {
+  const requests = [];
+  await deliverMagicLinkEmail(
+    {
+      email: 'operator@example.org',
+      url: 'https://benefits.example.org/api/auth/magic-link/verify?token=test',
+    },
+    {
+      RESEND_API_KEY: 'test-only-key',
+      AUTH_EMAIL_FROM: 'Benefits Portal <no-reply@example.org>',
+    },
+    async (url, options) => {
+      requests.push({url, options});
+      return {ok: true};
+    },
+  );
+
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, 'https://api.resend.com/emails');
+  assert.equal(
+    requests[0].options.headers.Authorization,
+    'Bearer test-only-key',
+  );
+  assert.deepEqual(JSON.parse(requests[0].options.body).to, [
+    'operator@example.org',
+  ]);
+
+  await assert.rejects(
+    () =>
+      deliverMagicLinkEmail(
+        {email: 'operator@example.org', url: 'https://example.org/sign-in'},
+        {
+          REPLIT_CONNECTORS_HOSTNAME: 'connectors.example.test',
+          AUTH_EMAIL_FROM: 'Benefits Portal <no-reply@example.org>',
+        },
+        async () => {
+          throw new Error('Resend should not be called without its API key');
+        },
+      ),
+    /Email sign-in links are not configured/,
+  );
+});
 
 test('Better Auth creates the first platform owner, resolves /v1/staff/session, and closes open sign-up', async () => {
   const pg = new PGlite();

@@ -1,4 +1,5 @@
 - [Neon demo dataset and key hygiene](neon-demo-data-and-keys.md) — linked Neon dataset has no PII (confirmed Dec 8, 2026); owner skipped rotating the seven sample partner keys on Dec 12, 2026; rotate before the first real partner.
+- [Expo preview license exception](expo-preview-license-exception.md) — retain create-launch for Replit-managed sign-in despite no published license; this is not a license grant.
 - [Neon recording compute policy](neon-recording-compute.md) — the Free plan uses its five-minute default when timeout is zero; scheduled API database jobs must stay off in recording mode.
 - [Product surface and jurisdiction decisions](product-surface-decisions.md) — includes cross-program verification/reporting, benefits enrollment, VITA connections, jurisdiction access, and per-program retention.
 - [SNAP source-date conflict](snap-source-date-conflict.md) — USDA's public ABAWD summary still shows the prior age range; verify current law and implementation notices before encoding rules.
