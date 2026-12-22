@@ -328,10 +328,18 @@ export function PersonPage() {
         Skip to the main content
       </a>
       <Masthead
+        homeHref="/"
         mark="B"
         title="Benefits agency"
         subtitle="Partner reporting service"
       >
+        <a
+          className="usa-button usa-button--outline usa-button--inverse margin-0"
+          href="/"
+          data-testid="link-person-home"
+        >
+          Back to portal
+        </a>
         {signedIn && (
           <button
             type="button"

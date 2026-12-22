@@ -24,6 +24,7 @@ import {
   FilePlus2,
   Fingerprint,
   KeyRound,
+  LogIn,
   LogOut,
   Scale,
   ShieldCheck,
@@ -34,13 +35,8 @@ import {
   X,
 } from 'lucide-react';
 import {getDesignTheme} from '@workspace/design-tokens';
-import {
-  api,
-  formatStaffRole,
-  staffHasVitaAccess,
-  type InstanceScope,
-  type StaffUser,
-} from './api';
+import {api, formatStaffRole, type InstanceScope, type StaffUser} from './api';
+import {getWorkspaceNavItems, type NavIconId} from './navigation';
 import {formatDate, formatDateTime, safeText} from './useRemote';
 
 /** The USWDS basic header: brand on the left, the children (status, sign-out, menu button) on the right. */
@@ -184,185 +180,29 @@ export function Shell({
     document.getElementById('main')?.focus();
     setNavOpen(false);
   }, [location, user?.username, user?.mustChangePassword]);
-  const agencyLinks = [
-    {
-      href: '/apply',
-      label: 'Apply for benefits',
-      icon: FilePlus2,
-      admin: false,
-      publicRoute: true,
-    },
-    {
-      href: '/staff/queue',
-      label: 'Review reports',
-      icon: ClipboardList,
-      admin: false,
-      roles: ['admin', 'platform_admin', 'platform_operator'],
-      publicRoute: false,
-    },
-    {
-      href: '/staff/ledger',
-      label: 'Case ledger',
-      icon: Activity,
-      admin: false,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/monthly-results',
-      label: 'Monthly results',
-      icon: BookOpen,
-      admin: false,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/correspondence',
-      label: 'Case correspondence',
-      icon: Mail,
-      admin: false,
-      publicRoute: false,
-      requiresBenefitProgram: true,
-    },
-    {
-      href: '/staff/eligibility',
-      label: 'Eligibility screening',
-      icon: Scale,
-      admin: false,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/ex-parte',
-      label: 'Ex parte renewals',
-      icon: FileCheck2,
-      admin: false,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/tax-rules',
-      label: 'Tax & policy rules',
-      icon: ShieldCheck,
-      admin: false,
-      roles: ['admin', 'vita_site_coordinator'],
-      publicRoute: false,
-    },
-    {
-      href: '/staff/vita-efile',
-      label: 'VITA e-file',
-      icon: FileCode2,
-      admin: false,
-      publicRoute: false,
-      vita: true,
-    },
-    {
-      href: '/staff/consents',
-      label: 'Consents and codes',
-      icon: Fingerprint,
-      admin: false,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/vita/returns',
-      label: 'VITA tax returns',
-      icon: Calculator,
-      admin: false,
-      publicRoute: false,
-      vita: true,
-    },
-    {
-      href: '/staff/vita/certifications',
-      label: 'IRS certifications',
-      icon: Award,
-      admin: false,
-      publicRoute: false,
-      vita: true,
-    },
-    {
-      href: '/staff/audit',
-      label: 'Audit log',
-      icon: FileClock,
-      admin: true,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/partners',
-      label: 'Partners and keys',
-      icon: KeyRound,
-      admin: true,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/security',
-      label: 'Sign-in security',
-      icon: ShieldCheck,
-      admin: false,
-      publicRoute: false,
-    },
-    {
-      href: '/staff/accounts',
-      label: 'Staff accounts',
-      icon: Users,
-      admin: true,
-      publicRoute: false,
-    },
-    {
-      href: '/developer/api',
-      label: 'API directory',
-      icon: ShieldCheck,
-      admin: false,
-      publicRoute: true,
-    },
-  ];
-  const platformLinks = [
-    {
-      href: '/staff/platform-health',
-      label: 'Platform health',
-      icon: Activity,
-      admin: false,
-      roles: ['admin', 'platform_admin', 'platform_operator'],
-      publicRoute: false,
-    },
-    {
-      href: '/staff/platform-health/accounts',
-      label: 'Platform accounts',
-      icon: Users,
-      admin: false,
-      roles: ['admin', 'platform_admin'],
-      publicRoute: false,
-    },
-    {
-      href: '/staff/platform-health/audit',
-      label: 'Platform audit',
-      icon: FileClock,
-      admin: false,
-      roles: ['admin', 'platform_admin'],
-      publicRoute: false,
-    },
-    {
-      href: '/staff/platform-health/agencies',
-      label: 'Agencies',
-      icon: Building2,
-      admin: false,
-      roles: ['admin', 'platform_admin'],
-      publicRoute: false,
-    },
-  ];
-  const links = [...agencyLinks, ...platformLinks].filter(item => {
-    if (item.publicRoute) return true;
-    if ('roles' in item && Array.isArray(item.roles))
-      return Boolean(user && item.roles.includes(user.role));
-    if (item.admin) return user?.role === 'admin';
-    if ('vita' in item && item.vita)
-      return Boolean(user && staffHasVitaAccess(user));
-    if ('requiresBenefitProgram' in item && item.requiresBenefitProgram) {
-      return Boolean(
-        user &&
-        (user.role === 'admin' ||
-          user.programs.some(
-            program => program === 'snap' || program === 'medicaid',
-          )),
-      );
-    }
-    return item.publicRoute || Boolean(user);
-  });
+  const navIcons: Record<NavIconId, typeof Activity> = {
+    activity: Activity,
+    award: Award,
+    bookOpen: BookOpen,
+    building: Building2,
+    calculator: Calculator,
+    clipboardList: ClipboardList,
+    fileCheck: FileCheck2,
+    fileClock: FileClock,
+    fileCode: FileCode2,
+    filePlus: FilePlus2,
+    fingerprint: Fingerprint,
+    keyRound: KeyRound,
+    logIn: LogIn,
+    mail: Mail,
+    scale: Scale,
+    shieldCheck: ShieldCheck,
+    users: Users,
+  };
+  const links = getWorkspaceNavItems(user).map(item => ({
+    ...item,
+    icon: navIcons[item.iconId],
+  }));
   return (
     <div className="app-frame">
       <a className="usa-skipnav" href="#main">

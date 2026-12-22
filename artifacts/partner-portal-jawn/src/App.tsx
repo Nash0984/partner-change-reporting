@@ -398,16 +398,32 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
         </form>
       </Panel>
       <Panel
-        title="Applying for benefits?"
-        subtitle="No account or sign-in is required to screen and apply across all 41 programs directly on this site."
+        title="Public services & integrations"
+        subtitle="Residents and partner developers can use these portals without a staff account."
       >
-        <Link
-          className="usa-button usa-button--outline"
-          href="/apply"
-          data-testid="link-signin-to-apply"
-        >
-          Start multi-benefit application
-        </Link>
+        <div style={{display: 'flex', flexWrap: 'wrap', gap: 10}}>
+          <Link
+            className="usa-button usa-button--outline margin-0"
+            href="/apply"
+            data-testid="link-signin-to-apply"
+          >
+            Start multi-benefit application
+          </Link>
+          <Link
+            className="usa-button usa-button--outline margin-0"
+            href="/consent"
+            data-testid="link-signin-to-consent"
+          >
+            Resident sharing &amp; status
+          </Link>
+          <Link
+            className="usa-button usa-button--outline margin-0"
+            href="/developer/api"
+            data-testid="link-signin-to-api"
+          >
+            API directory
+          </Link>
+        </div>
       </Panel>
     </div>
   );
