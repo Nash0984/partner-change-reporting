@@ -16,6 +16,7 @@ import {enrollSecondFactor} from './second-factor-fixture.js';
 
 const env = {
   SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+  OWNER_SETUP_CODE: 'test-only-owner-setup-code',
 };
 const ownerPassword = 'river lantern copper meadow';
 let db;
@@ -72,11 +73,15 @@ test('unified owner setup creates a server-backed platform admin session with pl
   assert.deepEqual(await statusBefore.json(), {
     success: true,
     ownerExists: false,
+    setupCodeRequired: true,
   });
 
   const result = await request('/api/auth/sign-up/email', {
     method: 'POST',
-    headers: {Origin: 'http://127.0.0.1:8080'},
+    headers: {
+      Origin: 'http://127.0.0.1:8080',
+      'x-owner-setup-code': env.OWNER_SETUP_CODE,
+    },
     body: {
       name: 'Platform Owner',
       email: 'platform-owner@example.gov',

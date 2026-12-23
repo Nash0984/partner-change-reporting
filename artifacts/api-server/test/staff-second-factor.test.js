@@ -37,6 +37,7 @@ const SECOND_ADMIN = {
   name: 'Sam Second',
   password: 'cedar orchard lantern river',
 };
+const OWNER_SETUP_CODE = 'test-only-owner-setup-code';
 
 let db;
 let q;
@@ -53,6 +54,7 @@ before(async () => {
     env: {
       NODE_ENV: 'test',
       SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+      OWNER_SETUP_CODE,
     },
     sendMagicLink: async link => {
       magicLinks.push(link);
@@ -65,10 +67,12 @@ after(async () => {
 });
 
 // A request to Better Auth's own routes, as the browser sends it.
-function authFetch(path, {method = 'GET', cookie, body} = {}) {
+function authFetch(path, {method = 'GET', cookie, body, headers: extraHeaders} = {}) {
   const headers = {Origin: ORIGIN};
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (cookie) headers.cookie = cookie;
+  for (const [name, value] of Object.entries(extraHeaders || {}))
+    headers[name] = value;
   return auth.handler(
     new Request(`${ORIGIN}/api/auth${path}`, {
       method,
@@ -77,8 +81,8 @@ function authFetch(path, {method = 'GET', cookie, body} = {}) {
     }),
   );
 }
-const post = (path, {cookie, body}) =>
-  authFetch(path, {method: 'POST', cookie, body});
+const post = (path, {cookie, body, headers}) =>
+  authFetch(path, {method: 'POST', cookie, body, headers});
 const cookieOf = response => cookieHeaderFrom(response);
 
 // A request to the staff API, resolved the way the server resolves a browser session.
@@ -108,6 +112,7 @@ async function staff(cookie, method, path, body = null) {
 async function signUp({email, name, password}) {
   const response = await post('/sign-up/email', {
     body: {email, name, password},
+    headers: {'x-owner-setup-code': OWNER_SETUP_CODE},
   });
   assert.equal(response.status, 200, await response.clone().text());
   return cookieOf(response);
@@ -156,7 +161,21 @@ const factors = {};
 
 test('first-owner sign-up still works on an empty database and leaves the owner at enrollment', async () => {
   const before = await staff(null, 'GET', '/v1/staff/owner-setup/status');
-  assert.deepEqual(before.body, {success: true, ownerExists: false});
+  assert.deepEqual(before.body, {
+    success: true,
+    ownerExists: false,
+    setupCodeRequired: true,
+  });
+
+  const rejected = await post('/sign-up/email', {
+    body: {
+      email: 'attacker@example.gov',
+      name: 'Unauthorized Owner',
+      password: 'long enough test password',
+    },
+  });
+  assert.equal(rejected.status, 403);
+  assert.match((await rejected.json()).message, /setup code/i);
 
   factors.ownerPasswordSession = await signUp(OWNER);
 

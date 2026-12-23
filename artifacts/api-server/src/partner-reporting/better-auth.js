@@ -10,6 +10,7 @@
 // platform owner exists, open sign-up closes automatically so only administrator-created staff
 // accounts (matched by email) can register.
 import {betterAuth} from 'better-auth';
+import {createHash, timingSafeEqual} from 'node:crypto';
 import {
   APIError,
   createAuthMiddleware,
@@ -41,6 +42,21 @@ import {
   secondFactorLocked,
   sessionSecondFactorMethod,
 } from './staff-second-factor.js';
+
+function matchesOwnerSetupCode(expectedCode, suppliedCode) {
+  if (
+    typeof expectedCode !== 'string' ||
+    !expectedCode ||
+    typeof suppliedCode !== 'string' ||
+    !suppliedCode ||
+    suppliedCode.length > 512
+  ) {
+    return false;
+  }
+  const expectedDigest = createHash('sha256').update(expectedCode).digest();
+  const suppliedDigest = createHash('sha256').update(suppliedCode).digest();
+  return timingSafeEqual(expectedDigest, suppliedDigest);
+}
 
 // Better Auth endpoints that store a new password, and the body field that holds it.
 const NEW_PASSWORD_FIELD = {
@@ -444,11 +460,25 @@ export function createStaffAuth({
     databaseHooks: {
       user: {
         create: {
-          before: async user => {
+          before: async (user, context) => {
             const owners = await query(
               'select 1 from staff_users where is_owner and agency_key is null limit 1',
             );
-            if (!owners.length) return {data: user};
+            if (!owners.length) {
+              if (
+                !matchesOwnerSetupCode(
+                  env.OWNER_SETUP_CODE,
+                  context?.headers?.get('x-owner-setup-code'),
+                )
+              ) {
+                throw new APIError('FORBIDDEN', {
+                  code: 'OWNER_SETUP_CODE_REQUIRED',
+                  message:
+                    'A valid owner setup code is required to create the first platform owner.',
+                });
+              }
+              return {data: user};
+            }
             const email = String(user.email || '')
               .trim()
               .toLowerCase();

@@ -665,7 +665,11 @@ export async function staffAccountRoutes(q, req, env, rateCheck) {
   if (method === 'GET' && path === '/v1/staff/owner-setup/status') {
     const state = await checkOwnerBootstrapState(q);
     return {
-      response: json(200, {success: true, ownerExists: state.ownerExists}),
+      response: json(200, {
+        success: true,
+        ownerExists: state.ownerExists,
+        setupCodeRequired: !state.ownerExists && Boolean(env.OWNER_SETUP_CODE),
+      }),
     };
   }
   const staff = await currentStaff(q, req);

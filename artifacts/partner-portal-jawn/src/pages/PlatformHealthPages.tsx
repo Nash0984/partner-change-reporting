@@ -2543,6 +2543,7 @@ export function OwnerSetupPage({
   const passwordPolicy = usePasswordPolicy();
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
+  const [setupCode, setSetupCode] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -2560,6 +2561,9 @@ export function OwnerSetupPage({
         name: displayName.trim(),
         email: email.trim().toLowerCase(),
         password,
+        fetchOptions: {
+          headers: {'x-owner-setup-code': setupCode},
+        },
       });
       if (created.error) {
         setError(
@@ -2568,6 +2572,7 @@ export function OwnerSetupPage({
         return;
       }
       const session = await api.staffSession();
+      setSetupCode('');
       setPassword('');
       onComplete(session.user);
     } catch (err) {
@@ -2577,6 +2582,7 @@ export function OwnerSetupPage({
           : 'First-owner setup could not be completed.',
       );
     } finally {
+      setSetupCode('');
       setBusy(false);
     }
   }
@@ -2602,6 +2608,11 @@ export function OwnerSetupPage({
           <Notice tone="warning">
             An owner account already exists. Sign in with your platform account.
           </Notice>
+        ) : status.data.setupCodeRequired !== true ? (
+          <Notice tone="error">
+            First-owner setup is disabled because the server has no setup code.
+            Configure the owner setup secret before continuing.
+          </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>
             <Field label="Your name">
@@ -2619,6 +2630,16 @@ export function OwnerSetupPage({
                 value={email}
                 onChange={event => setEmail(event.target.value)}
                 autoComplete="email"
+                required
+              />
+            </Field>
+            <Field label="Owner setup code">
+              <input
+                type="password"
+                value={setupCode}
+                onChange={event => setSetupCode(event.target.value)}
+                autoComplete="off"
+                maxLength={512}
                 required
               />
             </Field>

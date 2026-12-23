@@ -11,6 +11,8 @@ import {
 } from '../src/partner-reporting/better-auth.js';
 import {handle} from '../src/partner-reporting/routes.js';
 
+const OWNER_SETUP_CODE = 'test-only-owner-setup-code';
+
 function createPglitePool(pg) {
   // Minimal pg.Pool-compatible wrapper for Better Auth's Kysely PostgresDialect.
   const wrapClient = () => ({
@@ -86,6 +88,7 @@ test('Better Auth creates the first platform owner, resolves /v1/staff/session, 
     env: {
       NODE_ENV: 'test',
       SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+      OWNER_SETUP_CODE,
       PUBLIC_ORIGIN: 'https://benefits.example.org',
     },
   });
@@ -98,6 +101,7 @@ test('Better Auth creates the first platform owner, resolves /v1/staff/session, 
       email: 'graham@example.org',
       password: 'river-lantern-copper-meadow',
     },
+    headers: new Headers({'x-owner-setup-code': OWNER_SETUP_CODE}),
   });
   assert.ok(firstSignup.user.id);
 
@@ -184,6 +188,7 @@ test('Better Auth plugins support email magic links, passkey schema, and agency 
       email: 'graham@example.org',
       password: 'river-lantern-copper-meadow',
     },
+    headers: new Headers({'x-owner-setup-code': OWNER_SETUP_CODE}),
   });
   assert.ok(ownerSignup.user.id);
 

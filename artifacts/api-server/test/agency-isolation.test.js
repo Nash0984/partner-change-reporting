@@ -154,6 +154,7 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
 
   const platformEnv = {
     PUBLIC_ORIGIN: 'https://admin.example.test',
+    OWNER_SETUP_CODE: 'test-only-owner-setup-code',
   };
   const agencyEnv = {
     PUBLIC_ORIGIN: 'https://pa.example.test',
@@ -305,6 +306,9 @@ test('agency provisioning, domain verification, and explicit scopes preserve iso
         email: 'platform.owner@example.gov',
         password: 'river lantern copper meadow quartz',
       },
+    headers: new Headers({
+      'x-owner-setup-code': platformEnv.OWNER_SETUP_CODE,
+    }),
       asResponse: true,
     });
     assert.equal(ownerSignUpRes.status, 200);

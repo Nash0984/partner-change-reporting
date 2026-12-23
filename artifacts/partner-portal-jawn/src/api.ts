@@ -847,7 +847,11 @@ export const api = {
     };
   },
   ownerSetupStatus: (signal?: AbortSignal) =>
-    request<{success: true; ownerExists: boolean}>(
+    request<{
+      success: true;
+      ownerExists: boolean;
+      setupCodeRequired: boolean;
+    }>(
       '/v1/staff/owner-setup/status',
       'GET',
       undefined,

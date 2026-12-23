@@ -113,6 +113,7 @@ before(async () => {
     env: {
       NODE_ENV: 'test',
       SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+      OWNER_SETUP_CODE: 'test-only-owner-setup-code',
       PUBLIC_ORIGIN: 'https://agency.example.test',
     },
     sendMagicLink: async ({email, url}) => {
@@ -127,6 +128,9 @@ before(async () => {
       email: 'owner@platform.example.org',
       password: ADMIN_PASSWORD,
     },
+    headers: new Headers({
+      'x-owner-setup-code': 'test-only-owner-setup-code',
+    }),
   });
 
   env = {
