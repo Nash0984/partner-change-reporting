@@ -11,8 +11,8 @@ export type QueryFn = ((
 };
 
 export interface PartnerApiEnv {
+  RAILWAY_DATABASE_URL?: string;
   NEON_DATABASE_URL?: string;
-  SUPABASE_DATABASE_URL?: string;
   DATABASE_URL?: string;
   PLATFORM_HEALTH_MODE?: string;
   PLATFORM_HEALTH_DATABASE_URL?: string;

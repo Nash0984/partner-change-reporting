@@ -4,7 +4,7 @@ import {migrateSchema} from './partner-reporting/schema-migrations.js';
 if (process.env.NODE_ENV === 'production') {
   throw new Error('Development schema changes cannot run in production.');
 }
-if (process.env.NEON_DATABASE_URL || process.env.SUPABASE_DATABASE_URL) {
+if (process.env.NEON_DATABASE_URL || process.env.RAILWAY_DATABASE_URL) {
   throw new Error(
     'Refusing to run development migrations while an external production database URL is configured.',
   );

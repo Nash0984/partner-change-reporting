@@ -8,14 +8,14 @@ export function resolveDatabaseUrl(env = process.env) {
       !isPostgresUrl(recordingUrl) ||
       isSameDatabaseTarget(recordingUrl, env.DATABASE_URL) ||
       isSameDatabaseTarget(recordingUrl, env.NEON_DATABASE_URL) ||
-      isSameDatabaseTarget(recordingUrl, env.SUPABASE_DATABASE_URL)
+      isSameDatabaseTarget(recordingUrl, env.RAILWAY_DATABASE_URL)
     ) {
       return '';
     }
     return recordingUrl;
   }
   const raw =
-    env?.SUPABASE_DATABASE_URL ||
+    env?.RAILWAY_DATABASE_URL ||
     env?.NEON_DATABASE_URL ||
     env?.DATABASE_URL ||
     '';
