@@ -189,12 +189,12 @@ test('the API directory explains a failed load and retries the specification', a
   );
   assert.match(
     page,
-    /error\s*\?\s*\(\s*<ErrorState\s+message=\{error\}\s+retry=\{reload\}\s*\/>/,
+    /specError\s*\?\s*\(\s*<ErrorState\s+message=\{specError\}\s+retry=\{reload\}\s*\/>/,
     'the API panel must show the request error and connect retry to reload',
   );
   assert.match(
     page,
-    /data-testid="list-api-operations"[\s\S]*?rows\.map\(\(\{path, method, operation\}/,
+    /data-testid="list-api-operations"[\s\S]*?rows\.map\(\(op, index\)/,
     'the API page must render operations from the loaded specification',
   );
   const components = readApp('src/components.tsx');
@@ -393,7 +393,7 @@ test('the API directory renders malformed OpenAPI values as safe text', () => {
 
     assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
     assert.match(html, /&lt;a href=&quot;javascript:alert\(2\)&quot;&gt;Click/);
-    assert.match(html, /version Not provided/);
+    assert.match(html, /version —/);
     assert.match(html, /No summary available\./);
     assert.match(html, /Operation details unavailable\./);
     assert.doesNotMatch(html, /<img\b|<svg\b|<script\b|<iframe\b/i);
