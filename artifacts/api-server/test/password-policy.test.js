@@ -23,7 +23,11 @@ import {
   signInWithAuthenticator,
 } from './second-factor-fixture.js';
 
-const env = {SESSION_SECRET: crypto.randomBytes(32).toString('hex')};
+const OWNER_SETUP_CODE = 'test-only-owner-setup-code';
+const env = {
+  SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+  OWNER_SETUP_CODE,
+};
 const ORIGIN = {Origin: 'http://127.0.0.1:8080'};
 const OWNER_EMAIL = 'owner@example.gov';
 const OWNER_PASSWORD = 'lantern8'; // exactly 8 characters, valid under the default
@@ -33,8 +37,12 @@ let server;
 let baseUrl;
 let ownerCookie;
 
-async function request(path, {method = 'GET', body, cookie} = {}) {
+async function request(
+  path,
+  {method = 'GET', body, cookie, headers: extraHeaders} = {},
+) {
   const headers = {...ORIGIN};
+  Object.assign(headers, extraHeaders);
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (cookie) headers.cookie = cookie;
   return fetch(`${baseUrl}${path}`, {
@@ -48,6 +56,7 @@ const signUp = (email, password, name = 'Staff Person') =>
   request('/api/auth/sign-up/email', {
     method: 'POST',
     body: {name, email, password},
+    headers: {'x-owner-setup-code': OWNER_SETUP_CODE},
   });
 const signIn = (email, password) =>
   request('/api/auth/sign-in/email', {

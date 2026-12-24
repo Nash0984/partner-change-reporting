@@ -275,6 +275,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       NODE_ENV: runtimeEnv.NODE_ENV,
       RECORDING_ENVIRONMENT: runtimeEnv.RECORDING_ENVIRONMENT,
       RECORDING_DATABASE_URL: runtimeEnv.RECORDING_DATABASE_URL,
+      OWNER_SETUP_CODE: runtimeEnv.OWNER_SETUP_CODE,
       AUDIT_CHECKPOINT_SIGNING_KEY: runtimeEnv.AUDIT_CHECKPOINT_SIGNING_KEY,
       PUBLIC_ORIGIN: resolvePublicOrigin(req, runtimeEnv.PUBLIC_ORIGIN),
       TELNYX_API_KEY: runtimeEnv.TELNYX_API_KEY,

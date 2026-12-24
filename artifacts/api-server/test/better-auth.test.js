@@ -173,6 +173,7 @@ test('Better Auth plugins support email magic links, passkey schema, and agency 
     env: {
       NODE_ENV: 'test',
       SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+      OWNER_SETUP_CODE,
       PUBLIC_ORIGIN: 'https://benefits.example.org',
       SSO_TRUSTED_ISSUER_ORIGINS: 'https://idp.maryland.example.gov',
     },

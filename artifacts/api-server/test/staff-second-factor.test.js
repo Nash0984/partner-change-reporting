@@ -67,7 +67,10 @@ after(async () => {
 });
 
 // A request to Better Auth's own routes, as the browser sends it.
-function authFetch(path, {method = 'GET', cookie, body, headers: extraHeaders} = {}) {
+function authFetch(
+  path,
+  {method = 'GET', cookie, body, headers: extraHeaders} = {},
+) {
   const headers = {Origin: ORIGIN};
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (cookie) headers.cookie = cookie;
@@ -105,7 +108,7 @@ async function staff(cookie, method, path, body = null) {
       staffAuth: auth,
     },
     q,
-    {},
+    {OWNER_SETUP_CODE},
   );
 }
 

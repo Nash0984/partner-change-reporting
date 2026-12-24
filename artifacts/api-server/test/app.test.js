@@ -290,8 +290,7 @@ test('recording staging uses only its separate database and confirms identical n
     resolveDatabaseUrl({
       RECORDING_ENVIRONMENT: 'staging',
       RECORDING_DATABASE_URL: 'postgres://recording.db.example/app',
-      RAILWAY_DATABASE_URL:
-        'postgresql://other-user@recording.db.example/app',
+      RAILWAY_DATABASE_URL: 'postgresql://other-user@recording.db.example/app',
     }),
     '',
   );
