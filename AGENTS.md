@@ -7,6 +7,7 @@
 
 ## Core Architecture & Policy Rules
 
+- **Industry standards first**: Follow industry best practices (OWASP, NIST, WCAG/USWDS accessibility, TypeScript/Node/Express/React security and engineering standards) at all times. If a repo-local convention or prior handoff note conflicts with industry standards, follow industry standards and flag the discrepancy.
 - **Product identity**: `partner-portal-jawn` (production at `verify.appliedpolicysystems.com`; retired name `cpvp` is not used for new work). Preserve the existing `partner-change-reporting/audit-log/` signing prefix in `audit-log.js` so existing checkpoints remain verifiable.
 - **Pre-customer status**: Every case is sample data; no real customer PII or FTI is handled now. Rotate the 7 sample partner keys before onboarding the first real partner.
 - **Agency scope**: Select tenant scope (`AGENCY_KEY`) strictly from trusted server configuration, never from the request hostname.
