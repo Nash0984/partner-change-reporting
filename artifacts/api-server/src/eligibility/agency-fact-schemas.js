@@ -17,6 +17,7 @@ function displayLabel(name) {
     ['fpl', 'FPL'],
     ['phl', 'Philadelphia'],
     ['pwd', 'PWD'],
+    ['snap', 'SNAP'],
   ]);
   return words
     .map((word, index) => {
@@ -210,6 +211,18 @@ const phlSchemas = Object.fromEntries(
 );
 
 const localFactSchemas = {
+  SNAP: [
+    structuredSchema({
+      programCode: 'SNAP',
+      factCode: 'alaska_snap_area',
+      factKind: 'residency_verification',
+      label: 'Alaska SNAP area (Alaska cases only)',
+      fields: [
+        ['alaskaSnapArea', 'string', {enum: ['Urban', 'Rural 1', 'Rural 2']}],
+      ],
+      citation: '7 CFR 272.7',
+    }),
+  ],
   PHL_CITY_ID: [
     structuredSchema({
       programCode: 'PHL_CITY_ID',

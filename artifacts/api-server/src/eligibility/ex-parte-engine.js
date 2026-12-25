@@ -300,6 +300,7 @@ export async function runExParteDetermination(
       effectiveMonthlyEarned,
       totalMonthlyIncome,
       annualFplDollars,
+      effectiveDate,
       missingInformation,
       conflictingOrStale,
       solver,

@@ -7,11 +7,12 @@ import {
   AGENCY_ADMIN_EXCLUSIONS,
   PHL_LOCAL_RULES_2026,
   PHL_PROGRAM_RULES,
-  JURISDICTION_PACKAGES,
   RULE_PACKAGE_VERSION,
   SNAP_RULES_FY2027,
+  SSI_RULES,
   STATE_EITC_RULES_2025,
   monthlyIncomeLimit,
+  snapRulesFor,
 } from './program-catalog.js';
 import {evaluatePolicyDecision} from './policy-engine.js';
 import {runZ3} from './z3-engine.js';
@@ -497,6 +498,152 @@ function taxCreditParams(prog, qualifyingChildren) {
   };
 }
 
+const ALASKA_SNAP_AREA_FACT = 'alaska_snap_area';
+
+function findAlaskaSnapArea(relevantAgencyFacts) {
+  const schema = findAgencyFactSchema('SNAP', ALASKA_SNAP_AREA_FACT);
+  const source = findVerifiedStructuredFact(
+    relevantAgencyFacts,
+    schema.factCode,
+    schema.fields,
+  );
+  return source.complete && !source.conflicting
+    ? source.value.alaskaSnapArea
+    : null;
+}
+
+// New York sets a higher limit only for households with dependent care costs or earned income (OTDA 16-ADM-06 and GIS
+// 25 DC059). No jurisdiction applies this limit to a household with an older or disabled member; the solver skips it.
+function snapGrossPercent(pkg, profile, monthlyEarned) {
+  const byHousehold = pkg.snapBbceGrossByHousehold;
+  if (byHousehold && profile.dependentCareExpenses > 0)
+    return byHousehold.dependentCareCosts;
+  if (byHousehold && monthlyEarned > 0) return byHousehold.earnedIncome;
+  return pkg.snapBbceGrossFplPct;
+}
+
+function receivesSsi(profile, adminExclusions) {
+  return (
+    profile.ssiRecipient ||
+    adminExclusions.some(e => e.code === 'ssi_recipient')
+  );
+}
+
+function isAgedBlindOrDisabled(profile, adminExclusions) {
+  return (
+    profile.applicantAge >= 65 ||
+    profile.hasDisability ||
+    profile.ssiRecipient ||
+    profile.medicareEnrolled ||
+    ['aged', 'blind', 'disabled', 'ssi_linked'].includes(
+      profile.medicaidCategory,
+    ) ||
+    adminExclusions.some(e =>
+      [
+        'age_65_or_older',
+        'medicare_enrolled',
+        'ssi_recipient',
+        'non_magi_abd',
+      ].includes(e.code),
+    )
+  );
+}
+
+const centsToDollars = cents =>
+  `$${(cents / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+
+async function evaluateSsi({
+  profile,
+  adminExclusions,
+  jurisdictionPkg,
+  effectiveMonthlyEarned,
+  effectiveDate,
+  agencyFactsVerified,
+  conflictingOrStale,
+  solver,
+}) {
+  if (jurisdictionPkg.ssiNotAvailable) {
+    return {
+      z3Result: null,
+      outcome: 'ineligible',
+      summary: `SSI is not paid to residents of ${jurisdictionPkg.name} (20 CFR 416.202(b); 416.1603(c)).`,
+    };
+  }
+  const year = effectiveDate.slice(0, 4);
+  const rates = SSI_RULES.paymentRates[year];
+  if (!rates) {
+    return {
+      z3Result: null,
+      outcome: 'manual_review_required',
+      summary: `Federal SSI payment rates for ${year} are not in this rule package; routed to staff review.`,
+    };
+  }
+  const livesWithOthers = profile.householdSize >= 2;
+  const z3Result = await solver({
+    kind: 'ssi_benefit',
+    facts: {
+      earnedCents: Math.round(effectiveMonthlyEarned * 100),
+      unearnedCents: Math.round(profile.monthlyUnearnedIncome * 100),
+      resourceCents: Math.round(profile.countableResources * 100),
+      receivesSsi: receivesSsi(profile, adminExclusions),
+      qualifyingCategory: isAgedBlindOrDisabled(profile, adminExclusions),
+      livesWithOthers,
+      isChild: profile.applicantAge < 18,
+      agencyFactsVerified,
+      conflictingOrStale,
+    },
+    rules: {
+      individualRateDollars: rates.individual,
+      coupleRateDollars: rates.couple,
+      generalExclusionDollars: SSI_RULES.generalExclusion,
+      earnedIncomeExclusionDollars: SSI_RULES.earnedIncomeExclusion,
+      resourceLimitIndividualDollars: SSI_RULES.resourceLimitIndividual,
+      resourceLimitCoupleDollars: SSI_RULES.resourceLimitCouple,
+    },
+  });
+  if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
+    return {
+      z3Result,
+      outcome: 'manual_review_required',
+      summary:
+        'Z3 solver could not produce a unique proof for SSI; routed to staff review.',
+    };
+  }
+  const {outcome_code: code, countable_half_cents: half} = z3Result.model;
+  const countable = centsToDollars(half / 2);
+  const rate = livesWithOthers
+    ? `$${rates.couple} rate for a couple`
+    : `$${rates.individual} rate for one person`;
+  const results = {
+    0: [
+      'eligible',
+      `Within the federal SSI income limit: countable income ${countable} against the ${year} rate of $${rates.individual} a month. Estimated federal payment ${centsToDollars(z3Result.model.federal_payment_cents)}, before any supplement a jurisdiction adds.`,
+    ],
+    1: ['eligible', 'Agency records show this person already receives SSI.'],
+    2: [
+      'ineligible',
+      `Countable income ${countable} is over the ${year} federal SSI ${rate}.`,
+    ],
+    3: [
+      'ineligible',
+      `Countable resources are over the SSI limit of $${livesWithOthers ? SSI_RULES.resourceLimitCouple : SSI_RULES.resourceLimitIndividual}.`,
+    ],
+    4: [
+      'ineligible',
+      'No age 65 or older, blind or disabled category is verified on file for SSI.',
+    ],
+    6: [
+      'additional_info_needed',
+      'Income or resources are over the SSI limit for one person. Staff need to know whose they are: a spouse who also qualifies raises the limit, and only part of a parent or spouse’s income counts.',
+    ],
+  };
+  const [outcome, summary] = results[code] || [
+    'additional_info_needed',
+    'Agency-held facts are incomplete, stale, or conflicting; staff review is required before determining SSI.',
+  ];
+  return {z3Result, outcome, summary};
+}
+
 export async function evaluateProgramWithZ3({
   prog,
   profile,
@@ -509,6 +656,7 @@ export async function evaluateProgramWithZ3({
   effectiveMonthlyEarned,
   totalMonthlyIncome,
   annualFplDollars,
+  effectiveDate,
   missingInformation,
   conflictingOrStale,
   solver,
@@ -520,11 +668,26 @@ export async function evaluateProgramWithZ3({
   let summary = '';
 
   if (
-    prog.ruleEngine === 'z3_medicaid' ||
-    prog.ruleEngine === 'z3_medicaid_non_magi'
+    jurisdictionPkg.medicaidFiguresMissing &&
+    ['MEDICAID', 'CHIP'].includes(prog.code)
   ) {
+    outcome = 'manual_review_required';
+    summary = `${prog.label} income limits for ${jurisdictionPkg.name} are not in this rule package; routed to staff review.`;
+  } else if (prog.ruleEngine === 'z3_ssi') {
+    ({z3Result, outcome, summary} = await evaluateSsi({
+      profile,
+      adminExclusions,
+      jurisdictionPkg,
+      effectiveMonthlyEarned,
+      effectiveDate,
+      agencyFactsVerified: missingInformation.length === 0,
+      conflictingOrStale,
+      solver,
+    }));
+    pathway = 'non_magi';
+    controllingAuthority = SSI_RULES.citation;
+  } else if (prog.ruleEngine === 'z3_medicaid') {
     const useNonMagi =
-      prog.ruleEngine === 'z3_medicaid_non_magi' ||
       pathway === 'non_magi' ||
       profile.ssiRecipient ||
       profile.applicantAge >= 65 ||
@@ -536,41 +699,24 @@ export async function evaluateProgramWithZ3({
     if (useNonMagi) {
       pathway = 'non_magi';
       const isCouple = profile.householdSize >= 2;
-      // SSI resource limits are federal (20 CFR 416.1205), whatever a jurisdiction sets for Medicaid.
-      const resourcePkg =
-        prog.code === 'SSI' ? JURISDICTION_PACKAGES.US : jurisdictionPkg;
       const resourceLimitDollars = isCouple
-        ? resourcePkg.medicaidNonMagiResourceCouple
-        : resourcePkg.medicaidNonMagiResourceIndividual;
+        ? jurisdictionPkg.medicaidNonMagiResourceCouple
+        : jurisdictionPkg.medicaidNonMagiResourceIndividual;
       const incomeLimitDollars = monthlyIncomeLimit(
         annualFplDollars,
         jurisdictionPkg.medicaidNonMagiFplPct,
       );
-      const qualifyingCategory =
-        profile.applicantAge >= 65 ||
-        profile.hasDisability ||
-        profile.ssiRecipient ||
-        profile.medicareEnrolled ||
-        ['aged', 'blind', 'disabled', 'ssi_linked'].includes(
-          profile.medicaidCategory,
-        ) ||
-        adminExclusions.some(e =>
-          [
-            'age_65_or_older',
-            'medicare_enrolled',
-            'ssi_recipient',
-            'non_magi_abd',
-          ].includes(e.code),
-        );
+      const qualifyingCategory = isAgedBlindOrDisabled(
+        profile,
+        adminExclusions,
+      );
 
       z3Result = await solver({
         kind: 'medicaid_non_magi',
         facts: {
           monthlyIncome: totalMonthlyIncome,
           countableResources: Math.round(profile.countableResources),
-          ssiRecipient:
-            profile.ssiRecipient ||
-            adminExclusions.some(e => e.code === 'ssi_recipient'),
+          ssiRecipient: receivesSsi(profile, adminExclusions),
           qualifyingCategory,
           agencyFactsVerified: missingInformation.length === 0,
           conflictingOrStale,
@@ -655,6 +801,18 @@ export async function evaluateProgramWithZ3({
   } else if (prog.ruleEngine === 'z3_snap') {
     pathway = 'snap';
     controllingAuthority = SNAP_RULES_FY2027.citation;
+    const snapRules = snapRulesFor(
+      jurisdictionCode,
+      findAlaskaSnapArea(relevantAgencyFacts),
+    );
+    if (!snapRules) {
+      missingInformation.push({
+        item: ALASKA_SNAP_AREA_FACT,
+        reason: 'missing',
+        detail:
+          'Record whether the household lives in the urban, rural 1 or rural 2 area of Alaska (7 CFR 272.7). Each has its own SNAP amounts.',
+      });
+    }
     if (conflictingOrStale || missingInformation.length > 0) {
       outcome = 'additional_info_needed';
       summary =
@@ -664,12 +822,14 @@ export async function evaluateProgramWithZ3({
         profile.applicantAge >= 60 ||
         profile.hasDisability ||
         profile.ssiRecipient;
+      const grossPercent = snapGrossPercent(
+        jurisdictionPkg,
+        profile,
+        effectiveMonthlyEarned,
+      );
       const bbceGrossOverride =
-        jurisdictionPkg.snapBbceGrossFplPct > 130
-          ? monthlyIncomeLimit(
-              annualFplDollars,
-              jurisdictionPkg.snapBbceGrossFplPct,
-            )
+        grossPercent > 130
+          ? monthlyIncomeLimit(annualFplDollars, grossPercent)
           : undefined;
       z3Result = await solver({
         kind: 'snap_benefit',
@@ -685,7 +845,7 @@ export async function evaluateProgramWithZ3({
             profile.categoricallyEligible || profile.ssiRecipient,
           initialMonth: false,
         },
-        rules: {...SNAP_RULES_FY2027, grossLimitOverride: bbceGrossOverride},
+        rules: {...snapRules, grossLimitOverride: bbceGrossOverride},
       });
 
       const code = z3Result?.model?.outcome_code;
@@ -698,7 +858,7 @@ export async function evaluateProgramWithZ3({
         summary = `SNAP eligible (Z3-proved): estimated monthly allotment $${z3Result.model.benefit} (net income $${z3Result.model.net_income}, household share $${z3Result.model.household_share}).`;
       } else if (code === 1) {
         outcome = 'ineligible';
-        summary = `SNAP gross monthly income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} gross income limit.`;
+        summary = `SNAP gross monthly income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} gross income limit (${grossPercent}% FPL).`;
       } else if (code === 2) {
         outcome = 'ineligible';
         summary = `SNAP net monthly income ($${z3Result.model.net_income}) exceeds the 100% FPL net income limit.`;

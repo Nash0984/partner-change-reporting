@@ -1,7 +1,7 @@
 // Authoritative 41-program catalog aligned with jawn_iee, jurisdiction rule packages,
 // agency-held administrative exclusions, and FTI log redaction utilities.
 
-export const RULE_PACKAGE_VERSION = 'us-jawn-2026.3-z3';
+export const RULE_PACKAGE_VERSION = 'us-jawn-2026.4-z3';
 
 // 2026 HHS poverty guidelines in yearly dollars, 91 FR 1797 (January 15, 2026), effective January 13, 2026.
 // https://www.govinfo.gov/content/pkg/FR-2026-01-15/html/2026-00755.htm
@@ -53,6 +53,7 @@ export const SNAP_RULES_FY2027 = {
     7: 1616,
     8: 1841,
     perAdditional: 225,
+    size18OrMore: 3887,
   },
   grossMonthlyIncomeLimit: {
     1: 1729,
@@ -78,6 +79,124 @@ export const SNAP_RULES_FY2027 = {
   },
   resourceLimitStandard: 3000,
   resourceLimitElderlyDisabled: 4750,
+};
+
+const snapTable = (amounts, extra) => ({
+  ...Object.fromEntries(amounts.map((amount, index) => [index + 1, amount])),
+  ...extra,
+});
+
+// Alaska, Hawaii, Guam and the Virgin Islands have their own amounts in the same USDA memo. Guam and the Virgin Islands
+// share the income limits of the 48 contiguous jurisdictions.
+const ALASKA_SNAP_RULES = {
+  ...SNAP_RULES_FY2027,
+  maximumExcessShelterDeduction: 1229,
+  standardDeduction: snapTable([371, 371, 371, 371, 371, 385]),
+  grossMonthlyIncomeLimit: snapTable(
+    [2162, 2931, 3700, 4469, 5238, 6008, 6777, 7546],
+    {perAdditional: 770},
+  ),
+  netMonthlyIncomeLimit: snapTable(
+    [1663, 2255, 2846, 3438, 4030, 4621, 5213, 5805],
+    {perAdditional: 592},
+  ),
+};
+
+// 7 CFR 272.7(c) places each part of Alaska in one of these areas.
+export const ALASKA_SNAP_AREA_RULES = {
+  Urban: {
+    ...ALASKA_SNAP_RULES,
+    id: 'snap-ak-urban-fy2027-z3',
+    minimumBenefit: 31,
+    maximumAllotment: snapTable(
+      [392, 718, 1032, 1306, 1555, 1868, 2064, 2352],
+      {perAdditional: 287, size18OrMore: 4965},
+    ),
+  },
+  'Rural 1': {
+    ...ALASKA_SNAP_RULES,
+    id: 'snap-ak-rural-1-fy2027-z3',
+    minimumBenefit: 40,
+    maximumAllotment: snapTable(
+      [499, 916, 1316, 1666, 1982, 2382, 2632, 2999],
+      {perAdditional: 366, size18OrMore: 6331},
+    ),
+  },
+  'Rural 2': {
+    ...ALASKA_SNAP_RULES,
+    id: 'snap-ak-rural-2-fy2027-z3',
+    minimumBenefit: 49,
+    maximumAllotment: snapTable(
+      [608, 1115, 1602, 2027, 2413, 2900, 3204, 3650],
+      {perAdditional: 446, size18OrMore: 7705},
+    ),
+  },
+};
+
+const SNAP_RULES_BY_JURISDICTION = {
+  'US-HI': {
+    ...SNAP_RULES_FY2027,
+    id: 'snap-hi-fy2027-z3',
+    maximumExcessShelterDeduction: 1036,
+    minimumBenefit: 40,
+    standardDeduction: snapTable([306, 306, 306, 306, 309, 354]),
+    maximumAllotment: snapTable(
+      [496, 910, 1307, 1655, 1969, 2367, 2615, 2979],
+      {perAdditional: 364, size18OrMore: 6289},
+    ),
+    grossMonthlyIncomeLimit: snapTable(
+      [1989, 2697, 3404, 4112, 4819, 5527, 6234, 6941],
+      {perAdditional: 708},
+    ),
+    netMonthlyIncomeLimit: snapTable(
+      [1530, 2075, 2619, 3163, 3707, 4251, 4795, 5340],
+      {perAdditional: 545},
+    ),
+  },
+  'US-GU': {
+    ...SNAP_RULES_FY2027,
+    id: 'snap-gu-fy2027-z3',
+    maximumExcessShelterDeduction: 903,
+    minimumBenefit: 36,
+    standardDeduction: snapTable([435, 435, 435, 457, 536, 614]),
+    maximumAllotment: snapTable(
+      [452, 829, 1191, 1507, 1794, 2156, 2382, 2714],
+      {perAdditional: 331, size18OrMore: 5729},
+    ),
+  },
+  'US-VI': {
+    ...SNAP_RULES_FY2027,
+    id: 'snap-vi-fy2027-z3',
+    maximumExcessShelterDeduction: 606,
+    minimumBenefit: 32,
+    standardDeduction: snapTable([191, 191, 191, 229, 268, 308]),
+    maximumAllotment: snapTable(
+      [394, 723, 1039, 1315, 1565, 1880, 2078, 2367],
+      {perAdditional: 289, size18OrMore: 4997},
+    ),
+  },
+};
+
+// Returns null for Alaska until the household's area is known.
+export function snapRulesFor(jurisdictionCode, alaskaArea) {
+  const place = jurisdictionCode.split('-').slice(0, 2).join('-');
+  if (place === 'US-AK') return ALASKA_SNAP_AREA_RULES[alaskaArea] || null;
+  return SNAP_RULES_BY_JURISDICTION[place] || SNAP_RULES_FY2027;
+}
+
+// Federal SSI payment rates by calendar year, in dollars a month. SSA publishes the next year's rates each October.
+// 2027: 91 FR 67382 (October 26, 2026), https://www.govinfo.gov/content/pkg/FR-2026-10-26/html/2026-21796.htm
+export const SSI_RULES = {
+  citation:
+    '42 U.S.C. 1382; 20 CFR 416.202; 416.410; 416.412; 416.1112; 416.1124; 416.1205',
+  paymentRates: {
+    2026: {individual: 994, couple: 1491},
+    2027: {individual: 1029, couple: 1544},
+  },
+  generalExclusion: 20,
+  earnedIncomeExclusion: 65,
+  resourceLimitIndividual: 2000,
+  resourceLimitCouple: 3000,
 };
 
 // Verified local Philadelphia program rule packages (imported from benefit-and-tax-rules,
@@ -346,6 +465,9 @@ export const STATE_EITC_RULES_2025 = {
 // Source: CMS eligibility levels table (state decisions as of December 1, 2023, the latest CMS publishes).
 // https://www.medicaid.gov/medicaid/national-medicaid-chip-program-information/medicaid-childrens-health-insurance-program-basic-health-program-eligibility-levels
 // Where CHIP funds a Medicaid expansion, the CHIP standard matches the children's Medicaid standard.
+//
+// SNAP gross income percentages are USDA's list of broad-based categorical eligibility limits, updated November 18, 2026.
+// https://www.fna.usda.gov/snap/broad-based-categorical-eligibility
 export const JURISDICTION_PACKAGES = {
   US: {
     code: 'US',
@@ -437,7 +559,8 @@ export const JURISDICTION_PACKAGES = {
     medicaidNonMagiFplPct: 138,
     medicaidNonMagiResourceIndividual: 33038,
     medicaidNonMagiResourceCouple: 44796,
-    snapBbceGrossFplPct: 200,
+    snapBbceGrossFplPct: 130,
+    snapBbceGrossByHousehold: {dependentCareCosts: 200, earnedIncome: 150},
     chipFplPct: 400,
   },
   'US-NY-NYC': {
@@ -453,7 +576,8 @@ export const JURISDICTION_PACKAGES = {
     medicaidNonMagiFplPct: 138,
     medicaidNonMagiResourceIndividual: 33038,
     medicaidNonMagiResourceCouple: 44796,
-    snapBbceGrossFplPct: 200,
+    snapBbceGrossFplPct: 130,
+    snapBbceGrossByHousehold: {dependentCareCosts: 200, earnedIncome: 150},
     chipFplPct: 400,
   },
   'US-CA': {
@@ -532,6 +656,41 @@ export const JURISDICTION_PACKAGES = {
     medicaidNonMagiResourceCouple: 3000,
     snapBbceGrossFplPct: 200,
     chipFplPct: 300,
+  },
+  // SNAP only: Medicaid and CHIP go to staff review here, because this catalog has no figures for them.
+  'US-AK': {
+    code: 'US-AK',
+    name: 'Alaska',
+    unitType: 'state',
+    parentCode: 'US',
+    medicaidFiguresMissing: true,
+    snapBbceGrossFplPct: 200,
+  },
+  'US-HI': {
+    code: 'US-HI',
+    name: 'Hawaii',
+    unitType: 'state',
+    parentCode: 'US',
+    medicaidFiguresMissing: true,
+    snapBbceGrossFplPct: 200,
+  },
+  'US-GU': {
+    code: 'US-GU',
+    name: 'Guam',
+    unitType: 'territory',
+    parentCode: 'US',
+    medicaidFiguresMissing: true,
+    ssiNotAvailable: true,
+    snapBbceGrossFplPct: 165,
+  },
+  'US-VI': {
+    code: 'US-VI',
+    name: 'U.S. Virgin Islands',
+    unitType: 'territory',
+    parentCode: 'US',
+    medicaidFiguresMissing: true,
+    ssiNotAvailable: true,
+    snapBbceGrossFplPct: 200,
   },
 };
 
@@ -736,7 +895,7 @@ export const PROGRAM_CATALOG = [
     fullName: 'Supplemental Security Income',
     agency: 'SSA',
     category: 'benefit',
-    ruleEngine: 'z3_medicaid_non_magi',
+    ruleEngine: 'z3_ssi',
     authority: '42 U.S.C. 1382; 20 CFR 416.1100; 416.1205',
   },
   {

@@ -9,6 +9,7 @@ import {compilePolicyPackageToSmtLib} from './policy-smtlib.js';
 function lookupTable(table, size) {
   const s = Math.max(1, Math.trunc(Number(size) || 1));
   if (table[s] !== undefined) return table[s];
+  if (s >= 18 && table.size18OrMore) return table.size18OrMore;
   const keys = Object.keys(table)
     .map(Number)
     .filter(Number.isFinite)
@@ -20,7 +21,7 @@ function lookupTable(table, size) {
 function lookupStdDeduction(table, size) {
   const s = Math.max(1, Math.trunc(Number(size) || 1));
   if (table[s] !== undefined) return table[s];
-  return table[6] ?? 291;
+  return table[6];
 }
 
 if (!parentPort) throw new Error('The Z3 worker must run in a worker thread.');
@@ -483,6 +484,72 @@ async function solveJob(c, solver, solverVersion, job) {
       'non_magi_income_limit',
       'non_magi_resource_limit',
     ];
+  } else if (kind === 'ssi_benefit') {
+    // 20 CFR 416.1124(c)(12), then 416.1112(c): $20 off any income, $65 off earnings, then half of the earnings left.
+    // Half cents keep that half exact.
+    const earned = integer('earned_income_cents', facts.earnedCents);
+    const unearned = integer('unearned_income_cents', facts.unearnedCents);
+    const resources = integer('countable_resource_cents', facts.resourceCents);
+    const generalExclusion = rules.generalExclusionDollars * 100;
+    const countedUnearned = derived(
+      'counted_unearned_cents',
+      nonnegative(unearned.sub(generalExclusion)),
+    );
+    const unusedExclusion = derived(
+      'unused_general_exclusion_cents',
+      nonnegative(c.Int.val(generalExclusion).sub(unearned)),
+    );
+    const earnedLeft = derived(
+      'earned_after_exclusions_cents',
+      nonnegative(
+        earned
+          .sub(unusedExclusion)
+          .sub(rules.earnedIncomeExclusionDollars * 100),
+      ),
+    );
+    const countable = derived(
+      'countable_half_cents',
+      countedUnearned.mul(2).add(earnedLeft),
+    );
+    const individualRate = rules.individualRateDollars * 200;
+    const coupleRate = rules.coupleRateDollars * 200;
+    const fits = (rate, resourceDollars) =>
+      c.And(countable.le(rate), resources.le(resourceDollars * 100));
+    const {livesWithOthers, isChild} = facts;
+
+    // 0 = eligible, 1 = already_receives_ssi, 2 = over_income, 3 = over_resources, 4 = no_qualifying_category,
+    // 5 = additional_info_needed, 6 = need_to_know_whose_income
+    const outcome = derived(
+      'outcome_code',
+      facts.conflictingOrStale || !facts.agencyFactsVerified
+        ? c.Int.val(5)
+        : facts.receivesSsi
+          ? c.Int.val(1)
+          : !facts.qualifyingCategory
+            ? c.Int.val(4)
+            : c.If(
+                fits(individualRate, rules.resourceLimitIndividualDollars),
+                0,
+                c.If(
+                  livesWithOthers
+                    ? isChild
+                      ? c.Bool.val(true)
+                      : fits(coupleRate, rules.resourceLimitCoupleDollars)
+                    : c.Bool.val(false),
+                  6,
+                  c.If(
+                    countable.gt(livesWithOthers ? coupleRate : individualRate),
+                    2,
+                    3,
+                  ),
+                ),
+              ),
+    );
+    derived(
+      'federal_payment_cents',
+      c.If(outcome.eq(0), c.Int.val(individualRate).sub(countable).div(2), 0),
+    );
+    outputs = ['outcome_code', 'countable_half_cents', 'federal_payment_cents'];
   } else if (kind === 'snap_benefit') {
     // Ported directly from jawn_the_younger's SNAP formal model (7 CFR 273.9 / 273.10).
     const earned = integer('earned_income', facts.earnedIncome);
