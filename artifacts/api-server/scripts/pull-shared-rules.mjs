@@ -1,0 +1,125 @@
+// Copies one named release of the shared benefit and tax rules (Nash0984/benefit-and-tax-rules) into this repository.
+//
+//   node scripts/pull-shared-rules.mjs <40-character release commit>
+//
+// It downloads the rules listed below, every rule they read, and the rules engine of that same release. Each rule is
+// checked against the release manifest, and the manifest and engine against the fingerprints the service gives for the
+// release. Nothing is written unless every check passes. RULES_API_ORIGIN points it at another copy of the service.
+import {createHash} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+
+const ORIGIN =
+  process.env.RULES_API_ORIGIN || 'https://rules.appliedpolicysystems.com';
+const OUTPUT = new URL('../src/eligibility/shared-rules/', import.meta.url);
+
+const PERCENTAGE_EITC = 'dc in mi nm pa va'.split(' ');
+
+const PREFIXES = [
+  'medicaid.magi-income-standards.',
+  'fpl.annual.first-person.',
+  'fpl.annual.each-additional-person.',
+  'snap.param.',
+  'snap.state.opt.bbce-gross-pct.',
+  'register.snap-gross-limit-bps.tier-',
+  'workbook.caleitc.',
+  'workbook.phl-bsrp-ami-80pct.',
+  'register.phl-loop-income-limit-cents.',
+];
+
+const ROOTS = [
+  'register.medicaid-adult-magi-limit-bps.default.dc',
+  'drive.fact-register.ssi-federal-benefit-rate-individual-monthly.us',
+  'drive.fact-register.ssi-federal-benefit-rate-couple-monthly.us',
+  'workbook.constants.ssi-resource-limit-individual.us',
+  'workbook.constants.ssi-resource-limit-couple.us',
+  'wic.monthly-income-eligibility-guideline-for-family-size',
+  'free-and-reduced-price-meals.free-meals-income-eligibility-guideline-for-household-size.monthly',
+  'free-and-reduced-price-meals.reduced-price-meals-income-eligibility-guideline-for-household-size.monthly',
+  'workbook.program-parameters.lifeline.income-limit-fpl-pct.pct.us',
+  'workbook.constants.vita-income-threshold-annual.us',
+  'federal.eitc.agi-limit.joint',
+  'federal.eitc.agi-limit.nonjoint',
+  'federal.eitc.investment-income-limit',
+  'federal.income-tax.ctc-parameters',
+  'federal.income-tax.education-credit-phaseout',
+  'dc.eitc.childless-income-limit',
+  ...PERCENTAGE_EITC.flatMap(code => [
+    `workbook.state-eitc.2025.pct-of-federal.${code}`,
+    `workbook.state-eitc.2025.refundable.${code}`,
+    `workbook.national-state-eitc.pct-of-federal.${code}`,
+    `workbook.national-state-eitc.refundable.${code}`,
+  ]),
+  'workbook.yaml.phl-homestead-exemption-amount-cents.phl',
+];
+
+const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
+
+async function read(path) {
+  const response = await fetch(`${ORIGIN}/v1/releases/${path}`);
+  if (!response.ok) {
+    throw new Error(`${path} answered ${response.status}.`);
+  }
+  return response.text();
+}
+
+export async function pullSharedRules(commit) {
+  if (!/^[0-9a-f]{40}$/.test(commit || '')) {
+    throw new Error('Give the 40-character commit of a published release.');
+  }
+  const query = new URLSearchParams({
+    roots: ROOTS.join(','),
+    prefixes: PREFIXES.join(','),
+    view: 'running',
+  });
+  const [release, manifest, engine, packText] = await Promise.all([
+    read(commit),
+    read(`${commit}/manifest`),
+    read(`${commit}/engine.js`),
+    read(`${commit}/pack?${query}`),
+  ]);
+  const {version, repository, manifestSha256, engineSha256} =
+    JSON.parse(release);
+  if (sha256(manifest) !== manifestSha256) {
+    throw new Error('The manifest does not match the release.');
+  }
+  if (sha256(engine) !== engineSha256) {
+    throw new Error('The engine does not match the release.');
+  }
+  // Each manifest line is "<full fingerprint> <running fingerprint> <rule id>".
+  const published = new Map(
+    manifest
+      .trim()
+      .split('\n')
+      .map(line => line.split(' '))
+      .map(([, running, id]) => [id, running]),
+  );
+  const pack = JSON.parse(packText);
+  const rules = pack.rules.map(({id, record}) => {
+    const fingerprint = sha256(JSON.stringify(record));
+    if (published.get(id) !== fingerprint) {
+      throw new Error(`${id} does not match the release manifest.`);
+    }
+    return {sha256: fingerprint, record};
+  });
+  return {
+    engine,
+    pack: {
+      release: {version, commit, repository, manifestSha256, engineSha256},
+      rules,
+    },
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const {engine, pack} = await pullSharedRules(process.argv[2]);
+  writeFileSync(new URL('rule-book.js', OUTPUT), engine);
+  // One rule on each line, so a new release shows as changed lines in review.
+  writeFileSync(
+    new URL('release.json', OUTPUT),
+    `{"release":${JSON.stringify(pack.release)},"rules":[\n${pack.rules.map(rule => JSON.stringify(rule)).join(',\n')}\n]}\n`,
+  );
+  console.log(
+    `Release ${pack.release.version} (${pack.release.commit}): ${pack.rules.length} rules.`,
+  );
+}

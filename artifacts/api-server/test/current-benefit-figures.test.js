@@ -2,19 +2,20 @@
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  JURISDICTION_PACKAGES,
-  ALASKA_SNAP_AREA_RULES,
-  SNAP_RULES_FY2027,
-  annualPovertyGuideline,
   findProgram,
-  monthlyIncomeLimit,
-  snapRulesFor,
+  resolveJurisdictionPackage,
 } from '../src/eligibility/program-catalog.js';
+import {
+  monthlyIncomeLimit,
+  sharedFiguresOn,
+} from '../src/eligibility/shared-rule-figures.js';
 import {evaluateProgramWithZ3} from '../src/eligibility/program-evaluators.js';
 import {closeZ3Pool, runZ3} from '../src/eligibility/z3-engine.js';
 
 after(closeZ3Pool);
 
+const figures = sharedFiguresOn('2026-12-25');
+const annualPovertyGuideline = figures.poverty;
 const limits = (percent, sizes, jurisdiction) =>
   sizes.map(size =>
     monthlyIncomeLimit(annualPovertyGuideline(size, jurisdiction), percent),
@@ -27,7 +28,7 @@ test('poverty guidelines match the 2026 HHS notice', () => {
     [15960, 21640, 55720, 61400],
   );
   assert.equal(annualPovertyGuideline(4, 'US-AK'), 41250);
-  assert.equal(annualPovertyGuideline(4, 'HI'), 37950);
+  assert.equal(annualPovertyGuideline(4, 'US-HI'), 37950);
   assert.equal(annualPovertyGuideline(4, 'US-PA-PHL'), 33000);
 });
 
@@ -35,11 +36,11 @@ test('monthly limits match the published SNAP and Medicaid tables', () => {
   // USDA fiscal year 2027 net (100%) and gross (130%) standards come from the same guidelines.
   assert.deepEqual(
     limits(100, SIZES),
-    SIZES.map(size => SNAP_RULES_FY2027.netMonthlyIncomeLimit[size]),
+    SIZES.map(size => figures.snap('US').netMonthlyIncomeLimit[size]),
   );
   assert.deepEqual(
     limits(130, SIZES),
-    SIZES.map(size => SNAP_RULES_FY2027.grossMonthlyIncomeLimit[size]),
+    SIZES.map(size => figures.snap('US').grossMonthlyIncomeLimit[size]),
   );
   // New York State's 2026 chart for 138%.
   assert.deepEqual(
@@ -71,15 +72,11 @@ async function evaluate(programCode, jurisdictionCode, profile) {
     relevantAgencyFacts: agencyFacts,
     adminExclusions: [],
     jurisdictionCode,
-    jurisdictionPkg: JURISDICTION_PACKAGES[jurisdictionCode],
+    jurisdictionPkg: resolveJurisdictionPackage(jurisdictionCode),
     jurisdictionMatches: true,
     effectiveMonthlyEarned: monthlyIncome,
     totalMonthlyIncome: monthlyIncome + (facts.monthlyUnearnedIncome ?? 0),
     effectiveDate,
-    annualFplDollars: annualPovertyGuideline(
-      facts.householdSize ?? 1,
-      jurisdictionCode,
-    ),
     missingInformation: [],
     conflictingOrStale: false,
     solver: runZ3,
@@ -89,7 +86,7 @@ async function evaluate(programCode, jurisdictionCode, profile) {
 test('the Medicaid disregard is counted once, for the right group', async () => {
   // The percentage each group ends up with: its own standard plus 5 points.
   const cases = [
-    ['US', {applicantAge: 30}, 138],
+    ['US-VA', {applicantAge: 30}, 138],
     ['US-MI', {applicantAge: 64}, 138],
     ['US-DC', {applicantAge: 30}, 138],
     ['US-DC', {applicantAge: 20}, 221],
@@ -112,10 +109,10 @@ test('the Medicaid disregard is counted once, for the right group', async () => 
     assert.equal(within.z3Result.model.effective_fpl_pct, percent, label);
     assert.equal(over.outcome, 'ineligible', label);
   }
-  // Groups that do not use MAGI get no disregard: 100% of poverty here.
+  // Groups that do not use MAGI get no 5 points: 100% of poverty here, after $20 comes off.
   const older = await evaluate('MEDICAID', 'US-PA', {
     applicantAge: 70,
-    monthlyIncome: 1331,
+    monthlyUnearnedIncome: 1351,
   });
   assert.equal(older.outcome, 'ineligible');
 });
@@ -123,12 +120,16 @@ test('the Medicaid disregard is counted once, for the right group', async () => 
 test('CHIP gets the disregard once, and other programs get none', async () => {
   const chip = await evaluate('CHIP', 'US-PA', {
     applicantAge: 8,
-    monthlyIncome: 1000,
+    monthlyIncome: 3000,
   });
+  assert.equal(chip.outcome, 'eligible');
   assert.match(chip.summary, /\(319% FPL/);
-  const wic = await evaluate('WIC', 'US-PA', {monthlyIncome: 2461});
+  const wic = await evaluate('WIC', 'US-PA', {
+    applicantAge: 3,
+    monthlyIncome: 2461,
+  });
   assert.equal(wic.outcome, 'eligible');
-  assert.match(wic.summary, /\$2461 \(185% FPL/);
+  assert.match(wic.summary, /\$2461 limit .*\(185% FPL/);
 });
 
 test('asset limits for older or disabled adults are the 2026 ones', async () => {
@@ -236,8 +237,8 @@ test('SSI checks resources, category, household and place', async () => {
 
 test('SNAP income limits for Alaska and Hawaii match their own poverty guidelines', () => {
   for (const [jurisdiction, rules] of [
-    ['US-AK', ALASKA_SNAP_AREA_RULES.Urban],
-    ['US-HI', snapRulesFor('US-HI')],
+    ['US-AK', figures.snap('US-AK', 'Urban')],
+    ['US-HI', figures.snap('US-HI')],
   ]) {
     assert.deepEqual(
       limits(100, SIZES, jurisdiction),
@@ -334,7 +335,10 @@ test('New York SNAP gross limits depend on the household', async () => {
 
 test('Medicaid and CHIP go to staff where no figures are on file', async () => {
   for (const program of ['MEDICAID', 'CHIP']) {
-    const {outcome} = await evaluate(program, 'US-GU', {monthlyIncome: 500});
+    const {outcome} = await evaluate(program, 'US-GU', {
+      applicantAge: 8,
+      monthlyIncome: 500,
+    });
     assert.equal(outcome, 'manual_review_required');
   }
 });

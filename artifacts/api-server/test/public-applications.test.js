@@ -1,7 +1,7 @@
 // Live Z3 public (no-sign-in) multi-benefit & individual-program screening,
 // direct application submission, case profile handoff, PII redaction, and
 // staff program-scope isolation.
-import {test, before, after} from 'node:test';
+import {after, before, mock, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {handle} from '../src/partner-reporting/routes.js';
@@ -35,6 +35,8 @@ async function call(method, path, body, cookie) {
 }
 
 before(async () => {
+  // A day the shared rules cover, whatever day the tests run.
+  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-25T12:00:00Z')});
   pg = new PGlite();
   rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = statements =>
@@ -81,6 +83,7 @@ before(async () => {
 });
 
 after(async () => {
+  mock.timers.reset();
   if (pg) await pg.close();
   await closeZ3Pool();
 });

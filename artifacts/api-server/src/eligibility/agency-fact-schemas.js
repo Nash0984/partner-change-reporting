@@ -1,8 +1,5 @@
-import {
-  PHL_LOCAL_RULES_2026,
-  STATE_EITC_RULES_2025,
-  findProgram,
-} from './program-catalog.js';
+import {PHL_LOCAL_RULES_2026} from './figures-missing-from-shared-rules.js';
+import {findProgram} from './program-catalog.js';
 
 function displayLabel(name) {
   const words = name
@@ -28,7 +25,7 @@ function displayLabel(name) {
     .join(' ');
 }
 
-function isValidIsoDate(value) {
+export function isValidIsoDate(value) {
   if (typeof value !== 'string') return false;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return false;
@@ -64,7 +61,7 @@ function field(name, type, options = {}) {
         : undefined;
   return {
     name,
-    label: displayLabel(name),
+    label: options.label || displayLabel(name),
     type,
     ...(unit ? {unit} : {}),
     ...(type === 'number' ? {min: 0} : {}),
@@ -97,8 +94,16 @@ const phlProgramFields = {
     ['isHomeowner', 'boolean'],
     ['primaryResidence', 'boolean'],
     ['noOtherResidentialProperty', 'boolean'],
-    ['propertyTaxesCurrent', 'boolean'],
-    ['waterBillCurrent', 'boolean'],
+    [
+      'propertyTaxesCurrent',
+      'boolean',
+      {label: 'Property taxes current, or in a payment agreement'},
+    ],
+    [
+      'waterBillCurrent',
+      'boolean',
+      {label: 'Water bill current, or in a payment agreement'},
+    ],
     ['eligibleRepairEmergency', 'boolean'],
     ['approvedRepairEstimateDollars', 'number'],
   ],
@@ -108,6 +113,7 @@ const phlProgramFields = {
     ['qualifyingPurchaseAssistance', 'boolean'],
     ['primaryResidence', 'boolean'],
     ['propertyTaxesCurrentOrAgreement', 'boolean'],
+    ['alreadyEnrolled', 'boolean', {label: 'Already enrolled in LOOP'}],
     ['enrolledBefore2023', 'boolean'],
     ['oneYearAssessmentIncreaseBps', 'number'],
     ['fiveYearAssessmentIncreaseBps', 'number'],
@@ -146,10 +152,16 @@ const phlProgramFields = {
     ['married', 'boolean'],
     ['primaryResidence', 'boolean'],
     ['ownerOccupied', 'boolean'],
-    ['delinquentPropertyTaxes', 'boolean'],
-    ['ownerOccupiedYears', 'number'],
-    ['qualifyingSurvivingSpouse', 'boolean'],
-    ['previouslyEnrolled', 'boolean'],
+    [
+      'spouseAge65OrOlder',
+      'boolean',
+      {label: 'Lives with a spouse who is 65 or older'},
+    ],
+    [
+      'qualifyingSurvivingSpouse',
+      'boolean',
+      {label: 'Surviving spouse of someone who reached 65'},
+    ],
     ['currentAnnualPropertyTaxDollars', 'number'],
     ['frozenAnnualPropertyTaxDollars', 'number'],
   ],
@@ -172,8 +184,6 @@ const phlProgramFields = {
     ['annualGrossHouseholdIncomeDollars', 'number'],
     ['married', 'boolean'],
     ['isPennsylvaniaResident', 'boolean'],
-    ['medicarePartDEnrolled', 'boolean'],
-    ['hasDisabilityOrSsd', 'boolean'],
     ['prescriptionRetailCostCents', 'number'],
     ['isBrandDrug', 'boolean'],
   ],
@@ -232,14 +242,6 @@ const localFactSchemas = {
       fields: [['isPhiladelphiaResident', 'boolean']],
       citation: PHL_LOCAL_RULES_2026.cityId.citation,
     }),
-    structuredSchema({
-      programCode: 'PHL_CITY_ID',
-      factCode: 'guardian_consent',
-      factKind: 'household_verification',
-      label: 'Guardian consent',
-      fields: [['guardianConsentPresent', 'boolean']],
-      citation: PHL_LOCAL_RULES_2026.cityId.citation,
-    }),
   ],
   PHL_HOMESTEAD: [
     structuredSchema({
@@ -247,7 +249,14 @@ const localFactSchemas = {
       factCode: 'owner_occupied',
       factKind: 'residency_verification',
       label: 'Owner-occupied primary residence',
-      fields: [['isOwnerOccupied', 'boolean']],
+      fields: [
+        ['isOwnerOccupied', 'boolean'],
+        [
+          'hasTaxAbatementOrLoop',
+          'boolean',
+          {label: 'Home has a residential tax abatement or is in LOOP'},
+        ],
+      ],
       citation: PHL_LOCAL_RULES_2026.homestead.citation,
     }),
   ],
@@ -295,42 +304,29 @@ const agencyWideFactSchemas = [
     fields: [['annualGrossReceiptsDollars', 'number']],
     citation: PHL_LOCAL_RULES_2026.birtExempt.citation,
   }),
-  structuredSchema({
-    factCode: 'guardian_consent',
-    factKind: 'household_verification',
-    label: 'Guardian consent',
-    fields: [['guardianConsentPresent', 'boolean']],
-    citation: PHL_LOCAL_RULES_2026.cityId.citation,
-  }),
 ];
 
-function stateEitcSchema(programCode) {
-  const rules = STATE_EITC_RULES_2025[programCode];
-  if (!rules) return [];
+function stateEitcSchema(program) {
   const fields = [
     ['taxYear', 'number'],
     ['annualEarnedIncomeCents', 'number'],
     ['annualAgiCents', 'number'],
     ['qualifyingChildren', 'number'],
   ];
-  if (programCode !== 'CA_CALEITC') {
+  if (program.code !== 'CA_CALEITC') {
     fields.push(
       ['federalEitcEligible', 'boolean'],
       ['federalEitcCents', 'number'],
       ['marriedFilingJointly', 'boolean'],
     );
   }
-  if (programCode === 'PA_EITC' || !rules.refundable) {
-    fields.push(['stateTaxLiabilityCents', 'number']);
-  }
   return [
     structuredSchema({
-      programCode,
+      programCode: program.code,
       factCode: 'state_eitc_tax_return',
       factKind: 'income_verification',
-      label: `${findProgram(programCode).fullName} tax return`,
+      label: `${program.fullName} tax return`,
       fields,
-      citation: rules.citation,
     }),
   ];
 }
@@ -339,8 +335,10 @@ export function getAgencyFactSchemas(programCode) {
   if (!programCode) return agencyWideFactSchemas;
   if (phlSchemas[programCode]) return phlSchemas[programCode];
   if (localFactSchemas[programCode]) return localFactSchemas[programCode];
-  if (STATE_EITC_RULES_2025[programCode]) return stateEitcSchema(programCode);
-  return [];
+  const program = findProgram(programCode);
+  return program?.ruleEngine === 'z3_state_eitc'
+    ? stateEitcSchema(program)
+    : [];
 }
 
 export function findAgencyFactSchema(programCode, factCode, factKind) {
@@ -392,4 +390,63 @@ export function validateStructuredFactValue(schema, value, requireComplete) {
     }
   }
   return problems;
+}
+
+// Two records of one fact that agree on every field have the same signature.
+export function canonicalValueSignature(factValue, requiredFields) {
+  if (requiredFields && requiredFields.length > 0) {
+    return JSON.stringify(requiredFields.map(field => factValue?.[field.name]));
+  }
+  const obj =
+    factValue && typeof factValue === 'object' && !Array.isArray(factValue)
+      ? factValue
+      : {};
+  return JSON.stringify(
+    Object.keys(obj)
+      .sort((a, b) => a.localeCompare(b))
+      .map(key => [key, obj[key]]),
+  );
+}
+
+export function findVerifiedStructuredFact(
+  relevantAgencyFacts,
+  factCode,
+  requiredFields,
+  {detectConflicts = true} = {},
+) {
+  const rows = relevantAgencyFacts.filter(
+    fact =>
+      fact.factCode === factCode &&
+      fact.verificationStatus === 'verified' &&
+      fact.reliable &&
+      fact.factValue &&
+      typeof fact.factValue === 'object' &&
+      !Array.isArray(fact.factValue),
+  );
+  const row = rows[0];
+  const value = row?.factValue ?? {};
+  const hasRequiredFields = candidate =>
+    requiredFields.every(field => {
+      const v = candidate[field.name];
+      if (field.type === 'number')
+        return (
+          typeof v === 'number' &&
+          Number.isFinite(v) &&
+          v >= 0 &&
+          (!field.integer || Number.isSafeInteger(v))
+        );
+      if (field.type === 'boolean') return typeof v === 'boolean';
+      if (field.type === 'string') return typeof v === 'string' && v.length > 0;
+      if (field.type === 'date') return isValidIsoDate(v);
+      return false;
+    });
+  const complete = hasRequiredFields(value);
+  const conflicting =
+    detectConflicts &&
+    new Set(
+      rows
+        .filter(fact => hasRequiredFields(fact.factValue))
+        .map(fact => canonicalValueSignature(fact.factValue, requiredFields)),
+    ).size > 1;
+  return {found: Boolean(row), complete, conflicting, value};
 }

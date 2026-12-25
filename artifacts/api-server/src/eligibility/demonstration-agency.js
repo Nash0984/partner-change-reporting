@@ -7,12 +7,13 @@
 // would answer "manual review".
 import {createPlatformHealthRateCheck} from '../platform-health/routes.js';
 import {validateProfileInput} from './ex-parte-engine.js';
+import {findProgram} from './program-catalog.js';
 import {
-  SNAP_RULES_FY2027,
-  annualPovertyGuideline,
-  findProgram,
+  MissingSharedFigure,
+  SHARED_RULES_RELEASE,
   monthlyIncomeLimit,
-} from './program-catalog.js';
+  sharedFiguresOn,
+} from './shared-rule-figures.js';
 import {runZ3} from './z3-engine.js';
 
 const JURISDICTION_CODE = 'ALDER-VALLEY';
@@ -31,7 +32,7 @@ export const DEMONSTRATION_SCOPE = Object.freeze({
   lockedByEnv: true,
 });
 
-export const DEMONSTRATION_RULES_VERSION = 'federal-figures-2026-10';
+export const DEMONSTRATION_RULES_VERSION = `shared-rules-${SHARED_RULES_RELEASE.version}-${SHARED_RULES_RELEASE.commit.slice(0, 12)}`;
 
 export function isDemonstrationAgencyOn(env = {}) {
   return env?.DEMONSTRATION_AGENCY === 'true' && !env?.AGENCY_KEY;
@@ -83,9 +84,15 @@ const UNPROVED = {
     'The rules engine could not prove one answer, so staff would review this.',
 };
 
+const NO_FIGURES = {
+  outcome: 'manual_review_required',
+  summary:
+    'The rules have no figures for today yet, so staff would review this.',
+};
+
 // One comparison, so plain code answers it. The solver takes about a second for each program on a small free host.
-function incomeOnly(home, percent) {
-  const limit = monthlyIncomeLimit(annualPovertyGuideline(home.size), percent);
+function incomeOnly(home, percent, figures) {
+  const limit = monthlyIncomeLimit(figures.poverty(home.size), percent);
   const within = home.income <= limit;
   return {
     outcome: within ? 'eligible' : 'ineligible',
@@ -94,10 +101,11 @@ function incomeOnly(home, percent) {
 }
 
 const EVALUATORS = {
-  async SNAP(home, solver) {
+  async SNAP(home, figures, solver) {
+    const rules = figures.snap();
     const resourceLimit = home.olderOrDisabled
-      ? SNAP_RULES_FY2027.resourceLimitElderlyDisabled
-      : SNAP_RULES_FY2027.resourceLimitStandard;
+      ? rules.resourceLimitElderlyDisabled
+      : rules.resourceLimitStandard;
     if (!home.ssi && home.resources > resourceLimit) {
       return {
         outcome: 'ineligible',
@@ -117,7 +125,7 @@ const EVALUATORS = {
         categoricallyEligible: home.ssi && home.size === 1,
         initialMonth: false,
       },
-      rules: SNAP_RULES_FY2027,
+      rules,
     });
     if (!proved(result)) return UNPROVED;
     const {outcome_code: code, benefit, net_income: net} = result.model;
@@ -139,7 +147,7 @@ const EVALUATORS = {
       proved: true,
     };
   },
-  MEDICAID(home) {
+  MEDICAID(home, figures) {
     if (home.separateMedicaidRules) {
       return {
         outcome: 'additional_info_needed',
@@ -147,9 +155,9 @@ const EVALUATORS = {
           'Age 65 or older, a disability, SSI or Medicare uses different Medicaid rules, so staff would ask for more details.',
       };
     }
-    return incomeOnly(home, 138);
+    return incomeOnly(home, 138, figures);
   },
-  WIC(home) {
+  WIC(home, figures) {
     if (!home.pregnant && !home.minorChild) {
       return {
         outcome: 'ineligible',
@@ -157,7 +165,7 @@ const EVALUATORS = {
           'WIC is for people who are pregnant or recently were, infants, and children under 5.',
       };
     }
-    const answer = incomeOnly(home, 185);
+    const answer = incomeOnly(home, 185, figures);
     if (answer.outcome !== 'eligible' || home.pregnant) return answer;
     return {
       ...answer,
@@ -165,24 +173,24 @@ const EVALUATORS = {
       summary: `${answer.summary} Staff would ask whether a child is under 5.`,
     };
   },
-  NSLP(home) {
+  NSLP(home, figures) {
     if (!home.minorChild) {
       return {
         outcome: 'ineligible',
         summary: 'School meals need a child in the household.',
       };
     }
-    const free = incomeOnly(home, 130);
+    const free = incomeOnly(home, 130, figures);
     if (free.outcome === 'eligible') {
       return {...free, summary: `Free meals. ${free.summary}`};
     }
-    const reduced = incomeOnly(home, 185);
+    const reduced = incomeOnly(home, 185, figures);
     return reduced.outcome === 'eligible'
       ? {...reduced, summary: `Reduced-price meals. ${reduced.summary}`}
       : reduced;
   },
-  LIHEAP: home => incomeOnly(home, 150),
-  LIFELINE: home => incomeOnly(home, 135),
+  LIHEAP: (home, figures) => incomeOnly(home, 150, figures),
+  LIFELINE: (home, figures) => incomeOnly(home, 135, figures),
 };
 
 const AUTHORITIES = {
@@ -224,12 +232,24 @@ function chooseHouseholdAndPrograms(body, codes) {
   return {home: readHousehold(answers), programs: chosen};
 }
 
+async function answerFor(program, home, solver) {
+  const figures = sharedFiguresOn(new Date().toISOString().slice(0, 10));
+  try {
+    return await EVALUATORS[program.code](home, figures, solver);
+  } catch (error) {
+    if (error instanceof MissingSharedFigure) return NO_FIGURES;
+    throw error;
+  }
+}
+
 async function screen(home, programs, solver) {
   const results = [];
   for (const program of programs) {
-    const {proved: isProved = false, ...answer} = await EVALUATORS[
-      program.code
-    ](home, solver);
+    const {proved: isProved = false, ...answer} = await answerFor(
+      program,
+      home,
+      solver,
+    );
     results.push({
       programCode: program.code,
       programKey: program.key,

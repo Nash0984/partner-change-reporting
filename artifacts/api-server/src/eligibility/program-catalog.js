@@ -1,696 +1,113 @@
+import {
+  PHL_LOCAL_RULES_2026,
+  PHL_PROGRAM_RULES,
+} from './figures-missing-from-shared-rules.js';
+import {SHARED_RULES_RELEASE} from './shared-rule-figures.js';
+
 // Authoritative 41-program catalog aligned with jawn_iee, jurisdiction rule packages,
 // agency-held administrative exclusions, and FTI log redaction utilities.
 
-export const RULE_PACKAGE_VERSION = 'us-jawn-2026.4-z3';
-
-// 2026 HHS poverty guidelines in yearly dollars, 91 FR 1797 (January 15, 2026), effective January 13, 2026.
-// https://www.govinfo.gov/content/pkg/FR-2026-01-15/html/2026-00755.htm
-// HHS publishes new guidelines each January.
-export const POVERTY_GUIDELINES_2026 = {
-  contiguous: {firstPerson: 15_960, eachAdditional: 5_680},
-  alaska: {firstPerson: 19_950, eachAdditional: 7_100},
-  hawaii: {firstPerson: 18_360, eachAdditional: 6_530},
-};
-
-export function annualPovertyGuideline(householdSize, jurisdictionCode = 'US') {
-  const size = Math.max(
-    1,
-    Math.min(20, Math.trunc(Number(householdSize) || 1)),
-  );
-  const code = normalizeJurisdictionCode(jurisdictionCode).replace(/^US-/, '');
-  const {firstPerson, eachAdditional} =
-    POVERTY_GUIDELINES_2026[{AK: 'alaska', HI: 'hawaii'}[code] || 'contiguous'];
-  return firstPerson + (size - 1) * eachAdditional;
-}
-
-// Agencies publish monthly limits rounded up to the next whole dollar: USDA's SNAP income standards and Medicaid
-// income charts both do. The solver rounds the same way.
-export function monthlyIncomeLimit(annualGuideline, percentOfPoverty) {
-  return Math.ceil((annualGuideline * percentOfPoverty) / 1200);
-}
-
-// SNAP figures for October 1, 2026 to September 30, 2027, 48 states and DC. USDA publishes new figures each October.
-// https://www.usda.gov/sites/default/files/guidance-documents/fna.snap-cola2027.pdf
-export const SNAP_RULES_FY2027 = {
-  id: 'snap-us-fy2027-z3',
-  citation: '7 U.S.C. 2014; 7 CFR 273.9; 7 CFR 273.10',
-  earnedIncomeDeductionPercent: 20,
-  excessMedicalThreshold: 35,
-  excessShelterHalfIncomePercent: 50,
-  maximumExcessShelterDeduction: 769,
-  householdSharePercent: 30,
-  initialMonthMinimumAllotment: 10,
-  minimumBenefitHouseholdSize: 2,
-  minimumBenefit: 25,
-  standardDeduction: {1: 217, 2: 217, 3: 217, 4: 229, 5: 268, 6: 308},
-  maximumAllotment: {
-    1: 306,
-    2: 562,
-    3: 808,
-    4: 1023,
-    5: 1217,
-    6: 1463,
-    7: 1616,
-    8: 1841,
-    perAdditional: 225,
-    size18OrMore: 3887,
-  },
-  grossMonthlyIncomeLimit: {
-    1: 1729,
-    2: 2345,
-    3: 2960,
-    4: 3575,
-    5: 4191,
-    6: 4806,
-    7: 5421,
-    8: 6037,
-    perAdditional: 616,
-  },
-  netMonthlyIncomeLimit: {
-    1: 1330,
-    2: 1804,
-    3: 2277,
-    4: 2750,
-    5: 3224,
-    6: 3697,
-    7: 4170,
-    8: 4644,
-    perAdditional: 474,
-  },
-  resourceLimitStandard: 3000,
-  resourceLimitElderlyDisabled: 4750,
-};
-
-const snapTable = (amounts, extra) => ({
-  ...Object.fromEntries(amounts.map((amount, index) => [index + 1, amount])),
-  ...extra,
-});
-
-// Alaska, Hawaii, Guam and the Virgin Islands have their own amounts in the same USDA memo. Guam and the Virgin Islands
-// share the income limits of the 48 contiguous jurisdictions.
-const ALASKA_SNAP_RULES = {
-  ...SNAP_RULES_FY2027,
-  maximumExcessShelterDeduction: 1229,
-  standardDeduction: snapTable([371, 371, 371, 371, 371, 385]),
-  grossMonthlyIncomeLimit: snapTable(
-    [2162, 2931, 3700, 4469, 5238, 6008, 6777, 7546],
-    {perAdditional: 770},
-  ),
-  netMonthlyIncomeLimit: snapTable(
-    [1663, 2255, 2846, 3438, 4030, 4621, 5213, 5805],
-    {perAdditional: 592},
-  ),
-};
-
-// 7 CFR 272.7(c) places each part of Alaska in one of these areas.
-export const ALASKA_SNAP_AREA_RULES = {
-  Urban: {
-    ...ALASKA_SNAP_RULES,
-    id: 'snap-ak-urban-fy2027-z3',
-    minimumBenefit: 31,
-    maximumAllotment: snapTable(
-      [392, 718, 1032, 1306, 1555, 1868, 2064, 2352],
-      {perAdditional: 287, size18OrMore: 4965},
-    ),
-  },
-  'Rural 1': {
-    ...ALASKA_SNAP_RULES,
-    id: 'snap-ak-rural-1-fy2027-z3',
-    minimumBenefit: 40,
-    maximumAllotment: snapTable(
-      [499, 916, 1316, 1666, 1982, 2382, 2632, 2999],
-      {perAdditional: 366, size18OrMore: 6331},
-    ),
-  },
-  'Rural 2': {
-    ...ALASKA_SNAP_RULES,
-    id: 'snap-ak-rural-2-fy2027-z3',
-    minimumBenefit: 49,
-    maximumAllotment: snapTable(
-      [608, 1115, 1602, 2027, 2413, 2900, 3204, 3650],
-      {perAdditional: 446, size18OrMore: 7705},
-    ),
-  },
-};
-
-const SNAP_RULES_BY_JURISDICTION = {
-  'US-HI': {
-    ...SNAP_RULES_FY2027,
-    id: 'snap-hi-fy2027-z3',
-    maximumExcessShelterDeduction: 1036,
-    minimumBenefit: 40,
-    standardDeduction: snapTable([306, 306, 306, 306, 309, 354]),
-    maximumAllotment: snapTable(
-      [496, 910, 1307, 1655, 1969, 2367, 2615, 2979],
-      {perAdditional: 364, size18OrMore: 6289},
-    ),
-    grossMonthlyIncomeLimit: snapTable(
-      [1989, 2697, 3404, 4112, 4819, 5527, 6234, 6941],
-      {perAdditional: 708},
-    ),
-    netMonthlyIncomeLimit: snapTable(
-      [1530, 2075, 2619, 3163, 3707, 4251, 4795, 5340],
-      {perAdditional: 545},
-    ),
-  },
-  'US-GU': {
-    ...SNAP_RULES_FY2027,
-    id: 'snap-gu-fy2027-z3',
-    maximumExcessShelterDeduction: 903,
-    minimumBenefit: 36,
-    standardDeduction: snapTable([435, 435, 435, 457, 536, 614]),
-    maximumAllotment: snapTable(
-      [452, 829, 1191, 1507, 1794, 2156, 2382, 2714],
-      {perAdditional: 331, size18OrMore: 5729},
-    ),
-  },
-  'US-VI': {
-    ...SNAP_RULES_FY2027,
-    id: 'snap-vi-fy2027-z3',
-    maximumExcessShelterDeduction: 606,
-    minimumBenefit: 32,
-    standardDeduction: snapTable([191, 191, 191, 229, 268, 308]),
-    maximumAllotment: snapTable(
-      [394, 723, 1039, 1315, 1565, 1880, 2078, 2367],
-      {perAdditional: 289, size18OrMore: 4997},
-    ),
-  },
-};
-
-// Returns null for Alaska until the household's area is known.
-export function snapRulesFor(jurisdictionCode, alaskaArea) {
-  const place = jurisdictionCode.split('-').slice(0, 2).join('-');
-  if (place === 'US-AK') return ALASKA_SNAP_AREA_RULES[alaskaArea] || null;
-  return SNAP_RULES_BY_JURISDICTION[place] || SNAP_RULES_FY2027;
-}
-
-// Federal SSI payment rates by calendar year, in dollars a month. SSA publishes the next year's rates each October.
-// 2027: 91 FR 67382 (October 26, 2026), https://www.govinfo.gov/content/pkg/FR-2026-10-26/html/2026-21796.htm
-export const SSI_RULES = {
-  citation:
-    '42 U.S.C. 1382; 20 CFR 416.202; 416.410; 416.412; 416.1112; 416.1124; 416.1205',
-  paymentRates: {
-    2026: {individual: 994, couple: 1491},
-    2027: {individual: 1029, couple: 1544},
-  },
-  generalExclusion: 20,
-  earnedIncomeExclusion: 65,
-  resourceLimitIndividual: 2000,
-  resourceLimitCouple: 3000,
-};
-
-// Verified local Philadelphia program rule packages (imported from benefit-and-tax-rules,
-// jawn_the_younger, and JAWNmono1 statutory registers).
-export const PHL_LOCAL_RULES_2026 = {
-  cityId: {
-    id: 'phl-city-id-2026-z3',
-    citation:
-      'Phila. Code Ch. 21-2700 (Bill No. 160151); Phila. Municipal ID Regs. Sec. E; Phila. Code Sec. 9-3201(3)-(4)',
-    minAge: 13,
-    guardianConsentUnderAge: 14,
-    noIncomeTest: true,
-    noCitizenshipTest: true,
-  },
-  homestead: {
-    id: 'phl-homestead-2026-z3',
-    citation:
-      'Phila. Code 19-1301.1(2)(a); Phila. Code 19-1301.2(2.4) (Bill No. 240492); PA Act 72 of 2004',
-    exemptionAmountDollars: 100000,
-    exemptionAmountCents: 10000000,
-    noIncomeTest: true,
-    noCitizenshipTest: true,
-  },
-  birtExempt: {
-    id: 'phl-birt-exempt-2026-z3',
-    citation:
-      'Phila. Code 19-2601; Phila. Code 19-2604; Phila. Rev. Reg. 301-15',
-    grossReceiptsThresholdDollars: 100000,
-    grossReceiptsThresholdCents: 10000000,
-  },
-};
-
-// Philadelphia and Pennsylvania program rules supported by administrator material and
-// the current City/PHDC guidance. Monetary thresholds are whole dollars.
-export const PHL_PROGRAM_RULES = {
-  bsrp: {
-    id: 'phl-bsrp-2026-z3',
-    citation:
-      'Philadelphia DHCD Income Guidelines (100% AMI); PHDC Basic Systems Repair Program eligibility',
-    annualIncomeLimitByHouseholdSize: {
-      1: 85900,
-      2: 98200,
-      3: 110500,
-      4: 122700,
-      5: 132600,
-      6: 142400,
-      7: 152200,
-      8: 162000,
-      perAdditional: 9800,
-    },
-  },
-  loop: {
-    id: 'phl-loop-2027-z3',
-    citation:
-      'Philadelphia Code §§ 19-3901(4), 19-3902(1), 19-3903(1), 19-3905(1)(c)-(d); City of Philadelphia LOOP guidance',
-    minOwnerOccupiedYears: 10,
-    minOwnerOccupiedYearsWithPurchaseAssistance: 5,
-    oneYearAssessmentIncreaseBps: 5000,
-    fiveYearAssessmentIncreaseBps: 7500,
-    oneYearAssessmentCapBps: 15000,
-    fiveYearAssessmentCapBps: 17500,
-    annualIncomeLimit120Ami: {
-      1: 103050,
-      2: 117800,
-      3: 132500,
-      4: 147200,
-      5: 159000,
-      6: 170800,
-      7: 182550,
-      8: 194350,
-      9: 206100,
-      10: 217900,
-    },
-    annualIncomeLimit150Ami: {
-      1: 128850,
-      2: 147250,
-      3: 165650,
-      4: 184050,
-      5: 198800,
-      6: 213500,
-      7: 228250,
-      8: 242950,
-      9: 257700,
-      10: 272400,
-    },
-    legacyEnrollmentBeforeTaxYear: 2023,
-  },
-  tap: {
-    id: 'phl-tap-2026-z3',
-    citation:
-      'Philadelphia Water Department 2026 TAP-R Formal Notice and 2026 Rates and Charges (Group V); Philadelphia Code § 19-1605',
-    incomeLimitFplPercent: 150,
-    tierCutoffsFplPercent: [50, 100, 150],
-    tierBillShareBasisPoints: [200, 250, 300],
-    minimumMonthlyBillCents: 1200,
-  },
-  uesf: {
-    id: 'phl-uesf-2026-z3',
-    citation:
-      'UESF Utility Grant Program administrator page; reported benefit is the UESF-funded share only per owner direction; 24-month repeat interval for both utilities is owner-directed and differs from the published 12-month PECO interval',
-    pecoIncomeLimitFplPercent: 150,
-    pwdIncomeLimitFplPercent: 300,
-    pwdArrearsMinimumDollars: 75,
-    pecoGrantLimitDollars: 1250,
-    pwdGrantLimitDollars: 3000,
-    pecoRepeatGrantMonths: 24,
-    pwdRepeatGrantMonths: 24,
-  },
-  taxFreeze: {
-    id: 'phl-low-income-tax-freeze-2026-z3',
-    citation:
-      'Philadelphia Low-Income Real Estate Tax Freeze (LITX), 2026 application and eligibility page; Philadelphia Code Chapter 19-4600, §§ 19-4602–19-4608 (Bill No. 240059; application and reduced-tax provisions amended by Bill No. 250174)',
-    singleIncomeLimitDollars: 33500,
-    marriedIncomeLimitDollars: 41500,
-    eligibility:
-      'Age-independent; applicant must own and live in the property as their only primary residence.',
-    calculation:
-      'Freeze at the previous-year bill; the amount owed is reduced when assessment or tax-rate decreases lower the bill. Benefit is max(current annual tax bill - frozen annual tax bill, 0).',
-  },
-  seniorFreeze: {
-    id: 'phl-senior-freeze-2026-z3',
-    citation:
-      'Philadelphia Low-Income Senior Citizen Real Estate Tax Freeze; PHL_SENIOR_FREEZE owner-occupied tenure and eligibility record',
-    minimumAge: 65,
-    survivingSpouseMinimumAge: 50,
-    singleIncomeLimitDollars: 33500,
-    marriedIncomeLimitDollars: 41500,
-    minOwnerOccupiedYears: 10,
-  },
-  wageTaxRefund: {
-    id: 'phl-wage-tax-refund-2026-z3',
-    citation:
-      'Philadelphia Code §§ 19-1508 (amended by Bill No. 200016, law March 12, 2020), 19-1703(1)(d), 19-2803(1)(a); Philadelphia Income Tax Regulations §§ 408, 601',
-    supportedTaxYearFrom: 2021,
-    supportedTaxYearThrough: 2026,
-    residentCityRateBps: 0,
-    residentPicaRateBps: 150,
-    nonresidentRateBps: 150,
-    taxRateDenominator: 10000,
-    halfCentRoundingOffset: 5000,
-  },
-  pace: {
-    id: 'pa-pace-2026-z3',
-    citation:
-      'PA Act 169 of 1984; 62 P.S. §§ 2901-2918; PACE/PACENET application rules',
-    minimumAge: 65,
-    disabledMinimumAge: 18,
-    paceSingleIncomeLimitDollars: 14500,
-    paceMarriedIncomeLimitDollars: 17700,
-    pacenetSingleIncomeLimitDollars: 23500,
-    pacenetMarriedIncomeLimitDollars: 31500,
-    paceGenericCopayDollars: 6,
-    paceBrandCopayDollars: 9,
-    pacenetGenericCopayDollars: 8,
-    pacenetBrandCopayDollars: 15,
-  },
-};
-
-// Tax-year 2025 state EITC parameters imported from benefit-and-tax-rules and
-// the JAWN state-credit register. Dollar calculations use integer cents in Z3.
-export const STATE_EITC_RULES_2025 = {
-  CA_CALEITC: {
-    id: 'ca-caleitc-2025-z3',
-    citation: 'Cal. Rev. & Tax. Code § 17052; FTB Form 3514 (TY2025)',
-    refundable: true,
-    annualIncomeCapDollars: 31950,
-    calEitcByChildren: [
-      {
-        maxCreditCents: 25500,
-        phaseInEndCents: 83600,
-        phaseInRateBps: 3050,
-        phaseOutStartCents: 849000,
-        phaseOutEndCents: 2400100,
-      },
-      {
-        maxCreditCents: 202500,
-        phaseInEndCents: 595600,
-        phaseInRateBps: 3400,
-        phaseOutStartCents: 1553700,
-        phaseOutEndCents: 3095000,
-      },
-      {
-        maxCreditCents: 335600,
-        phaseInEndCents: 839000,
-        phaseInRateBps: 4000,
-        phaseOutStartCents: 1653700,
-        phaseOutEndCents: 3095000,
-      },
-      {
-        maxCreditCents: 375600,
-        phaseInEndCents: 834700,
-        phaseInRateBps: 4500,
-        phaseOutStartCents: 1853500,
-        phaseOutEndCents: 3290000,
-      },
-    ],
-  },
-  DC_EITC: {
-    id: 'dc-eitc-2025-z3',
-    citation: 'D.C. Code § 47-1806.04(f); IRS Pub. 596 (TY2025)',
-    refundable: true,
-    childRatePercent: 70,
-    childlessRatePercent: 100,
-    federalIncomeLimitDollars: {
-      single: [19104, 50434, 57310, 61555],
-      joint: [26214, 57554, 64430, 68675],
-    },
-  },
-  VA_EITC: {
-    id: 'va-eitc-2025-z3',
-    citation: 'Va. Code § 58.1-339.8; IRS Pub. 596 (TY2025)',
-    refundable: true,
-    ratePercent: 15,
-    federalIncomeLimitDollars: {
-      single: [19104, 50434, 57310, 61555],
-      joint: [26214, 57554, 64430, 68675],
-    },
-  },
-  IN_EITC: {
-    id: 'in-eitc-2025-z3',
-    citation: 'Ind. Code § 6-3.1-21-6; IRS Pub. 596 (TY2025)',
-    refundable: false,
-    ratePercent: 9,
-    federalIncomeLimitDollars: {
-      single: [19104, 50434, 57310, 61555],
-      joint: [26214, 57554, 64430, 68675],
-    },
-  },
-  MI_EITC: {
-    id: 'mi-eitc-2025-z3',
-    citation: 'Mich. Comp. Laws § 206.272; IRS Pub. 596 (TY2025)',
-    refundable: true,
-    ratePercent: 30,
-    federalIncomeLimitDollars: {
-      single: [19104, 50434, 57310, 61555],
-      joint: [26214, 57554, 64430, 68675],
-    },
-  },
-  NM_EITC: {
-    id: 'nm-eitc-2025-z3',
-    citation: 'N.M. Stat. § 7-2-18.15; IRS Pub. 596 (TY2025)',
-    refundable: true,
-    ratePercent: 25,
-    federalIncomeLimitDollars: {
-      single: [19104, 50434, 57310, 61555],
-      joint: [26214, 57554, 64430, 68675],
-    },
-  },
-  PA_EITC: {
-    id: 'pa-eitc-2025-z3',
-    citation: '72 P.S. § 7308; IRS Pub. 596 (TY2025)',
-    refundable: false,
-    ratePercent: 15,
-    federalIncomeLimitDollars: {
-      single: [19104, 50434, 57310, 61555],
-      joint: [26214, 57554, 64430, 68675],
-    },
-  },
-};
+// The portal's own rule logic, then the release of the shared rules its figures come from.
+export const RULE_PACKAGE_VERSION = `us-jawn-2026.5-z3+shared-rules-${SHARED_RULES_RELEASE.version}-${SHARED_RULES_RELEASE.commit.slice(0, 12)}`;
 
 // Jurisdiction codes represent geographic / government units (states, cities, counties, districts,
 // territories, or tribal nations), never assumed to be states only.
-//
-// Medicaid and CHIP percentages for MAGI groups are the income standards before the 5 percentage point disregard in
-// 42 CFR 435.603(d)(4), which 42 CFR 457.315(a) also applies to CHIP. The disregard is added once, when a case is evaluated.
-// Source: CMS eligibility levels table (state decisions as of December 1, 2023, the latest CMS publishes).
-// https://www.medicaid.gov/medicaid/national-medicaid-chip-program-information/medicaid-childrens-health-insurance-program-basic-health-program-eligibility-levels
-// Where CHIP funds a Medicaid expansion, the CHIP standard matches the children's Medicaid standard.
-//
-// SNAP gross income percentages are USDA's list of broad-based categorical eligibility limits, updated November 18, 2026.
-// https://www.fna.usda.gov/snap/broad-based-categorical-eligibility
 export const JURISDICTION_PACKAGES = {
   US: {
     code: 'US',
     name: 'United States (Federal Baseline)',
     unitType: 'federal',
     parentCode: null,
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 185,
-    medicaidChildFplPct: {under1: 133, age1To5: 133, age6To18: 133},
-    medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 2000,
-    medicaidNonMagiResourceCouple: 3000,
-    snapBbceGrossFplPct: 130,
-    chipFplPct: 200,
   },
   'US-MD': {
     code: 'US-MD',
     name: 'Maryland',
     unitType: 'state',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 259,
-    medicaidChildFplPct: {under1: 317, age1To5: 317, age6To18: 317},
-    medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 2500,
-    medicaidNonMagiResourceCouple: 3000,
-    snapBbceGrossFplPct: 200,
-    chipFplPct: 317,
   },
   'US-PA': {
     code: 'US-PA',
     name: 'Pennsylvania',
     unitType: 'state',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 215,
-    medicaidChildFplPct: {under1: 215, age1To5: 157, age6To18: 133},
-    medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 2000,
-    medicaidNonMagiResourceCouple: 3000,
-    snapBbceGrossFplPct: 200,
-    chipFplPct: 314,
   },
   'US-PA-PHL': {
     code: 'US-PA-PHL',
     name: 'City of Philadelphia',
     unitType: 'municipality',
     parentCode: 'US-PA',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 215,
-    medicaidChildFplPct: {under1: 215, age1To5: 157, age6To18: 133},
-    medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 2000,
-    medicaidNonMagiResourceCouple: 3000,
-    snapBbceGrossFplPct: 200,
-    chipFplPct: 314,
   },
   'US-DC': {
-    // Adults went from 210% to 133% on January 1, 2026; ages 19 and 20 did not change (DHCF Medicaid Director Letter 25-02).
     code: 'US-DC',
     name: 'District of Columbia',
     unitType: 'district',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidAge19And20FplPct: 216,
-    medicaidPregnantFplPct: 319,
-    medicaidChildFplPct: {under1: 319, age1To5: 319, age6To18: 319},
-    medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 4000,
-    medicaidNonMagiResourceCouple: 6000,
-    snapBbceGrossFplPct: 200,
-    chipFplPct: 319,
   },
   'US-NY': {
-    // Non-MAGI resource levels: NYS DOH GIS 26 MA/05, effective January 1, 2026.
     code: 'US-NY',
     name: 'New York',
     unitType: 'state',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 218,
-    medicaidChildFplPct: {under1: 218, age1To5: 149, age6To18: 149},
-    medicaidNonMagiFplPct: 138,
-    medicaidNonMagiResourceIndividual: 33038,
-    medicaidNonMagiResourceCouple: 44796,
-    snapBbceGrossFplPct: 130,
-    snapBbceGrossByHousehold: {dependentCareCosts: 200, earnedIncome: 150},
-    chipFplPct: 400,
   },
   'US-NY-NYC': {
-    // Non-MAGI resource levels: NYS DOH GIS 26 MA/05, effective January 1, 2026.
     code: 'US-NY-NYC',
     name: 'New York City',
     unitType: 'municipality',
     parentCode: 'US-NY',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 218,
-    medicaidChildFplPct: {under1: 218, age1To5: 149, age6To18: 149},
-    medicaidNonMagiFplPct: 138,
-    medicaidNonMagiResourceIndividual: 33038,
-    medicaidNonMagiResourceCouple: 44796,
-    snapBbceGrossFplPct: 130,
-    snapBbceGrossByHousehold: {dependentCareCosts: 200, earnedIncome: 150},
-    chipFplPct: 400,
   },
   'US-CA': {
-    // California brought its asset limits back on January 1, 2026 (DHCS asset limit FAQs).
     code: 'US-CA',
     name: 'California',
     unitType: 'state',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 208,
-    medicaidChildFplPct: {under1: 261, age1To5: 261, age6To18: 261},
-    medicaidNonMagiFplPct: 138,
-    medicaidNonMagiResourceIndividual: 130000,
-    medicaidNonMagiResourceCouple: 195000,
-    snapBbceGrossFplPct: 200,
-    chipFplPct: 261,
   },
   'US-VA': {
     code: 'US-VA',
     name: 'Virginia',
     unitType: 'state',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 143,
-    medicaidChildFplPct: {under1: 143, age1To5: 143, age6To18: 143},
-    medicaidNonMagiFplPct: 80,
-    medicaidNonMagiResourceIndividual: 2000,
-    medicaidNonMagiResourceCouple: 3000,
-    snapBbceGrossFplPct: 200,
-    chipFplPct: 200,
   },
   'US-IN': {
     code: 'US-IN',
     name: 'Indiana',
     unitType: 'state',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 208,
-    medicaidChildFplPct: {under1: 208, age1To5: 158, age6To18: 158},
-    medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 2000,
-    medicaidNonMagiResourceCouple: 3000,
-    snapBbceGrossFplPct: 130,
-    chipFplPct: 250,
   },
   'US-MI': {
-    // AD-Care asset limits: MDHHS Bridges Eligibility Manual 400, effective January 1, 2026.
     code: 'US-MI',
     name: 'Michigan',
     unitType: 'state',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 195,
-    medicaidChildFplPct: {under1: 212, age1To5: 212, age6To18: 212},
-    medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 9950,
-    medicaidNonMagiResourceCouple: 14910,
-    snapBbceGrossFplPct: 200,
-    chipFplPct: 212,
   },
   'US-NM': {
     code: 'US-NM',
     name: 'New Mexico',
     unitType: 'state',
     parentCode: 'US',
-    medicaidExpansion: true,
-    medicaidAdultFplPct: 133,
-    medicaidPregnantFplPct: 250,
-    medicaidChildFplPct: {under1: 300, age1To5: 300, age6To18: 240},
-    medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 2000,
-    medicaidNonMagiResourceCouple: 3000,
-    snapBbceGrossFplPct: 200,
-    chipFplPct: 300,
   },
-  // SNAP only: Medicaid and CHIP go to staff review here, because this catalog has no figures for them.
   'US-AK': {
     code: 'US-AK',
     name: 'Alaska',
     unitType: 'state',
     parentCode: 'US',
-    medicaidFiguresMissing: true,
-    snapBbceGrossFplPct: 200,
   },
   'US-HI': {
     code: 'US-HI',
     name: 'Hawaii',
     unitType: 'state',
     parentCode: 'US',
-    medicaidFiguresMissing: true,
-    snapBbceGrossFplPct: 200,
   },
   'US-GU': {
     code: 'US-GU',
     name: 'Guam',
     unitType: 'territory',
     parentCode: 'US',
-    medicaidFiguresMissing: true,
-    ssiNotAvailable: true,
-    snapBbceGrossFplPct: 165,
   },
   'US-VI': {
     code: 'US-VI',
     name: 'U.S. Virgin Islands',
     unitType: 'territory',
     parentCode: 'US',
-    medicaidFiguresMissing: true,
-    ssiNotAvailable: true,
-    snapBbceGrossFplPct: 200,
   },
 };
 
@@ -815,7 +232,6 @@ export const PROGRAM_CATALOG = [
     agency: 'CMS',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 200,
     authority: '42 U.S.C. 1397aa; 42 CFR 457.310',
   },
   {
@@ -826,8 +242,6 @@ export const PROGRAM_CATALOG = [
     agency: 'ACF',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 100,
-    requiresMinorChild: true,
     authority: '42 U.S.C. 601; 45 CFR 260',
   },
   {
@@ -838,7 +252,6 @@ export const PROGRAM_CATALOG = [
     agency: 'DHHS',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 150,
     authority: '42 U.S.C. 8624(b)(2)',
   },
   {
@@ -849,7 +262,6 @@ export const PROGRAM_CATALOG = [
     agency: 'USDA FNS',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 185,
     authority: '42 U.S.C. 1786; 7 CFR 246.7(d)',
   },
   {
@@ -860,8 +272,6 @@ export const PROGRAM_CATALOG = [
     agency: 'ACF',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 250,
-    requiresMinorChild: true,
     authority: '42 U.S.C. 9858; 45 CFR 98.20',
   },
   {
@@ -872,8 +282,6 @@ export const PROGRAM_CATALOG = [
     agency: 'IRS',
     category: 'tax_filing',
     ruleEngine: 'vita_tax_return',
-    fplPct: 400,
-    annualIncomeCapDollars: 67000,
     authority: 'IRS Pub 1084; Pub 5101; IRC 6695',
   },
   {
@@ -884,8 +292,6 @@ export const PROGRAM_CATALOG = [
     agency: 'USDA FNS',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 185,
-    requiresMinorChild: true,
     authority: '42 U.S.C. 1762; 7 CFR 292',
   },
   {
@@ -906,7 +312,6 @@ export const PROGRAM_CATALOG = [
     agency: 'HUD',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 150,
     authority: '42 U.S.C. 1437f; 24 CFR 982.201',
   },
   {
@@ -939,8 +344,6 @@ export const PROGRAM_CATALOG = [
     agency: 'USDA FNS',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 185,
-    requiresMinorChild: true,
     authority: '42 U.S.C. 1758(b); 7 CFR 245.3',
   },
   {
@@ -951,7 +354,6 @@ export const PROGRAM_CATALOG = [
     agency: 'FCC',
     category: 'benefit',
     ruleEngine: 'z3_fpl_benefit',
-    fplPct: 135,
     authority: '47 CFR 54.409',
   },
   {
@@ -1030,7 +432,7 @@ export const PROGRAM_CATALOG = [
     ruleEngine: 'z3_state_eitc',
     creditType: 'state_eitc',
     jurisdictionScope: 'US-CA',
-    authority: STATE_EITC_RULES_2025.CA_CALEITC.citation,
+    authority: 'Cal. Rev. & Tax. Code § 17052; FTB Form 3514 instructions',
   },
   {
     code: 'DC_EITC',
@@ -1042,7 +444,7 @@ export const PROGRAM_CATALOG = [
     ruleEngine: 'z3_state_eitc',
     creditType: 'state_eitc',
     jurisdictionScope: 'US-DC',
-    authority: STATE_EITC_RULES_2025.DC_EITC.citation,
+    authority: 'D.C. Code § 47-1806.04(f)',
   },
   {
     code: 'VA_EITC',
@@ -1054,7 +456,7 @@ export const PROGRAM_CATALOG = [
     ruleEngine: 'z3_state_eitc',
     creditType: 'state_eitc',
     jurisdictionScope: 'US-VA',
-    authority: STATE_EITC_RULES_2025.VA_EITC.citation,
+    authority: 'Va. Code § 58.1-339.8',
   },
   {
     code: 'IN_EITC',
@@ -1066,7 +468,7 @@ export const PROGRAM_CATALOG = [
     ruleEngine: 'z3_state_eitc',
     creditType: 'state_eitc',
     jurisdictionScope: 'US-IN',
-    authority: STATE_EITC_RULES_2025.IN_EITC.citation,
+    authority: 'Ind. Code § 6-3.1-21-6',
   },
   {
     code: 'MI_EITC',
@@ -1077,9 +479,8 @@ export const PROGRAM_CATALOG = [
     category: 'tax_credit',
     ruleEngine: 'z3_state_eitc',
     creditType: 'state_eitc',
-    rulePackage: STATE_EITC_RULES_2025.MI_EITC.id,
     jurisdictionScope: 'US-MI',
-    authority: STATE_EITC_RULES_2025.MI_EITC.citation,
+    authority: 'Mich. Comp. Laws § 206.272',
   },
   {
     code: 'NM_EITC',
@@ -1091,7 +492,7 @@ export const PROGRAM_CATALOG = [
     ruleEngine: 'z3_state_eitc',
     creditType: 'state_eitc',
     jurisdictionScope: 'US-NM',
-    authority: STATE_EITC_RULES_2025.NM_EITC.citation,
+    authority: 'N.M. Stat. § 7-2-18.15',
   },
   {
     code: 'PA_EITC',
@@ -1103,7 +504,7 @@ export const PROGRAM_CATALOG = [
     ruleEngine: 'z3_state_eitc',
     creditType: 'state_eitc',
     jurisdictionScope: 'US-PA',
-    authority: STATE_EITC_RULES_2025.PA_EITC.citation,
+    authority: 'Act 45 of 2025, Fiscal Code §§ 1603-W.2, 1604-W.2',
   },
   {
     code: 'PHL_BSRP',
