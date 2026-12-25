@@ -7,7 +7,12 @@
 // would answer "manual review".
 import {createPlatformHealthRateCheck} from '../platform-health/routes.js';
 import {validateProfileInput} from './ex-parte-engine.js';
-import {findProgram} from './program-catalog.js';
+import {
+  SNAP_RULES_FY2027,
+  annualPovertyGuideline,
+  findProgram,
+  monthlyIncomeLimit,
+} from './program-catalog.js';
 import {runZ3} from './z3-engine.js';
 
 const JURISDICTION_CODE = 'ALDER-VALLEY';
@@ -28,59 +33,6 @@ export const DEMONSTRATION_SCOPE = Object.freeze({
 
 export const DEMONSTRATION_RULES_VERSION = 'federal-figures-2026-10';
 
-// 2026 HHS poverty guidelines, 48 contiguous states and DC (yearly dollars), as reprinted at 91 FR 23050.
-const POVERTY_GUIDELINE_FIRST_PERSON = 15_960;
-const POVERTY_GUIDELINE_EACH_ADDITIONAL = 5_680;
-
-// SNAP figures for October 1, 2026 to September 30, 2027, 48 states and DC.
-// https://www.usda.gov/sites/default/files/guidance-documents/fna.snap-cola2027.pdf
-export const SNAP_FIGURES_FY2027 = {
-  earnedIncomeDeductionPercent: 20,
-  excessMedicalThreshold: 35,
-  excessShelterHalfIncomePercent: 50,
-  maximumExcessShelterDeduction: 769,
-  householdSharePercent: 30,
-  initialMonthMinimumAllotment: 10,
-  minimumBenefitHouseholdSize: 2,
-  minimumBenefit: 25,
-  standardDeduction: {1: 217, 2: 217, 3: 217, 4: 229, 5: 268, 6: 308},
-  maximumAllotment: {
-    1: 306,
-    2: 562,
-    3: 808,
-    4: 1023,
-    5: 1217,
-    6: 1463,
-    7: 1616,
-    8: 1841,
-    perAdditional: 225,
-  },
-  grossMonthlyIncomeLimit: {
-    1: 1729,
-    2: 2345,
-    3: 2960,
-    4: 3575,
-    5: 4191,
-    6: 4806,
-    7: 5421,
-    8: 6037,
-    perAdditional: 616,
-  },
-  netMonthlyIncomeLimit: {
-    1: 1330,
-    2: 1804,
-    3: 2277,
-    4: 2750,
-    5: 3224,
-    6: 3697,
-    7: 4170,
-    8: 4644,
-    perAdditional: 474,
-  },
-};
-const SNAP_RESOURCE_LIMIT = 3_000;
-const SNAP_RESOURCE_LIMIT_OLDER_OR_DISABLED = 4_750;
-
 export function isDemonstrationAgencyOn(env = {}) {
   return env?.DEMONSTRATION_AGENCY === 'true' && !env?.AGENCY_KEY;
 }
@@ -90,14 +42,6 @@ export function isDemonstrationRoute(method, path) {
     (method === 'GET' && path === '/v1/eligibility/programs') ||
     (method === 'POST' && path === '/v1/public/eligibility-screen')
   );
-}
-
-// The published guideline tables round a monthly limit up to the next whole dollar.
-function monthlyIncomeLimit(householdSize, percentOfPoverty) {
-  const yearly =
-    POVERTY_GUIDELINE_FIRST_PERSON +
-    (householdSize - 1) * POVERTY_GUIDELINE_EACH_ADDITIONAL;
-  return Math.ceil((yearly * percentOfPoverty) / 1200);
 }
 
 const money = dollars => `$${dollars.toLocaleString('en-US')}`;
@@ -141,7 +85,7 @@ const UNPROVED = {
 
 // One comparison, so plain code answers it. The solver takes about a second for each program on a small free host.
 function incomeOnly(home, percent) {
-  const limit = monthlyIncomeLimit(home.size, percent);
+  const limit = monthlyIncomeLimit(annualPovertyGuideline(home.size), percent);
   const within = home.income <= limit;
   return {
     outcome: within ? 'eligible' : 'ineligible',
@@ -152,8 +96,8 @@ function incomeOnly(home, percent) {
 const EVALUATORS = {
   async SNAP(home, solver) {
     const resourceLimit = home.olderOrDisabled
-      ? SNAP_RESOURCE_LIMIT_OLDER_OR_DISABLED
-      : SNAP_RESOURCE_LIMIT;
+      ? SNAP_RULES_FY2027.resourceLimitElderlyDisabled
+      : SNAP_RULES_FY2027.resourceLimitStandard;
     if (!home.ssi && home.resources > resourceLimit) {
       return {
         outcome: 'ineligible',
@@ -173,7 +117,7 @@ const EVALUATORS = {
         categoricallyEligible: home.ssi && home.size === 1,
         initialMonth: false,
       },
-      rules: SNAP_FIGURES_FY2027,
+      rules: SNAP_RULES_FY2027,
     });
     if (!proved(result)) return UNPROVED;
     const {outcome_code: code, benefit, net_income: net} = result.model;

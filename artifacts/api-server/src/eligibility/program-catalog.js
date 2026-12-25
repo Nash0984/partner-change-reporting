@@ -1,84 +1,83 @@
 // Authoritative 41-program catalog aligned with jawn_iee, jurisdiction rule packages,
 // agency-held administrative exclusions, and FTI log redaction utilities.
 
-export const RULE_PACKAGE_VERSION = 'us-jawn-2026.2-z3';
+export const RULE_PACKAGE_VERSION = 'us-jawn-2026.3-z3';
 
-// 2026 HHS Federal Poverty Guidelines (monthly whole dollars, 48 contiguous states + DC).
-// Annual baseline: $15,650 + $5,500 per additional person (90 FR 5917 / HHS 2025-2026 schedule).
-export const FPL_MONTHLY_2026 = {
-  base1: 1304,
-  perAdditional: 458,
-  akBase1: 1630,
-  akPerAdditional: 573,
-  hiBase1: 1500,
-  hiPerAdditional: 527,
+// 2026 HHS poverty guidelines in yearly dollars, 91 FR 1797 (January 15, 2026), effective January 13, 2026.
+// https://www.govinfo.gov/content/pkg/FR-2026-01-15/html/2026-00755.htm
+// HHS publishes new guidelines each January.
+export const POVERTY_GUIDELINES_2026 = {
+  contiguous: {firstPerson: 15_960, eachAdditional: 5_680},
+  alaska: {firstPerson: 19_950, eachAdditional: 7_100},
+  hawaii: {firstPerson: 18_360, eachAdditional: 6_530},
 };
 
-export function monthlyFplDollars(householdSize, jurisdictionCode = 'US') {
+export function annualPovertyGuideline(householdSize, jurisdictionCode = 'US') {
   const size = Math.max(
     1,
     Math.min(20, Math.trunc(Number(householdSize) || 1)),
   );
-  const j = normalizeJurisdictionCode(jurisdictionCode);
-  if (j === 'US-AK' || j === 'AK')
-    return (
-      FPL_MONTHLY_2026.akBase1 + (size - 1) * FPL_MONTHLY_2026.akPerAdditional
-    );
-  if (j === 'US-HI' || j === 'HI')
-    return (
-      FPL_MONTHLY_2026.hiBase1 + (size - 1) * FPL_MONTHLY_2026.hiPerAdditional
-    );
-  return FPL_MONTHLY_2026.base1 + (size - 1) * FPL_MONTHLY_2026.perAdditional;
+  const code = normalizeJurisdictionCode(jurisdictionCode).replace(/^US-/, '');
+  const {firstPerson, eachAdditional} =
+    POVERTY_GUIDELINES_2026[{AK: 'alaska', HI: 'hawaii'}[code] || 'contiguous'];
+  return firstPerson + (size - 1) * eachAdditional;
 }
 
-// 2026 SNAP Federal Parameters (7 CFR 273.9, FY2026 FNS COLA).
-export const SNAP_RULES_2026 = {
-  id: 'snap-us-2026-z3',
+// Agencies publish monthly limits rounded up to the next whole dollar: USDA's SNAP income standards and Medicaid
+// income charts both do. The solver rounds the same way.
+export function monthlyIncomeLimit(annualGuideline, percentOfPoverty) {
+  return Math.ceil((annualGuideline * percentOfPoverty) / 1200);
+}
+
+// SNAP figures for October 1, 2026 to September 30, 2027, 48 states and DC. USDA publishes new figures each October.
+// https://www.usda.gov/sites/default/files/guidance-documents/fna.snap-cola2027.pdf
+export const SNAP_RULES_FY2027 = {
+  id: 'snap-us-fy2027-z3',
   citation: '7 U.S.C. 2014; 7 CFR 273.9; 7 CFR 273.10',
   earnedIncomeDeductionPercent: 20,
   excessMedicalThreshold: 35,
   excessShelterHalfIncomePercent: 50,
-  maximumExcessShelterDeduction: 712,
+  maximumExcessShelterDeduction: 769,
   householdSharePercent: 30,
   initialMonthMinimumAllotment: 10,
   minimumBenefitHouseholdSize: 2,
-  minimumBenefit: 23,
-  standardDeduction: {1: 204, 2: 204, 3: 204, 4: 217, 5: 254, 6: 291},
+  minimumBenefit: 25,
+  standardDeduction: {1: 217, 2: 217, 3: 217, 4: 229, 5: 268, 6: 308},
   maximumAllotment: {
-    1: 292,
-    2: 536,
-    3: 768,
-    4: 975,
-    5: 1158,
-    6: 1390,
-    7: 1536,
-    8: 1756,
-    perAdditional: 220,
+    1: 306,
+    2: 562,
+    3: 808,
+    4: 1023,
+    5: 1217,
+    6: 1463,
+    7: 1616,
+    8: 1841,
+    perAdditional: 225,
   },
   grossMonthlyIncomeLimit: {
-    1: 1632,
-    2: 2215,
-    3: 2798,
-    4: 3380,
-    5: 3963,
-    6: 4546,
-    7: 5129,
-    8: 5712,
-    perAdditional: 583,
+    1: 1729,
+    2: 2345,
+    3: 2960,
+    4: 3575,
+    5: 4191,
+    6: 4806,
+    7: 5421,
+    8: 6037,
+    perAdditional: 616,
   },
   netMonthlyIncomeLimit: {
-    1: 1255,
-    2: 1704,
-    3: 2152,
-    4: 2600,
-    5: 3049,
-    6: 3497,
-    7: 3945,
-    8: 4394,
-    perAdditional: 449,
+    1: 1330,
+    2: 1804,
+    3: 2277,
+    4: 2750,
+    5: 3224,
+    6: 3697,
+    7: 4170,
+    8: 4644,
+    perAdditional: 474,
   },
   resourceLimitStandard: 3000,
-  resourceLimitElderlyDisabled: 4500,
+  resourceLimitElderlyDisabled: 4750,
 };
 
 // Verified local Philadelphia program rule packages (imported from benefit-and-tax-rules,
@@ -341,6 +340,12 @@ export const STATE_EITC_RULES_2025 = {
 
 // Jurisdiction codes represent geographic / government units (states, cities, counties, districts,
 // territories, or tribal nations), never assumed to be states only.
+//
+// Medicaid and CHIP percentages for MAGI groups are the income standards before the 5 percentage point disregard in
+// 42 CFR 435.603(d)(4), which 42 CFR 457.315(a) also applies to CHIP. The disregard is added once, when a case is evaluated.
+// Source: CMS eligibility levels table (state decisions as of December 1, 2023, the latest CMS publishes).
+// https://www.medicaid.gov/medicaid/national-medicaid-chip-program-information/medicaid-childrens-health-insurance-program-basic-health-program-eligibility-levels
+// Where CHIP funds a Medicaid expansion, the CHIP standard matches the children's Medicaid standard.
 export const JURISDICTION_PACKAGES = {
   US: {
     code: 'US',
@@ -348,9 +353,9 @@ export const JURISDICTION_PACKAGES = {
     unitType: 'federal',
     parentCode: null,
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
+    medicaidAdultFplPct: 133,
     medicaidPregnantFplPct: 185,
-    medicaidChildFplPct: 138,
+    medicaidChildFplPct: {under1: 133, age1To5: 133, age6To18: 133},
     medicaidNonMagiFplPct: 100,
     medicaidNonMagiResourceIndividual: 2000,
     medicaidNonMagiResourceCouple: 3000,
@@ -363,14 +368,14 @@ export const JURISDICTION_PACKAGES = {
     unitType: 'state',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 264,
-    medicaidChildFplPct: 322,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 259,
+    medicaidChildFplPct: {under1: 317, age1To5: 317, age6To18: 317},
     medicaidNonMagiFplPct: 100,
     medicaidNonMagiResourceIndividual: 2500,
     medicaidNonMagiResourceCouple: 3000,
     snapBbceGrossFplPct: 200,
-    chipFplPct: 322,
+    chipFplPct: 317,
   },
   'US-PA': {
     code: 'US-PA',
@@ -378,9 +383,9 @@ export const JURISDICTION_PACKAGES = {
     unitType: 'state',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 220,
-    medicaidChildFplPct: 215,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 215,
+    medicaidChildFplPct: {under1: 215, age1To5: 157, age6To18: 133},
     medicaidNonMagiFplPct: 100,
     medicaidNonMagiResourceIndividual: 2000,
     medicaidNonMagiResourceCouple: 3000,
@@ -393,9 +398,9 @@ export const JURISDICTION_PACKAGES = {
     unitType: 'municipality',
     parentCode: 'US-PA',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 220,
-    medicaidChildFplPct: 215,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 215,
+    medicaidChildFplPct: {under1: 215, age1To5: 157, age6To18: 133},
     medicaidNonMagiFplPct: 100,
     medicaidNonMagiResourceIndividual: 2000,
     medicaidNonMagiResourceCouple: 3000,
@@ -403,64 +408,69 @@ export const JURISDICTION_PACKAGES = {
     chipFplPct: 314,
   },
   'US-DC': {
+    // Adults went from 210% to 133% on January 1, 2026; ages 19 and 20 did not change (DHCF Medicaid Director Letter 25-02).
     code: 'US-DC',
     name: 'District of Columbia',
     unitType: 'district',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 215,
-    medicaidPregnantFplPct: 324,
-    medicaidChildFplPct: 324,
+    medicaidAdultFplPct: 133,
+    medicaidAge19And20FplPct: 216,
+    medicaidPregnantFplPct: 319,
+    medicaidChildFplPct: {under1: 319, age1To5: 319, age6To18: 319},
     medicaidNonMagiFplPct: 100,
     medicaidNonMagiResourceIndividual: 4000,
     medicaidNonMagiResourceCouple: 6000,
     snapBbceGrossFplPct: 200,
-    chipFplPct: 324,
+    chipFplPct: 319,
   },
   'US-NY': {
+    // Non-MAGI resource levels: NYS DOH GIS 26 MA/05, effective January 1, 2026.
     code: 'US-NY',
     name: 'New York',
     unitType: 'state',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 223,
-    medicaidChildFplPct: 154,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 218,
+    medicaidChildFplPct: {under1: 218, age1To5: 149, age6To18: 149},
     medicaidNonMagiFplPct: 138,
-    medicaidNonMagiResourceIndividual: 31175,
-    medicaidNonMagiResourceCouple: 42312,
+    medicaidNonMagiResourceIndividual: 33038,
+    medicaidNonMagiResourceCouple: 44796,
     snapBbceGrossFplPct: 200,
-    chipFplPct: 405,
+    chipFplPct: 400,
   },
   'US-NY-NYC': {
+    // Non-MAGI resource levels: NYS DOH GIS 26 MA/05, effective January 1, 2026.
     code: 'US-NY-NYC',
     name: 'New York City',
     unitType: 'municipality',
     parentCode: 'US-NY',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 223,
-    medicaidChildFplPct: 154,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 218,
+    medicaidChildFplPct: {under1: 218, age1To5: 149, age6To18: 149},
     medicaidNonMagiFplPct: 138,
-    medicaidNonMagiResourceIndividual: 31175,
-    medicaidNonMagiResourceCouple: 42312,
+    medicaidNonMagiResourceIndividual: 33038,
+    medicaidNonMagiResourceCouple: 44796,
     snapBbceGrossFplPct: 200,
-    chipFplPct: 405,
+    chipFplPct: 400,
   },
   'US-CA': {
+    // California brought its asset limits back on January 1, 2026 (DHCS asset limit FAQs).
     code: 'US-CA',
     name: 'California',
     unitType: 'state',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 213,
-    medicaidChildFplPct: 266,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 208,
+    medicaidChildFplPct: {under1: 261, age1To5: 261, age6To18: 261},
     medicaidNonMagiFplPct: 138,
-    medicaidNonMagiResourceIndividual: 0, // Asset test eliminated in CA Medi-Cal
-    medicaidNonMagiResourceCouple: 0,
+    medicaidNonMagiResourceIndividual: 130000,
+    medicaidNonMagiResourceCouple: 195000,
     snapBbceGrossFplPct: 200,
-    chipFplPct: 266,
+    chipFplPct: 261,
   },
   'US-VA': {
     code: 'US-VA',
@@ -468,14 +478,14 @@ export const JURISDICTION_PACKAGES = {
     unitType: 'state',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 148,
-    medicaidChildFplPct: 148,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 143,
+    medicaidChildFplPct: {under1: 143, age1To5: 143, age6To18: 143},
     medicaidNonMagiFplPct: 80,
     medicaidNonMagiResourceIndividual: 2000,
     medicaidNonMagiResourceCouple: 3000,
     snapBbceGrossFplPct: 200,
-    chipFplPct: 205,
+    chipFplPct: 200,
   },
   'US-IN': {
     code: 'US-IN',
@@ -483,29 +493,30 @@ export const JURISDICTION_PACKAGES = {
     unitType: 'state',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 213,
-    medicaidChildFplPct: 163,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 208,
+    medicaidChildFplPct: {under1: 208, age1To5: 158, age6To18: 158},
     medicaidNonMagiFplPct: 100,
     medicaidNonMagiResourceIndividual: 2000,
     medicaidNonMagiResourceCouple: 3000,
     snapBbceGrossFplPct: 130,
-    chipFplPct: 255,
+    chipFplPct: 250,
   },
   'US-MI': {
+    // AD-Care asset limits: MDHHS Bridges Eligibility Manual 400, effective January 1, 2026.
     code: 'US-MI',
     name: 'Michigan',
     unitType: 'state',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 200,
-    medicaidChildFplPct: 165,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 195,
+    medicaidChildFplPct: {under1: 212, age1To5: 212, age6To18: 212},
     medicaidNonMagiFplPct: 100,
-    medicaidNonMagiResourceIndividual: 2000,
-    medicaidNonMagiResourceCouple: 3000,
+    medicaidNonMagiResourceIndividual: 9950,
+    medicaidNonMagiResourceCouple: 14910,
     snapBbceGrossFplPct: 200,
-    chipFplPct: 217,
+    chipFplPct: 212,
   },
   'US-NM': {
     code: 'US-NM',
@@ -513,14 +524,14 @@ export const JURISDICTION_PACKAGES = {
     unitType: 'state',
     parentCode: 'US',
     medicaidExpansion: true,
-    medicaidAdultFplPct: 138,
-    medicaidPregnantFplPct: 255,
-    medicaidChildFplPct: 245,
+    medicaidAdultFplPct: 133,
+    medicaidPregnantFplPct: 250,
+    medicaidChildFplPct: {under1: 300, age1To5: 300, age6To18: 240},
     medicaidNonMagiFplPct: 100,
     medicaidNonMagiResourceIndividual: 2000,
     medicaidNonMagiResourceCouple: 3000,
     snapBbceGrossFplPct: 200,
-    chipFplPct: 305,
+    chipFplPct: 300,
   },
 };
 

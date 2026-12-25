@@ -32,7 +32,7 @@ test('PHL_UESF requires a LIHEAP application when LIHEAP season is open for PECO
     ...PHL_PROGRAM_RULES.uesf,
     programCode: 'PHL_UESF',
     jurisdictionScope: 'US-PA-PHL',
-    monthlyFplDollars: 1300,
+    annualFplDollars: 15_600,
   };
 
   const blocked = await runZ3({
