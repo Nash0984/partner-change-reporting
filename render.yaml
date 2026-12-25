@@ -1,0 +1,24 @@
+# Render Blueprint for the free hosting plan. The free plan has no pre-deploy step, so the server applies pending
+# migrations itself at startup. Values marked "sync: false" are secrets: enter them in Render, never here.
+services:
+  - type: web
+    name: partner-portal-jawn
+    runtime: docker
+    plan: free
+    region: virginia
+    healthCheckPath: /api/healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        sync: false
+      - key: OWNER_SETUP_CODE
+        sync: false
+      - key: AUDIT_CHECKPOINT_SIGNING_KEY
+        sync: false
+      - key: PUBLIC_ORIGIN
+        value: https://verify.appliedpolicysystems.com
+      - key: RUN_MIGRATIONS_AT_STARTUP
+        value: 'true'
+      - key: Z3_WORKER_COUNT
+        value: '1'

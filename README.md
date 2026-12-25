@@ -39,10 +39,23 @@ pnpm test
 pnpm run lint
 ```
 
-Migration `0026_staff_second_factor` adds the two-factor tables and must be applied before the release that requires a second factor is deployed. Better Auth is cached per process, so restart the API service after migrating.
+Better Auth is cached per process, so restart the API service after migrating a database while the service is running.
 
-`/api/healthz` reports readiness and `/v1/health` reports the database state. Schema migrations are not applied at startup: `pnpm --filter @workspace/api-server run db:migrate` applies them to a development database, and a hosted database needs them applied separately before sign-in works.
+`/api/healthz` is the host's health check. It returns 503 until the database schema is ready, then reports on the running process without querying the database again. `/v1/health` checks the database live.
+
+`pnpm --filter @workspace/api-server run db:migrate` applies the schema migrations to a development database. Hosted databases are migrated as described under Deploy.
 
 ## Deploy
 
-The `Dockerfile` builds the API and the web app into one image, and `railway.json` names it with `/api/healthz` as the health check. The Railway services currently report Railpack as their builder, so check which one a service uses before relying on either file.
+The `Dockerfile` builds the API and the web app into one image. Both hosts use `/api/healthz` as the health check.
+
+| Host | Settings file | Database | When migrations run |
+| --- | --- | --- | --- |
+| Render, free plan | `render.yaml` | Neon, free plan, Postgres 18 | At startup, before the server accepts requests (`RUN_MIGRATIONS_AT_STARTUP=true`) |
+| Railway | `railway.json` | Railway Postgres | In the pre-deploy step |
+
+**Where production runs.** On December 25, 2026 the owner decided to move production from Railway to Render and Neon so that hosting is free. Railway serves https://verify.appliedpolicysystems.com until that address points at Render. The Neon database starts empty, and the owner account is created again after the switch.
+
+**Database address.** The app uses the first of `RAILWAY_DATABASE_URL`, `NEON_DATABASE_URL` and `DATABASE_URL` that is set. The login user must be able to create roles and bypass row-level security. On Neon, use a role made in the Neon console or API and the direct address, not the pooled one.
+
+**Free plan limits.** Render stops the service after 15 minutes without a request, and the next visit waits about a minute while it starts. Neon stops the database after 5 idle minutes and allows 100 compute hours a month. Nothing in the app queries the database on a short timer, so an idle portal uses neither.

@@ -14,7 +14,7 @@ Status on 6 December 2026. Roles come from each product's code and configuration
 
 ## 1. Partner Portal JAWN
 
-Roles: partner organization (signs reports with a key), person (signs in with a staff-issued code), caseworker (SNAP, Medicaid or both), admin, and the owner, who is the first admin. Live site: https://partner-portal-jawn.onrender.com.
+Roles: partner organization (signs reports with a key), person (signs in with a staff-issued code), caseworker (SNAP, Medicaid or both), admin, and the owner, who is the first admin. Live site: https://verify.appliedpolicysystems.com.
 
 | # | Video | Role | Starts at | Ends when | Status |
 | --- | --- | --- | --- | --- | --- |

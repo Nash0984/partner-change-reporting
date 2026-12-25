@@ -2,6 +2,8 @@
 
 > Point-in-time handoff from one chat on 2026-12-19. It is background notes, not project policy; project rules live in `.agents/memory`. Resource IDs and account emails are withheld on purpose: find resources by name with the Railway, Neon and Cloudflare tools.
 
+> **Hosting update, December 25, 2026.** Production is moving from Railway to Render's free plan and a new, empty Neon database. Where this file says where the portal or its database runs, go by the Deploy section of `README.md` instead. The lines corrected below are marked with that date.
+
 **Handoff #1** · 2026-12-19 · Lineage: #1 (2026-12-19): took the repo over from Replit, cleared Sonar findings, fixed Railway builds, migrated both databases, set auth secrets, moved production to verify.appliedpolicysystems.com, renamed packages and services, wrote the README.
 
 ## 0. Instructions for Claude (read first)
@@ -66,7 +68,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Reject Gitar's absolute-URL fix; use `//` pathname rejection in `sameOriginPath` | Smaller, keeps fetch tests valid |
 | Keep audit-log signing prefix `partner-change-reporting/audit-log/` | Signed checkpoints already carry it; changing it breaks verification |
 | `BETTER_AUTH_SECRET` set from Railway `${{ secret(64) }}` | Value never appears in chat |
-| Migrations run before each deploy (Railway pre-deploy command) | `dist/migrate-deploy.mjs` runs `migrateSchema` on the deployment database; `db:migrate` stays development only |
+| Migrations run before each deploy (Railway pre-deploy command); on Render the server runs them at startup (December 25, 2026) | `dist/migrate-deploy.mjs` runs `migrateSchema` on the deployment database; `db:migrate` stays development only |
 | Restart production once after migration | Better Auth instance and its failed schema check are cached per process |
 | CORS wildcard (`origin: '*'`, S5122 in `app.ts`) left for the owner | Looks intentional for mobile web preview and signed partner API |
 
@@ -91,10 +93,10 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Environment | `production` | `staging` |
 | Service | `partner-portal-jawn` | `partner-portal-jawn-staging` |
 | Address | `https://verify.appliedpolicysystems.com` (port 8080) | `https://partner-reporting-api-staging-staging.up.railway.app` |
-| Variables (names) | `AUDIT_CHECKPOINT_SIGNING_KEY`, `NEON_DATABASE_URL`, `NODE_ENV`, `OWNER_SETUP_CODE` (not used now that the owner exists), `PUBLIC_ORIGIN`, `BETTER_AUTH_SECRET` | `AGENCY_KEY`, `BASE_URL`, `BETTER_AUTH_SECRET`, `PUBLIC_ORIGIN`, `RECORDING_DATABASE_URL`, `RECORDING_ENVIRONMENT` |
+| Variables (names) | `AUDIT_CHECKPOINT_SIGNING_KEY`, `RAILWAY_DATABASE_URL` (used first since December 22, 2026), `NEON_DATABASE_URL`, `NODE_ENV`, `OWNER_SETUP_CODE` (not used now that the owner exists), `PUBLIC_ORIGIN`, `BETTER_AUTH_SECRET` | `AGENCY_KEY`, `BASE_URL`, `BETTER_AUTH_SECRET`, `PUBLIC_ORIGIN`, `RECORDING_DATABASE_URL`, `RECORDING_ENVIRONMENT` |
 Both services report builder RAILPACK, healthcheck path `/v1/health`; `railway.json` names the Dockerfile and `/api/healthz`. Last verified: both deploy `main` successfully; `/api/healthz`, `/v1/health`, `/api/auth/ok` return 200; `ownerExists` was `false` on both. Update, December 25, 2026: production returns `true` (owner created after PR #66, passkey added); staging was not rechecked.
 
-**Neon** project `partner-portal-jawn`. Production database: `neondb` on branch `main`. Staging database: `partner_reporting_fresh` on branch `recording-staging`. Backup branch before the production migrations: `backup-before-migrations-0018-0024-2026-12-18`. Both databases at migration `0024_rls_platform_auth_hooks`, 25 applied. Production dropped 4 obsolete `owner_setup_codes` rows; staging dropped 2. Other Neon projects belong to other products.
+**Neon** project `partner-portal-jawn`. Production database until December 22, 2026: `neondb` on branch `main`. After that, production used Railway Postgres. Staging database: `partner_reporting_fresh` on branch `recording-staging`. Backup branch before the production migrations: `backup-before-migrations-0018-0024-2026-12-18`. Both databases at migration `0024_rls_platform_auth_hooks`, 25 applied. Production dropped 4 obsolete `owner_setup_codes` rows; staging dropped 2. Other Neon projects belong to other products.
 
 **Cloudflare** zone `appliedpolicysystems.com`, name servers `leah.ns.cloudflare.com` and `patrick.ns.cloudflare.com`. Records added: CNAME `verify` to `4afa443k.up.railway.app` (DNS only, TTL 120) and a Railway verification TXT `_railway-verify.verify`. Deleted: the `cpvp` CNAME and its verification TXT. Sibling records `navigator` and `qc` belong to other products; do not touch them.
 
@@ -126,7 +128,7 @@ Both services report builder RAILPACK, healthcheck path `/v1/health`; `railway.j
 | Outside sites using `public/videos/partner-change-reporting/` | Unknown | grahamoneill.com, Applied Policy Systems site | Docs now say `public/videos/partner-portal-jawn/`; not visible from here |
 Local clone: `handoff-partner-portal-jawn.md` (this file, committed on a branch by a stop hook's request; delete it from the repo when the next session no longer needs it).
 
-Gotchas: migrations run in the Railway pre-deploy step, not at app startup; `ensureSchema` is for tests. Restart the Railway service after migrating a database (auth instance cached). Neon writes were done with `run_sql_transaction` using SQL generated by a dry run of `migrateSchema` in `artifacts/api-server/src/partner-reporting/schema-migrations.js`. pnpm install needs `--config.engine-strict=false` on Node 22. After the GitHub rename, this session's GitHub scope (old repo name) may stop accepting pushes.
+Gotchas: on Railway, migrations run in the pre-deploy step; on Render's free plan they run at app startup (December 25, 2026); `ensureSchema` is for tests. Restart the Railway service after migrating a database (auth instance cached). Neon writes were done with `run_sql_transaction` using SQL generated by a dry run of `migrateSchema` in `artifacts/api-server/src/partner-reporting/schema-migrations.js`. pnpm install needs `--config.engine-strict=false` on Node 22. After the GitHub rename, this session's GitHub scope (old repo name) may stop accepting pushes.
 
 ## 11. Next steps
 1. **Next action:** ask Graham plainly whether he deleted the `sonarcloud.io` network secret.
