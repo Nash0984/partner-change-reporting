@@ -567,6 +567,25 @@ test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed
     ownerCookie,
   );
   assert.equal(notConfirmed.status, 422);
+  const recentId = await addCorrespondence({
+    providerId: 'telnyx-correspondence-recent',
+    providerEventId: 'telnyx-correspondence-event-recent',
+    receivedAt: new Date().toISOString(),
+    programs: ['snap'],
+  });
+  await call(
+    'POST',
+    `/v1/staff/cases/C-1001/correspondence/${recentId}/review`,
+    {},
+    snapOnlyCookie,
+  );
+  const tooEarly = await call(
+    'DELETE',
+    `/v1/staff/cases/C-1001/correspondence/${recentId}`,
+    {retentionScheduleReviewed: true},
+    ownerCookie,
+  );
+  assert.equal(tooEarly.status, 409, 'kept until the retention period ends');
   const deleted = await call(
     'DELETE',
     `/v1/staff/cases/C-1001/correspondence/${snapMessageId}`,
@@ -859,6 +878,14 @@ test('signed-in resident on consent portal sees own verification status and noti
   assert.equal(noticesRes.status, 200);
   assert.equal(noticesRes.body.caseId, 'C-1001');
   assert.ok(noticesRes.body.notices.length >= 1);
+  const own = await q(
+    "select 'N-' || id as id from client_notices where case_id = 'C-1001'",
+  );
+  assert.deepEqual(
+    noticesRes.body.notices.map(n => n.id).sort(),
+    own.map(n => n.id).sort(),
+    'no notice from another case',
+  );
   assert.equal(noticesRes.body.notices[0].caseId, undefined); // resident response omits redundant internal fields
   assert.ok(Array.isArray(noticesRes.body.notices[0].deliveries));
 });

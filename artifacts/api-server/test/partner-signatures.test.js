@@ -228,6 +228,7 @@ test('expired, long-lived and nonce-less signatures are refused', async () => {
   for (const options of [
     {created: now - 600, lifetime: 120},
     {lifetime: 3600},
+    {created: now + 3600, lifetime: 120},
     {nonce: 'short'},
   ]) {
     const {payload, headers} = signedPieces(eastside(), report(), options);

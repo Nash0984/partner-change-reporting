@@ -19,6 +19,7 @@ async function decide(programCode, jurisdictionCode, facts = {}) {
     unearned = 0,
     effectiveDate = '2026-12-25',
     agencyFacts = [],
+    solver = runZ3,
     ...profile
   } = facts;
   return evaluateProgramWithZ3({
@@ -50,7 +51,7 @@ async function decide(programCode, jurisdictionCode, facts = {}) {
     effectiveDate,
     missingInformation: [],
     conflictingOrStale: false,
-    solver: runZ3,
+    solver,
   });
 }
 
@@ -623,4 +624,37 @@ test('PHL City ID starts at 13 with no consent rule at 13', async () => {
     [{...resident, applicantAge: 13}, YES],
     [{...resident, applicantAge: 12}, NO],
   ]);
+});
+
+test('SNAP deductions: the shelter cap, and what an older member adds', async () => {
+  // Pennsylvania, one person, $1,500 unearned: $1,283 after the $217 standard deduction, and half of that is $642.
+  const base = {unearned: 1500, shelterCosts: 1600, medicalExpenses: 100};
+  const net = async facts =>
+    (await decide('SNAP', 'US-PA', {...base, ...facts})).z3Result.model
+      .net_income;
+  // $958 of shelter costs over half of income, held to the $769 cap. Medical costs do not count.
+  assert.equal(await net({applicantAge: 59}), 1283 - 769);
+  // From age 60, or with a disability, there is no cap, and medical costs over $35 come off first.
+  const withoutCap = 1500 - 217 - 65 - (1600 - 609);
+  assert.equal(await net({applicantAge: 60}), withoutCap);
+  assert.equal(await net({applicantAge: 59, hasDisability: true}), withoutCap);
+});
+
+test('a decision needs one proved answer', async () => {
+  const request = {earned: 1000};
+  for (const program of ['SNAP', 'MEDICAID', 'LIFELINE']) {
+    const proved = await decide(program, 'US-PA', request);
+    assert.notEqual(proved.outcome, REVIEW, program);
+    for (const broken of [
+      {uniqueness: 'sat'},
+      {uniqueness: 'unknown'},
+      {status: 'unknown'},
+    ]) {
+      const {outcome} = await decide(program, 'US-PA', {
+        ...request,
+        solver: async job => ({...(await runZ3(job)), ...broken}),
+      });
+      assert.equal(outcome, REVIEW, `${program} ${JSON.stringify(broken)}`);
+    }
+  }
 });

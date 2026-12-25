@@ -906,6 +906,23 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
   assert.equal(qr.body.taxReturn.status, 'quality_reviewed');
   assert.equal(qr.body.taxReturn.reviewedBy, 'vitareviewer');
 
+  // Neither half of the taxpayer's authorization is enough alone.
+  for (const incomplete of [
+    {signerName: 'Jane Taxpayer'},
+    {consentAccepted: false, signerName: 'Jane Taxpayer'},
+    {consentAccepted: true},
+    {consentAccepted: true, signerName: '   '},
+  ]) {
+    const refused = await call(
+      'POST',
+      `/v1/staff/vita/returns/${returnId}/queue-efile`,
+      incomplete,
+      adminCookie,
+    );
+    assert.equal(refused.status, 422);
+    assert.equal(refused.body.code, 'CONSENT_AND_SIGNATURE_REQUIRED');
+  }
+
   // Queue for e-file with taxpayer consent + signature hash.
   const queued = await call(
     'POST',
@@ -929,6 +946,19 @@ test('VITA tax workflow enforces IRS Link & Learn cert gate, published Z3 tax pr
   for (const entry of rawAudit) {
     assert.doesNotMatch(JSON.stringify(entry.detail), /24000/);
   }
+
+  // A certification that has run out no longer opens the workflow.
+  await q(
+    "update vita_certifications set expires_on = current_date - 1 where username = 'director'",
+  );
+  const expired = await call(
+    'POST',
+    `/v1/staff/vita/returns/${returnId}/calculate`,
+    {},
+    adminCookie,
+  );
+  assert.equal(expired.status, 403);
+  assert.equal(expired.body.code, 'IRS_CERT_REQUIRED');
 });
 
 test('all Philadelphia and Pennsylvania local rules prove boundary results and unique outputs in Z3', async () => {
@@ -1118,10 +1148,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     },
     tapRules,
   );
-  assert.equal(
-    tapMinimumBill.tap_monthly_customer_payment_cents,
-    tapRules.minimumMonthlyBillCents,
-  );
+  assert.equal(tapMinimumBill.tap_monthly_customer_payment_cents, 1200);
 
   const peco = await prove(
     'PHL_UESF',
@@ -1171,12 +1198,12 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   for (const scenario of [
     {
       utilityCode: 1,
-      limit: rulesFor('PHL_UESF').pecoGrantLimitDollars,
+      limit: 1250,
       income: 1995,
     },
     {
       utilityCode: 2,
-      limit: rulesFor('PHL_UESF').pwdGrantLimitDollars,
+      limit: 3000,
       income: 3990,
     },
   ]) {
@@ -2667,4 +2694,69 @@ test('profile conflict resolution promotes sole surviving version regardless of 
     auditCountBefore,
     'Failed transaction must roll back audit entry',
   );
+});
+
+test('a renewal counts agency income records, and waits on facts nobody has verified', async () => {
+  const caseId = 'C-FACT-STATUS';
+  const saved = await call(
+    'PUT',
+    `/v1/staff/cases/${caseId}/eligibility-profile`,
+    {
+      jurisdictionCode: 'US-PA',
+      householdSize: 1,
+      applicantAge: 34,
+      monthlyEarnedIncome: 1000,
+    },
+    adminCookie,
+  );
+  assert.equal(saved.status, 200);
+  const renew = async () =>
+    (
+      await call(
+        'POST',
+        `/v1/staff/cases/${caseId}/ex-parte-renewal`,
+        {programCode: 'MEDICAID'},
+        adminCookie,
+      )
+    ).body.determination;
+  assert.equal((await renew()).outcome, 'ex_parte_renewed');
+
+  for (const verificationStatus of ['unverified', 'stale', 'conflicting']) {
+    await q(
+      `insert into agency_eligibility_facts
+         (case_id, program_code, fact_kind, fact_code, fact_value, source_name, citation, verification_status, reliable, recorded_by)
+       values ($1, 'medicaid', 'income_verification', 'wage_match', '{}'::jsonb, 'Quarterly wage match', '42 CFR 435.948', $2, $3, 'staff:director')`,
+      [caseId, verificationStatus, verificationStatus !== 'unverified'],
+    );
+    const waiting = await renew();
+    assert.equal(waiting.outcome, 'additional_info_needed', verificationStatus);
+    assert.ok(
+      waiting.missingInformation.some(
+        item =>
+          item.item === 'wage_match' && item.reason === verificationStatus,
+      ),
+      verificationStatus,
+    );
+    await q('delete from agency_eligibility_facts where case_id = $1', [
+      caseId,
+    ]);
+  }
+
+  // $1,836 is the limit. The profile says $1,000, and the agency's own record says more.
+  const record = await call(
+    'POST',
+    `/v1/staff/cases/${caseId}/agency-records`,
+    {
+      month: '2026-11',
+      program: 'medicaid',
+      kind: 'income',
+      monthlyIncome: 1837,
+      source: 'Quarterly wage match',
+    },
+    adminCookie,
+  );
+  assert.equal(record.status, 201);
+  const over = await renew();
+  assert.equal(over.outcome, 'ineligible');
+  assert.match(over.summary, /\$1837/);
 });

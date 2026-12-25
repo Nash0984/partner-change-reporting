@@ -97,6 +97,20 @@ test('Bearer session tokens work for mobile staff and resident flows without exp
   assert.equal(issued.status, 201);
   assert.ok(issued.body.code);
 
+  // A browser sign-in gets the cookie and never sees the token in the body.
+  const browserCode = await call(
+    'POST',
+    '/v1/staff/people/C-1002/access-code',
+    null,
+    staffAuth,
+  );
+  const browserSignIn = await call('POST', '/v1/person/sign-in', {
+    caseId: 'C-1002',
+    code: browserCode.body.code,
+  });
+  assert.equal(browserSignIn.status, 200);
+  assert.equal('sessionToken' in browserSignIn.body, false);
+
   // Resident mobile sign-in with bearer token
   const personSignIn = await call(
     'POST',

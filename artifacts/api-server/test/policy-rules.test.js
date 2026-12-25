@@ -25,6 +25,11 @@ import {
   signInStaffForTest,
 } from './agency-fixture.js';
 
+// Later than any day these tests run, so the certification never lapses under them.
+const CERTIFIED_UNTIL = new Date(Date.now() + 365 * 86_400_000)
+  .toISOString()
+  .slice(0, 10);
+
 let pg;
 let rawQ;
 let q;
@@ -400,7 +405,7 @@ test('full lifecycle: draft -> source -> verify -> Z3 validate -> approve -> pub
         {
           username: 'preparer1',
           certificationTier: 'basic',
-          expiresOn: '2027-04-15',
+          expiresOn: CERTIFIED_UNTIL,
         },
         coordinatorCookie,
       )
@@ -415,7 +420,7 @@ test('full lifecycle: draft -> source -> verify -> Z3 validate -> approve -> pub
         {
           username: 'reviewer1',
           certificationTier: 'advanced',
-          expiresOn: '2027-04-15',
+          expiresOn: CERTIFIED_UNTIL,
         },
         coordinatorCookie,
       )

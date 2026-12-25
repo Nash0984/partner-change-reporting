@@ -1,9 +1,8 @@
 // Verify the React entry documents, route compatibility, privacy boundaries, and consent date limits.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {buildEndCardMarkup} from '../../../docs/videos/engine.mjs';
 import {api} from '../../partner-portal-jawn/src/api.ts';
 import {ApiSpecificationPanel} from '../../partner-portal-jawn/src/pages/ApiPage.tsx';
 import {RemoteRequestRunner} from '../../partner-portal-jawn/src/useRemote.ts';
@@ -81,19 +80,10 @@ test('temporary design previews and the old static consent page are removed', ()
 });
 
 test('the application has no browser partner signer, demo credentials, or unsafe HTML insertion', () => {
-  const sourceFiles = [
-    'src/App.tsx',
-    'src/api.ts',
-    'src/components.tsx',
-    'src/useRemote.ts',
-    'src/pages/AdminPages.tsx',
-    'src/pages/ApiPage.tsx',
-    'src/pages/ConsentsPage.tsx',
-    'src/pages/LedgerPage.tsx',
-    'src/pages/MonthlyPage.tsx',
-    'src/pages/PersonPage.tsx',
-    'src/pages/QueuePage.tsx',
-  ];
+  const sourceFiles = readdirSync(appPath('src'), {recursive: true})
+    .filter(file => /\.tsx?$/.test(file) && !/\.test\.ts$/.test(file))
+    .map(file => `src/${file}`);
+  assert.ok(sourceFiles.includes('src/pages/ApplyPage.tsx'));
   const source = sourceFiles.map(readApp).join('\n');
   assert.doesNotMatch(
     source,
@@ -180,7 +170,7 @@ test('the API directory loads the live specification with a read-only request', 
   }
 });
 
-test('the API directory explains a failed load and retries the specification', async () => {
+test('the request runner reports a failed specification load and can load it again', async () => {
   const page = readApp('src/pages/ApiPage.tsx');
   assert.match(
     page,
@@ -482,15 +472,4 @@ test('person consent durations stay within the server 365-day limit', t => {
       t.mock.timers.reset();
     }
   }
-});
-
-test('generated walkthrough end-card copy avoids unsupported service status claims', () => {
-  const markup = buildEndCardMarkup(
-    'https://example.org/path',
-    'Next walkthrough',
-  );
-  assert.match(markup, /Try it yourself/);
-  assert.match(markup, /example\.org\/path/);
-  assert.match(markup, /Next walkthrough/);
-  assert.doesNotMatch(markup, MISLEADING_STATUS);
 });

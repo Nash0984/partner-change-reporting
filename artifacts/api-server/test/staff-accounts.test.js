@@ -151,22 +151,25 @@ test('the breached-password list is read by SHA-1 prefix and padded entries are 
 test('legacy owner-setup, staff sign-in, and staff password routes are removed', async () => {
   assert.equal(
     (
-      await call('POST', '/v1/staff/owner-setup', {
-        username: 'owner2',
-        displayName: 'Owner',
-        password: OWNER_PASSWORD,
-      })
+      await call(
+        'POST',
+        '/v1/staff/owner-setup',
+        {username: 'owner2', displayName: 'Owner', password: OWNER_PASSWORD},
+        owner,
+      )
     ).status,
-    401,
+    404,
   );
   assert.equal(
     (
-      await call('POST', '/v1/staff/sign-in', {
-        username: 'owner',
-        password: OWNER_PASSWORD,
-      })
+      await call(
+        'POST',
+        '/v1/staff/sign-in',
+        {username: 'owner', password: OWNER_PASSWORD},
+        owner,
+      )
     ).status,
-    401,
+    404,
   );
   assert.equal(
     (

@@ -439,6 +439,18 @@ test('Telnyx content references are fetched only from HTTPS Telnyx hosts and sav
     200,
   );
   assert.equal(requested.length, 1);
+  for (const [i, url] of [
+    'http://api.telnyx.com/v2/email-content/test-id',
+    'https://telnyx.com.example.net/content',
+    'https://169.254.169.254/latest/meta-data',
+  ].entries()) {
+    const elsewhere = structuredClone(event);
+    elsewhere.data.id = `telnyx-inbound-event-elsewhere-${i}`;
+    elsewhere.data.payload.id = `telnyx-inbound-message-elsewhere-${i}`;
+    elsewhere.data.payload.text_body_url = url;
+    await post(signedRequest('telnyx', elsewhere), emailEnv);
+    assert.ok(!requested.some(r => r.url === url), url);
+  }
   assert.equal(
     requested[0].url,
     'https://api.telnyx.com/v2/email-content/test-id',
@@ -491,6 +503,11 @@ test('Lob scans are retained as milestones while delivery and return scans set f
       ],
     },
   });
+  const forged = {
+    ...transit,
+    headers: {...transit.headers, 'lob-signature': '0'.repeat(64)},
+  };
+  assert.equal((await post(forged)).status, 401);
   assert.equal((await post(transit)).status, 200);
   assert.equal(
     (
