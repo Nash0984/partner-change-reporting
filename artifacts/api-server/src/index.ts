@@ -76,7 +76,7 @@ if (databaseUrl) {
     .then(({ownerExists}) => {
       if (!ownerExists) {
         logger.info(
-          'No platform owner exists yet. Open /staff/queue to create the first platform owner account via Better Auth.',
+          'No platform owner exists yet. Open /staff/owner-setup and enter the owner setup code (OWNER_SETUP_CODE) to create it.',
         );
       }
     })

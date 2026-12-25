@@ -91,7 +91,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Environment | `production` | `staging` |
 | Service | `partner-portal-jawn` | `partner-portal-jawn-staging` |
 | Address | `https://verify.appliedpolicysystems.com` (port 8080) | `https://partner-reporting-api-staging-staging.up.railway.app` |
-| Variables (names) | `AUDIT_CHECKPOINT_SIGNING_KEY`, `NEON_DATABASE_URL`, `NODE_ENV`, `OWNER_SETUP_CODE` (unused), `PUBLIC_ORIGIN`, `BETTER_AUTH_SECRET` | `AGENCY_KEY`, `BASE_URL`, `BETTER_AUTH_SECRET`, `PUBLIC_ORIGIN`, `RECORDING_DATABASE_URL`, `RECORDING_ENVIRONMENT` |
+| Variables (names) | `AUDIT_CHECKPOINT_SIGNING_KEY`, `NEON_DATABASE_URL`, `NODE_ENV`, `OWNER_SETUP_CODE` (required until the first owner exists), `PUBLIC_ORIGIN`, `BETTER_AUTH_SECRET` | `AGENCY_KEY`, `BASE_URL`, `BETTER_AUTH_SECRET`, `PUBLIC_ORIGIN`, `RECORDING_DATABASE_URL`, `RECORDING_ENVIRONMENT` |
 Both services report builder RAILPACK, healthcheck path `/v1/health`; `railway.json` names the Dockerfile and `/api/healthz`. Last verified: both deploy `main` successfully; `/api/healthz`, `/v1/health`, `/api/auth/ok` return 200; `ownerExists` is `false` on both.
 
 **Neon** project `partner-portal-jawn`. Production database: `neondb` on branch `main`. Staging database: `partner_reporting_fresh` on branch `recording-staging`. Backup branch before the production migrations: `backup-before-migrations-0018-0024-2026-12-18`. Both databases at migration `0024_rls_platform_auth_hooks`, 25 applied. Production dropped 4 obsolete `owner_setup_codes` rows; staging dropped 2. Other Neon projects belong to other products.

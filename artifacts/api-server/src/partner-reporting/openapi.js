@@ -1807,7 +1807,7 @@ export function openApiSpec(origin) {
       '/v1/staff/owner-setup/status': {
         get: {
           summary:
-            'Whether an owner account exists. Nothing about setup codes is shown.',
+            'Whether an owner account exists and whether a setup code is configured. The code is never returned.',
           security: [],
           responses: {
             200: {
@@ -1816,11 +1816,12 @@ export function openApiSpec(origin) {
                 'application/json': {
                   schema: {
                     type: 'object',
-                    required: ['success', 'ownerExists'],
+                    required: ['success', 'ownerExists', 'setupCodeRequired'],
                     additionalProperties: false,
                     properties: {
                       success: {const: true},
                       ownerExists: {type: 'boolean'},
+                      setupCodeRequired: {type: 'boolean'},
                     },
                   },
                 },
