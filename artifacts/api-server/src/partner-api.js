@@ -17,6 +17,12 @@ import {
   resolveAgencyForKey,
 } from './eligibility/agency-isolation.js';
 
+import {
+  demonstrationRoutes,
+  isDemonstrationAgencyOn,
+  isDemonstrationRoute,
+} from './eligibility/demonstration-agency.js';
+
 export {
   resolveDatabaseUrl,
   shouldStartPeriodicDatabaseJobs,
@@ -154,8 +160,47 @@ export async function checkDatabaseReadiness(options = {}) {
   }
 }
 
+function readJsonBody(req) {
+  const rawBody =
+    req.method === 'GET' || !Buffer.isBuffer(req.body)
+      ? Buffer.alloc(0)
+      : req.body;
+  let body = null;
+  if (rawBody.length) {
+    try {
+      body = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      body = null;
+    }
+  }
+  return {rawBody, body};
+}
+
+function sendResult(res, out) {
+  res
+    .status(out.status)
+    .set({'Cache-Control': 'no-store', ...(out.headers || {})});
+  if (out.text !== undefined)
+    return res.type('text/plain; charset=utf-8').send(out.text);
+  if (out.body === null) return res.end();
+  return res.type('application/json').send(JSON.stringify(out.body));
+}
+
 export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const runtimeEnv = options.env || process.env;
+  if (
+    isDemonstrationAgencyOn(runtimeEnv) &&
+    isDemonstrationRoute(req.method, req.path)
+  ) {
+    const out = await demonstrationRoutes({
+      method: req.method,
+      path: req.path,
+      body: readJsonBody(req).body,
+      ip: clientIp,
+    });
+    if (options.signal?.aborted || res.destroyed) return;
+    return sendResult(res, out);
+  }
   const dbUrl = resolveDatabaseUrl(runtimeEnv);
   const unscopedQuery =
     options.query || (dbUrl ? getPostgresQuery(dbUrl) : null);
@@ -232,18 +277,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
   const agencyQuery = agency
     ? createAgencyScopedQuery(query, agency.agency_key)
     : query;
-  const rawBody =
-    req.method === 'GET' || !Buffer.isBuffer(req.body)
-      ? Buffer.alloc(0)
-      : req.body;
-  let body = null;
-  if (rawBody.length) {
-    try {
-      body = JSON.parse(rawBody.toString('utf8'));
-    } catch {
-      body = null;
-    }
-  }
+  const {rawBody, body} = readJsonBody(req);
 
   const hasBetterAuthCookie =
     typeof req.headers.cookie === 'string' &&
@@ -306,19 +340,7 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
 
   if (options.signal?.aborted || res.destroyed) return;
 
-  const headers = {
-    'Cache-Control': 'no-store',
-    ...(out.headers || {}),
-  };
-  res.status(out.status).set(headers);
-
-  if (out.text !== undefined) {
-    return res.type('text/plain; charset=utf-8').send(out.text);
-  }
-  if (out.body === null) {
-    return res.end();
-  }
-  return res.type('application/json').send(JSON.stringify(out.body));
+  return sendResult(res, out);
 }
 
 export {MAX_REQUEST_BYTES};

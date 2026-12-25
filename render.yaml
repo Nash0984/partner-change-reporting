@@ -24,3 +24,5 @@ services:
         value: 'true'
       - key: Z3_WORKER_COUNT
         value: '1'
+      - key: DEMONSTRATION_AGENCY
+        value: 'true'
