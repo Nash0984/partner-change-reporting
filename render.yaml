@@ -9,6 +9,8 @@ services:
     plan: free
     region: virginia
     healthCheckPath: /api/healthz
+    domains:
+      - verify.appliedpolicysystems.com
     envVars:
       - key: DATABASE_URL
         sync: false
