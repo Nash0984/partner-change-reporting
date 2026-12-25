@@ -123,13 +123,13 @@ test('places with no such Medicaid group go to staff, except people on SSI', asy
 });
 
 test('a pregnant minor gets the higher of the two Medicaid limits', async () => {
-  // One person: Maryland covers pregnancy to 264% ($3,512) and ages 6 to 18 to 322% ($4,283).
+  // One person: Michigan covers pregnancy to 200% ($2,660) and ages 6 to 18 to 217% ($2,887).
   const minor = {applicantAge: 17, isPregnant: true};
-  await check('MEDICAID', 'US-MD', [
-    [{...minor, unearned: 4283}, RENEWED],
-    [{...minor, unearned: 4284}, NO],
-    [{...minor, applicantAge: 30, unearned: 3512}, RENEWED],
-    [{...minor, applicantAge: 30, unearned: 3513}, NO],
+  await check('MEDICAID', 'US-MI', [
+    [{...minor, unearned: 2887}, RENEWED],
+    [{...minor, unearned: 2888}, NO],
+    [{...minor, applicantAge: 30, unearned: 2660}, RENEWED],
+    [{...minor, applicantAge: 30, unearned: 2661}, NO],
   ]);
 });
 
