@@ -378,6 +378,63 @@ test('staff Medicaid renewal uses a unique Z3 proof and blocks conflicting facts
   assert.equal(conflict.body.determination.z3Proof.proofVerified, true);
 });
 
+test('staff record an Alaska SNAP area, then the renewal uses that area', async () => {
+  const caseUrl = '/v1/staff/cases/C-AK-1';
+  const saved = await call(
+    'PUT',
+    `${caseUrl}/eligibility-profile`,
+    {jurisdictionCode: 'AK', householdSize: 4, applicantAge: 34},
+    adminCookie,
+  );
+  assert.equal(saved.status, 200);
+  const renew = programCode =>
+    call('POST', `${caseUrl}/ex-parte-renewal`, {programCode}, adminCookie);
+  const waiting = await renew('SNAP');
+  assert.equal(
+    waiting.body.determination.missingInformation[0].item,
+    'alaska_snap_area',
+  );
+  const recordArea = alaskaSnapArea =>
+    call(
+      'POST',
+      `${caseUrl}/agency-facts`,
+      {
+        programCode: 'SNAP',
+        factKind: 'residency_verification',
+        factCode: 'alaska_snap_area',
+        factValue: {alaskaSnapArea},
+        sourceName: 'Agency address record',
+        verificationStatus: 'verified',
+      },
+      adminCookie,
+    );
+  assert.equal((await recordArea('bush')).status, 422);
+  assert.equal((await recordArea('Rural 2')).status, 201);
+  const renewed = await renew('SNAP');
+  assert.equal(renewed.body.determination.jurisdictionCode, 'US-AK');
+  assert.equal(renewed.body.determination.outcome, 'eligible');
+  assert.equal(renewed.body.determination.z3Proof.model.benefit, 2027);
+
+  // SSI goes through the same staff route, with the rates for the date staff choose.
+  await call(
+    'PUT',
+    '/v1/staff/cases/C-SSI-1/eligibility-profile',
+    {jurisdictionCode: 'US-PA', applicantAge: 70, monthlyUnearnedIncome: 1030},
+    adminCookie,
+  );
+  const outcomes = [];
+  for (const effectiveOn of ['2026-12-31', '2027-01-01']) {
+    const {body} = await call(
+      'POST',
+      '/v1/staff/cases/C-SSI-1/ex-parte-renewal',
+      {programCode: 'SSI', effectiveOn},
+      adminCookie,
+    );
+    outcomes.push(body.determination.outcome);
+  }
+  assert.deepEqual(outcomes, ['ineligible', 'eligible']);
+});
+
 test('program-access isolation blocks SNAP-only staff from Medicaid renewals, Medicaid determinations, and VITA', async () => {
   const medRefused = await call(
     'POST',

@@ -432,7 +432,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
     !businessOnlySingle &&
     (!activeSingleProgram ||
       singleEngine === 'z3_medicaid' ||
-      singleEngine === 'z3_medicaid_non_magi' ||
+      singleEngine === 'z3_ssi' ||
       singleEngine === 'z3_snap');
   const showShelterField = !activeSingleProgram
     ? jurisdictionPrograms.some(p => p.ruleEngine === 'z3_snap')

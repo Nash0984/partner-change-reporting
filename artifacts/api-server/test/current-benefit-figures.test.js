@@ -3,10 +3,12 @@ import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   JURISDICTION_PACKAGES,
+  ALASKA_SNAP_AREA_RULES,
   SNAP_RULES_FY2027,
   annualPovertyGuideline,
   findProgram,
   monthlyIncomeLimit,
+  snapRulesFor,
 } from '../src/eligibility/program-catalog.js';
 import {evaluateProgramWithZ3} from '../src/eligibility/program-evaluators.js';
 import {closeZ3Pool, runZ3} from '../src/eligibility/z3-engine.js';
@@ -47,7 +49,12 @@ test('monthly limits match the published SNAP and Medicaid tables', () => {
 });
 
 async function evaluate(programCode, jurisdictionCode, profile) {
-  const {monthlyIncome, ...facts} = profile;
+  const {
+    monthlyIncome = 0,
+    effectiveDate = '2026-12-25',
+    agencyFacts = [],
+    ...facts
+  } = profile;
   return evaluateProgramWithZ3({
     prog: findProgram(programCode),
     profile: {
@@ -61,13 +68,14 @@ async function evaluate(programCode, jurisdictionCode, profile) {
       shelterCosts: 0,
       ...facts,
     },
-    relevantAgencyFacts: [],
+    relevantAgencyFacts: agencyFacts,
     adminExclusions: [],
     jurisdictionCode,
     jurisdictionPkg: JURISDICTION_PACKAGES[jurisdictionCode],
     jurisdictionMatches: true,
     effectiveMonthlyEarned: monthlyIncome,
-    totalMonthlyIncome: monthlyIncome,
+    totalMonthlyIncome: monthlyIncome + (facts.monthlyUnearnedIncome ?? 0),
+    effectiveDate,
     annualFplDollars: annualPovertyGuideline(
       facts.householdSize ?? 1,
       jurisdictionCode,
@@ -138,12 +146,6 @@ test('asset limits for older or disabled adults are the 2026 ones', async () => 
     assert.equal(within.outcome, 'ex_parte_renewed', jurisdiction);
     assert.equal(over.outcome, 'ineligible', jurisdiction);
   }
-  const ssi = await evaluate('SSI', 'US-CA', {
-    applicantAge: 70,
-    monthlyIncome: 500,
-    countableResources: 2001,
-  });
-  assert.equal(ssi.outcome, 'ineligible');
 });
 
 test('SNAP benefits use fiscal year 2027 amounts', async () => {
@@ -157,4 +159,182 @@ test('SNAP benefits use fiscal year 2027 amounts', async () => {
   assert.equal(z3Result.model.benefit, 808 - 323);
   const alone = await evaluate('SNAP', 'US-IN', {monthlyIncome: 0});
   assert.equal(alone.z3Result.model.benefit, 306);
+});
+
+const ssi = facts =>
+  evaluate('SSI', 'US-CA', {applicantAge: 70, ...facts}).then(
+    ({outcome, summary, z3Result}) => ({
+      outcome,
+      summary,
+      payment: z3Result?.model?.federal_payment_cents,
+    }),
+  );
+
+test('SSI uses the federal payment rate for the year, after its own exclusions', async () => {
+  // Unearned income: $20 comes off. $1,014 leaves $994, the 2026 rate; $1,049 leaves $1,029, the 2027 rate.
+  for (const [effectiveDate, limit] of [
+    ['2026-12-31', 1014],
+    ['2027-01-01', 1049],
+  ]) {
+    const [none, at, over] = await Promise.all(
+      [0, limit, limit + 1].map(monthlyUnearnedIncome =>
+        ssi({effectiveDate, monthlyUnearnedIncome}),
+      ),
+    );
+    assert.equal(none.payment, (limit - 20) * 100);
+    assert.equal(at.outcome, 'eligible', effectiveDate);
+    assert.equal(at.payment, 0);
+    assert.equal(over.outcome, 'ineligible', effectiveDate);
+  }
+  // Earnings only: $20 and $65 come off, then half. $2,073 leaves $994.
+  const [atLimit, overLimit] = await Promise.all(
+    [2073, 2074].map(monthlyIncome => ssi({monthlyIncome})),
+  );
+  assert.equal(atLimit.outcome, 'eligible');
+  assert.equal(overLimit.outcome, 'ineligible');
+  // Both kinds: $300 less $20 is $280; $500 less $65, halved, is $217.50. The payment is $994 less $497.50.
+  const both = await ssi({monthlyIncome: 500, monthlyUnearnedIncome: 300});
+  assert.equal(both.payment, 49_650);
+  // A small unearned amount leaves part of the $20 for earnings: $500 less $15 less $65, halved, is $210.
+  const shared = await ssi({monthlyIncome: 500, monthlyUnearnedIncome: 5});
+  assert.equal(shared.payment, 78_400);
+  const later = await ssi({effectiveDate: '2028-01-01'});
+  assert.equal(later.outcome, 'manual_review_required');
+});
+
+test('SSI checks resources, category, household and place', async () => {
+  const outcomes = await Promise.all([
+    ssi({countableResources: 2000}),
+    ssi({countableResources: 2001}),
+    ssi({applicantAge: 40}),
+    // Over the rate for one person: the answer depends on whose income it is.
+    ssi({householdSize: 2, monthlyUnearnedIncome: 1200}),
+    ssi({householdSize: 2, monthlyUnearnedIncome: 1512}),
+    ssi({
+      householdSize: 3,
+      applicantAge: 9,
+      hasDisability: true,
+      monthlyIncome: 5000,
+    }),
+    ssi({ssiRecipient: true, monthlyUnearnedIncome: 1200}),
+    evaluate('SSI', 'US-GU', {applicantAge: 70}),
+  ]);
+  assert.deepEqual(
+    outcomes.map(({outcome}) => outcome),
+    [
+      'eligible',
+      'ineligible',
+      'ineligible',
+      'additional_info_needed',
+      'ineligible',
+      'additional_info_needed',
+      'eligible',
+      'ineligible',
+    ],
+  );
+});
+
+test('SNAP income limits for Alaska and Hawaii match their own poverty guidelines', () => {
+  for (const [jurisdiction, rules] of [
+    ['US-AK', ALASKA_SNAP_AREA_RULES.Urban],
+    ['US-HI', snapRulesFor('US-HI')],
+  ]) {
+    assert.deepEqual(
+      limits(100, SIZES, jurisdiction),
+      SIZES.map(size => rules.netMonthlyIncomeLimit[size]),
+    );
+    assert.deepEqual(
+      limits(130, SIZES, jurisdiction),
+      SIZES.map(size => rules.grossMonthlyIncomeLimit[size]),
+    );
+  }
+});
+
+const alaskaArea = (alaskaSnapArea, id = 'F-1') => ({
+  id,
+  factCode: 'alaska_snap_area',
+  factKind: 'residency_verification',
+  verificationStatus: 'verified',
+  reliable: true,
+  factValue: {alaskaSnapArea},
+});
+
+test('each SNAP area pays its own amounts', async () => {
+  // [place, area, most for 4 people with no income, for 18 people, least for 1 person]
+  const cases = [
+    ['US-PA', null, 1023, 3887, 25],
+    ['US-HI', null, 1655, 6289, 40],
+    ['US-GU', null, 1507, 5729, 36],
+    ['US-VI', null, 1315, 4997, 32],
+    ['US-AK', 'Urban', 1306, 4965, 31],
+    ['US-AK', 'Rural 1', 1666, 6331, 40],
+    ['US-AK', 'Rural 2', 2027, 7705, 49],
+  ];
+  for (const [place, area, four, eighteen, least] of cases) {
+    const agencyFacts = area ? [alaskaArea(area)] : [];
+    const results = await Promise.all([
+      evaluate('SNAP', place, {agencyFacts, householdSize: 4}),
+      evaluate('SNAP', place, {agencyFacts, householdSize: 18}),
+      // Categorical eligibility skips the income limits, so high income leaves only the minimum benefit.
+      evaluate('SNAP', place, {
+        agencyFacts,
+        categoricallyEligible: true,
+        monthlyUnearnedIncome: 5000,
+      }),
+    ]);
+    assert.deepEqual(
+      results.map(({z3Result}) => z3Result.model.benefit),
+      [four, eighteen, least],
+      `${place} ${area}`,
+    );
+  }
+});
+
+test('an Alaska SNAP case waits until its area is on file', async () => {
+  for (const agencyFacts of [
+    [],
+    [alaskaArea('Urban'), alaskaArea('Rural 2', 'F-2')],
+  ]) {
+    const waiting = await evaluate('SNAP', 'US-AK', {agencyFacts});
+    assert.equal(waiting.outcome, 'additional_info_needed');
+    assert.equal(waiting.z3Result, null);
+  }
+});
+
+test('New York SNAP gross limits depend on the household', async () => {
+  const unearned = {monthlyUnearnedIncome: 0};
+  const cases = [
+    // No earnings or dependent care costs: 130% of $15,960 a year is $1,729 a month.
+    [amount => ({monthlyUnearnedIncome: amount}), 1729],
+    // Earnings: 150% is $1,995.
+    [amount => ({...unearned, monthlyIncome: amount}), 1995],
+    // Dependent care costs: 200% is $2,660, with or without earnings.
+    [
+      amount => ({
+        ...unearned,
+        monthlyIncome: amount,
+        dependentCareExpenses: 900,
+      }),
+      2660,
+    ],
+  ];
+  for (const jurisdiction of ['US-NY', 'US-NY-NYC']) {
+    for (const [facts, limit] of cases) {
+      const shelterCosts = 1500;
+      const [within, over] = await Promise.all(
+        [limit, limit + 1].map(amount =>
+          evaluate('SNAP', jurisdiction, {...facts(amount), shelterCosts}),
+        ),
+      );
+      assert.equal(within.outcome, 'eligible', `${jurisdiction} ${limit}`);
+      assert.match(over.summary, /gross income limit/);
+    }
+  }
+});
+
+test('Medicaid and CHIP go to staff where no figures are on file', async () => {
+  for (const program of ['MEDICAID', 'CHIP']) {
+    const {outcome} = await evaluate(program, 'US-GU', {monthlyIncome: 500});
+    assert.equal(outcome, 'manual_review_required');
+  }
 });
