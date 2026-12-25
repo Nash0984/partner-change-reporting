@@ -106,7 +106,8 @@ const EVALUATORS = {
     const resourceLimit = home.olderOrDisabled
       ? rules.resourceLimitElderlyDisabled
       : rules.resourceLimitStandard;
-    if (!home.ssi && home.resources > resourceLimit) {
+    const onlySsi = home.ssi && home.size === 1;
+    if (!onlySsi && home.resources > resourceLimit) {
       return {
         outcome: 'ineligible',
         summary: `Countable resources of ${money(home.resources)} are over the ${money(resourceLimit)} limit.`,
@@ -122,7 +123,7 @@ const EVALUATORS = {
         medicalExpenses: home.medical,
         shelterCosts: home.shelter,
         hasElderlyOrDisabledMember: home.olderOrDisabled,
-        categoricallyEligible: home.ssi && home.size === 1,
+        categoricallyEligible: onlySsi,
         initialMonth: false,
       },
       rules,

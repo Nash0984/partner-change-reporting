@@ -444,15 +444,10 @@ async function solveJob(c, solver, solverVersion, job) {
     outputs = ['outcome_code', 'income_limit_dollars', 'effective_fpl_pct'];
   } else if (kind === 'medicaid_non_magi') {
     // 42 CFR 435.120, 435.121 and 435.230: people who are 65 or older, blind or disabled, and SSI recipients.
-    // The limits are for one person or a couple, never the whole household.
+    // The limits are for one person. In a larger household, being over them depends on whose income it is.
     const countable = countableHalfCents();
     const resources = integer('countable_resources', facts.countableResources);
-    const fits = (income, resourceLimit) =>
-      c.And(countable.le(income * 200), resources.le(resourceLimit));
-    const {livesWithOthers} = facts;
-    const incomeLimit = livesWithOthers
-      ? rules.coupleIncomeLimitDollars
-      : rules.individualIncomeLimitDollars;
+    const incomeFits = countable.le(rules.incomeLimitDollars * 200);
 
     // 0 = eligible, 1 = eligible_categorical_ssi, 2 = over_income, 3 = over_resources, 4 = no_qualifying_category,
     // 5 = additional_info_needed, 6 = need_to_know_whose_income
@@ -465,21 +460,9 @@ async function solveJob(c, solver, solverVersion, job) {
           : !facts.qualifyingCategory
             ? c.Int.val(4)
             : c.If(
-                fits(
-                  rules.individualIncomeLimitDollars,
-                  rules.individualResourceLimitDollars,
-                ),
+                c.And(incomeFits, resources.le(rules.resourceLimitDollars)),
                 0,
-                c.If(
-                  livesWithOthers
-                    ? fits(
-                        rules.coupleIncomeLimitDollars,
-                        rules.coupleResourceLimitDollars,
-                      )
-                    : c.Bool.val(false),
-                  6,
-                  c.If(countable.gt(incomeLimit * 200), 2, 3),
-                ),
+                facts.livesWithOthers ? 6 : c.If(incomeFits, 3, 2),
               ),
     );
     outputs = ['outcome_code', 'countable_half_cents'];
@@ -487,10 +470,7 @@ async function solveJob(c, solver, solverVersion, job) {
     const countable = countableHalfCents();
     const resources = integer('countable_resource_cents', facts.resourceCents);
     const individualRate = rules.individualRateDollars * 200;
-    const coupleRate = rules.coupleRateDollars * 200;
-    const fits = (rate, resourceDollars) =>
-      c.And(countable.le(rate), resources.le(resourceDollars * 100));
-    const {livesWithOthers, isChild} = facts;
+    const incomeFits = countable.le(individualRate);
 
     // 0 = eligible, 1 = already_receives_ssi, 2 = over_income, 3 = over_resources, 4 = no_qualifying_category,
     // 5 = additional_info_needed, 6 = need_to_know_whose_income
@@ -503,21 +483,12 @@ async function solveJob(c, solver, solverVersion, job) {
           : !facts.qualifyingCategory
             ? c.Int.val(4)
             : c.If(
-                fits(individualRate, rules.resourceLimitIndividualDollars),
-                0,
-                c.If(
-                  livesWithOthers
-                    ? isChild
-                      ? c.Bool.val(true)
-                      : fits(coupleRate, rules.resourceLimitCoupleDollars)
-                    : c.Bool.val(false),
-                  6,
-                  c.If(
-                    countable.gt(livesWithOthers ? coupleRate : individualRate),
-                    2,
-                    3,
-                  ),
+                c.And(
+                  incomeFits,
+                  resources.le(rules.resourceLimitIndividualDollars * 100),
                 ),
+                0,
+                facts.livesWithOthers ? 6 : c.If(incomeFits, 3, 2),
               ),
     );
     derived(
@@ -743,7 +714,7 @@ async function solveJob(c, solver, solverVersion, job) {
     const federalCredit = integer('federal_eitc_cents', facts.federalEitcCents);
     const limit = integer(
       'income_limit_cents',
-      Math.round(rules.incomeLimitDollars * 100),
+      Math.max(0, rules.incomeLimitCents),
     );
     const eligible = c.And(
       c.Bool.val(Boolean(facts.federalEitcEligible)),

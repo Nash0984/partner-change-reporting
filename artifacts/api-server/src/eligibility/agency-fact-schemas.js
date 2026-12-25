@@ -249,8 +249,15 @@ const localFactSchemas = {
       factCode: 'owner_occupied',
       factKind: 'residency_verification',
       label: 'Owner-occupied primary residence',
+      fields: [['isOwnerOccupied', 'boolean']],
+      citation: PHL_LOCAL_RULES_2026.homestead.citation,
+    }),
+    structuredSchema({
+      programCode: 'PHL_HOMESTEAD',
+      factCode: 'homestead_other_relief',
+      factKind: 'residency_verification',
+      label: 'Other property tax relief on this home',
       fields: [
-        ['isOwnerOccupied', 'boolean'],
         [
           'hasTaxAbatementOrLoop',
           'boolean',
@@ -331,11 +338,12 @@ function stateEitcSchema(program) {
   ];
 }
 
-export function getAgencyFactSchemas(programCode) {
-  if (!programCode) return agencyWideFactSchemas;
+export function getAgencyFactSchemas(rawProgramCode) {
+  if (!rawProgramCode) return agencyWideFactSchemas;
+  const program = findProgram(rawProgramCode);
+  const programCode = program?.code;
   if (phlSchemas[programCode]) return phlSchemas[programCode];
   if (localFactSchemas[programCode]) return localFactSchemas[programCode];
-  const program = findProgram(programCode);
   return program?.ruleEngine === 'z3_state_eitc'
     ? stateEitcSchema(program)
     : [];

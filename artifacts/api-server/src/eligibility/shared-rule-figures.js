@@ -18,6 +18,7 @@ for (const {sha256, record} of pack.rules) {
 }
 
 const book = new RuleBook(pack.rules.map(rule => rule.record));
+const knownIds = new Set(pack.rules.map(rule => rule.record.id));
 
 export const SHARED_RULES_RELEASE = Object.freeze({...pack.release});
 
@@ -37,7 +38,7 @@ const LAST_DAY_NEXT_YEAR = {
 };
 
 const POVERTY_PLACES = {AK: 'alaska', HI: 'hawaii'};
-const SNAP_ALLOTMENT_AREAS = {
+export const SNAP_ALLOTMENT_AREAS = {
   Urban: 'alaska-urban',
   'Rural 1': 'alaska-rural-1',
   'Rural 2': 'alaska-rural-2',
@@ -130,6 +131,9 @@ export function sharedFiguresOn(day) {
       const ownIncomeLimits = area === 'alaska' || area === 'hawaii';
       const allotmentArea =
         area === 'alaska' ? SNAP_ALLOTMENT_AREAS[alaskaArea] : area;
+      if (!allotmentArea) {
+        throw new MissingSharedFigure('This Alaska SNAP area is not known.');
+      }
       const byArea = (name, key) => toDollars(value(`snap.param.${name}`)[key]);
       const incomeLimit = kind => ({
         ...(ownIncomeLimits
@@ -193,8 +197,18 @@ export function sharedFiguresOn(day) {
           return tier('aged-disabled-or-dep-care');
         return earnedIncome ? tier('earned-income') : null;
       }
+      // No such rule at all means no broad-based eligibility there. A rule with no version for the day is a missing figure.
       const id = `snap.state.opt.bbce-gross-pct.${state}`;
-      return has(id) ? value(id) : null;
+      return knownIds.has(id) ? value(id) : null;
+    },
+
+    // SNAP keeps one year's poverty guideline from October through September.
+    snapPercentOfPoverty(householdSize, jurisdictionCode, percent) {
+      const [year, month] = day.split('-').map(Number);
+      const start = sharedFiguresOn(`${month >= 10 ? year : year - 1}-10-01`);
+      const guideline = start.poverty(householdSize, jurisdictionCode);
+      start.rulesRead.forEach(id => rulesRead.add(id));
+      return monthlyIncomeLimit(guideline, percent);
     },
 
     // MAGI percentages before the 5 point disregard in 42 CFR 435.603(d)(4).

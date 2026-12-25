@@ -19,6 +19,7 @@ import {
 } from './program-catalog.js';
 import {
   MissingSharedFigure,
+  SNAP_ALLOTMENT_AREAS,
   monthlyIncomeLimit,
   sharedFiguresOn,
 } from './shared-rule-figures.js';
@@ -74,17 +75,24 @@ export function collectAdminExclusions(profile, agencyFacts) {
 export const MAGI_DISREGARD_PERCENT = 5;
 
 function resolveMedicaidMagiFplPct(profile, standards) {
-  if (profile.isPregnant || profile.medicaidCategory === 'pregnant')
-    return standards.pregnant;
+  const byAge = magiPercentForAge(profile, standards);
+  const percent =
+    profile.isPregnant || profile.medicaidCategory === 'pregnant'
+      ? Math.max(standards.pregnant, byAge ?? 0)
+      : byAge;
+  if (percent === null) {
+    throw new MissingSharedFigure('This jurisdiction has no adult group.');
+  }
+  return percent;
+}
+
+function magiPercentForAge(profile, standards) {
   const {applicantAge} = profile;
   if (applicantAge < 1) return standards.children.under1;
   if (applicantAge < 6) return standards.children.age1To5;
   if (applicantAge < 19 || profile.medicaidCategory === 'child')
     return standards.children.age6To18;
   if (applicantAge < 21 && standards.age19And20) return standards.age19And20;
-  if (standards.adult === null) {
-    throw new MissingSharedFigure('This jurisdiction has no adult group.');
-  }
   return standards.adult;
 }
 
@@ -368,10 +376,19 @@ export function detectVerifiedFactConflicts(activeFacts, programCode) {
       rows[0].programCode || programCode,
       factCode,
     );
-    const signatures = new Set(
-      rows.map(row => canonicalValueSignature(row.factValue, schema?.fields)),
-    );
-    if (signatures.size > 1) {
+    // A record saved before a question was added holds no answer to it, which is not a different answer.
+    const differs = schema
+      ? schema.fields.some(
+          ({name}) =>
+            new Set(
+              rows
+                .map(row => row.factValue?.[name])
+                .filter(v => v !== undefined && v !== null),
+            ).size > 1,
+        )
+      : new Set(rows.map(row => canonicalValueSignature(row.factValue))).size >
+        1;
+    if (differs) {
       conflicts.push({
         item: factCode,
         reason: 'conflicting',
@@ -391,7 +408,9 @@ function findAlaskaSnapArea(relevantAgencyFacts) {
     schema.factCode,
     schema.fields,
   );
-  return source.complete && !source.conflicting
+  return source.complete &&
+    !source.conflicting &&
+    Object.hasOwn(SNAP_ALLOTMENT_AREAS, source.value.alaskaSnapArea)
     ? source.value.alaskaSnapArea
     : null;
 }
@@ -478,7 +497,7 @@ async function evaluateSsi({
   conflictingOrStale,
   solver,
 }) {
-  if (['US-GU', 'US-VI'].includes(jurisdictionCode)) {
+  if (/^US-(AS|GU|PR|VI)(-|$)/.test(jurisdictionCode)) {
     return {
       z3Result: null,
       outcome: 'ineligible',
@@ -497,17 +516,14 @@ async function evaluateSsi({
       receivesSsi: receivesSsi(profile, adminExclusions),
       qualifyingCategory: isAgedBlindOrDisabled(profile, adminExclusions),
       livesWithOthers,
-      isChild: profile.applicantAge < 18,
       agencyFactsVerified,
       conflictingOrStale,
     },
     rules: {
       individualRateDollars: rules.individualRate,
-      coupleRateDollars: rules.coupleRate,
       generalExclusionDollars: SSI_INCOME_EXCLUSIONS.general,
       earnedIncomeExclusionDollars: SSI_INCOME_EXCLUSIONS.earned,
       resourceLimitIndividualDollars: rules.resourceLimitIndividual,
-      resourceLimitCoupleDollars: rules.resourceLimitCouple,
     },
   });
   if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
@@ -520,9 +536,6 @@ async function evaluateSsi({
   }
   const {outcome_code: code, countable_half_cents: half} = z3Result.model;
   const countable = centsToDollars(half / 2);
-  const rate = livesWithOthers
-    ? `$${rules.coupleRate} rate for a couple`
-    : `$${rules.individualRate} rate for one person`;
   const results = {
     0: [
       'eligible',
@@ -531,11 +544,11 @@ async function evaluateSsi({
     1: ['eligible', 'Agency records show this person already receives SSI.'],
     2: [
       'ineligible',
-      `Countable income ${countable} is over the ${year} federal SSI ${rate}.`,
+      `Countable income ${countable} is over the ${year} federal SSI rate of $${rules.individualRate} for one person.`,
     ],
     3: [
       'ineligible',
-      `Countable resources are over the SSI limit of $${livesWithOthers ? rules.resourceLimitCouple : rules.resourceLimitIndividual}.`,
+      `Countable resources are over the SSI limit of $${rules.resourceLimitIndividual}.`,
     ],
     4: [
       'ineligible',
@@ -543,7 +556,7 @@ async function evaluateSsi({
     ],
     6: [
       'additional_info_needed',
-      'Income or resources are over the SSI limit for one person. Staff need to know whose they are: a spouse who also qualifies raises the limit, and only part of a parent or spouse’s income counts.',
+      `Income or resources are over the SSI limit for one person. Staff need to know whose they are. A spouse who also qualifies raises the limit to $${rules.coupleRate} a month and $${rules.resourceLimitCouple}, and only part of a parent or spouse’s income counts.`,
     ],
   };
   const [outcome, summary] = results[code] || [
@@ -592,6 +605,21 @@ async function decideProgram({
   conflictingOrStale,
   solver,
 }) {
+  if (
+    !jurisdictionMatches &&
+    ['z3_state_eitc', 'z3_phl_program'].includes(prog.ruleEngine)
+  ) {
+    return {
+      z3Result: null,
+      pathway:
+        prog.ruleEngine === 'z3_state_eitc'
+          ? 'state_tax_credit'
+          : 'local_program',
+      outcome: 'ineligible',
+      controllingAuthority: prog.authority,
+      summary: `${prog.fullName} applies only to ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode}.`,
+    };
+  }
   let z3Result = null;
   let pathway = pathwayOverride || profile.pathway;
   let outcome = 'additional_info_needed';
@@ -661,10 +689,8 @@ async function decideProgram({
         rules: {
           generalExclusionDollars: SSI_INCOME_EXCLUSIONS.general,
           earnedIncomeExclusionDollars: SSI_INCOME_EXCLUSIONS.earned,
-          individualIncomeLimitDollars: incomeLimit(1),
-          coupleIncomeLimitDollars: incomeLimit(2),
-          individualResourceLimitDollars: group?.individualResources ?? 0,
-          coupleResourceLimitDollars: group?.coupleResources ?? 0,
+          incomeLimitDollars: incomeLimit(1),
+          resourceLimitDollars: group?.individualResources ?? 0,
         },
       });
 
@@ -689,18 +715,17 @@ async function decideProgram({
         summary = `Ex parte renewed via Non-MAGI pathway: countable monthly income ${countable} is within the $${incomeLimit(1)} limit after the $${SSI_INCOME_EXCLUSIONS.general} and $${SSI_INCOME_EXCLUSIONS.earned} exclusions, and resources $${Math.round(profile.countableResources)} are within $${group.individualResources}.`;
       } else if (code === 2) {
         outcome = 'ineligible';
-        summary = `Non-MAGI countable monthly income (${countable}) exceeds the ${jurisdictionCode} limit ($${incomeLimit(livesWithOthers ? 2 : 1)}).`;
+        summary = `Non-MAGI countable monthly income (${countable}) exceeds the ${jurisdictionCode} limit ($${incomeLimit(1)}).`;
       } else if (code === 3) {
         outcome = 'ineligible';
-        summary = `Non-MAGI countable resources ($${Math.round(profile.countableResources)}) exceed the ${jurisdictionCode} limit ($${livesWithOthers ? group.coupleResources : group.individualResources}).`;
+        summary = `Non-MAGI countable resources ($${Math.round(profile.countableResources)}) exceed the ${jurisdictionCode} limit ($${group.individualResources}).`;
       } else if (code === 4) {
         outcome = 'ineligible';
         summary =
           'No Non-MAGI Aged, Blind, Disabled, or SSI category verified on file.';
       } else if (code === 6) {
         outcome = 'additional_info_needed';
-        summary =
-          'Income or resources are over the limit for one person but within the limit for a couple. Staff need to know whose they are: only a spouse raises the limit.';
+        summary = `Income or resources are over the limit for one person ($${incomeLimit(1)} a month, $${group.individualResources} in resources). Staff need to know whose they are. Only a spouse's count, and a couple's limit is $${incomeLimit(2)} a month and $${group.coupleResources}. Part of a parent's income counts for a child.`;
       } else {
         outcome = 'additional_info_needed';
         summary =
@@ -795,8 +820,9 @@ async function decideProgram({
       const broadBasedLimit =
         broadBasedPercent === null
           ? null
-          : monthlyIncomeLimit(
-              figures.poverty(profile.householdSize, jurisdictionCode),
+          : figures.snapPercentOfPoverty(
+              profile.householdSize,
+              jurisdictionCode,
               broadBasedPercent,
             );
       const resources = Math.round(profile.countableResources);
@@ -1168,7 +1194,7 @@ async function decideProgram({
     const otherRelief = resolveVerifiedBooleanFact(
       null,
       relevantAgencyFacts,
-      f => typeof f.factValue?.hasTaxAbatementOrLoop === 'boolean',
+      f => f.factCode === 'homestead_other_relief',
       'hasTaxAbatementOrLoop',
     );
     if (ownerOcc.value && !otherRelief.verified) {

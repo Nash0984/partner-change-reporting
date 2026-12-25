@@ -42,6 +42,7 @@ const ROOTS = [
   'federal.eitc.agi-limit.nonjoint',
   'federal.eitc.investment-income-limit',
   'federal.income-tax.ctc-parameters',
+  'register.actc-earned-income-floor-cents.default.us',
   'federal.income-tax.education-credit-phaseout',
   'dc.eitc.childless-income-limit',
   ...PERCENTAGE_EITC.flatMap(code => [

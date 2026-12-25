@@ -43,6 +43,11 @@ function chip({profile, figures, jurisdictionCode, percentLimit}) {
     medicaidLimit: hasSeparate
       ? percentLimit(medicaid + CHIP_DISREGARD_PERCENT)
       : null,
+    within: hasSeparate
+      ? null
+      : review(
+          `${jurisdictionCode} covers this child through Medicaid, with no separate CHIP at this age. Income is within its limit, so run Medicaid instead.`,
+        ),
   };
 }
 

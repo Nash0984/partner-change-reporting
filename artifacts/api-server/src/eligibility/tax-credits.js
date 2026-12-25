@@ -108,6 +108,9 @@ export async function decideTaxCredit({
       single: phaseoutStart.other + room,
       joint: phaseoutStart.joint + room,
       investmentIncome: 0,
+      earnedFloor: figures.dollars(
+        'register.actc-earned-income-floor-cents.default.us',
+      ),
     };
   }
   figures.rulesRead.forEach(rule => rulesRead.add(rule));
@@ -122,8 +125,9 @@ export async function decideTaxCredit({
       ssnVerified: profile.ssnVerified,
     },
     rules: {
-      singleIncomeLimitDollars: limits.single,
-      jointIncomeLimitDollars: limits.joint,
+      // EITC income has to be under the published limit, where the credit reaches zero.
+      singleIncomeLimitDollars: limits.single - (isEitc ? 1 : 0),
+      jointIncomeLimitDollars: limits.joint - (isEitc ? 1 : 0),
       investmentIncomeLimitDollars: limits.investmentIncome,
       requiresQualifyingChild: !isEitc,
       requiresEarnedIncome: isEitc,
@@ -169,11 +173,12 @@ export async function decideTaxCredit({
           )),
     };
   }
-  if (!isEitc && earned === 0) {
+  // The refundable part starts above this much in earnings, and there is little tax to lower at that income.
+  if (!isEitc && earned <= limits.earnedFloor) {
     return {
       z3Result,
       ...ask(
-        'Income is within the Child Tax Credit limit. With no earnings, the credit only lowers tax that is owed, so staff need the tax return.',
+        `Income is within the Child Tax Credit limit. With earnings of ${money(limits.earnedFloor)} or less, the credit only lowers tax that is owed, so staff need the tax return.`,
       ),
     };
   }
@@ -276,7 +281,8 @@ export async function decideStateEitc({
       federalEitcEligible: isCalifornia || source.value.federalEitcEligible,
     },
     rules: {
-      incomeLimitDollars: rules.incomeLimitDollars ?? 0,
+      incomeLimitCents:
+        (rules.incomeLimitDollars ?? 0) * 100 - (isCalifornia ? 0 : 1),
       ratePercent: rules.ratePercent ?? 0,
       followsFederalCredit: !isCalifornia,
       jurisdictionScope: prog.jurisdictionScope,
@@ -290,13 +296,6 @@ export async function decideStateEitc({
     });
   }
   const code = z3Result.model.outcome_code;
-  if (code === 4) {
-    return answer(
-      no(
-        `${prog.code} applies only to ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`,
-      ),
-    );
-  }
   if (code === 3) {
     return answer(
       ask(`A verified tax return is required before determining ${prog.code}.`),

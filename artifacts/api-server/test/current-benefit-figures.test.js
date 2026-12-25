@@ -210,7 +210,7 @@ test('SSI checks resources, category, household and place', async () => {
     ssi({applicantAge: 40}),
     // Over the rate for one person: the answer depends on whose income it is.
     ssi({householdSize: 2, monthlyUnearnedIncome: 1200}),
-    ssi({householdSize: 2, monthlyUnearnedIncome: 1512}),
+    ssi({householdSize: 5, monthlyIncome: 4000}),
     ssi({
       householdSize: 3,
       applicantAge: 9,
@@ -227,7 +227,7 @@ test('SSI checks resources, category, household and place', async () => {
       'ineligible',
       'ineligible',
       'additional_info_needed',
-      'ineligible',
+      'additional_info_needed',
       'additional_info_needed',
       'eligible',
       'ineligible',
