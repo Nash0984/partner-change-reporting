@@ -216,6 +216,8 @@ export type AgencyAdminExclusionOption = {
 };
 
 export type InstanceScope = {
+  /** A made-up agency for trying the Apply page. Nothing is saved. */
+  demonstration?: boolean;
   agencyKey?: string;
   jurisdictionCode: string | null;
   jurisdictionName: string | null;

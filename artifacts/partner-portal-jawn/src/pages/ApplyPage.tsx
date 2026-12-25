@@ -113,6 +113,11 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
   );
   const instanceScope = catalog.data?.instanceScope || null;
   const agencyUnconfigured = Boolean(catalog.data && !instanceScope?.agencyKey);
+  const demonstration = Boolean(instanceScope?.demonstration);
+  useEffect(() => {
+    if (demonstration)
+      document.title = 'Try applying for benefits | Demonstration';
+  }, [demonstration]);
   const applicationReady =
     !catalog.loading && !catalog.error && !agencyUnconfigured;
 
@@ -332,6 +337,25 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
       setError('Select at least one program to include in your application.');
       return;
     }
+    if (demonstration) {
+      // The last step stays in the browser, so nothing is sent or saved.
+      setSubmitted({
+        id: 'Demonstration',
+        caseId: 'Not saved',
+        applicationKind:
+          selectedPrograms.length === 1 ? 'single_program' : 'multi_benefit',
+        selectedPrograms,
+        jurisdictionCode: answers.jurisdictionCode,
+        preferredContactMethod: 'none',
+        status: 'demonstration',
+        screeningResults: (screenData?.results ?? []).filter(r =>
+          selectedPrograms.includes(r.programCode),
+        ),
+        submittedAt: new Date().toISOString(),
+      });
+      setStep('submitted');
+      return;
+    }
     if (!applicantName.trim()) {
       setError('Enter your full name.');
       return;
@@ -432,16 +456,22 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         eyebrow={
           agencyUnconfigured
             ? 'Agency setup required'
-            : isSingleMode
-              ? 'Individual program application · no sign-in required'
-              : 'Multi-benefit application · no sign-in required'
+            : demonstration
+              ? 'Demonstration · made-up agency'
+              : isSingleMode
+                ? 'Individual program application · no sign-in required'
+                : 'Multi-benefit application · no sign-in required'
         }
         title={
           agencyUnconfigured
             ? 'Applications unavailable'
-            : activeSingleProgram
-              ? `Apply for ${activeSingleProgram.label}`
-              : 'Apply for benefits'
+            : demonstration
+              ? activeSingleProgram
+                ? `Try applying for ${activeSingleProgram.label}`
+                : 'Try applying for benefits'
+              : activeSingleProgram
+                ? `Apply for ${activeSingleProgram.label}`
+                : 'Apply for benefits'
         }
         actions={
           isSingleMode ? (
@@ -457,10 +487,24 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
       >
         {agencyUnconfigured
           ? 'This portal is not connected to a benefits agency yet. It will not collect or save household information until an agency completes setup.'
-          : activeSingleProgram
-            ? `${activeSingleProgram.fullName} (${activeSingleProgram.authority}). Answer a few household questions once to verify eligibility with our live rules engine and submit your application directly on this site.`
-            : 'Start with a brief household screening that carries every answer straight into your multi-benefit application — no re-typing, and you can submit directly on this site across all applicable programs.'}
+          : demonstration
+            ? `See how a resident would apply to the ${instanceScope?.agencyName}. Answer a few household questions once and check several programs together.`
+            : activeSingleProgram
+              ? `${activeSingleProgram.fullName} (${activeSingleProgram.authority}). Answer a few household questions once to verify eligibility with our live rules engine and submit your application directly on this site.`
+              : 'Start with a brief household screening that carries every answer straight into your multi-benefit application — no re-typing, and you can submit directly on this site across all applicable programs.'}
       </PageIntro>
+
+      {demonstration && (
+        <Notice tone="warning" testId="status-public-apply-demonstration">
+          <strong>
+            This is a demonstration, so you cannot apply for benefits here.
+          </strong>{' '}
+          {instanceScope?.jurisdictionName} and its agency are made up. Use
+          made-up answers. Nothing you enter is saved or sent to an agency. To
+          apply for real, visit{' '}
+          <a href="https://www.usa.gov/benefits">USA.gov benefits</a>.
+        </Notice>
+      )}
 
       {error && (
         <Notice tone="error" testId="status-public-apply-error">
@@ -489,7 +533,11 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
               ? `Step 1 of 2 · Household details for ${activeSingleProgram.label}`
               : 'Step 1 of 2 · Brief screening (entered once)'
           }
-          subtitle="Your answers here check eligibility with the live Z3 rules engine and carry straight into your application with no duplicate entry."
+          subtitle={
+            demonstration
+              ? 'The rules engine checks these answers and carries them to the next step. It uses federal figures in effect on October 1, 2026.'
+              : 'Your answers here check eligibility with the live Z3 rules engine and carry straight into your application with no duplicate entry.'
+          }
           testId="panel-public-screening"
         >
           <form
@@ -886,7 +934,11 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                 ? `Step 2 of 2 · Complete your ${activeSingleProgram.label} application`
                 : `Step 2 of 2 · Select programs and submit (${screenData.eligibleCount} likely eligible of ${screenData.evaluatedCount} checked)`
             }
-            subtitle="Every program checked below is included in your single direct submission. Eligible programs are pre-selected for you."
+            subtitle={
+              demonstration
+                ? 'Choose the programs to include. The likely ones are already selected.'
+                : 'Every program checked below is included in your single direct submission. Eligible programs are pre-selected for you.'
+            }
             testId="panel-public-application-step"
           >
             <form
@@ -930,7 +982,9 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                         <span>
                           {res.z3Verified
                             ? 'Z3 proof verified'
-                            : 'Agency review'}
+                            : demonstration
+                              ? 'Income and household check'
+                              : 'Agency review'}
                         </span>
                         {!isSingleMode && (
                           <Link
@@ -946,73 +1000,87 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
               </div>
 
               <div className="form-grid" style={{marginTop: 12}}>
-                <Field label="Applicant full name" wide>
-                  <input
-                    value={applicantName}
-                    onChange={e => setApplicantName(e.target.value)}
-                    maxLength={120}
-                    required
-                    data-testid="input-applicant-name"
-                  />
-                </Field>
+                {demonstration ? (
+                  <p className="wide" data-testid="text-demonstration-identity">
+                    A real application would now ask for a name, contact details
+                    and a signature. This demonstration skips them.
+                  </p>
+                ) : (
+                  <>
+                    <Field label="Applicant full name" wide>
+                      <input
+                        value={applicantName}
+                        onChange={e => setApplicantName(e.target.value)}
+                        maxLength={120}
+                        required
+                        data-testid="input-applicant-name"
+                      />
+                    </Field>
 
-                <Field label="Preferred contact method">
-                  <select
-                    value={contactMethod}
-                    onChange={e =>
-                      setContactMethod(e.target.value as typeof contactMethod)
-                    }
-                    data-testid="select-contact-method"
-                  >
-                    <option value="email">Email</option>
-                    <option value="phone">Phone / SMS</option>
-                    <option value="mail">Postal mail</option>
-                    <option value="none">No follow-up contact</option>
-                  </select>
-                </Field>
+                    <Field label="Preferred contact method">
+                      <select
+                        value={contactMethod}
+                        onChange={e =>
+                          setContactMethod(
+                            e.target.value as typeof contactMethod,
+                          )
+                        }
+                        data-testid="select-contact-method"
+                      >
+                        <option value="email">Email</option>
+                        <option value="phone">Phone / SMS</option>
+                        <option value="mail">Postal mail</option>
+                        <option value="none">No follow-up contact</option>
+                      </select>
+                    </Field>
 
-                {contactMethod !== 'none' && (
-                  <Field
-                    label={
-                      contactMethod === 'email'
-                        ? 'Email address'
-                        : contactMethod === 'phone'
-                          ? 'Phone number'
-                          : 'Mailing address'
-                    }
-                  >
-                    <input
-                      value={contactValue}
-                      onChange={e => setContactValue(e.target.value)}
-                      maxLength={200}
-                      required
-                      data-testid="input-contact-value"
-                    />
-                  </Field>
+                    {contactMethod !== 'none' && (
+                      <Field
+                        label={
+                          contactMethod === 'email'
+                            ? 'Email address'
+                            : contactMethod === 'phone'
+                              ? 'Phone number'
+                              : 'Mailing address'
+                        }
+                      >
+                        <input
+                          value={contactValue}
+                          onChange={e => setContactValue(e.target.value)}
+                          maxLength={200}
+                          required
+                          data-testid="input-contact-value"
+                        />
+                      </Field>
+                    )}
+
+                    <div className="wide">
+                      <Check
+                        checked={attestationAccepted}
+                        onChange={e => setAttestationAccepted(e.target.checked)}
+                        data-testid="checkbox-attestation"
+                      >
+                        I declare that the information provided in this
+                        application is true and complete to the best of my
+                        knowledge, and I authorize the agency to check
+                        agency-held records first to verify eligibility.
+                      </Check>
+                    </div>
+
+                    <Field
+                      label="Electronic signature (type your full name)"
+                      wide
+                    >
+                      <input
+                        value={attestationSignedBy}
+                        onChange={e => setAttestationSignedBy(e.target.value)}
+                        maxLength={120}
+                        required
+                        data-testid="input-attestation-signature"
+                      />
+                    </Field>
+                  </>
                 )}
-
-                <div className="wide">
-                  <Check
-                    checked={attestationAccepted}
-                    onChange={e => setAttestationAccepted(e.target.checked)}
-                    data-testid="checkbox-attestation"
-                  >
-                    I declare that the information provided in this application
-                    is true and complete to the best of my knowledge, and I
-                    authorize the agency to check agency-held records first to
-                    verify eligibility.
-                  </Check>
-                </div>
-
-                <Field label="Electronic signature (type your full name)" wide>
-                  <input
-                    value={attestationSignedBy}
-                    onChange={e => setAttestationSignedBy(e.target.value)}
-                    maxLength={120}
-                    required
-                    data-testid="input-attestation-signature"
-                  />
-                </Field>
 
                 <div className="wide">
                   <button
@@ -1023,7 +1091,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                   >
                     {submitting
                       ? 'Submitting application…'
-                      : `Submit application (${selectedPrograms.length} ${selectedPrograms.length === 1 ? 'program' : 'programs'})`}
+                      : `${demonstration ? 'Finish the demonstration' : 'Submit application'} (${selectedPrograms.length} ${selectedPrograms.length === 1 ? 'program' : 'programs'})`}
                   </button>
                 </div>
               </div>
@@ -1034,30 +1102,51 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
 
       {applicationReady && step === 'submitted' && submitted && (
         <Panel
-          title={`Application submitted · ${submitted.id}`}
-          subtitle="Your household details and Z3 eligibility findings have been filed directly with the agency for review."
+          title={
+            demonstration
+              ? 'Demonstration finished'
+              : `Application submitted · ${submitted.id}`
+          }
+          subtitle={
+            demonstration
+              ? 'At a real agency, staff would now see these answers and results.'
+              : 'Your household details and Z3 eligibility findings have been filed directly with the agency for review.'
+          }
           testId="panel-public-application-receipt"
         >
-          <Notice tone="success" testId="status-public-application-submitted">
-            Application {submitted.id} was received on{' '}
-            <DateText value={submitted.submittedAt} /> under case number{' '}
-            <strong className="mono">{submitted.caseId}</strong>.
-          </Notice>
+          {demonstration ? (
+            <Notice tone="success" testId="status-demonstration-finished">
+              You did not apply for benefits, and nothing was saved.
+            </Notice>
+          ) : (
+            <>
+              <Notice
+                tone="success"
+                testId="status-public-application-submitted"
+              >
+                Application {submitted.id} was received on{' '}
+                <DateText value={submitted.submittedAt} /> under case number{' '}
+                <strong className="mono">{submitted.caseId}</strong>.
+              </Notice>
 
-          <div className="integrity-grid" style={{marginTop: 16}}>
-            <div className="integrity-card">
-              <span>Case number</span>
-              <strong className="mono" data-testid="text-submitted-case-id">
-                {submitted.caseId}
-              </strong>
-              <p>Keep this number for agency follow-up and consent sharing.</p>
-            </div>
-            <div className="integrity-card">
-              <span>Programs filed</span>
-              <strong>{submitted.selectedPrograms.length}</strong>
-              <p>{submitted.selectedPrograms.join(', ')}</p>
-            </div>
-          </div>
+              <div className="integrity-grid" style={{marginTop: 16}}>
+                <div className="integrity-card">
+                  <span>Case number</span>
+                  <strong className="mono" data-testid="text-submitted-case-id">
+                    {submitted.caseId}
+                  </strong>
+                  <p>
+                    Keep this number for agency follow-up and consent sharing.
+                  </p>
+                </div>
+                <div className="integrity-card">
+                  <span>Programs filed</span>
+                  <strong>{submitted.selectedPrograms.length}</strong>
+                  <p>{submitted.selectedPrograms.join(', ')}</p>
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="list-cards" style={{marginTop: 16}}>
             {submitted.screeningResults.map(res => (
@@ -1093,7 +1182,9 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
               }}
               data-testid="button-start-another-application"
             >
-              Start another application
+              {demonstration
+                ? 'Try different answers'
+                : 'Start another application'}
             </button>
           </div>
         </Panel>
@@ -1103,12 +1194,16 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         title={
           agencyUnconfigured
             ? 'Available programs'
-            : 'Apply for an individual program'
+            : demonstration
+              ? 'Try one program'
+              : 'Apply for an individual program'
         }
         subtitle={
           agencyUnconfigured
             ? `Showing ${jurisdictionPrograms.length} programs for ${answers.jurisdictionCode}. Application workflows require agency setup.`
-            : `Showing ${jurisdictionPrograms.length} programs offered for ${answers.jurisdictionCode} — out-of-jurisdiction programs are hidden automatically.`
+            : demonstration
+              ? `${jurisdictionPrograms.length} programs in this demonstration.`
+              : `Showing ${jurisdictionPrograms.length} programs offered for ${answers.jurisdictionCode} — out-of-jurisdiction programs are hidden automatically.`
         }
         testId="panel-individual-program-workflows"
       >
@@ -1172,7 +1267,9 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                           href={`/apply/${encodeURIComponent(p.code)}`}
                           data-testid={`link-apply-program-${p.code}`}
                         >
-                          Apply directly
+                          {demonstration
+                            ? 'Try this program'
+                            : 'Apply directly'}
                         </Link>
                       )}
                     </td>
