@@ -375,14 +375,18 @@ async function solveJob(c, solver, solverVersion, job) {
       factSpecs: job.factSpecs,
     };
   } else if (kind === 'medicaid_magi') {
-    // 42 CFR 435.603 MAGI Medicaid: apply 5% FPL disregard (435.603(d)(4)) to base limit.
+    // 42 CFR 435.603 MAGI Medicaid: add the 5 percentage point disregard (435.603(d)(4)) to the standard once.
+    // Monthly limits round up to the next whole dollar.
     const monthlyIncome = integer('monthly_magi_income', facts.monthlyIncome);
-    const fplDollars = integer('monthly_fpl_dollars', rules.monthlyFplDollars);
+    const annualFpl = integer('annual_fpl_dollars', rules.annualFplDollars);
     const basePct = integer('base_fpl_pct', rules.baseFplPct);
-    const effectivePct = derived('effective_fpl_pct', basePct.add(5));
+    const effectivePct = derived(
+      'effective_fpl_pct',
+      basePct.add(rules.disregardPct),
+    );
     const incomeLimit = derived(
       'income_limit_dollars',
-      fplDollars.mul(effectivePct).add(50).div(100),
+      annualFpl.mul(effectivePct).add(1199).div(1200),
     );
     const excluded = integer('admin_excluded', facts.adminExcluded ? 1 : 0);
     const verified = integer(
@@ -587,11 +591,11 @@ async function solveJob(c, solver, solverVersion, job) {
   } else if (kind === 'fpl_benefit') {
     // Formal Z3 eligibility verification for FPL-thresholded federal/state/local benefit programs.
     const monthlyIncome = integer('monthly_income', facts.monthlyIncome);
-    const fplDollars = integer('monthly_fpl_dollars', rules.monthlyFplDollars);
+    const annualFpl = integer('annual_fpl_dollars', rules.annualFplDollars);
     const limitPct = integer('income_limit_fpl_pct', rules.fplPct);
     const incomeLimit = derived(
       'income_limit_dollars',
-      fplDollars.mul(limitPct).add(50).div(100),
+      annualFpl.mul(limitPct).add(1199).div(1200),
     );
     const age = integer('applicant_age', facts.age);
     const minAge = integer('min_age_required', rules.minAge ?? 0);
@@ -1076,17 +1080,14 @@ async function solveJob(c, solver, solverVersion, job) {
         'benefit_amount_dollars',
       ];
     } else if (['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP'].includes(programCode)) {
-      const monthlyFpl = integer(
-        'monthly_fpl_dollars',
-        rules.monthlyFplDollars,
-      );
+      const annualFpl = integer('annual_fpl_dollars', rules.annualFplDollars);
       const accountHolder = integer(
         'pwd_account_holder',
         facts.pwdAccountHolder ? 1 : 0,
       );
       derived(
         'annual_income_limit_dollars',
-        monthlyFpl.mul(12).mul(rules.incomeLimitFplPercent).div(100),
+        annualFpl.mul(rules.incomeLimitFplPercent).div(100),
       );
       const annualIncomeCents = integer(
         'annual_income_cents',
@@ -1099,18 +1100,14 @@ async function solveJob(c, solver, solverVersion, job) {
       const tapTier = derived(
         'tap_tier',
         c.If(
-          annualIncomeCents.le(
-            monthlyFpl.mul(12).mul(rules.tierCutoffsFplPercent[0]),
-          ),
+          annualIncomeCents.le(annualFpl.mul(rules.tierCutoffsFplPercent[0])),
           1,
           c.If(
-            annualIncomeCents.le(
-              monthlyFpl.mul(12).mul(rules.tierCutoffsFplPercent[1]),
-            ),
+            annualIncomeCents.le(annualFpl.mul(rules.tierCutoffsFplPercent[1])),
             2,
             c.If(
               annualIncomeCents.le(
-                monthlyFpl.mul(12).mul(rules.tierCutoffsFplPercent[2]),
+                annualFpl.mul(rules.tierCutoffsFplPercent[2]),
               ),
               3,
               0,
@@ -1131,7 +1128,7 @@ async function solveJob(c, solver, solverVersion, job) {
               1,
               c.If(
                 annualIncomeCents.gt(
-                  monthlyFpl.mul(12).mul(rules.incomeLimitFplPercent),
+                  annualFpl.mul(rules.incomeLimitFplPercent),
                 ),
                 2,
                 0,
@@ -1197,13 +1194,10 @@ async function solveJob(c, solver, solverVersion, job) {
           rules.pwdIncomeLimitFplPercent,
         ),
       );
-      const monthlyFpl = integer(
-        'monthly_fpl_dollars',
-        rules.monthlyFplDollars,
-      );
+      const annualFpl = integer('annual_fpl_dollars', rules.annualFplDollars);
       const incomeLimit = derived(
         'monthly_income_limit_dollars',
-        monthlyFpl.mul(incomeLimitFplPercent).div(100),
+        annualFpl.mul(incomeLimitFplPercent).add(1199).div(1200),
       );
       const shutoffNotice = integer(
         'has_termination_notice',

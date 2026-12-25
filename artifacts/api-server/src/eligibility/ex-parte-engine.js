@@ -33,7 +33,7 @@ import {
 import {
   RULE_PACKAGE_VERSION,
   findProgram,
-  monthlyFplDollars,
+  annualPovertyGuideline,
   normalizeJurisdictionCode,
   redactAuditDetail,
   resolveJurisdictionPackage,
@@ -282,7 +282,10 @@ export async function runExParteDetermination(
   const totalMonthlyIncome = Math.round(
     effectiveMonthlyEarned + profile.monthlyUnearnedIncome,
   );
-  const fplDollars = monthlyFplDollars(profile.householdSize, jurisdictionCode);
+  const annualFplDollars = annualPovertyGuideline(
+    profile.householdSize,
+    jurisdictionCode,
+  );
 
   const {z3Result, pathway, outcome, controllingAuthority, summary} =
     await evaluateProgramWithZ3({
@@ -296,7 +299,7 @@ export async function runExParteDetermination(
       pathwayOverride,
       effectiveMonthlyEarned,
       totalMonthlyIncome,
-      fplDollars,
+      annualFplDollars,
       missingInformation,
       conflictingOrStale,
       solver,

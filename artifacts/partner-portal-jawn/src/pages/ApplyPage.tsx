@@ -454,13 +454,15 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
     <>
       <PageIntro
         eyebrow={
-          agencyUnconfigured
-            ? 'Agency setup required'
-            : demonstration
-              ? 'Demonstration · made-up agency'
-              : isSingleMode
-                ? 'Individual program application · no sign-in required'
-                : 'Multi-benefit application · no sign-in required'
+          catalog.loading
+            ? 'No sign-in required'
+            : agencyUnconfigured
+              ? 'Agency setup required'
+              : demonstration
+                ? 'Demonstration · made-up agency'
+                : isSingleMode
+                  ? 'Individual program application · no sign-in required'
+                  : 'Multi-benefit application · no sign-in required'
         }
         title={
           agencyUnconfigured
@@ -474,7 +476,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                 : 'Apply for benefits'
         }
         actions={
-          isSingleMode ? (
+          isSingleMode && !catalog.loading ? (
             <Link
               className="usa-button usa-button--outline"
               href="/apply"
@@ -487,13 +489,15 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
           ) : undefined
         }
       >
-        {agencyUnconfigured
-          ? 'This portal is not connected to a benefits agency yet. It will not collect or save household information until an agency completes setup.'
-          : demonstration
-            ? `See how a resident would apply to the ${instanceScope?.agencyName}. Answer a few household questions once and check several programs together.`
-            : activeSingleProgram
-              ? `${activeSingleProgram.fullName} (${activeSingleProgram.authority}). Answer a few household questions once to verify eligibility with our live rules engine and submit your application directly on this site.`
-              : 'Start with a brief household screening that carries every answer straight into your multi-benefit application — no re-typing, and you can submit directly on this site across all applicable programs.'}
+        {catalog.loading
+          ? 'Loading the programs you can check here.'
+          : agencyUnconfigured
+            ? 'This portal is not connected to a benefits agency yet. It will not collect or save household information until an agency completes setup.'
+            : demonstration
+              ? `See how a resident would apply to the ${instanceScope?.agencyName}. Answer a few household questions once and check several programs together.`
+              : activeSingleProgram
+                ? `${activeSingleProgram.fullName} (${activeSingleProgram.authority}). Answer a few household questions once to verify eligibility with our live rules engine and submit your application directly on this site.`
+                : 'Start with a brief household screening that carries every answer straight into your multi-benefit application — no re-typing, and you can submit directly on this site across all applicable programs.'}
       </PageIntro>
 
       {demonstration && (
@@ -695,7 +699,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                 label="Countable resources ($)"
                 hint={
                   answers.jurisdictionCode === 'US-CA'
-                    ? 'California eliminated Non-MAGI Medicaid asset tests; used only where another selected program tests assets.'
+                    ? 'California counts assets again for Non-MAGI Medicaid as of January 1, 2026: up to $130,000 for one person or $195,000 for two.'
                     : 'Cash, checking, or savings (used for Non-MAGI & SNAP where applicable).'
                 }
               >
@@ -1197,18 +1201,20 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
 
       <Panel
         title={
-          agencyUnconfigured
+          catalog.loading || agencyUnconfigured
             ? 'Available programs'
             : demonstration
               ? 'Try one program'
               : 'Apply for an individual program'
         }
         subtitle={
-          agencyUnconfigured
-            ? `Showing ${jurisdictionPrograms.length} programs for ${answers.jurisdictionCode}. Application workflows require agency setup.`
-            : demonstration
-              ? `${jurisdictionPrograms.length} programs in this demonstration.`
-              : `Showing ${jurisdictionPrograms.length} programs offered for ${answers.jurisdictionCode} — out-of-jurisdiction programs are hidden automatically.`
+          catalog.loading
+            ? 'Loading programs.'
+            : agencyUnconfigured
+              ? `Showing ${jurisdictionPrograms.length} programs for ${answers.jurisdictionCode}. Application workflows require agency setup.`
+              : demonstration
+                ? `${jurisdictionPrograms.length} programs in this demonstration.`
+                : `Showing ${jurisdictionPrograms.length} programs offered for ${answers.jurisdictionCode} — out-of-jurisdiction programs are hidden automatically.`
         }
         testId="panel-individual-program-workflows"
       >

@@ -7,9 +7,11 @@ import {
   AGENCY_ADMIN_EXCLUSIONS,
   PHL_LOCAL_RULES_2026,
   PHL_PROGRAM_RULES,
+  JURISDICTION_PACKAGES,
   RULE_PACKAGE_VERSION,
-  SNAP_RULES_2026,
+  SNAP_RULES_FY2027,
   STATE_EITC_RULES_2025,
+  monthlyIncomeLimit,
 } from './program-catalog.js';
 import {evaluatePolicyDecision} from './policy-engine.js';
 import {runZ3} from './z3-engine.js';
@@ -57,11 +59,20 @@ export function collectAdminExclusions(profile, agencyFacts) {
   return found;
 }
 
+// 42 CFR 435.603(d)(4) takes 5 percentage points off income only for the MAGI group with the highest income standard
+// the person could qualify under. This picks that one group, so the disregard is counted once.
+const MAGI_DISREGARD_PERCENT = 5;
+
 function resolveMedicaidMagiFplPct(profile, pkg) {
   if (profile.isPregnant || profile.medicaidCategory === 'pregnant')
     return pkg.medicaidPregnantFplPct;
-  if (profile.applicantAge < 19 || profile.medicaidCategory === 'child')
-    return pkg.medicaidChildFplPct;
+  const {applicantAge} = profile;
+  if (applicantAge < 1) return pkg.medicaidChildFplPct.under1;
+  if (applicantAge < 6) return pkg.medicaidChildFplPct.age1To5;
+  if (applicantAge < 19 || profile.medicaidCategory === 'child')
+    return pkg.medicaidChildFplPct.age6To18;
+  if (applicantAge < 21 && pkg.medicaidAge19And20FplPct)
+    return pkg.medicaidAge19And20FplPct;
   return pkg.medicaidAdultFplPct;
 }
 
@@ -497,7 +508,7 @@ export async function evaluateProgramWithZ3({
   pathwayOverride,
   effectiveMonthlyEarned,
   totalMonthlyIncome,
-  fplDollars,
+  annualFplDollars,
   missingInformation,
   conflictingOrStale,
   solver,
@@ -525,11 +536,15 @@ export async function evaluateProgramWithZ3({
     if (useNonMagi) {
       pathway = 'non_magi';
       const isCouple = profile.householdSize >= 2;
+      // SSI resource limits are federal (20 CFR 416.1205), whatever a jurisdiction sets for Medicaid.
+      const resourcePkg =
+        prog.code === 'SSI' ? JURISDICTION_PACKAGES.US : jurisdictionPkg;
       const resourceLimitDollars = isCouple
-        ? jurisdictionPkg.medicaidNonMagiResourceCouple
-        : jurisdictionPkg.medicaidNonMagiResourceIndividual;
-      const incomeLimitDollars = Math.round(
-        (fplDollars * jurisdictionPkg.medicaidNonMagiFplPct) / 100,
+        ? resourcePkg.medicaidNonMagiResourceCouple
+        : resourcePkg.medicaidNonMagiResourceIndividual;
+      const incomeLimitDollars = monthlyIncomeLimit(
+        annualFplDollars,
+        jurisdictionPkg.medicaidNonMagiFplPct,
       );
       const qualifyingCategory =
         profile.applicantAge >= 65 ||
@@ -606,9 +621,9 @@ export async function evaluateProgramWithZ3({
           conflictingOrStale,
         },
         rules: {
-          monthlyFplDollars: fplDollars,
+          annualFplDollars,
           baseFplPct,
-          disregardPct: 5,
+          disregardPct: MAGI_DISREGARD_PERCENT,
         },
       });
 
@@ -624,7 +639,7 @@ export async function evaluateProgramWithZ3({
           'Z3 solver could not produce a unique proof for MAGI Medicaid; routed to staff review.';
       } else if (code === 1) {
         outcome = 'excluded';
-        summary = `MAGI Medicaid ex parte renewed ($${totalMonthlyIncome} <= $${effLimit} at ${baseFplPct + 5}% FPL including 5% disregard) and excluded from community engagement via agency-held exclusions: ${adminExclusions.map(e => e.label).join(', ')}.`;
+        summary = `MAGI Medicaid ex parte renewed ($${totalMonthlyIncome} <= $${effLimit} at ${baseFplPct + MAGI_DISREGARD_PERCENT}% FPL including 5% disregard) and excluded from community engagement via agency-held exclusions: ${adminExclusions.map(e => e.label).join(', ')}.`;
       } else if (code === 0) {
         outcome = 'ex_parte_renewed';
         summary = `MAGI Medicaid ex parte renewed: monthly MAGI income $${totalMonthlyIncome} <= $${effLimit} (${baseFplPct}% + 5% disregard in ${jurisdictionCode}).`;
@@ -639,7 +654,7 @@ export async function evaluateProgramWithZ3({
     }
   } else if (prog.ruleEngine === 'z3_snap') {
     pathway = 'snap';
-    controllingAuthority = SNAP_RULES_2026.citation;
+    controllingAuthority = SNAP_RULES_FY2027.citation;
     if (conflictingOrStale || missingInformation.length > 0) {
       outcome = 'additional_info_needed';
       summary =
@@ -651,7 +666,10 @@ export async function evaluateProgramWithZ3({
         profile.ssiRecipient;
       const bbceGrossOverride =
         jurisdictionPkg.snapBbceGrossFplPct > 130
-          ? Math.round((fplDollars * jurisdictionPkg.snapBbceGrossFplPct) / 100)
+          ? monthlyIncomeLimit(
+              annualFplDollars,
+              jurisdictionPkg.snapBbceGrossFplPct,
+            )
           : undefined;
       z3Result = await solver({
         kind: 'snap_benefit',
@@ -667,7 +685,7 @@ export async function evaluateProgramWithZ3({
             profile.categoricallyEligible || profile.ssiRecipient,
           initialMonth: false,
         },
-        rules: {...SNAP_RULES_2026, grossLimitOverride: bbceGrossOverride},
+        rules: {...SNAP_RULES_FY2027, grossLimitOverride: bbceGrossOverride},
       });
 
       const code = z3Result?.model?.outcome_code;
@@ -848,9 +866,7 @@ export async function evaluateProgramWithZ3({
       ...programRules,
       programCode: prog.code,
       jurisdictionScope: prog.jurisdictionScope,
-      ...(prog.code === 'PHL_WAGE_TAX_REFUND'
-        ? {}
-        : {monthlyFplDollars: fplDollars}),
+      ...(prog.code === 'PHL_WAGE_TAX_REFUND' ? {} : {annualFplDollars}),
     };
     z3Result = await solver({kind: 'phl_program', facts, rules});
     const code = z3Result?.model?.outcome_code;
@@ -1004,7 +1020,8 @@ export async function evaluateProgramWithZ3({
           agencyFactsVerified: true,
         },
         rules: {
-          monthlyFplDollars: Math.round(cap / 12),
+          // Whole months only, so a monthly income never counts as within a yearly cap it would pass.
+          annualFplDollars: Math.floor(cap / 12) * 12,
           fplPct: 100,
           minAge: 0,
           requiresMinorChild: false,
@@ -1238,7 +1255,9 @@ export async function evaluateProgramWithZ3({
   } else {
     pathway = 'fpl_benefit';
     const fplPct =
-      prog.code === 'CHIP' ? jurisdictionPkg.chipFplPct : prog.fplPct || 150;
+      prog.code === 'CHIP'
+        ? jurisdictionPkg.chipFplPct + MAGI_DISREGARD_PERCENT
+        : prog.fplPct || 150;
     z3Result = await solver({
       kind: 'fpl_benefit',
       facts: {
@@ -1249,7 +1268,7 @@ export async function evaluateProgramWithZ3({
           missingInformation.length === 0 && !conflictingOrStale,
       },
       rules: {
-        monthlyFplDollars: fplDollars,
+        annualFplDollars,
         fplPct,
         minAge: prog.minAge ?? 0,
         requiresMinorChild: Boolean(prog.requiresMinorChild),

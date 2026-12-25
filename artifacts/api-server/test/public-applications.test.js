@@ -189,7 +189,7 @@ test('public no-sign-in multi-benefit screening pauses unverified programs and r
     programCode: 'SNAP',
     jurisdictionCode: 'US',
     version: '2026.1',
-    effectiveFrom: '2026-01-01',
+    effectiveFrom: '2026-10-01',
     effectiveTo: null,
     precedence: 10,
     facts: [
@@ -212,7 +212,7 @@ test('public no-sign-in multi-benefit screening pauses unverified programs and r
       eligible: {
         op: 'lte',
         left: {op: 'fact', name: 'monthly_total_income'},
-        right: {op: 'const', type: 'integer', unit: 'USD_DOLLARS', value: 2215},
+        right: {op: 'const', type: 'integer', unit: 'USD_DOLLARS', value: 2345},
       },
     },
     examples: [

@@ -10,7 +10,7 @@ import {
   PHL_PROGRAM_RULES,
   PROGRAM_CATALOG,
   STATE_EITC_RULES_2025,
-  monthlyFplDollars,
+  annualPovertyGuideline,
 } from '../src/eligibility/program-catalog.js';
 import {closeZ3Pool, runZ3} from '../src/eligibility/z3-engine.js';
 import {
@@ -247,7 +247,8 @@ test('staff Medicaid renewal uses a unique Z3 proof and blocks conflicting facts
       medicaidCategory: 'adult_expansion',
       householdSize: 1,
       applicantAge: 34,
-      monthlyEarnedIncome: 1850,
+      // The 2026 limit for one adult: 138% of $15,960 a year, rounded up to the next dollar a month.
+      monthlyEarnedIncome: 1836,
       monthlyUnearnedIncome: 0,
     },
     adminCookie,
@@ -267,7 +268,7 @@ test('staff Medicaid renewal uses a unique Z3 proof and blocks conflicting facts
   const editedProfile = await call(
     'PUT',
     '/v1/staff/cases/C-1001/eligibility-profile',
-    {monthlyEarnedIncome: 1950},
+    {monthlyEarnedIncome: 1837},
     adminCookie,
   );
   assert.equal(editedProfile.status, 200);
@@ -904,7 +905,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   }
   const phl = {
     householdSize: 1,
-    monthlyFplDollars: monthlyFplDollars(1, 'US-PA-PHL'),
+    annualFplDollars: annualPovertyGuideline(1, 'US-PA-PHL'),
   };
 
   const bsrp = await prove(
@@ -980,7 +981,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
 
   const tapRules = {
     ...PHL_PROGRAM_RULES.tap,
-    monthlyFplDollars: phl.monthlyFplDollars,
+    annualFplDollars: phl.annualFplDollars,
   };
   const tapInputs = {
     ...phl,
@@ -993,8 +994,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     {incomeFplPercent: 125, tier: 3, shareBasisPoints: 300},
   ];
   for (const scenario of tapScenarios) {
-    const annualIncomeCents =
-      phl.monthlyFplDollars * 12 * scenario.incomeFplPercent;
+    const annualIncomeCents = phl.annualFplDollars * scenario.incomeFplPercent;
     const tap = await prove(
       'PHL_TAP',
       {...tapInputs, annualHouseholdIncomeCents: annualIncomeCents},
@@ -1022,22 +1022,22 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       alias,
       {
         ...tapInputs,
-        annualHouseholdIncomeCents: phl.monthlyFplDollars * 12 * 75,
+        annualHouseholdIncomeCents: phl.annualFplDollars * 75,
       },
       tapRules,
     );
     assert.equal(tap.tap_tier, 2);
-    assert.equal(tap.tap_monthly_customer_payment_cents, 2445);
-    assert.equal(tap.tap_monthly_benefit_cents, 7555);
+    assert.equal(tap.tap_monthly_customer_payment_cents, 2494);
+    assert.equal(tap.tap_monthly_benefit_cents, 7506);
   }
 
   const tapThresholds = [
-    {incomeCents: phl.monthlyFplDollars * 12 * 50, tier: 1, status: 0},
-    {incomeCents: phl.monthlyFplDollars * 12 * 50 + 1, tier: 2, status: 0},
-    {incomeCents: phl.monthlyFplDollars * 12 * 100, tier: 2, status: 0},
-    {incomeCents: phl.monthlyFplDollars * 12 * 100 + 1, tier: 3, status: 0},
-    {incomeCents: phl.monthlyFplDollars * 12 * 150, tier: 3, status: 0},
-    {incomeCents: phl.monthlyFplDollars * 12 * 150 + 1, tier: 0, status: 2},
+    {incomeCents: phl.annualFplDollars * 50, tier: 1, status: 0},
+    {incomeCents: phl.annualFplDollars * 50 + 1, tier: 2, status: 0},
+    {incomeCents: phl.annualFplDollars * 100, tier: 2, status: 0},
+    {incomeCents: phl.annualFplDollars * 100 + 1, tier: 3, status: 0},
+    {incomeCents: phl.annualFplDollars * 150, tier: 3, status: 0},
+    {incomeCents: phl.annualFplDollars * 150 + 1, tier: 0, status: 2},
   ];
   for (const threshold of tapThresholds) {
     const tap = await prove(
@@ -1054,7 +1054,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     'PHL_TAP',
     {
       ...tapInputs,
-      annualHouseholdIncomeCents: phl.monthlyFplDollars * 12 * 10,
+      annualHouseholdIncomeCents: phl.annualFplDollars * 10,
     },
     tapRules,
   );
@@ -1067,14 +1067,14 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     'PHL_UESF',
     {
       ...phl,
-      monthlyHouseholdIncomeDollars: 1956,
+      monthlyHouseholdIncomeDollars: 1995,
       utilityCode: 1,
       hasTerminationNotice: true,
       serviceTerminated: false,
       utilityArrearsDollars: 300,
       grantInLast24Months: false,
     },
-    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+    {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
   );
   assert.equal(peco.income_limit_fpl_percent, 150);
   assert.equal(peco.benefit_amount_dollars, 300);
@@ -1082,14 +1082,14 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     'PHL_UESF',
     {
       ...phl,
-      monthlyHouseholdIncomeDollars: 3912,
+      monthlyHouseholdIncomeDollars: 3990,
       utilityCode: 2,
       hasTerminationNotice: false,
       serviceTerminated: false,
       utilityArrearsDollars: 75,
       grantInLast24Months: false,
     },
-    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+    {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
   );
   assert.equal(pwd.income_limit_fpl_percent, 300);
   assert.equal(pwd.benefit_amount_dollars, 75);
@@ -1097,14 +1097,14 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     'PHL_UESF',
     {
       ...phl,
-      monthlyHouseholdIncomeDollars: 3912,
+      monthlyHouseholdIncomeDollars: 3990,
       utilityCode: 2,
       hasTerminationNotice: false,
       serviceTerminated: false,
       utilityArrearsDollars: 74,
       grantInLast24Months: false,
     },
-    {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+    {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
     1,
   );
 
@@ -1112,12 +1112,12 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     {
       utilityCode: 1,
       limit: PHL_PROGRAM_RULES.uesf.pecoGrantLimitDollars,
-      income: 1956,
+      income: 1995,
     },
     {
       utilityCode: 2,
       limit: PHL_PROGRAM_RULES.uesf.pwdGrantLimitDollars,
-      income: 3912,
+      income: 3990,
     },
   ]) {
     for (const arrears of [
@@ -1136,7 +1136,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
           utilityArrearsDollars: arrears,
           grantInLast24Months: false,
         },
-        {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+        {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
       );
       assert.equal(grant.uesf_grant_limit_dollars, scenario.limit);
       assert.equal(
@@ -1151,14 +1151,14 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       'PHL_UESF',
       {
         ...phl,
-        monthlyHouseholdIncomeDollars: utilityCode === 1 ? 1956 : 3912,
+        monthlyHouseholdIncomeDollars: utilityCode === 1 ? 1995 : 3990,
         utilityCode,
         hasTerminationNotice: true,
         serviceTerminated: false,
         utilityArrearsDollars: 300,
         grantInLast24Months: true,
       },
-      {...PHL_PROGRAM_RULES.uesf, monthlyFplDollars: phl.monthlyFplDollars},
+      {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
       3,
     );
     assert.equal(recentAward.outcome_code, 3);
@@ -1572,16 +1572,16 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       programCode === 'PHL_TAP' ||
       programCode === 'PHL_SPLASH' ||
       programCode === 'PHL_WRAP'
-        ? {...PHL_PROGRAM_RULES.tap, monthlyFplDollars: phl.monthlyFplDollars}
+        ? {...PHL_PROGRAM_RULES.tap, annualFplDollars: phl.annualFplDollars}
         : programCode === 'PHL_UESF'
           ? {
               ...PHL_PROGRAM_RULES.uesf,
-              monthlyFplDollars: phl.monthlyFplDollars,
+              annualFplDollars: phl.annualFplDollars,
             }
           : programCode === 'PHL_WAGE_TAX_REFUND'
             ? {
                 ...PHL_PROGRAM_RULES.wageTaxRefund,
-                monthlyFplDollars: phl.monthlyFplDollars,
+                annualFplDollars: phl.annualFplDollars,
               }
             : PHL_PROGRAM_RULES[
                 {
@@ -1599,7 +1599,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
         agencyFactsVerified: true,
         conflictingOrStale: false,
         householdSize: 1,
-        monthlyFplDollars: phl.monthlyFplDollars,
+        annualFplDollars: phl.annualFplDollars,
         ...phl,
       },
       rules: {
