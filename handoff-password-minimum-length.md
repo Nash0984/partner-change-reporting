@@ -93,7 +93,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | This handoff file | Untracked, not committed | repo root | |
 
 ## 11. Next steps
-1. **Next action:** Graham creates the platform owner on production (`ownerExists` was false), then saves a minimum from the admin page once. Check the audit entry and the public route afterward.
+1. **Next action:** Graham (platform owner on production since December 25, 2026) saves a minimum from the admin page once. Check the audit entry and the public route afterward.
 2. If Graham agrees, make a draft PR so the mobile account screen reads the public policy route (fallback 8).
 
 ## 12. Open questions ⚠️
