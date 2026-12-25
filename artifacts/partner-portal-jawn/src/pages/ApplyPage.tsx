@@ -480,7 +480,9 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
               href="/apply"
               data-testid="link-switch-multi-benefit"
             >
-              Apply for multiple programs instead
+              {demonstration
+                ? 'Try several programs instead'
+                : 'Apply for multiple programs instead'}
             </Link>
           ) : undefined
         }
@@ -930,9 +932,11 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
 
           <Panel
             title={
-              isSingleMode && activeSingleProgram
-                ? `Step 2 of 2 · Complete your ${activeSingleProgram.label} application`
-                : `Step 2 of 2 · Select programs and submit (${screenData.eligibleCount} likely eligible of ${screenData.evaluatedCount} checked)`
+              demonstration
+                ? `Step 2 of 2 · See the results (${screenData.eligibleCount} likely eligible of ${screenData.evaluatedCount} checked)`
+                : isSingleMode && activeSingleProgram
+                  ? `Step 2 of 2 · Complete your ${activeSingleProgram.label} application`
+                  : `Step 2 of 2 · Select programs and submit (${screenData.eligibleCount} likely eligible of ${screenData.evaluatedCount} checked)`
             }
             subtitle={
               demonstration
@@ -990,7 +994,8 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                           <Link
                             href={`/apply/${encodeURIComponent(res.programCode)}`}
                           >
-                            Apply for {res.label} only
+                            {demonstration ? 'Try' : 'Apply for'} {res.label}{' '}
+                            only
                           </Link>
                         )}
                       </div>

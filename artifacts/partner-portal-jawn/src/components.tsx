@@ -217,9 +217,11 @@ export function Shell({
         mark={(instanceScope?.agencyName || 'B').charAt(0).toUpperCase()}
         title={instanceScope?.agencyName || 'Community partner reporting'}
         subtitle={
-          instanceScope?.locked && instanceScope.jurisdictionName
-            ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
-            : 'Benefits agency · secure service'
+          instanceScope?.demonstration
+            ? 'Demonstration · made-up agency'
+            : instanceScope?.locked && instanceScope.jurisdictionName
+              ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
+              : 'Benefits agency · secure service'
         }
       >
         <span
