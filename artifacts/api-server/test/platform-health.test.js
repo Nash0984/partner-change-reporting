@@ -76,6 +76,23 @@ test('unified owner setup creates a server-backed platform admin session with pl
     setupCodeRequired: true,
   });
 
+  for (const code of [undefined, 'wrong-code']) {
+    const refused = await request('/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: {
+        Origin: 'http://127.0.0.1:8080',
+        ...(code && {'x-owner-setup-code': code}),
+      },
+      body: {
+        name: 'Platform Owner',
+        email: 'platform-owner@example.gov',
+        password: ownerPassword,
+      },
+    });
+    assert.equal(refused.status, 403);
+    assert.equal((await refused.json()).code, 'OWNER_SETUP_CODE_REQUIRED');
+  }
+
   const result = await request('/api/auth/sign-up/email', {
     method: 'POST',
     headers: {

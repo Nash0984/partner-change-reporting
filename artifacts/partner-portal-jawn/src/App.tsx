@@ -30,17 +30,11 @@ import {
 } from './components/SecondFactorGate';
 import {SecondFactorSettings} from './components/SecondFactorSettings';
 import {secondFactorPending} from './secondFactor';
-import {
-  passwordHint,
-  passwordTooShortMessage,
-  usePasswordPolicy,
-} from './passwordPolicy';
 
 const SIGN_IN_MAX_WIDTH_PX = 600;
 const SIGN_IN_TOP_PADDING_PX = 26;
 
 function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
-  const [name, setName] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -49,7 +43,6 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
   const [busy, setBusy] = useState(false);
   const [noOwnerYet, setNoOwnerYet] = useState<boolean | null>(null);
   const [codeStep, setCodeStep] = useState(false);
-  const passwordPolicy = usePasswordPolicy();
   useEffect(() => {
     let active = true;
     api
@@ -156,39 +149,6 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
     setError('');
     setNotice('');
     const trimmedIdentifier = identifier.trim().toLowerCase();
-    if (noOwnerYet) {
-      if (password.length < passwordPolicy.minimumLength) {
-        setError(passwordTooShortMessage(passwordPolicy.minimumLength));
-        return;
-      }
-      setBusy(true);
-      try {
-        const created = await authClient.signUp.email({
-          name: name.trim(),
-          email: trimmedIdentifier,
-          password,
-        });
-        if (created.error) {
-          setError(
-            created.error.message || 'Owner account could not be created.',
-          );
-          return;
-        }
-        const session = await api.staffSession();
-        setPassword('');
-        onSuccess(session.user);
-      } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Owner account could not be created.',
-        );
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-
     setBusy(true);
     try {
       const signed = await authClient.signIn.email({
@@ -259,6 +219,8 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
         <Loading label="Checking portal setup" />
       </div>
     );
+  // The setup page is the only form that creates the first owner: it asks for the setup code the server requires.
+  if (noOwnerYet) return <Redirect to="/staff/owner-setup" />;
   return (
     <div
       className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
@@ -267,35 +229,19 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
         paddingTop: SIGN_IN_TOP_PADDING_PX,
       }}
     >
-      <PageIntro
-        eyebrow={noOwnerYet ? 'First-time setup' : 'Staff access'}
-        title={noOwnerYet ? 'Create platform owner' : 'Sign in'}
-      >
-        {noOwnerYet
-          ? 'No owner account exists yet. Create your platform owner account below—once created, open sign-up closes automatically, and you set up a second sign-in step (a code from an authenticator app) before the portal opens.'
-          : 'Use your individual staff or platform account. If you need access, ask an administrator.'}
+      <PageIntro eyebrow="Staff access" title="Sign in">
+        Use your individual staff or platform account. If you need access, ask
+        an administrator.
       </PageIntro>
-      <Panel title={noOwnerYet ? 'Platform owner account' : 'Staff sign in'}>
+      <Panel title="Staff sign in">
         <form
           onSubmit={submit}
           className="stack"
           data-testid="form-staff-sign-in"
         >
-          {noOwnerYet && (
-            <Field label="Your name">
-              <input
-                value={name}
-                onChange={e => setName(e.target.value)}
-                autoComplete="name"
-                maxLength={100}
-                required
-                data-testid="input-owner-name"
-              />
-            </Field>
-          )}
-          <Field label={noOwnerYet ? 'Email address' : 'Email or username'}>
+          <Field label="Email or username">
             <input
-              type={noOwnerYet ? 'email' : 'text'}
+              type="text"
               value={identifier}
               onChange={e => setIdentifier(e.target.value)}
               autoComplete="username"
@@ -305,13 +251,8 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
           </Field>
           <div className="usa-form-group app-field">
             <label className="usa-label" htmlFor="staff-sign-in-password">
-              {noOwnerYet ? 'Owner password' : 'Password'}
+              Password
             </label>
-            {noOwnerYet && (
-              <div className="usa-hint" id="staff-sign-in-password-hint">
-                {passwordHint(passwordPolicy.minimumLength)}
-              </div>
-            )}
             <div style={{display: 'grid', gap: 8}}>
               <input
                 className="usa-input"
@@ -319,15 +260,9 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                autoComplete={noOwnerYet ? 'new-password' : 'current-password'}
-                minLength={
-                  noOwnerYet ? passwordPolicy.minimumLength : undefined
-                }
+                autoComplete="current-password"
                 maxLength={200}
                 required
-                aria-describedby={
-                  noOwnerYet ? 'staff-sign-in-password-hint' : undefined
-                }
                 style={{width: '100%'}}
                 data-testid="input-staff-password"
               />
@@ -364,51 +299,43 @@ function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
               disabled={busy}
               data-testid="button-staff-sign-in"
             >
-              {busy
-                ? noOwnerYet
-                  ? 'Creating owner…'
-                  : 'Signing in…'
-                : noOwnerYet
-                  ? 'Create platform owner'
-                  : 'Sign in'}
+              {busy ? 'Signing in…' : 'Sign in'}
             </button>
           </div>
-          {!noOwnerYet && (
-            <div className="border-top-1px border-base-lighter padding-top-2 stack">
-              <p className="margin-0 text-base-dark font-sans-3xs">
-                Other ways to sign in
-              </p>
-              <div style={{display: 'flex', flexWrap: 'wrap', gap: 8}}>
-                <button
-                  type="button"
-                  className="usa-button usa-button--outline margin-0"
-                  disabled={busy}
-                  onClick={() => void signInWithPasskey()}
-                  data-testid="button-staff-passkey-sign-in"
-                >
-                  Sign in with passkey
-                </button>
-                <button
-                  type="button"
-                  className="usa-button usa-button--outline margin-0"
-                  disabled={busy}
-                  onClick={() => void sendMagicLink()}
-                  data-testid="button-staff-magic-link"
-                >
-                  Email me a sign-in link
-                </button>
-                <button
-                  type="button"
-                  className="usa-button usa-button--outline margin-0"
-                  disabled={busy}
-                  onClick={() => void signInWithSso()}
-                  data-testid="button-staff-sso-sign-in"
-                >
-                  Sign in with agency SSO
-                </button>
-              </div>
+          <div className="border-top-1px border-base-lighter padding-top-2 stack">
+            <p className="margin-0 text-base-dark font-sans-3xs">
+              Other ways to sign in
+            </p>
+            <div style={{display: 'flex', flexWrap: 'wrap', gap: 8}}>
+              <button
+                type="button"
+                className="usa-button usa-button--outline margin-0"
+                disabled={busy}
+                onClick={() => void signInWithPasskey()}
+                data-testid="button-staff-passkey-sign-in"
+              >
+                Sign in with passkey
+              </button>
+              <button
+                type="button"
+                className="usa-button usa-button--outline margin-0"
+                disabled={busy}
+                onClick={() => void sendMagicLink()}
+                data-testid="button-staff-magic-link"
+              >
+                Email me a sign-in link
+              </button>
+              <button
+                type="button"
+                className="usa-button usa-button--outline margin-0"
+                disabled={busy}
+                onClick={() => void signInWithSso()}
+                data-testid="button-staff-sso-sign-in"
+              >
+                Sign in with agency SSO
+              </button>
             </div>
-          )}
+          </div>
         </form>
       </Panel>
       <Panel

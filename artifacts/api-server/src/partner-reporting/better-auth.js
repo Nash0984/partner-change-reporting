@@ -5,8 +5,8 @@
 // user verification). The password minimum of 8 characters is allowed by NIST SP 800-63B-4 only because of that
 // requirement. staff-second-factor.js records which second factor each session passed, and the routes refuse a
 // session with none.
-// First-owner bootstrap: while no platform owner exists in staff_users, the first person who
-// creates an account via Better Auth automatically becomes the platform_admin owner. Once a
+// First-owner bootstrap: while no platform owner exists in staff_users, sign-up needs the server's OWNER_SETUP_CODE
+// in the x-owner-setup-code header, and that account becomes the platform_admin owner. Once a
 // platform owner exists, open sign-up closes automatically so only administrator-created staff
 // accounts (matched by email) can register.
 import {betterAuth} from 'better-auth';
