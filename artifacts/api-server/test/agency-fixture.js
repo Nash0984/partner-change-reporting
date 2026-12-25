@@ -25,6 +25,8 @@ export async function provisionTestAgency(q, options = {}) {
   const enabledPrograms =
     options.enabledPrograms || PROGRAM_CATALOG.map(program => program.code);
 
+  // current_date must follow UTC, as the tests' own dates do, whatever the time zone of the computer.
+  await q("set time zone 'UTC'");
   await ensureSchema(q);
   await q(
     `insert into agency_tenants

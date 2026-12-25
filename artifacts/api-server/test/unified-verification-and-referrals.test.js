@@ -304,6 +304,22 @@ test('two-way Benefits <-> VITA referrals enforce IRC 7216 consent in API and da
   assert.equal(overviewRes.status, 200);
   assert.equal(overviewRes.body.overview.referrals.length, 3);
 
+  // Another resident cannot cancel it.
+  const otherCode = await call('POST', '/v1/staff/people/C-6002/access-code');
+  const otherSignIn = await call(
+    'POST',
+    '/v1/person/sign-in',
+    {caseId: 'C-6002', code: otherCode.body.code},
+    {},
+  );
+  const notTheirs = await call(
+    'POST',
+    `/v1/person/referrals/${warmHandoff.body.referral.id}/cancel`,
+    {},
+    {cookie: otherSignIn.headers['Set-Cookie'].split(';')[0]},
+  );
+  assert.equal(notTheirs.status, 404);
+
   const cancelled = await call(
     'POST',
     `/v1/person/referrals/${warmHandoff.body.referral.id}/cancel`,

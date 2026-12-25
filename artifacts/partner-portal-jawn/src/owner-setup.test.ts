@@ -20,6 +20,6 @@ void describe('first owner sign-up', () => {
       calls.map(call => call.file),
       ['pages/PlatformHealthPages.tsx'],
     );
-    assert.match(calls[0].after, /'x-owner-setup-code'/);
+    assert.match(calls[0].after, /'x-owner-setup-code': setupCode\b/);
   });
 });

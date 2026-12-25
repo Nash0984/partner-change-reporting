@@ -169,6 +169,10 @@ test('five wrong codes lock the case for 15 minutes, even for the right code', a
     (await call('POST', '/v1/person/sign-in', {caseId: 'C-8003', code})).status,
     401,
   );
+  const lock = await q(
+    "select round(extract(epoch from locked_until - now()) / 60)::int as minutes from person_access where case_id = 'C-8003'",
+  );
+  assert.equal(lock[0].minutes, 15);
   await q(
     "update person_access set locked_until = now() - interval '1 second' where case_id = 'C-8003'",
   );
@@ -193,6 +197,36 @@ test('a person session ends after 15 minutes idle; only signed-in people reach c
     (await call('GET', '/v1/person/session', null, cookie)).status,
     401,
   );
+});
+
+test('a person session ends 60 minutes after sign-in, even in use', async () => {
+  const cookie = await personSignIn('C-8013');
+  await q(
+    "update person_sessions set created_at = now() - interval '61 minutes' where case_id = 'C-8013'",
+  );
+  assert.equal(
+    (await call('GET', '/v1/person/session', null, cookie)).status,
+    401,
+  );
+});
+
+test('one address gets 20 person sign-in tries a minute', async () => {
+  const attempt = n =>
+    handle(
+      {
+        method: 'POST',
+        path: '/v1/person/sign-in',
+        body: {caseId: `C-81${n}`, code: 'AAAA-BBBB-CCCC'},
+        rawBody: '',
+        headers: {},
+        ip: '203.0.113.50',
+        agencyKey: env.AGENCY_KEY,
+      },
+      q,
+      env,
+    );
+  for (let n = 10; n < 30; n++) assert.equal((await attempt(n)).status, 401);
+  assert.equal((await attempt(30)).status, 429);
 });
 
 test('a partner report counts only while the person has said yes to that partner', async () => {

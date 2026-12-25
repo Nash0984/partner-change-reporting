@@ -183,7 +183,15 @@ describe('formatDate', () => {
     assert.equal(formatDate(''), 'Not recorded');
   });
 
-  it('formats valid YYYY-MM-DD calendar dates without timezone drift', () => {
+  it('formats valid YYYY-MM-DD calendar dates without timezone drift', t => {
+    // West of UTC, a date read as UTC midnight shows the day before.
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    t.after(() => {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    });
+    assert.match(formatDate('2026-03-15'), /15/);
     const expected = new Date(2026, 2, 15, 12).toLocaleDateString(undefined, {
       dateStyle: 'medium',
     });

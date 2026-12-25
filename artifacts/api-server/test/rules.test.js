@@ -18,16 +18,27 @@ import {
   PARTNER_ERROR_CODES,
   PARTNER_FORBIDDEN_ERROR_CODES,
   PARTNER_RECORD_ERROR_CODES,
-  PARTNER_SIGNATURE_ERROR_CODES,
 } from '../src/partner-reporting/error-codes.js';
 
+// Written out, so a code that disappears from the product fails here instead of leaving both sides shorter.
+const MEDICAID_CODES = [
+  'work',
+  'community_service',
+  'work_program',
+  'educational_program',
+];
+
 test('every Medicaid code cites 42 CFR 435.552 or 435.554 and is claimable', () => {
+  assert.deepEqual(
+    MEDICAID_CODES,
+    MEDICAID_ACTIVITIES.map(item => item.code),
+  );
   for (const item of [...MEDICAID_ACTIVITIES, ...MEDICAID_EXEMPTION_BASES])
     assert.match(item.citation, /^42 CFR 435\.55[24]/, item.code ?? item.id);
   assert.ok(MEDICAID_EXEMPTION_BASES.every(basis => basis.claimable));
 });
 
-test('the bases P.L. 119-21 removed from SNAP are not Medicaid bases either', () => {
+test('of the bases P.L. 119-21 removed from SNAP, only former foster youth is a Medicaid basis', () => {
   const removed = EXEMPTION_BASES.filter(basis => !basis.claimable).map(
     basis => basis.id,
   );
@@ -76,7 +87,7 @@ test('the spec lists both programs and every Medicaid code', () => {
     'snap',
     'medicaid',
   ]);
-  for (const {code} of MEDICAID_ACTIVITIES)
+  for (const code of MEDICAID_CODES)
     assert.ok(
       schemas.ActivityCertification.properties.activityTypeCode.enum.includes(
         code,
@@ -165,10 +176,16 @@ test('partner error responses document route fields, error codes, allowed values
     compliance[429].content['application/json'].schema.$ref,
     '#/components/schemas/PartnerRateLimitError',
   );
-  assert.deepEqual(
-    schemas.PartnerSignatureError.properties.code.enum,
-    PARTNER_SIGNATURE_ERROR_CODES,
-  );
+  assert.deepEqual(schemas.PartnerSignatureError.properties.code.enum, [
+    'SIGNATURE_REQUIRED',
+    'SIGNATURE_COVERAGE',
+    'SIGNATURE_ALGORITHM',
+    'SIGNATURE_TIME',
+    'DIGEST_MISMATCH',
+    'KEY_NOT_ACTIVE',
+    'SIGNATURE_MISMATCH',
+    'REPLAYED',
+  ]);
   assert.deepEqual(
     schemas.PartnerForbiddenError.properties.code.enum,
     PARTNER_FORBIDDEN_ERROR_CODES,

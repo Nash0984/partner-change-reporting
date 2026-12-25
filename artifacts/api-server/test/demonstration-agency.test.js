@@ -196,6 +196,15 @@ test('the Apply page tells visitors it is a demonstration and hides the personal
     ),
     'utf8',
   );
+  // Each notice hangs on the demonstration flag, so it shows there and nowhere else.
+  assert.match(
+    page,
+    /\{demonstration && \(\s*<Notice[^>]*status-public-apply-demonstration/,
+  );
+  assert.match(
+    page,
+    /\{demonstration \? \(\s*<p[^>]*text-demonstration-identity/,
+  );
   assert.match(page, /This is a demonstration, so you cannot apply/);
   assert.match(page, /Nothing you enter is saved or sent to an agency/);
   assert.match(page, /skips them/);

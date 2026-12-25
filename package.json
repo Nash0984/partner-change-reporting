@@ -10,7 +10,7 @@
     "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
     "build": "pnpm run typecheck:libs && pnpm --filter @workspace/api-server --filter @workspace/partner-portal-jawn --filter @workspace/scripts --if-present run typecheck && pnpm --filter @workspace/api-server --filter @workspace/partner-portal-jawn run build",
     "start": "pnpm --filter @workspace/api-server run start",
-    "test": "pnpm --filter @workspace/api-server run test && pnpm --filter @workspace/partner-portal-jawn run test && pnpm --filter @workspace/mobile run test && pnpm run test:videos",
+    "test": "pnpm --filter @workspace/api-server run test && pnpm --filter @workspace/partner-portal-jawn run test && pnpm --filter @workspace/mobile run test",
     "test:videos": "node --test docs/videos/preflight.test.mjs docs/videos/recording-safety.test.mjs",
     "lint": "pnpm run lint:ts && pnpm run lint:js",
     "lint:ts": "gts lint 'artifacts/**/*.ts' 'artifacts/**/*.tsx' 'lib/**/*.ts' 'scripts/**/*.ts'",

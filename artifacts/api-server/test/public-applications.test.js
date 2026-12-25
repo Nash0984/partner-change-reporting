@@ -267,7 +267,7 @@ test('public direct application persists, syncs case profile for staff ex parte 
   assert.equal(unauth.status, 401);
 
   // Submit a Medicaid-only single-program public application
-  const medicaidApp = await call('POST', '/v1/public/applications', {
+  const medicaidRequest = {
     applicationKind: 'single_program',
     selectedPrograms: ['MEDICAID'],
     profile: {
@@ -283,7 +283,25 @@ test('public direct application persists, syncs case profile for staff ex parte 
     contactValue: 'jordan@example.invalid',
     attestationAccepted: true,
     attestationSignedBy: 'Jordan Example',
-  });
+  };
+  // Without the attestation and a name under it, nothing is saved.
+  for (const change of [
+    {attestationAccepted: false},
+    {attestationAccepted: undefined},
+    {attestationSignedBy: ' '},
+  ]) {
+    const refused = await call('POST', '/v1/public/applications', {
+      ...medicaidRequest,
+      ...change,
+    });
+    assert.equal(refused.status, 422);
+  }
+  assert.equal((await q('select id from benefit_applications')).length, 0);
+  const medicaidApp = await call(
+    'POST',
+    '/v1/public/applications',
+    medicaidRequest,
+  );
   assert.equal(medicaidApp.status, 201);
   assert.match(medicaidApp.body.application.id, /^BA-\d+$/);
   assert.match(medicaidApp.body.application.caseId, /^APP-\d{8}-[A-F0-9]{6}$/);
@@ -332,6 +350,10 @@ test('public direct application persists, syncs case profile for staff ex parte 
   assert.equal(snapList.body.applications.length, 1);
   assert.equal(snapList.body.applications[0].caseId, multiCaseId);
   assert.deepEqual(snapList.body.applications[0].selectedPrograms, ['SNAP']);
+  assert.deepEqual(
+    snapList.body.applications[0].screeningResults.map(r => r.programCode),
+    ['SNAP'],
+  );
 
   // Case eligibility profile was synced automatically — staff can run Z3 ex parte renewal with zero re-entry
   const exParte = await call(
@@ -345,6 +367,8 @@ test('public direct application persists, syncs case profile for staff ex parte 
   assert.equal(exParte.status, 200);
   assert.equal(exParte.body.determination.outcome, 'eligible');
   assert.equal(exParte.body.determination.z3Proof.proofVerified, true);
+  // $1,200 less 20% and the $217 standard deduction: the profile staff see is the one the applicant sent.
+  assert.equal(exParte.body.determination.z3Proof.model.net_income, 743);
 
   // Audit log must not contain applicant name or contact value
   const auditRows = await q(

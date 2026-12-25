@@ -6,7 +6,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { videos } from './beats.mjs';
 import { inspectVideo } from './preflight.mjs';
-import { record } from './engine.mjs';
+import { buildEndCardMarkup, record } from './engine.mjs';
 
 test('a matching target and caption label pass the source check', () => {
   const pageSources = new Map([
@@ -103,4 +103,16 @@ test('the operator guide lists every walkthrough defined in beats.mjs', () => {
   for (const name of Object.keys(videos)) {
     assert.match(instructions, new RegExp(`\\| \`${name}\` \\|`));
   }
+});
+
+// The same words the app's own pages may not use.
+const MISLEADING_STATUS =
+  /\b(?:practice|test|demo)\s+(?:system|site|service|environment|mode)\b|\b(?:sample|test|demo)\s+(?:records?|data|content)\b|\b(?:every|all)\s+(?:case|record|organization|key)s?\b[^.\n!?]{0,80}\b(?:are|is|contain|contains|have|has)\b[^.\n!?]{0,40}\b(?:sample|test|demo)\b|\b(?:service|site|database)\b[^.\n!?]{0,80}\b(?:are|is|contain|contains|have|has)\b[^.\n!?]{0,40}\b(?:practice|sample|test|demo)\b/i;
+
+test('the end card makes no unsupported claim about service status', () => {
+  const markup = buildEndCardMarkup('https://example.org/path', 'Next walkthrough');
+  assert.match(markup, /Try it yourself/);
+  assert.match(markup, /example\.org\/path/);
+  assert.match(markup, /Next walkthrough/);
+  assert.doesNotMatch(markup, MISLEADING_STATUS);
 });

@@ -405,6 +405,7 @@ test('production mode serves built static UI with anti-framing and content-type 
 
 test(
   'closing an in-flight staff user request aborts its database read',
+  {timeout: 15_000},
   async () => {
     let staffReadStarted;
     const started = new Promise(resolve => {
@@ -514,7 +515,16 @@ test(
       );
       request.destroy();
       await disconnected;
-      await stopped;
+      let stopTimer;
+      await Promise.race([
+        stopped,
+        new Promise((_resolve, reject) => {
+          stopTimer = setTimeout(
+            () => reject(new Error('the database read was not aborted')),
+            5_000,
+          );
+        }),
+      ]).finally(() => clearTimeout(stopTimer));
 
       assert.equal(
         queriesAfterCancellation,
@@ -525,5 +535,4 @@ test(
       await new Promise(resolve => cancellableServer.close(resolve));
     }
   },
-  {timeout: 15_000},
 );

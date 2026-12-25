@@ -20,6 +20,11 @@ import {
   signInStaffForTest,
 } from './agency-fixture.js';
 
+// Later than any day these tests run, so the certification never lapses under them.
+const CERTIFIED_UNTIL = new Date(Date.now() + 365 * 86_400_000)
+  .toISOString()
+  .slice(0, 10);
+
 let pg;
 let q;
 const env = {
@@ -312,7 +317,7 @@ before(async () => {
         {
           username: 'director',
           certificationTier: 'advanced',
-          expiresOn: '2027-04-15',
+          expiresOn: CERTIFIED_UNTIL,
         },
         adminCookie,
       )
@@ -327,7 +332,7 @@ before(async () => {
         {
           username: 'vitareviewer',
           certificationTier: 'advanced',
-          expiresOn: '2027-04-15',
+          expiresOn: CERTIFIED_UNTIL,
         },
         adminCookie,
       )
@@ -464,7 +469,7 @@ test('repeat transmission and acknowledgement requests require staff review', as
   );
 });
 
-test('VITA season closure previews, locks creation, and deletes only that season tenant data', async () => {
+test('VITA season closure previews, locks creation, and deletes only that season’s data', async () => {
   const currentSeason = await call(
     'POST',
     '/v1/staff/vita/returns',
