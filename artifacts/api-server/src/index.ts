@@ -7,6 +7,10 @@ import {
   shouldStartPeriodicDatabaseJobs,
   startPlatformHealthMaintenance,
 } from './partner-api.js';
+import {
+  runDeployMigrations,
+  shouldRunMigrationsAtStartup,
+} from './deploy-migrations.js';
 import {startPlatformHealthOtlpExporter} from './platform-health/otlp-exporter.js';
 import {startPlatformHealthReporter} from './platform-health/reporter.js';
 import {closeZ3Pool, prewarmZ3Pool} from './eligibility/z3-engine.js';
@@ -29,6 +33,19 @@ const host = process.env['HOST'] || '0.0.0.0';
 let healthMaintenanceTimer: ReturnType<typeof setInterval> | null = null;
 let healthMetricsExporter: ReturnType<typeof startPlatformHealthOtlpExporter> =
   null;
+
+if (shouldRunMigrationsAtStartup(process.env)) {
+  try {
+    const {applied, current} = await runDeployMigrations({env: process.env});
+    logger.info({applied, current}, 'Database schema is up to date');
+  } catch (error) {
+    logger.fatal(
+      {message: error instanceof Error ? error.message : 'Unknown error.'},
+      'Database migrations failed, so the service did not start',
+    );
+    process.exit(1);
+  }
+}
 
 try {
   const pool = await prewarmZ3Pool();

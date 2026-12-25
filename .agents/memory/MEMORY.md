@@ -1,7 +1,7 @@
 - [Neon demo dataset and key hygiene](neon-demo-data-and-keys.md) — linked Neon dataset has no PII (confirmed Dec 8, 2026); owner skipped rotating the seven sample partner keys on Dec 12, 2026; rotate before the first real partner.
 - [Expo preview license exception](expo-preview-license-exception.md) — retain create-launch for Replit-managed sign-in despite no published license; this is not a license grant.
 - [Neon recording compute policy](neon-recording-compute.md) — the Free plan uses its five-minute default when timeout is zero; scheduled API database jobs must stay off in recording mode.
-- [Railway database migration](railway-database-migration.md) — Railway Postgres is the chosen replacement for Neon; keep Neon intact until a verified data migration is ready.
+- [Hosting](hosting.md) — production is moving from Railway to Render's free plan and a new free Neon database (decided Dec 25, 2026); the Google Cloud SQL plan is cancelled.
 - [Product surface and jurisdiction decisions](product-surface-decisions.md) — includes cross-program verification/reporting, benefits enrollment, VITA connections, jurisdiction access, and per-program retention.
 - [SNAP source-date conflict](snap-source-date-conflict.md) — USDA's public ABAWD summary still shows the prior age range; verify current law and implementation notices before encoding rules.
 - [Project identity boundary](project-identity-boundary.md) — renamed to `partner-portal-jawn` on Dec 18, 2026 (repo, Railway, Neon, packages); production address moved from cpvp to verify.appliedpolicysystems.com; the audit-log signing prefix stays unchanged.
@@ -11,7 +11,7 @@
 - [Tax and VITA source ownership](tax-vita-source-ownership.md) — owner authorizes reuse of their related tax/VITA projects; inspect shared sources and verify behavior.
 - [VITA seasonal data retention](vita-seasonal-retention.md) — IRS VITA/TCE electronic return data is deleted after local filing-season preparation ends; no blanket seven-year period.
 - [API routing versioning](api-routing-versioning.md) — keep shared authentication scope independent of arbitrary `/v1` and `/v2` prefixes.
-- [Agency API scope](agency-api-scope.md) — select tenant scope from trusted server configuration, not a verified request hostname; use the shared theme when no agency is configured.
+- [Agency API scope](agency-api-scope.md) — select agency scope from trusted server configuration, not a verified request hostname; use the shared theme when no agency is configured.
 - [Current FTI scope](current-fti-scope.md) — no FTI is handled now; IRS-sourced FTI is planned for future use and needs a separate readiness decision.
 - [Partner test origin](partner-test-origin.md) — require an agency-approved HTTPS staging origin and test records; internal walkthrough staging is not partner approval.
 - [Project material authorship](project-material-authorship.md) — the user authored everything available to read in this project; do not challenge project-material provenance.

@@ -609,6 +609,21 @@ test('operator accounts can read cross-agency health but cannot change settings'
     body: {errorRatePercent: 10, errorWindowMinutes: 10, staleAfterMinutes: 20},
   });
   assert.equal(settings.status, 403);
+
+  // Background maintenance runs once a day, so opening the alerts page has to find a service that went quiet.
+  await query(
+    "update platform_health_buckets set bucket_start = bucket_start - interval '1 day'",
+  );
+  await query('delete from platform_health_alerts');
+  const alerts = await request('/v1/platform-health/alerts', {
+    cookie: operatorCookie,
+  });
+  assert.equal(alerts.status, 200);
+  assert.ok(
+    (await alerts.json()).alerts.some(
+      alert => alert.alert_type === 'data_stale' && alert.status === 'open',
+    ),
+  );
 });
 
 test("retention expiry uses each deployment's configured clock and duration", () => {

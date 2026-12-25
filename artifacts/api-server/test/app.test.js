@@ -143,6 +143,41 @@ test('GET /api/healthz reports ok when the schema is ready', async () => {
   assert.deepEqual(await res.json(), {status: 'ok'});
 });
 
+test('GET /api/healthz stops querying the database once the schema is ready, so an idle database can sleep', async () => {
+  let reachable = false;
+  let queries = 0;
+  const countingQuery = Object.assign(
+    async (text, params) => {
+      queries += 1;
+      if (!reachable) throw new Error('Database is starting.');
+      return q(text, params);
+    },
+    {tx: q.tx},
+  );
+  const healthServer = createApp({query: countingQuery, env}).listen(
+    0,
+    '127.0.0.1',
+  );
+  await new Promise(resolve => healthServer.once('listening', resolve));
+  const check = async () =>
+    (await fetch(`http://127.0.0.1:${healthServer.address().port}/api/healthz`))
+      .status;
+  try {
+    assert.equal(await check(), 503);
+    assert.equal(await check(), 503);
+    assert.equal(queries, 2);
+    reachable = true;
+    assert.equal(await check(), 200);
+    assert.equal(queries, 3);
+    assert.equal(await check(), 200);
+    reachable = false;
+    assert.equal(await check(), 200);
+    assert.equal(queries, 3);
+  } finally {
+    await new Promise(resolve => healthServer.close(resolve));
+  }
+});
+
 test('GET /openapi.json serves the 3.1.0 spec and reflects forwarded origin headers', async () => {
   const res = await fetch(`${base}/openapi.json`, {
     headers: {'x-forwarded-proto': 'https', 'x-forwarded-host': 'example.test'},

@@ -5,7 +5,8 @@ import {fileURLToPath} from 'node:url';
 const MAX_QUEUE = 32;
 const QUEUE_TIMEOUT_MS = 30_000;
 const JOB_TIMEOUT_MS = 15_000;
-const STARTUP_TIMEOUT_MS = 20_000;
+// Generous, because Render's free plan gives a tenth of a CPU and loading the solver there can take over 10 seconds.
+const STARTUP_TIMEOUT_MS = 60_000;
 
 function workerCountFromEnvironment() {
   const raw = process.env.Z3_WORKER_COUNT;

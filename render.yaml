@@ -1,0 +1,24 @@
+# Render Blueprint for the free hosting plan. The free plan has no pre-deploy step, so the server applies pending
+# migrations itself at startup. Render asks for DATABASE_URL when the Blueprint is approved and makes the two random
+# secrets itself. The owner copies OWNER_SETUP_CODE from the service's Environment page to create the first account.
+# AUDIT_CHECKPOINT_SIGNING_KEY (see .env.example) is optional and is added in Render by hand.
+services:
+  - type: web
+    name: partner-portal-jawn
+    runtime: docker
+    plan: free
+    region: virginia
+    healthCheckPath: /api/healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: OWNER_SETUP_CODE
+        generateValue: true
+      - key: PUBLIC_ORIGIN
+        value: https://verify.appliedpolicysystems.com
+      - key: RUN_MIGRATIONS_AT_STARTUP
+        value: 'true'
+      - key: Z3_WORKER_COUNT
+        value: '1'

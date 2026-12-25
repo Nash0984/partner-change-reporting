@@ -487,7 +487,9 @@ export async function purgeExpiredHealthData(q) {
   return removed.length;
 }
 
-export const DEFAULT_MAINTENANCE_INTERVAL_MS = 60 * 60_000;
+// Once a day. Each run wakes the database for at least five minutes on Neon, and the every-five-minutes default used
+// before December 22, 2026 never let it sleep. The admin pages also purge and refresh when they are opened.
+export const DEFAULT_MAINTENANCE_INTERVAL_MS = 24 * 60 * 60_000;
 const MIN_MAINTENANCE_INTERVAL_MS = 60_000;
 
 export function resolveMaintenanceIntervalMs(env = process.env) {
@@ -1561,6 +1563,7 @@ async function savePasswordPolicy(q, req, staff) {
 }
 
 async function getAlerts(q) {
+  await refreshPlatformHealthAlerts(q);
   const rows = await q(
     `select id, severity, status, deployment_id, program_code, alert_type, summary,
             first_seen, last_seen, acknowledged_by, acknowledged_at, resolved_at

@@ -131,8 +131,8 @@ test('validateMaryland502MefXml passes valid MD502 XML and flags schema and busi
   assert.equal(mathRes.businessRulesValidation, 'failed');
 });
 
-test('resolveMaintenanceIntervalMs defaults to 60 minutes so Neon can auto-suspend and supports 0 to disable', () => {
-  assert.equal(resolveMaintenanceIntervalMs({}), 60 * 60_000);
+test('resolveMaintenanceIntervalMs defaults to once a day so Neon can auto-suspend and supports 0 to disable', () => {
+  assert.equal(resolveMaintenanceIntervalMs({}), 24 * 60 * 60_000);
   assert.equal(
     resolveMaintenanceIntervalMs({}),
     DEFAULT_MAINTENANCE_INTERVAL_MS,

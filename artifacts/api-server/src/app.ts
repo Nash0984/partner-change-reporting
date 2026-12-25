@@ -120,8 +120,12 @@ export function createApp(options?: AppRuntimeOptions): Express {
     }),
   );
 
+  // The host calls this every few seconds. It checks the database until the schema is ready once, then reports on this
+  // process alone. Checking every time would keep a free Neon database awake all month, and would make the host restart a
+  // healthy service whenever the database is slow. GET /v1/health is the live database check.
+  let databaseReady = false;
   app.get('/api/healthz', async (_req, res) => {
-    const databaseReady = await checkDatabaseReadiness(options);
+    if (!databaseReady) databaseReady = await checkDatabaseReadiness(options);
     const runtimeEnv = options?.env || process.env;
     const engineReady =
       runtimeEnv.PLATFORM_HEALTH_MODE === 'central' ||
