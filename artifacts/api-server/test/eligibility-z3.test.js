@@ -1,17 +1,14 @@
 // Live Z3 unified rule-package engine, paused unverified defaults, agency-first source ordering,
 // program-access isolation, VITA tax workflows (IRS certification gate, published Z3 rule proof,
 // separation of duties, consent, FTI redaction), and audit-log integrity.
-import {test, before, after} from 'node:test';
+import {after, before, mock, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {handle} from '../src/partner-reporting/routes.js';
 import {checkAuditLog} from '../src/partner-reporting/audit-log.js';
-import {
-  PHL_PROGRAM_RULES,
-  PROGRAM_CATALOG,
-  STATE_EITC_RULES_2025,
-  annualPovertyGuideline,
-} from '../src/eligibility/program-catalog.js';
+import {PROGRAM_CATALOG} from '../src/eligibility/program-catalog.js';
+import {philadelphiaRules} from '../src/eligibility/program-evaluators.js';
+import {sharedFiguresOn} from '../src/eligibility/shared-rule-figures.js';
 import {closeZ3Pool, runZ3} from '../src/eligibility/z3-engine.js';
 import {
   DEFAULT_TEST_AGENCY,
@@ -20,6 +17,9 @@ import {
   signInAgencyAdmin,
   signInStaffForTest,
 } from './agency-fixture.js';
+
+const figures = sharedFiguresOn('2026-12-25');
+const rulesFor = programCode => philadelphiaRules(programCode, figures);
 
 let pg;
 let q;
@@ -106,6 +106,8 @@ async function publishRulePackage(definition, source) {
 }
 
 before(async () => {
+  // A day the shared rules cover, whatever day the tests run.
+  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-25T12:00:00Z')});
   pg = new PGlite();
   const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = statements =>
@@ -173,6 +175,7 @@ before(async () => {
 });
 
 after(async () => {
+  mock.timers.reset();
   await pg.close();
   await closeZ3Pool();
 });
@@ -962,7 +965,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   }
   const phl = {
     householdSize: 1,
-    annualFplDollars: annualPovertyGuideline(1, 'US-PA-PHL'),
+    annualFplDollars: figures.poverty(1, 'US-PA-PHL'),
   };
 
   const bsrp = await prove(
@@ -977,7 +980,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       eligibleRepairEmergency: true,
       approvedRepairEstimateDollars: 4200,
     },
-    PHL_PROGRAM_RULES.bsrp,
+    rulesFor('PHL_BSRP'),
   );
   assert.equal(bsrp.annual_income_limit_dollars, 85900);
   assert.equal(bsrp.benefit_amount_dollars, 4200);
@@ -993,7 +996,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       eligibleRepairEmergency: true,
       approvedRepairEstimateDollars: 4200,
     },
-    PHL_PROGRAM_RULES.bsrp,
+    rulesFor('PHL_BSRP'),
     2,
   );
 
@@ -1012,7 +1015,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       fiveYearLowAssessmentDollars: 90000,
       currentAssessmentDollars: 180000,
     },
-    PHL_PROGRAM_RULES.loop,
+    rulesFor('PHL_LOOP'),
   );
   assert.equal(loop.assessment_cap_dollars, 150000);
   assert.equal(loop.benefit_amount_dollars, 30000);
@@ -1031,13 +1034,13 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       fiveYearLowAssessmentDollars: 80000,
       currentAssessmentDollars: 180000,
     },
-    PHL_PROGRAM_RULES.loop,
+    rulesFor('PHL_LOOP'),
   );
   assert.equal(loopLegacy.assessment_cap_dollars, 140000);
   assert.equal(loopLegacy.benefit_amount_dollars, 40000);
 
   const tapRules = {
-    ...PHL_PROGRAM_RULES.tap,
+    ...rulesFor('PHL_TAP'),
     annualFplDollars: phl.annualFplDollars,
   };
   const tapInputs = {
@@ -1131,7 +1134,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       utilityArrearsDollars: 300,
       grantInLast24Months: false,
     },
-    {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
+    {...rulesFor('PHL_UESF'), annualFplDollars: phl.annualFplDollars},
   );
   assert.equal(peco.income_limit_fpl_percent, 150);
   assert.equal(peco.benefit_amount_dollars, 300);
@@ -1146,7 +1149,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       utilityArrearsDollars: 75,
       grantInLast24Months: false,
     },
-    {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
+    {...rulesFor('PHL_UESF'), annualFplDollars: phl.annualFplDollars},
   );
   assert.equal(pwd.income_limit_fpl_percent, 300);
   assert.equal(pwd.benefit_amount_dollars, 75);
@@ -1161,19 +1164,19 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       utilityArrearsDollars: 74,
       grantInLast24Months: false,
     },
-    {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
+    {...rulesFor('PHL_UESF'), annualFplDollars: phl.annualFplDollars},
     1,
   );
 
   for (const scenario of [
     {
       utilityCode: 1,
-      limit: PHL_PROGRAM_RULES.uesf.pecoGrantLimitDollars,
+      limit: rulesFor('PHL_UESF').pecoGrantLimitDollars,
       income: 1995,
     },
     {
       utilityCode: 2,
-      limit: PHL_PROGRAM_RULES.uesf.pwdGrantLimitDollars,
+      limit: rulesFor('PHL_UESF').pwdGrantLimitDollars,
       income: 3990,
     },
   ]) {
@@ -1193,7 +1196,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
           utilityArrearsDollars: arrears,
           grantInLast24Months: false,
         },
-        {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
+        {...rulesFor('PHL_UESF'), annualFplDollars: phl.annualFplDollars},
       );
       assert.equal(grant.uesf_grant_limit_dollars, scenario.limit);
       assert.equal(
@@ -1215,7 +1218,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
         utilityArrearsDollars: 300,
         grantInLast24Months: true,
       },
-      {...PHL_PROGRAM_RULES.uesf, annualFplDollars: phl.annualFplDollars},
+      {...rulesFor('PHL_UESF'), annualFplDollars: phl.annualFplDollars},
       3,
     );
     assert.equal(recentAward.outcome_code, 3);
@@ -1230,11 +1233,10 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       primaryResidence: true,
       ownerOccupied: true,
       noOtherPrimaryResidence: true,
-      delinquentPropertyTaxes: true,
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.taxFreeze,
+    rulesFor('PHL_TAX_FREEZE'),
   );
   assert.equal(taxFreeze.benefit_amount_dollars, 400);
   assert.equal(taxFreeze.annual_income_limit_dollars, 33500);
@@ -1250,7 +1252,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       currentAnnualPropertyTaxDollars: 1100,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.taxFreeze,
+    rulesFor('PHL_TAX_FREEZE'),
   );
   assert.equal(taxFreezeMarried.annual_income_limit_dollars, 41500);
   assert.equal(taxFreezeMarried.benefit_amount_dollars, 0);
@@ -1266,7 +1268,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.taxFreeze,
+    rulesFor('PHL_TAX_FREEZE'),
     2,
   );
   await prove(
@@ -1281,7 +1283,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.taxFreeze,
+    rulesFor('PHL_TAX_FREEZE'),
     2,
   );
   await prove(
@@ -1296,7 +1298,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.taxFreeze,
+    rulesFor('PHL_TAX_FREEZE'),
     1,
   );
   await prove(
@@ -1311,7 +1313,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.taxFreeze,
+    rulesFor('PHL_TAX_FREEZE'),
     1,
   );
   await prove(
@@ -1326,7 +1328,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.taxFreeze,
+    rulesFor('PHL_TAX_FREEZE'),
     1,
   );
   const seniorFreeze = await prove(
@@ -1337,14 +1339,12 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       married: true,
       primaryResidence: true,
       ownerOccupied: true,
-      delinquentPropertyTaxes: false,
-      ownerOccupiedYears: 10,
+      spouseAge65OrOlder: false,
       qualifyingSurvivingSpouse: false,
-      previouslyEnrolled: false,
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.seniorFreeze,
+    rulesFor('PHL_SENIOR_FREEZE'),
   );
   assert.equal(seniorFreeze.benefit_amount_dollars, 400);
   await prove(
@@ -1355,14 +1355,12 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       married: true,
       primaryResidence: true,
       ownerOccupied: true,
-      delinquentPropertyTaxes: false,
-      ownerOccupiedYears: 10,
+      spouseAge65OrOlder: false,
       qualifyingSurvivingSpouse: true,
-      previouslyEnrolled: true,
       currentAnnualPropertyTaxDollars: 1600,
       frozenAnnualPropertyTaxDollars: 1200,
     },
-    PHL_PROGRAM_RULES.seniorFreeze,
+    rulesFor('PHL_SENIOR_FREEZE'),
   );
 
   const wageRefundFacts = (overrides = {}) => ({
@@ -1384,7 +1382,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   const wageRefund = await prove(
     'PHL_WAGE_TAX_REFUND',
     wageRefundFacts(),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(wageRefund.income_based_tax_due_cents, 30_000);
   assert.equal(wageRefund.statutory_refund_cents, 44_700);
@@ -1400,7 +1398,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       taxPaymentDueDateKey: 20230115,
       petitionFiledDateKey: 20260115,
     }),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(finalTimelyDay.refund_petition_deadline_yyyymmdd, 20260115);
   assert.equal(finalTimelyDay.refund_petition_timely, 1);
@@ -1412,7 +1410,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       taxPaymentDueDateKey: 20230115,
       petitionFiledDateKey: 20260116,
     }),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
     8,
   );
   assert.equal(oneDayLate.benefit_amount_cents, 0);
@@ -1424,7 +1422,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       taxPaymentDueDateKey: 20230115,
       petitionFiledDateKey: 20260201,
     }),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(
     paymentAfterDueDate.refund_limitation_start_date_yyyymmdd,
@@ -1439,7 +1437,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       taxPaymentDueDateKey: 20240228,
       petitionFiledDateKey: 20270228,
     }),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(leapDayAnniversary.refund_petition_deadline_yyyymmdd, 20270228);
   assert.equal(leapDayAnniversary.refund_petition_timely, 1);
@@ -1450,7 +1448,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       isPhiladelphiaResident: false,
       wageTaxPaidCents: 68_500,
     }),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(nonresidentRefund.income_based_tax_due_cents, 30_000);
   assert.equal(nonresidentRefund.benefit_amount_cents, 38_500);
@@ -1464,7 +1462,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       // The verified local wage base already excludes wages not taxable here.
       remoteWorkDays: 44,
     }),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(remoteWorkRefund.income_based_tax_due_cents, 15_000);
   assert.equal(remoteWorkRefund.benefit_amount_cents, 19_250);
@@ -1476,7 +1474,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       wageTaxPaidCents: 3,
       revenueApprovedRefundableTaxCents: 3,
     }),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(halfCent.income_based_tax_due_cents, 2);
   assert.equal(halfCent.benefit_amount_cents, 1);
@@ -1488,7 +1486,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       wageTaxPaidCents: 2,
       revenueApprovedRefundableTaxCents: 2,
     }),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(belowHalfCent.income_based_tax_due_cents, 1);
   assert.equal(belowHalfCent.benefit_amount_cents, 1);
@@ -1496,14 +1494,14 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   const refundCap = await prove(
     'PHL_WAGE_TAX_REFUND',
     wageRefundFacts({revenueApprovedRefundableTaxCents: 10_000}),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
   );
   assert.equal(refundCap.benefit_amount_cents, 10_000);
 
   const noOverpayment = await prove(
     'PHL_WAGE_TAX_REFUND',
     wageRefundFacts({wageTaxPaidCents: 30_000}),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
     1,
   );
   assert.equal(noOverpayment.benefit_amount_cents, 0);
@@ -1516,7 +1514,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     const denied = await prove(
       'PHL_WAGE_TAX_REFUND',
       facts,
-      PHL_PROGRAM_RULES.wageTaxRefund,
+      rulesFor('PHL_WAGE_TAX_REFUND'),
       1,
     );
     assert.equal(denied.benefit_amount_cents, 0);
@@ -1541,7 +1539,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
         incomeEligibilityEvidenceTaxYear: year,
         ...dates,
       }),
-      PHL_PROGRAM_RULES.wageTaxRefund,
+      rulesFor('PHL_WAGE_TAX_REFUND'),
       expectedCode,
     );
     assert.equal(unsupportedYear.benefit_amount_cents, 0);
@@ -1550,7 +1548,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   const mismatchedEvidenceYear = await prove(
     'PHL_WAGE_TAX_REFUND',
     wageRefundFacts({incomeEligibilityEvidenceTaxYear: 2025}),
-    PHL_PROGRAM_RULES.wageTaxRefund,
+    rulesFor('PHL_WAGE_TAX_REFUND'),
     4,
   );
   assert.equal(mismatchedEvidenceYear.benefit_amount_cents, 0);
@@ -1561,13 +1559,11 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       annualHouseholdIncomeDollars: 14500,
       age: 65,
       isPennsylvaniaResident: true,
-      medicarePartDEnrolled: true,
-      hasDisabilityOrSsd: false,
       married: false,
       prescriptionRetailCostCents: 1500,
       isBrandDrug: false,
     },
-    PHL_PROGRAM_RULES.pace,
+    rulesFor('PA_PACE'),
   );
   assert.equal(pace.pace_tier, 1);
   assert.equal(pace.prescription_copay_dollars, 6);
@@ -1575,16 +1571,14 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   const pacenet = await prove(
     'PA_PACE',
     {
-      annualHouseholdIncomeDollars: 31500,
+      annualHouseholdIncomeDollars: 41500,
       age: 65,
       isPennsylvaniaResident: true,
-      medicarePartDEnrolled: true,
-      hasDisabilityOrSsd: false,
       married: true,
       prescriptionRetailCostCents: 5000,
       isBrandDrug: true,
     },
-    PHL_PROGRAM_RULES.pace,
+    rulesFor('PA_PACE'),
     1,
   );
   assert.equal(pacenet.pace_tier, 2);
@@ -1625,30 +1619,10 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   };
   for (const programCode of Object.keys(outOfScopeCodes)) {
     const program = PROGRAM_CATALOG.find(entry => entry.code === programCode);
-    const rules =
-      programCode === 'PHL_TAP' ||
-      programCode === 'PHL_SPLASH' ||
-      programCode === 'PHL_WRAP'
-        ? {...PHL_PROGRAM_RULES.tap, annualFplDollars: phl.annualFplDollars}
-        : programCode === 'PHL_UESF'
-          ? {
-              ...PHL_PROGRAM_RULES.uesf,
-              annualFplDollars: phl.annualFplDollars,
-            }
-          : programCode === 'PHL_WAGE_TAX_REFUND'
-            ? {
-                ...PHL_PROGRAM_RULES.wageTaxRefund,
-                annualFplDollars: phl.annualFplDollars,
-              }
-            : PHL_PROGRAM_RULES[
-                {
-                  PHL_BSRP: 'bsrp',
-                  PHL_LOOP: 'loop',
-                  PHL_TAX_FREEZE: 'taxFreeze',
-                  PHL_SENIOR_FREEZE: 'seniorFreeze',
-                  PA_PACE: 'pace',
-                }[programCode]
-              ];
+    const rules = {
+      ...rulesFor(programCode),
+      annualFplDollars: phl.annualFplDollars,
+    };
     const result = await runZ3({
       kind: 'phl_program',
       facts: {
@@ -1677,194 +1651,6 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     );
     assert.equal(result.model.jurisdiction_matches, 0);
     assert.equal(result.model.outcome_code, outOfScopeCodes[programCode]);
-  }
-});
-
-test('all state EITC schedules calculate boundary credits with unique Z3 results', async () => {
-  async function prove(programCode, facts, expectedCreditCents) {
-    const rules = STATE_EITC_RULES_2025[programCode];
-    const program = PROGRAM_CATALOG.find(entry => entry.code === programCode);
-    const result = await runZ3({
-      kind: 'state_eitc',
-      facts: {
-        jurisdictionCode: program.jurisdictionScope,
-        agencyFactsVerified: true,
-        conflictingOrStale: false,
-        marriedFilingJointly: false,
-        ...facts,
-      },
-      rules: {
-        ...rules,
-        programCode,
-        jurisdictionScope: program.jurisdictionScope,
-      },
-    });
-    assert.equal(
-      result.status,
-      'sat',
-      `${programCode} base model must be satisfiable`,
-    );
-    assert.equal(
-      result.uniqueness,
-      'unsat',
-      `${programCode} must have one output`,
-    );
-    assert.equal(
-      result.model.outcome_code,
-      0,
-      `${programCode} eligibility boundary`,
-    );
-    assert.equal(
-      result.model.state_credit_cents,
-      expectedCreditCents,
-      `${programCode} calculated credit`,
-    );
-    return result.model;
-  }
-
-  const calEitc = await prove(
-    'CA_CALEITC',
-    {
-      annualEarnedIncomeCents: 83600,
-      annualAgiCents: 849000,
-      qualifyingChildren: 0,
-      stateTaxLiabilityCents: 0,
-    },
-    25498,
-  );
-  assert.equal(calEitc.annual_income_cap_cents, 3195000);
-  await prove(
-    'DC_EITC',
-    {
-      annualEarnedIncomeCents: 100000,
-      annualAgiCents: 100000,
-      federalEitcCents: 10000,
-      federalEitcEligible: true,
-      qualifyingChildren: 1,
-      stateTaxLiabilityCents: 0,
-    },
-    7000,
-  );
-  await prove(
-    'DC_EITC',
-    {
-      annualEarnedIncomeCents: 100000,
-      annualAgiCents: 100000,
-      federalEitcCents: 10000,
-      federalEitcEligible: true,
-      qualifyingChildren: 0,
-      stateTaxLiabilityCents: 0,
-    },
-    10000,
-  );
-  await prove(
-    'VA_EITC',
-    {
-      annualEarnedIncomeCents: 100000,
-      annualAgiCents: 100000,
-      federalEitcCents: 10000,
-      federalEitcEligible: true,
-      qualifyingChildren: 1,
-      stateTaxLiabilityCents: 0,
-    },
-    1500,
-  );
-  await prove(
-    'IN_EITC',
-    {
-      annualEarnedIncomeCents: 100000,
-      annualAgiCents: 100000,
-      federalEitcCents: 10000,
-      federalEitcEligible: true,
-      qualifyingChildren: 1,
-      stateTaxLiabilityCents: 2000,
-    },
-    900,
-  );
-  await prove(
-    'MI_EITC',
-    {
-      annualEarnedIncomeCents: 100000,
-      annualAgiCents: 100000,
-      federalEitcCents: 10000,
-      federalEitcEligible: true,
-      qualifyingChildren: 1,
-      stateTaxLiabilityCents: 0,
-    },
-    3000,
-  );
-  await prove(
-    'NM_EITC',
-    {
-      annualEarnedIncomeCents: 100000,
-      annualAgiCents: 100000,
-      federalEitcCents: 10000,
-      federalEitcEligible: true,
-      qualifyingChildren: 1,
-      stateTaxLiabilityCents: 0,
-    },
-    2500,
-  );
-  await prove(
-    'PA_EITC',
-    {
-      annualEarnedIncomeCents: 100000,
-      annualAgiCents: 100000,
-      federalEitcCents: 10000,
-      federalEitcEligible: true,
-      qualifyingChildren: 1,
-      stateTaxLiabilityCents: 1000,
-    },
-    1000,
-  );
-
-  for (const programCode of [
-    'CA_CALEITC',
-    'DC_EITC',
-    'VA_EITC',
-    'IN_EITC',
-    'MI_EITC',
-    'NM_EITC',
-    'PA_EITC',
-  ]) {
-    const program = PROGRAM_CATALOG.find(entry => entry.code === programCode);
-    assert.equal(
-      program?.ruleEngine,
-      'z3_state_eitc',
-      `${programCode} must route to the dedicated Z3 model`,
-    );
-    const result = await runZ3({
-      kind: 'state_eitc',
-      facts: {
-        jurisdictionCode: 'US-MD',
-        agencyFactsVerified: true,
-        conflictingOrStale: false,
-        annualEarnedIncomeCents: 100000,
-        annualAgiCents: 100000,
-        federalEitcCents: 10000,
-        federalEitcEligible: true,
-        marriedFilingJointly: false,
-        qualifyingChildren: 1,
-        stateTaxLiabilityCents: 5000,
-      },
-      rules: {
-        ...STATE_EITC_RULES_2025[programCode],
-        programCode,
-        jurisdictionScope: program.jurisdictionScope,
-      },
-    });
-    assert.equal(
-      result.status,
-      'sat',
-      `${programCode} out-of-scope model must be satisfiable`,
-    );
-    assert.equal(
-      result.uniqueness,
-      'unsat',
-      `${programCode} out-of-scope result must be unique`,
-    );
-    assert.equal(result.model.jurisdiction_matches, 0);
-    assert.equal(result.model.outcome_code, 4);
   }
 });
 
@@ -2249,7 +2035,6 @@ test('staff determinations load verified program facts and send Philadelphia and
         federalEitcEligible: true,
         marriedFilingJointly: false,
         federalEitcCents: 10000,
-        stateTaxLiabilityCents: 3000,
       },
       sourceName: 'Pennsylvania Department of Revenue tax return',
       verificationStatus: 'verified',
@@ -2272,7 +2057,15 @@ test('staff determinations load verified program facts and send Philadelphia and
   assert.equal(paEitc.body.determination.z3Proof.model.jurisdiction_matches, 1);
   assert.equal(
     paEitc.body.determination.z3Proof.model.state_credit_cents,
-    1500,
+    1000,
+  );
+  // The determination says which release of the shared rules it used, and which rules in it.
+  const shared = paEitc.body.determination.sourcesChecked.at(-1);
+  assert.match(shared.citation, /commit [0-9a-f]{40}$/);
+  assert.ok(shared.ids.includes('workbook.state-eitc.2025.pct-of-federal.pa'));
+  assert.match(
+    paEitc.body.determination.rulePackageVersion,
+    /shared-rules-[\w.-]+-[0-9a-f]{12}$/,
   );
 });
 
@@ -2433,7 +2226,6 @@ test('staff conflict resolution preserves prior records, enforces program access
         federalEitcEligible: true,
         marriedFilingJointly: false,
         federalEitcCents: 20000,
-        stateTaxLiabilityCents: 3000,
       },
       sourceName: 'Amended PA DOR return',
       verificationStatus: 'verified',

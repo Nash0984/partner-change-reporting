@@ -928,7 +928,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                         }
                         data-testid="checkbox-profile-guardian"
                       >
-                        Guardian consent present (under-14 City ID)
+                        Guardian consent on file
                       </Check>
                     </div>
                   </fieldset>

@@ -6,7 +6,14 @@ const recommendedReactHookRules = reactHooks.configs.recommended.rules;
 
 module.exports = [
   {
-    ignores: [...ignores, '**/dist/', '**/.expo/', '**/expo-env.d.ts'],
+    ignores: [
+      ...ignores,
+      '**/dist/',
+      '**/.expo/',
+      '**/expo-env.d.ts',
+      // Copied byte for byte from a release of the shared rules, and checked against its fingerprint.
+      'artifacts/api-server/src/eligibility/shared-rules/rule-book.js',
+    ],
   },
   ...gts,
   {

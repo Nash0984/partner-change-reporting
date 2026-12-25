@@ -1,19 +1,29 @@
 // Program-specific Z3 eligibility evaluators and verified-fact conflict detection.
 import {
+  canonicalValueSignature,
   findAgencyFactSchema,
+  findVerifiedStructuredFact,
   getAgencyFactSchemas,
+  isValidIsoDate,
 } from './agency-fact-schemas.js';
 import {
-  AGENCY_ADMIN_EXCLUSIONS,
+  MEDICAID_FOR_OLDER_OR_DISABLED,
   PHL_LOCAL_RULES_2026,
   PHL_PROGRAM_RULES,
+  SSI_INCOME_EXCLUSIONS,
+} from './figures-missing-from-shared-rules.js';
+import {decideByIncome} from './income-programs.js';
+import {
+  AGENCY_ADMIN_EXCLUSIONS,
   RULE_PACKAGE_VERSION,
-  SNAP_RULES_FY2027,
-  SSI_RULES,
-  STATE_EITC_RULES_2025,
-  monthlyIncomeLimit,
-  snapRulesFor,
 } from './program-catalog.js';
+import {
+  MissingSharedFigure,
+  SNAP_ALLOTMENT_AREAS,
+  monthlyIncomeLimit,
+  sharedFiguresOn,
+} from './shared-rule-figures.js';
+import {decideStateEitc, decideTaxCredit} from './tax-credits.js';
 import {evaluatePolicyDecision} from './policy-engine.js';
 import {runZ3} from './z3-engine.js';
 
@@ -62,19 +72,28 @@ export function collectAdminExclusions(profile, agencyFacts) {
 
 // 42 CFR 435.603(d)(4) takes 5 percentage points off income only for the MAGI group with the highest income standard
 // the person could qualify under. This picks that one group, so the disregard is counted once.
-const MAGI_DISREGARD_PERCENT = 5;
+export const MAGI_DISREGARD_PERCENT = 5;
 
-function resolveMedicaidMagiFplPct(profile, pkg) {
-  if (profile.isPregnant || profile.medicaidCategory === 'pregnant')
-    return pkg.medicaidPregnantFplPct;
+function resolveMedicaidMagiFplPct(profile, standards) {
+  const byAge = magiPercentForAge(profile, standards);
+  const percent =
+    profile.isPregnant || profile.medicaidCategory === 'pregnant'
+      ? Math.max(standards.pregnant, byAge ?? 0)
+      : byAge;
+  if (percent === null) {
+    throw new MissingSharedFigure('This jurisdiction has no adult group.');
+  }
+  return percent;
+}
+
+function magiPercentForAge(profile, standards) {
   const {applicantAge} = profile;
-  if (applicantAge < 1) return pkg.medicaidChildFplPct.under1;
-  if (applicantAge < 6) return pkg.medicaidChildFplPct.age1To5;
+  if (applicantAge < 1) return standards.children.under1;
+  if (applicantAge < 6) return standards.children.age1To5;
   if (applicantAge < 19 || profile.medicaidCategory === 'child')
-    return pkg.medicaidChildFplPct.age6To18;
-  if (applicantAge < 21 && pkg.medicaidAge19And20FplPct)
-    return pkg.medicaidAge19And20FplPct;
-  return pkg.medicaidAdultFplPct;
+    return standards.children.age6To18;
+  if (applicantAge < 21 && standards.age19And20) return standards.age19And20;
+  return standards.adult;
 }
 
 function resolveVerifiedBooleanFact(
@@ -337,49 +356,8 @@ export async function evaluatePublishedBenefitProgram(
   };
 }
 
-function isValidIsoDate(value) {
-  if (typeof value !== 'string') return false;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year < 1900 || month < 1 || month > 12) return false;
-  const leapYear = year % 400 === 0 || (year % 4 === 0 && year % 100 !== 0);
-  const daysInMonth = [
-    31,
-    leapYear ? 29 : 28,
-    31,
-    30,
-    31,
-    30,
-    31,
-    31,
-    30,
-    31,
-    30,
-    31,
-  ];
-  return day >= 1 && day <= daysInMonth[month - 1];
-}
-
 function isoDateKey(value) {
   return isValidIsoDate(value) ? Number(value.replace(/-/g, '')) : 0;
-}
-
-function canonicalValueSignature(factValue, requiredFields) {
-  if (requiredFields && requiredFields.length > 0) {
-    return JSON.stringify(requiredFields.map(field => factValue?.[field.name]));
-  }
-  const obj =
-    factValue && typeof factValue === 'object' && !Array.isArray(factValue)
-      ? factValue
-      : {};
-  return JSON.stringify(
-    Object.keys(obj)
-      .sort((a, b) => a.localeCompare(b))
-      .map(key => [key, obj[key]]),
-  );
 }
 
 // Detect differing values across multiple active verified agency facts for any factCode.
@@ -398,10 +376,19 @@ export function detectVerifiedFactConflicts(activeFacts, programCode) {
       rows[0].programCode || programCode,
       factCode,
     );
-    const signatures = new Set(
-      rows.map(row => canonicalValueSignature(row.factValue, schema?.fields)),
-    );
-    if (signatures.size > 1) {
+    // A record saved before a question was added holds no answer to it, which is not a different answer.
+    const differs = schema
+      ? schema.fields.some(
+          ({name}) =>
+            new Set(
+              rows
+                .map(row => row.factValue?.[name])
+                .filter(v => v !== undefined && v !== null),
+            ).size > 1,
+        )
+      : new Set(rows.map(row => canonicalValueSignature(row.factValue))).size >
+        1;
+    if (differs) {
       conflicts.push({
         item: factCode,
         reason: 'conflicting',
@@ -410,92 +397,6 @@ export function detectVerifiedFactConflicts(activeFacts, programCode) {
     }
   }
   return conflicts;
-}
-
-function findVerifiedStructuredFact(
-  relevantAgencyFacts,
-  factCode,
-  requiredFields,
-  {detectConflicts = true} = {},
-) {
-  const rows = relevantAgencyFacts.filter(
-    fact =>
-      fact.factCode === factCode &&
-      fact.verificationStatus === 'verified' &&
-      fact.reliable &&
-      fact.factValue &&
-      typeof fact.factValue === 'object' &&
-      !Array.isArray(fact.factValue),
-  );
-  const row = rows[0];
-  const value = row?.factValue ?? {};
-  const hasRequiredFields = candidate =>
-    requiredFields.every(field => {
-      const v = candidate[field.name];
-      if (field.type === 'number')
-        return (
-          typeof v === 'number' &&
-          Number.isFinite(v) &&
-          v >= 0 &&
-          (!field.integer || Number.isSafeInteger(v))
-        );
-      if (field.type === 'boolean') return typeof v === 'boolean';
-      if (field.type === 'string') return typeof v === 'string' && v.length > 0;
-      if (field.type === 'date') return isValidIsoDate(v);
-      return false;
-    });
-  const complete = hasRequiredFields(value);
-  const conflicting =
-    detectConflicts &&
-    new Set(
-      rows
-        .filter(fact => hasRequiredFields(fact.factValue))
-        .map(fact => canonicalValueSignature(fact.factValue, requiredFields)),
-    ).size > 1;
-  return {found: Boolean(row), complete, conflicting, value};
-}
-
-function taxCreditParams(prog, qualifyingChildren) {
-  if (prog.code === 'EITC' || prog.code.endsWith('_EITC')) {
-    const limits = [19104, 50434, 57310, 61555];
-    const idx = Math.min(Math.max(qualifyingChildren, 0), 3);
-    return {
-      incomePhaseOutLimitDollars: limits[idx],
-      investmentIncomeLimitDollars: 11950,
-      requiresQualifyingChild: false,
-      requiresEarnedIncome: true,
-    };
-  }
-  if (prog.code === 'CTC' || prog.code === 'ACT_CTC') {
-    return {
-      incomePhaseOutLimitDollars: 200000,
-      investmentIncomeLimitDollars: 0,
-      requiresQualifyingChild: true,
-      requiresEarnedIncome: true,
-    };
-  }
-  if (prog.code === 'CA_CALEITC') {
-    return {
-      incomePhaseOutLimitDollars: 31950,
-      investmentIncomeLimitDollars: 4525,
-      requiresQualifyingChild: false,
-      requiresEarnedIncome: true,
-    };
-  }
-  if (prog.code === 'CA_YCTC') {
-    return {
-      incomePhaseOutLimitDollars: 31950,
-      investmentIncomeLimitDollars: 4525,
-      requiresQualifyingChild: true,
-      requiresEarnedIncome: false,
-    };
-  }
-  return {
-    incomePhaseOutLimitDollars: 150000,
-    investmentIncomeLimitDollars: 0,
-    requiresQualifyingChild: false,
-    requiresEarnedIncome: true,
-  };
 }
 
 const ALASKA_SNAP_AREA_FACT = 'alaska_snap_area';
@@ -507,19 +408,11 @@ function findAlaskaSnapArea(relevantAgencyFacts) {
     schema.factCode,
     schema.fields,
   );
-  return source.complete && !source.conflicting
+  return source.complete &&
+    !source.conflicting &&
+    Object.hasOwn(SNAP_ALLOTMENT_AREAS, source.value.alaskaSnapArea)
     ? source.value.alaskaSnapArea
     : null;
-}
-
-// New York sets a higher limit only for households with dependent care costs or earned income (OTDA 16-ADM-06 and GIS
-// 25 DC059). No jurisdiction applies this limit to a household with an older or disabled member; the solver skips it.
-function snapGrossPercent(pkg, profile, monthlyEarned) {
-  const byHousehold = pkg.snapBbceGrossByHousehold;
-  if (byHousehold && profile.dependentCareExpenses > 0)
-    return byHousehold.dependentCareCosts;
-  if (byHousehold && monthlyEarned > 0) return byHousehold.earnedIncome;
-  return pkg.snapBbceGrossFplPct;
 }
 
 function receivesSsi(profile, adminExclusions) {
@@ -549,20 +442,62 @@ function isAgedBlindOrDisabled(profile, adminExclusions) {
   );
 }
 
+// The rules of one Philadelphia or Pennsylvania program: its tables from the shared rules, the rest typed here.
+export function philadelphiaRules(programCode, figures) {
+  const sizes = count => Array.from({length: count}, (_, index) => index + 1);
+  switch (programCode) {
+    case 'PHL_BSRP':
+      return {
+        ...PHL_PROGRAM_RULES.bsrp,
+        annualIncomeLimitByHouseholdSize: {
+          ...figures.bySize(
+            size =>
+              `workbook.phl-bsrp-ami-80pct.${size}.annual-income-limit.phl`,
+            sizes(8),
+          ),
+          perAdditional:
+            PHL_PROGRAM_RULES.bsrp.annualIncomeLimitPerAdditionalPerson,
+        },
+      };
+    case 'PHL_LOOP':
+      return {
+        ...PHL_PROGRAM_RULES.loop,
+        annualIncomeLimit120Ami: figures.bySize(
+          size => `register.phl-loop-income-limit-cents.hh-size-${size}.phl`,
+          sizes(10),
+        ),
+      };
+    case 'PHL_TAP':
+    case 'PHL_SPLASH':
+    case 'PHL_WRAP':
+      return PHL_PROGRAM_RULES.tap;
+    default:
+      return {
+        PHL_UESF: PHL_PROGRAM_RULES.uesf,
+        PHL_TAX_FREEZE: PHL_PROGRAM_RULES.taxFreeze,
+        PHL_SENIOR_FREEZE: PHL_PROGRAM_RULES.seniorFreeze,
+        PHL_WAGE_TAX_REFUND: PHL_PROGRAM_RULES.wageTaxRefund,
+        PA_PACE: PHL_PROGRAM_RULES.pace,
+      }[programCode];
+  }
+}
+
 const centsToDollars = cents =>
   `$${(cents / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
 
 async function evaluateSsi({
   profile,
   adminExclusions,
+  jurisdictionCode,
   jurisdictionPkg,
   effectiveMonthlyEarned,
   effectiveDate,
+  figures,
   agencyFactsVerified,
   conflictingOrStale,
   solver,
 }) {
-  if (jurisdictionPkg.ssiNotAvailable) {
+  if (/^US-(AS|GU|PR|VI)(-|$)/.test(jurisdictionCode)) {
     return {
       z3Result: null,
       outcome: 'ineligible',
@@ -570,14 +505,7 @@ async function evaluateSsi({
     };
   }
   const year = effectiveDate.slice(0, 4);
-  const rates = SSI_RULES.paymentRates[year];
-  if (!rates) {
-    return {
-      z3Result: null,
-      outcome: 'manual_review_required',
-      summary: `Federal SSI payment rates for ${year} are not in this rule package; routed to staff review.`,
-    };
-  }
+  const rules = figures.ssi();
   const livesWithOthers = profile.householdSize >= 2;
   const z3Result = await solver({
     kind: 'ssi_benefit',
@@ -588,17 +516,14 @@ async function evaluateSsi({
       receivesSsi: receivesSsi(profile, adminExclusions),
       qualifyingCategory: isAgedBlindOrDisabled(profile, adminExclusions),
       livesWithOthers,
-      isChild: profile.applicantAge < 18,
       agencyFactsVerified,
       conflictingOrStale,
     },
     rules: {
-      individualRateDollars: rates.individual,
-      coupleRateDollars: rates.couple,
-      generalExclusionDollars: SSI_RULES.generalExclusion,
-      earnedIncomeExclusionDollars: SSI_RULES.earnedIncomeExclusion,
-      resourceLimitIndividualDollars: SSI_RULES.resourceLimitIndividual,
-      resourceLimitCoupleDollars: SSI_RULES.resourceLimitCouple,
+      individualRateDollars: rules.individualRate,
+      generalExclusionDollars: SSI_INCOME_EXCLUSIONS.general,
+      earnedIncomeExclusionDollars: SSI_INCOME_EXCLUSIONS.earned,
+      resourceLimitIndividualDollars: rules.resourceLimitIndividual,
     },
   });
   if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
@@ -611,22 +536,19 @@ async function evaluateSsi({
   }
   const {outcome_code: code, countable_half_cents: half} = z3Result.model;
   const countable = centsToDollars(half / 2);
-  const rate = livesWithOthers
-    ? `$${rates.couple} rate for a couple`
-    : `$${rates.individual} rate for one person`;
   const results = {
     0: [
       'eligible',
-      `Within the federal SSI income limit: countable income ${countable} against the ${year} rate of $${rates.individual} a month. Estimated federal payment ${centsToDollars(z3Result.model.federal_payment_cents)}, before any supplement a jurisdiction adds.`,
+      `Within the federal SSI income limit: countable income ${countable} against the ${year} rate of $${rules.individualRate} a month. Estimated federal payment ${centsToDollars(z3Result.model.federal_payment_cents)}, before any supplement a jurisdiction adds.`,
     ],
     1: ['eligible', 'Agency records show this person already receives SSI.'],
     2: [
       'ineligible',
-      `Countable income ${countable} is over the ${year} federal SSI ${rate}.`,
+      `Countable income ${countable} is over the ${year} federal SSI rate of $${rules.individualRate} for one person.`,
     ],
     3: [
       'ineligible',
-      `Countable resources are over the SSI limit of $${livesWithOthers ? SSI_RULES.resourceLimitCouple : SSI_RULES.resourceLimitIndividual}.`,
+      `Countable resources are over the SSI limit of $${rules.resourceLimitIndividual}.`,
     ],
     4: [
       'ineligible',
@@ -634,7 +556,7 @@ async function evaluateSsi({
     ],
     6: [
       'additional_info_needed',
-      'Income or resources are over the SSI limit for one person. Staff need to know whose they are: a spouse who also qualifies raises the limit, and only part of a parent or spouse’s income counts.',
+      `Income or resources are over the SSI limit for one person. Staff need to know whose they are. A spouse who also qualifies raises the limit to $${rules.coupleRate} a month and $${rules.resourceLimitCouple}, and only part of a parent or spouse’s income counts.`,
     ],
   };
   const [outcome, summary] = results[code] || [
@@ -644,7 +566,29 @@ async function evaluateSsi({
   return {z3Result, outcome, summary};
 }
 
-export async function evaluateProgramWithZ3({
+// Answers with the ids of the shared rules it read. When the release has no figure for the date or place, the case goes
+// to staff review instead of being decided on an older number.
+export async function evaluateProgramWithZ3(request) {
+  const {prog, profile, jurisdictionPkg, pathwayOverride, effectiveDate} =
+    request;
+  const figures = sharedFiguresOn(effectiveDate);
+  let decision;
+  try {
+    decision = await decideProgram({...request, figures});
+  } catch (error) {
+    if (!(error instanceof MissingSharedFigure)) throw error;
+    decision = {
+      z3Result: null,
+      pathway: pathwayOverride || profile.pathway,
+      outcome: 'manual_review_required',
+      controllingAuthority: prog.authority,
+      summary: `The shared rules release in this portal has no ${prog.label} figures for ${jurisdictionPkg.name} on ${effectiveDate}, so staff need to review this case.`,
+    };
+  }
+  return {...decision, sharedRulesRead: [...figures.rulesRead].sort()};
+}
+
+async function decideProgram({
   prog,
   profile,
   relevantAgencyFacts,
@@ -655,37 +599,48 @@ export async function evaluateProgramWithZ3({
   pathwayOverride,
   effectiveMonthlyEarned,
   totalMonthlyIncome,
-  annualFplDollars,
   effectiveDate,
+  figures,
   missingInformation,
   conflictingOrStale,
   solver,
 }) {
+  if (
+    !jurisdictionMatches &&
+    ['z3_state_eitc', 'z3_phl_program'].includes(prog.ruleEngine)
+  ) {
+    return {
+      z3Result: null,
+      pathway:
+        prog.ruleEngine === 'z3_state_eitc'
+          ? 'state_tax_credit'
+          : 'local_program',
+      outcome: 'ineligible',
+      controllingAuthority: prog.authority,
+      summary: `${prog.fullName} applies only to ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode}.`,
+    };
+  }
   let z3Result = null;
   let pathway = pathwayOverride || profile.pathway;
   let outcome = 'additional_info_needed';
   let controllingAuthority = prog.authority;
   let summary = '';
 
-  if (
-    jurisdictionPkg.medicaidFiguresMissing &&
-    ['MEDICAID', 'CHIP'].includes(prog.code)
-  ) {
-    outcome = 'manual_review_required';
-    summary = `${prog.label} income limits for ${jurisdictionPkg.name} are not in this rule package; routed to staff review.`;
-  } else if (prog.ruleEngine === 'z3_ssi') {
+  if (prog.ruleEngine === 'z3_ssi') {
     ({z3Result, outcome, summary} = await evaluateSsi({
       profile,
       adminExclusions,
+      jurisdictionCode,
       jurisdictionPkg,
       effectiveMonthlyEarned,
       effectiveDate,
+      figures,
       agencyFactsVerified: missingInformation.length === 0,
       conflictingOrStale,
       solver,
     }));
     pathway = 'non_magi';
-    controllingAuthority = SSI_RULES.citation;
+    controllingAuthority = SSI_INCOME_EXCLUSIONS.citation;
   } else if (prog.ruleEngine === 'z3_medicaid') {
     const useNonMagi =
       pathway === 'non_magi' ||
@@ -698,33 +653,51 @@ export async function evaluateProgramWithZ3({
 
     if (useNonMagi) {
       pathway = 'non_magi';
-      const isCouple = profile.householdSize >= 2;
-      const resourceLimitDollars = isCouple
-        ? jurisdictionPkg.medicaidNonMagiResourceCouple
-        : jurisdictionPkg.medicaidNonMagiResourceIndividual;
-      const incomeLimitDollars = monthlyIncomeLimit(
-        annualFplDollars,
-        jurisdictionPkg.medicaidNonMagiFplPct,
-      );
-      const qualifyingCategory = isAgedBlindOrDisabled(
-        profile,
-        adminExclusions,
-      );
+      const state = jurisdictionCode.split('-')[1];
+      const group = MEDICAID_FOR_OLDER_OR_DISABLED[state];
+      const ssi = receivesSsi(profile, adminExclusions);
+      if (!group && !ssi) {
+        return {
+          z3Result,
+          pathway,
+          outcome: 'manual_review_required',
+          controllingAuthority: '42 CFR 435.121; 435.230; 435.916',
+          summary: `This portal has no income limit for people who are 65 or older, blind or disabled in ${jurisdictionPkg.name}. Staff need to check its SSI-related, medically needy and long-term care groups.`,
+        };
+      }
+      const livesWithOthers = profile.householdSize >= 2;
+      const incomeLimit = people =>
+        group
+          ? monthlyIncomeLimit(
+              figures.poverty(people, jurisdictionCode),
+              group.percent,
+            )
+          : 0;
 
       z3Result = await solver({
         kind: 'medicaid_non_magi',
         facts: {
-          monthlyIncome: totalMonthlyIncome,
+          earnedCents: Math.round(effectiveMonthlyEarned * 100),
+          unearnedCents: Math.round(profile.monthlyUnearnedIncome * 100),
           countableResources: Math.round(profile.countableResources),
-          ssiRecipient: receivesSsi(profile, adminExclusions),
-          qualifyingCategory,
+          ssiRecipient: ssi,
+          qualifyingCategory: isAgedBlindOrDisabled(profile, adminExclusions),
+          livesWithOthers,
           agencyFactsVerified: missingInformation.length === 0,
           conflictingOrStale,
         },
-        rules: {incomeLimitDollars, resourceLimitDollars},
+        rules: {
+          generalExclusionDollars: SSI_INCOME_EXCLUSIONS.general,
+          earnedIncomeExclusionDollars: SSI_INCOME_EXCLUSIONS.earned,
+          incomeLimitDollars: incomeLimit(1),
+          resourceLimitDollars: group?.individualResources ?? 0,
+        },
       });
 
       const code = z3Result?.model?.outcome_code;
+      const countable = centsToDollars(
+        (z3Result?.model?.countable_half_cents ?? 0) / 2,
+      );
       controllingAuthority =
         code === 1
           ? '42 CFR 435.120; 435.553(a)(3); 435.916'
@@ -739,17 +712,20 @@ export async function evaluateProgramWithZ3({
           'Ex parte renewed via Non-MAGI SSI categorical eligibility (agency-held exclusion verified; work requirement excluded).';
       } else if (code === 0) {
         outcome = 'ex_parte_renewed';
-        summary = `Ex parte renewed via Non-MAGI pathway: countable monthly income $${totalMonthlyIncome} <= $${incomeLimitDollars} and resources $${Math.round(profile.countableResources)} within limit (${resourceLimitDollars > 0 ? '$' + resourceLimitDollars : 'no asset limit'}).`;
+        summary = `Ex parte renewed via Non-MAGI pathway: countable monthly income ${countable} is within the $${incomeLimit(1)} limit after the $${SSI_INCOME_EXCLUSIONS.general} and $${SSI_INCOME_EXCLUSIONS.earned} exclusions, and resources $${Math.round(profile.countableResources)} are within $${group.individualResources}.`;
       } else if (code === 2) {
         outcome = 'ineligible';
-        summary = `Non-MAGI countable monthly income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} limit ($${incomeLimitDollars}).`;
+        summary = `Non-MAGI countable monthly income (${countable}) exceeds the ${jurisdictionCode} limit ($${incomeLimit(1)}).`;
       } else if (code === 3) {
         outcome = 'ineligible';
-        summary = `Non-MAGI countable resources ($${Math.round(profile.countableResources)}) exceed the ${jurisdictionCode} limit ($${resourceLimitDollars}).`;
+        summary = `Non-MAGI countable resources ($${Math.round(profile.countableResources)}) exceed the ${jurisdictionCode} limit ($${group.individualResources}).`;
       } else if (code === 4) {
         outcome = 'ineligible';
         summary =
           'No Non-MAGI Aged, Blind, Disabled, or SSI category verified on file.';
+      } else if (code === 6) {
+        outcome = 'additional_info_needed';
+        summary = `Income or resources are over the limit for one person ($${incomeLimit(1)} a month, $${group.individualResources} in resources). Staff need to know whose they are. Only a spouse's count, and a couple's limit is $${incomeLimit(2)} a month and $${group.coupleResources}. Part of a parent's income counts for a child.`;
       } else {
         outcome = 'additional_info_needed';
         summary =
@@ -757,7 +733,10 @@ export async function evaluateProgramWithZ3({
       }
     } else {
       pathway = 'magi';
-      const baseFplPct = resolveMedicaidMagiFplPct(profile, jurisdictionPkg);
+      const baseFplPct = resolveMedicaidMagiFplPct(
+        profile,
+        figures.medicaid(jurisdictionCode),
+      );
       z3Result = await solver({
         kind: 'medicaid_magi',
         facts: {
@@ -767,14 +746,17 @@ export async function evaluateProgramWithZ3({
           conflictingOrStale,
         },
         rules: {
-          annualFplDollars,
+          annualFplDollars: figures.poverty(
+            profile.householdSize,
+            jurisdictionCode,
+          ),
           baseFplPct,
           disregardPct: MAGI_DISREGARD_PERCENT,
         },
       });
 
       const code = z3Result?.model?.outcome_code;
-      const effLimit = z3Result?.model?.effective_limit_dollars;
+      const effLimit = z3Result?.model?.income_limit_dollars;
       controllingAuthority =
         code === 1
           ? '42 CFR 435.553(a); 435.603(d)(4); 435.916'
@@ -800,12 +782,16 @@ export async function evaluateProgramWithZ3({
     }
   } else if (prog.ruleEngine === 'z3_snap') {
     pathway = 'snap';
-    controllingAuthority = SNAP_RULES_FY2027.citation;
-    const snapRules = snapRulesFor(
-      jurisdictionCode,
-      findAlaskaSnapArea(relevantAgencyFacts),
-    );
-    if (!snapRules) {
+    controllingAuthority =
+      '7 U.S.C. 2014; 7 CFR 273.2(j)(2); 7 CFR 273.8 to 273.10';
+    if (jurisdictionPkg.fallbackToFederal) {
+      throw new MissingSharedFigure('This jurisdiction is not set up.');
+    }
+    const inAlaska = jurisdictionCode.startsWith('US-AK');
+    const alaskaArea = inAlaska
+      ? findAlaskaSnapArea(relevantAgencyFacts)
+      : null;
+    if (inAlaska && !alaskaArea) {
       missingInformation.push({
         item: ALASKA_SNAP_AREA_FACT,
         reason: 'missing',
@@ -818,19 +804,31 @@ export async function evaluateProgramWithZ3({
       summary =
         'SNAP agency-held facts are incomplete, stale, or conflicting; staff review is required before determining eligibility.';
     } else {
+      const snapRules = figures.snap(jurisdictionCode, alaskaArea);
       const hasElderlyOrDisabledMember =
         profile.applicantAge >= 60 ||
         profile.hasDisability ||
         profile.ssiRecipient;
-      const grossPercent = snapGrossPercent(
-        jurisdictionPkg,
-        profile,
-        effectiveMonthlyEarned,
+      const broadBasedPercent = figures.snapBroadBasedPercent(
+        jurisdictionCode,
+        {
+          elderlyOrDisabled: hasElderlyOrDisabledMember,
+          dependentCareCosts: profile.dependentCareExpenses > 0,
+          earnedIncome: effectiveMonthlyEarned > 0,
+        },
       );
-      const bbceGrossOverride =
-        grossPercent > 130
-          ? monthlyIncomeLimit(annualFplDollars, grossPercent)
-          : undefined;
+      const broadBasedLimit =
+        broadBasedPercent === null
+          ? null
+          : figures.snapPercentOfPoverty(
+              profile.householdSize,
+              jurisdictionCode,
+              broadBasedPercent,
+            );
+      const resources = Math.round(profile.countableResources);
+      const resourceLimit = hasElderlyOrDisabledMember
+        ? snapRules.resourceLimitElderlyDisabled
+        : snapRules.resourceLimitStandard;
       z3Result = await solver({
         kind: 'snap_benefit',
         facts: {
@@ -840,28 +838,47 @@ export async function evaluateProgramWithZ3({
           dependentCare: Math.round(profile.dependentCareExpenses),
           medicalExpenses: Math.round(profile.medicalExpenses),
           shelterCosts: Math.round(profile.shelterCosts),
+          countableResources: resources,
           hasElderlyOrDisabledMember,
+          // Everyone in the household has to receive SSI for SSI alone to qualify it (7 CFR 273.2(j)(2)(i)).
           categoricallyEligible:
-            profile.categoricallyEligible || profile.ssiRecipient,
+            profile.categoricallyEligible ||
+            (profile.ssiRecipient && profile.householdSize === 1),
           initialMonth: false,
         },
-        rules: {...snapRules, grossLimitOverride: bbceGrossOverride},
+        rules: {
+          ...snapRules,
+          broadBasedGrossLimit: broadBasedLimit,
+          resourceLimit,
+        },
       });
 
       const code = z3Result?.model?.outcome_code;
+      const net = z3Result?.model?.net_income;
       if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
         outcome = 'manual_review_required';
         summary =
           'Z3 solver could not produce a unique proof for SNAP benefit calculation; routed to staff review.';
       } else if (code === 0) {
         outcome = 'eligible';
-        summary = `SNAP eligible (Z3-proved): estimated monthly allotment $${z3Result.model.benefit} (net income $${z3Result.model.net_income}, household share $${z3Result.model.household_share}).`;
+        summary = `SNAP eligible (Z3-proved): estimated monthly allotment $${z3Result.model.benefit} (net income $${net}, household share $${z3Result.model.household_share}).`;
       } else if (code === 1) {
         outcome = 'ineligible';
-        summary = `SNAP gross monthly income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} gross income limit (${grossPercent}% FPL).`;
+        summary = `SNAP gross monthly income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} gross income limit (${broadBasedPercent ?? 130}% FPL).`;
+      } else if (
+        [2, 5].includes(code) &&
+        jurisdictionCode.startsWith('US-NY') &&
+        !hasElderlyOrDisabledMember
+      ) {
+        // OTDA 16-ADM-06 is not clear on whether New York still applies these two tests to this household.
+        outcome = 'manual_review_required';
+        summary = `This household passes New York's 130% gross income test but not the federal ${code === 2 ? 'net income' : 'resource'} test. Staff need to check whether New York applies it here.`;
       } else if (code === 2) {
         outcome = 'ineligible';
-        summary = `SNAP net monthly income ($${z3Result.model.net_income}) exceeds the 100% FPL net income limit.`;
+        summary = `SNAP net monthly income ($${net}) exceeds the 100% FPL net income limit.`;
+      } else if (code === 5) {
+        outcome = 'ineligible';
+        summary = `SNAP countable resources ($${resources}) exceed the $${resourceLimit} limit for a household that is not categorically eligible.`;
       } else {
         outcome = 'ineligible';
         summary = 'SNAP net income yields a $0 monthly allotment.';
@@ -869,82 +886,17 @@ export async function evaluateProgramWithZ3({
     }
   } else if (prog.ruleEngine === 'z3_state_eitc') {
     pathway = 'state_tax_credit';
-    const rules = STATE_EITC_RULES_2025[prog.code];
-    if (!rules) {
-      outcome = 'manual_review_required';
-      summary = `No tax-year 2025 rule package is registered for ${prog.code}.`;
-    } else {
-      const factSchema = getAgencyFactSchemas(prog.code)[0];
-      const source = findVerifiedStructuredFact(
+    ({z3Result, outcome, controllingAuthority, summary} = await decideStateEitc(
+      {
+        prog,
         relevantAgencyFacts,
-        factSchema.factCode,
-        factSchema.fields,
-        {detectConflicts: true},
-      );
-      if (
-        source.conflicting &&
-        !missingInformation.some(
-          item =>
-            item.item === factSchema.factCode && item.reason === 'conflicting',
-        )
-      ) {
-        conflictingOrStale = true;
-        missingInformation.push({
-          item: factSchema.factCode,
-          reason: 'conflicting',
-          detail: `Multiple verified ${prog.code} records contain different eligibility values; staff review is required.`,
-        });
-      }
-      const taxYearMatches = source.value.taxYear === 2025;
-      if (!source.found || !source.complete || !taxYearMatches) {
-        missingInformation.push({
-          item: 'state_eitc_tax_return',
-          reason: 'missing',
-          detail: `A verified tax-year 2025 state EITC return record is required for ${prog.code}.`,
-        });
-      }
-      z3Result = await solver({
-        kind: 'state_eitc',
-        facts: {
-          jurisdictionCode,
-          agencyFactsVerified:
-            source.complete &&
-            taxYearMatches &&
-            missingInformation.length === 0,
-          conflictingOrStale,
-          annualEarnedIncomeCents: source.value.annualEarnedIncomeCents,
-          annualAgiCents: source.value.annualAgiCents,
-          federalEitcCents: source.value.federalEitcCents,
-          federalEitcEligible: source.value.federalEitcEligible,
-          qualifyingChildren: source.value.qualifyingChildren,
-          marriedFilingJointly: source.value.marriedFilingJointly,
-          stateTaxLiabilityCents: source.value.stateTaxLiabilityCents,
-        },
-        rules: {
-          ...rules,
-          programCode: prog.code,
-          jurisdictionScope: prog.jurisdictionScope,
-        },
-      });
-      const code = z3Result?.model?.outcome_code;
-      controllingAuthority = rules.citation;
-      if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
-        outcome = 'manual_review_required';
-        summary = `Z3 could not prove one state EITC result for ${prog.code}; routed to staff review.`;
-      } else if (code === 4) {
-        outcome = 'ineligible';
-        summary = `${prog.code} applies only to ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
-      } else if (code === 3) {
-        outcome = 'additional_info_needed';
-        summary = `A verified tax-year 2025 tax return is required before determining ${prog.code}.`;
-      } else if (code === 0) {
-        outcome = 'eligible';
-        summary = `${prog.fullName} eligible (Z3-proved): state credit $${((z3Result.model.state_credit_cents || 0) / 100).toFixed(2)}.`;
-      } else {
-        outcome = 'ineligible';
-        summary = `${prog.fullName} does not meet its earned-income tax credit requirements.`;
-      }
-    }
+        jurisdictionCode,
+        missingInformation,
+        conflictingOrStale,
+        solver,
+        rulesRead: figures.rulesRead,
+      },
+    ));
   } else if (prog.ruleEngine === 'z3_phl_program') {
     pathway = 'local_program';
     const factSchema = getAgencyFactSchemas(prog.code)[0];
@@ -986,18 +938,7 @@ export async function evaluateProgramWithZ3({
       Number(source.value.monthlyGrossHouseholdIncomeDollars) ||
         totalMonthlyIncome,
     );
-    const programRules = {
-      PHL_BSRP: PHL_PROGRAM_RULES.bsrp,
-      PHL_LOOP: PHL_PROGRAM_RULES.loop,
-      PHL_TAP: PHL_PROGRAM_RULES.tap,
-      PHL_SPLASH: PHL_PROGRAM_RULES.tap,
-      PHL_WRAP: PHL_PROGRAM_RULES.tap,
-      PHL_UESF: PHL_PROGRAM_RULES.uesf,
-      PHL_TAX_FREEZE: PHL_PROGRAM_RULES.taxFreeze,
-      PHL_SENIOR_FREEZE: PHL_PROGRAM_RULES.seniorFreeze,
-      PHL_WAGE_TAX_REFUND: PHL_PROGRAM_RULES.wageTaxRefund,
-      PA_PACE: PHL_PROGRAM_RULES.pace,
-    }[prog.code];
+    const programRules = philadelphiaRules(prog.code, figures);
     const facts = {
       jurisdictionCode,
       agencyFactsVerified:
@@ -1026,7 +967,14 @@ export async function evaluateProgramWithZ3({
       ...programRules,
       programCode: prog.code,
       jurisdictionScope: prog.jurisdictionScope,
-      ...(prog.code === 'PHL_WAGE_TAX_REFUND' ? {} : {annualFplDollars}),
+      ...(['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP', 'PHL_UESF'].includes(prog.code)
+        ? {
+            annualFplDollars: figures.poverty(
+              profile.householdSize,
+              jurisdictionCode,
+            ),
+          }
+        : {}),
     };
     z3Result = await solver({kind: 'phl_program', facts, rules});
     const code = z3Result?.model?.outcome_code;
@@ -1038,6 +986,12 @@ export async function evaluateProgramWithZ3({
       outcome = 'eligible';
       if (prog.code === 'PA_PACE') {
         summary = `${prog.fullName} eligible (Z3-proved): ${code === 0 ? 'PACE' : 'PACENET'} copay $${z3Result.model.prescription_copay_dollars} per prescription.`;
+      } else if (
+        prog.code === 'PHL_LOOP' &&
+        !z3Result.model.assessment_cap_dollars
+      ) {
+        summary =
+          'LOOP continues (Z3-proved): this home is already enrolled, so it keeps the assessment it was locked at.';
       } else if (prog.code === 'PHL_LOOP') {
         summary = `LOOP eligible (Z3-proved): assessed value cap $${z3Result.model.assessment_cap_dollars}; estimated annual assessment relief $${z3Result.model.benefit_amount_dollars}.`;
       } else if (
@@ -1098,6 +1052,12 @@ export async function evaluateProgramWithZ3({
         });
       }
       summary = `Verified eligibility facts are incomplete or conflicting for ${prog.code}.`;
+    } else if (
+      ['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP'].includes(prog.code) &&
+      code === 2
+    ) {
+      outcome = 'additional_info_needed';
+      summary = `Income is over ${programRules.incomeLimitFplPercent}% of the poverty guideline. The Tiered Assistance Program also takes customers with a special hardship, such as a job loss, a new child or a serious illness, so staff need to ask about one.`;
     } else if (prog.code === 'PHL_UESF' && code === 6) {
       outcome = 'ineligible';
       summary =
@@ -1113,55 +1073,23 @@ export async function evaluateProgramWithZ3({
     } else {
       outcome = 'ineligible';
       summary =
-        prog.code === 'PHL_SENIOR_FREEZE' && code === 3
-          ? 'The senior freeze requires at least 10 years of owner-occupied residence.'
-          : prog.code === 'PHL_SENIOR_FREEZE' && code === 1
-            ? `Applicant does not meet the ${PHL_PROGRAM_RULES.seniorFreeze.minimumAge}+ age or qualifying surviving-spouse condition, or the primary-residence requirement.`
-            : `${prog.fullName} requirements were not met (Z3-proved).`;
+        prog.code === 'PHL_SENIOR_FREEZE' && code === 1
+          ? `The applicant is not ${programRules.minimumAge} or older, married to someone who is, or a surviving spouse aged ${programRules.survivingSpouseMinimumAge} or older, or does not live in the home as an owner.`
+          : `${prog.fullName} requirements were not met (Z3-proved).`;
     }
   } else if (prog.ruleEngine === 'z3_tax_credit') {
     pathway = 'tax_credit';
-    if (conflictingOrStale || missingInformation.length > 0) {
-      outcome = 'additional_info_needed';
-      summary = `Verified eligibility facts are incomplete or conflicting for ${prog.code}; staff review is required.`;
-    } else {
-      const params = taxCreditParams(prog, profile.qualifyingChildren);
-      z3Result = await solver({
-        kind: 'tax_credit',
-        facts: {
-          annualAgiDollars: totalMonthlyIncome * 12,
-          annualEarnedDollars: Math.round(effectiveMonthlyEarned) * 12,
-          annualInvestmentDollars: Math.round(profile.investmentIncomeAnnual),
-          qualifyingChildren: profile.qualifyingChildren,
-          ssnVerified: profile.ssnVerified,
-        },
-        rules: params,
-      });
-
-      const code = z3Result?.model?.outcome_code;
-      if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
-        outcome = 'manual_review_required';
-        summary = `Z3 solver could not produce a unique proof for ${prog.code}; routed to staff review.`;
-      } else if (code === 0) {
-        outcome = 'eligible';
-        summary = `${prog.fullName} eligible (Z3-proved): annual income $${totalMonthlyIncome * 12} within statutory limit $${params.incomePhaseOutLimitDollars}.`;
-      } else if (code === 1) {
-        outcome = 'ineligible';
-        summary = `${prog.fullName} requires a verified SSN/TIN under ${prog.authority}.`;
-      } else if (code === 2) {
-        outcome = 'ineligible';
-        summary = `Annual income ($${totalMonthlyIncome * 12}) exceeds ${prog.code} phase-out limit ($${params.incomePhaseOutLimitDollars}).`;
-      } else if (code === 3) {
-        outcome = 'ineligible';
-        summary = `Annual investment income ($${Math.round(profile.investmentIncomeAnnual)}) exceeds the ${prog.code} statutory limit ($${params.investmentIncomeLimitDollars}).`;
-      } else if (code === 4) {
-        outcome = 'ineligible';
-        summary = `${prog.fullName} requires at least one qualifying child.`;
-      } else {
-        outcome = 'ineligible';
-        summary = `${prog.fullName} requires positive annual earned income.`;
-      }
-    }
+    ({z3Result, outcome, summary} = await decideTaxCredit({
+      prog,
+      profile,
+      effectiveMonthlyEarned,
+      totalMonthlyIncome,
+      effectiveDate,
+      agencyFactsVerified:
+        missingInformation.length === 0 && !conflictingOrStale,
+      solver,
+      rulesRead: figures.rulesRead,
+    }));
   } else if (prog.ruleEngine === 'vita_tax_return') {
     pathway = 'vita_tax_filing';
     if (conflictingOrStale || missingInformation.length > 0) {
@@ -1170,29 +1098,20 @@ export async function evaluateProgramWithZ3({
         'Verified eligibility facts are incomplete or conflicting for VITA; staff review is required.';
     } else {
       const annualIncome = totalMonthlyIncome * 12;
-      const cap = prog.annualIncomeCapDollars || 67000;
+      const cap = figures.value(
+        'workbook.constants.vita-income-threshold-annual.us',
+      );
       z3Result = await solver({
-        kind: 'fpl_benefit',
-        facts: {
-          monthlyIncome: totalMonthlyIncome,
-          age: profile.applicantAge,
-          hasMinorChild: profile.hasMinorChild,
-          agencyFactsVerified: true,
-        },
-        rules: {
-          // Whole months only, so a monthly income never counts as within a yearly cap it would pass.
-          annualFplDollars: Math.floor(cap / 12) * 12,
-          fplPct: 100,
-          minAge: 0,
-          requiresMinorChild: false,
-        },
+        kind: 'income_limit',
+        facts: {incomeDollars: annualIncome},
+        rules: {incomeLimitDollars: cap},
       });
       const code = z3Result?.model?.outcome_code;
-      outcome = code === 0 ? 'eligible' : 'ineligible';
+      outcome = code === 0 ? 'eligible' : 'manual_review_required';
       summary =
         code === 0
           ? `Eligible for VITA free tax preparation (annual income $${annualIncome} <= $${cap} IRS VITA threshold). Proceed in the Tax & VITA workflow.`
-          : `Annual income ($${annualIncome}) exceeds the $${cap} IRS VITA income threshold.`;
+          : `Annual income ($${annualIncome}) is over the $${cap} the IRS gives as a guide. VITA sites also help people with a disability or limited English, and some take higher incomes, so staff need to ask the site.`;
     }
   } else if (prog.ruleEngine === 'z3_phl_city_id') {
     pathway = 'phl_city_id';
@@ -1205,13 +1124,6 @@ export async function evaluateProgramWithZ3({
           (/phl|philadelphia/i.test(f.factCode) &&
             !/owner|homestead/i.test(f.factCode))),
       'isPhiladelphiaResident',
-    );
-    const guardian = resolveVerifiedBooleanFact(
-      profile.guardianConsentPresent ? true : null,
-      relevantAgencyFacts,
-      f =>
-        f.factKind === 'household_verification' && /guardian/i.test(f.factCode),
-      'guardianConsentPresent',
     );
     if (!residency.verified) {
       missingInformation.push({
@@ -1229,16 +1141,10 @@ export async function evaluateProgramWithZ3({
         isPhiladelphiaResident: residency.value,
         residencyVerified: residency.verified,
         age: profile.applicantAge,
-        guardianConsentPresent: guardian.verified
-          ? guardian.value
-          : profile.guardianConsentPresent,
         agencyFactsVerified: missingInformation.length === 0,
         conflictingOrStale,
       },
-      rules: {
-        minAge: rules.minAge,
-        guardianConsentUnderAge: rules.guardianConsentUnderAge,
-      },
+      rules: {minAge: rules.minAge},
     });
 
     const code = z3Result?.model?.outcome_code;
@@ -1260,14 +1166,6 @@ export async function evaluateProgramWithZ3({
     } else if (code === 2) {
       outcome = 'ineligible';
       summary = `Applicant age (${profile.applicantAge}) is below the PHL City ID minimum age of ${rules.minAge} (Phila. Municipal ID Regs. Sec. E).`;
-    } else if (code === 3) {
-      outcome = 'additional_info_needed';
-      missingInformation.push({
-        item: 'guardian_consent',
-        reason: 'missing',
-        detail: `Applicant under age ${rules.guardianConsentUnderAge} requires documented parent or legal guardian consent (Phila. Code Sec. 9-3201(4)).`,
-      });
-      summary = `PHL City ID requires documented parent or legal guardian consent for applicants under age ${rules.guardianConsentUnderAge}.`;
     } else {
       outcome = 'additional_info_needed';
       summary =
@@ -1291,6 +1189,25 @@ export async function evaluateProgramWithZ3({
           'Verify owner-occupied primary residence status with OPA records before determining PHL_HOMESTEAD eligibility.',
       });
     }
+    // A home cannot have this with LOOP or while it has a residential tax abatement (City of Philadelphia, Homestead
+    // Exemption and LOOP pages).
+    const otherRelief = resolveVerifiedBooleanFact(
+      null,
+      relevantAgencyFacts,
+      f => f.factCode === 'homestead_other_relief',
+      'hasTaxAbatementOrLoop',
+    );
+    if (ownerOcc.value && !otherRelief.verified) {
+      missingInformation.push({
+        item: 'tax_abatement_or_loop',
+        reason: 'missing',
+        detail:
+          'Record whether the home has a residential tax abatement or is in the Longtime Owner Occupants Program. A home cannot have either one and the Homestead Exemption.',
+      });
+    }
+    const exemption = figures.dollars(
+      'workbook.yaml.phl-homestead-exemption-amount-cents.phl',
+    );
     const rules = PHL_LOCAL_RULES_2026.homestead;
     z3Result = await solver({
       kind: 'phl_homestead',
@@ -1298,12 +1215,13 @@ export async function evaluateProgramWithZ3({
         jurisdictionMatches,
         isOwnerOccupied: ownerOcc.value,
         ownerOccupancyVerified: ownerOcc.verified,
+        hasOtherRelief: otherRelief.value,
         agencyFactsVerified: missingInformation.length === 0,
         conflictingOrStale,
       },
       rules: {
-        exemptionAmountDollars: rules.exemptionAmountDollars,
-        exemptionAmountCents: rules.exemptionAmountCents,
+        exemptionAmountDollars: exemption,
+        exemptionAmountCents: exemption * 100,
       },
     });
 
@@ -1324,6 +1242,10 @@ export async function evaluateProgramWithZ3({
       outcome = 'ineligible';
       summary =
         'Philadelphia Homestead Exemption requires the property to be an owner-occupied primary residence (Phila. Code 19-1301.1(2)(a)).';
+    } else if (code === 4) {
+      outcome = 'ineligible';
+      summary =
+        'A home with a residential tax abatement or in the Longtime Owner Occupants Program cannot also have the Homestead Exemption.';
     } else {
       outcome = 'additional_info_needed';
       summary =
@@ -1331,6 +1253,19 @@ export async function evaluateProgramWithZ3({
     }
   } else if (prog.ruleEngine === 'z3_phl_birt_exempt') {
     pathway = 'phl_birt_exempt';
+    const {lastTaxYear} = PHL_LOCAL_RULES_2026.birtExempt;
+    if (
+      jurisdictionMatches &&
+      Number(effectiveDate.slice(0, 4)) > lastTaxYear
+    ) {
+      return {
+        z3Result,
+        pathway,
+        outcome: 'ineligible',
+        controllingAuthority: PHL_LOCAL_RULES_2026.birtExempt.citation,
+        summary: `Philadelphia ended the small business exemption after tax year ${lastTaxYear}. Every business with Philadelphia receipts now files a BIRT return.`,
+      };
+    }
     const receipts = resolveVerifiedNumericFact(
       profile.businessGrossReceiptsAnnual,
       relevantAgencyFacts,
@@ -1414,48 +1349,16 @@ export async function evaluateProgramWithZ3({
     }
   } else {
     pathway = 'fpl_benefit';
-    const fplPct =
-      prog.code === 'CHIP'
-        ? jurisdictionPkg.chipFplPct + MAGI_DISREGARD_PERCENT
-        : prog.fplPct || 150;
-    z3Result = await solver({
-      kind: 'fpl_benefit',
-      facts: {
-        monthlyIncome: totalMonthlyIncome,
-        age: profile.applicantAge,
-        hasMinorChild: profile.hasMinorChild || profile.qualifyingChildren > 0,
-        agencyFactsVerified:
-          missingInformation.length === 0 && !conflictingOrStale,
-      },
-      rules: {
-        annualFplDollars,
-        fplPct,
-        minAge: prog.minAge ?? 0,
-        requiresMinorChild: Boolean(prog.requiresMinorChild),
-      },
-    });
-
-    const code = z3Result?.model?.outcome_code;
-    const limit = z3Result?.model?.income_limit_dollars;
-    if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
-      outcome = 'manual_review_required';
-      summary = `Z3 solver could not produce a unique proof for ${prog.code}; routed to staff review.`;
-    } else if (code === 0) {
-      outcome = 'eligible';
-      summary = `${prog.fullName} eligible (Z3-proved): monthly income $${totalMonthlyIncome} <= $${limit} (${fplPct}% FPL in ${jurisdictionCode}).`;
-    } else if (code === 1) {
-      outcome = 'ineligible';
-      summary = `Monthly income ($${totalMonthlyIncome}) exceeds ${prog.code} limit of $${limit} (${fplPct}% FPL).`;
-    } else if (code === 2) {
-      outcome = 'ineligible';
-      summary = `Applicant age (${profile.applicantAge}) does not meet the ${prog.code} minimum age of ${prog.minAge}.`;
-    } else if (code === 3) {
-      outcome = 'ineligible';
-      summary = `${prog.fullName} requires a qualifying minor child in the household.`;
-    } else {
-      outcome = 'additional_info_needed';
-      summary = `Additional verified facts needed before determining ${prog.code}.`;
-    }
+    ({z3Result, outcome, summary} = await decideByIncome({
+      prog,
+      profile,
+      jurisdictionCode,
+      totalMonthlyIncome,
+      figures,
+      agencyFactsVerified:
+        missingInformation.length === 0 && !conflictingOrStale,
+      solver,
+    }));
   }
 
   return {z3Result, pathway, outcome, controllingAuthority, summary};

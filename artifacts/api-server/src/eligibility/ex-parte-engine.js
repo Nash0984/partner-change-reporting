@@ -33,11 +33,11 @@ import {
 import {
   RULE_PACKAGE_VERSION,
   findProgram,
-  annualPovertyGuideline,
   normalizeJurisdictionCode,
   redactAuditDetail,
   resolveJurisdictionPackage,
 } from './program-catalog.js';
+import {SHARED_RULES_RELEASE} from './shared-rule-figures.js';
 import {runZ3} from './z3-engine.js';
 
 export {
@@ -282,29 +282,38 @@ export async function runExParteDetermination(
   const totalMonthlyIncome = Math.round(
     effectiveMonthlyEarned + profile.monthlyUnearnedIncome,
   );
-  const annualFplDollars = annualPovertyGuideline(
-    profile.householdSize,
-    jurisdictionCode,
-  );
 
-  const {z3Result, pathway, outcome, controllingAuthority, summary} =
-    await evaluateProgramWithZ3({
-      prog,
-      profile,
-      relevantAgencyFacts,
-      adminExclusions,
-      jurisdictionCode,
-      jurisdictionPkg,
-      jurisdictionMatches,
-      pathwayOverride,
-      effectiveMonthlyEarned,
-      totalMonthlyIncome,
-      annualFplDollars,
-      effectiveDate,
-      missingInformation,
-      conflictingOrStale,
-      solver,
-    });
+  const {
+    z3Result,
+    pathway,
+    outcome,
+    controllingAuthority,
+    summary,
+    sharedRulesRead,
+  } = await evaluateProgramWithZ3({
+    prog,
+    profile,
+    relevantAgencyFacts,
+    adminExclusions,
+    jurisdictionCode,
+    jurisdictionPkg,
+    jurisdictionMatches,
+    pathwayOverride,
+    effectiveMonthlyEarned,
+    totalMonthlyIncome,
+    effectiveDate,
+    missingInformation,
+    conflictingOrStale,
+    solver,
+  });
+
+  sourcesChecked.push({
+    order: 4,
+    source: `Shared benefit rules, release ${SHARED_RULES_RELEASE.version}`,
+    found: sharedRulesRead.length,
+    ids: sharedRulesRead,
+    citation: `${SHARED_RULES_RELEASE.repository} commit ${SHARED_RULES_RELEASE.commit}`,
+  });
 
   const z3Proof = z3Result
     ? {

@@ -1,5 +1,5 @@
 // The made-up agency behind the public Apply page of a demonstration site.
-import {after, before, test} from 'node:test';
+import {after, before, mock, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createApp} from '../src/app.ts';
@@ -44,10 +44,13 @@ async function start(env) {
 }
 
 before(async () => {
+  // A day the shared rules cover, whatever day the tests run.
+  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-25T12:00:00Z')});
   demonstration = await start({DEMONSTRATION_AGENCY: 'true'});
 });
 
 after(async () => {
+  mock.timers.reset();
   await Promise.all(
     servers.map(server => new Promise(resolve => server.close(resolve))),
   );
@@ -196,4 +199,20 @@ test('the Apply page tells visitors it is a demonstration and hides the personal
   assert.match(page, /This is a demonstration, so you cannot apply/);
   assert.match(page, /Nothing you enter is saved or sent to an agency/);
   assert.match(page, /skips them/);
+});
+
+test('once the shared rules run out, visitors are told staff would review', async t => {
+  mock.timers.setTime(new Date('2027-10-01T12:00:00Z').getTime());
+  t.after(() =>
+    mock.timers.setTime(new Date('2026-12-25T12:00:00Z').getTime()),
+  );
+  const results = await screen({
+    jurisdictionCode: 'ALDER-VALLEY',
+    householdSize: 1,
+    applicantAge: 34,
+  });
+  assert.deepEqual(
+    [results.SNAP.outcome, results.LIFELINE.outcome],
+    ['manual_review_required', 'manual_review_required'],
+  );
 });

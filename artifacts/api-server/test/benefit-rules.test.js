@@ -1,0 +1,626 @@
+// Benefit rules that were wrong before December 25, 2026, each checked on both sides of its limit.
+import {after, test} from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  findProgram,
+  resolveJurisdictionPackage,
+} from '../src/eligibility/program-catalog.js';
+import {
+  detectVerifiedFactConflicts,
+  evaluateProgramWithZ3,
+} from '../src/eligibility/program-evaluators.js';
+import {closeZ3Pool, runZ3} from '../src/eligibility/z3-engine.js';
+
+after(closeZ3Pool);
+
+async function decide(programCode, jurisdictionCode, facts = {}) {
+  const {
+    earned = 0,
+    unearned = 0,
+    effectiveDate = '2026-12-25',
+    agencyFacts = [],
+    ...profile
+  } = facts;
+  return evaluateProgramWithZ3({
+    prog: findProgram(programCode),
+    profile: {
+      householdSize: 1,
+      applicantAge: 30,
+      monthlyEarnedIncome: earned,
+      monthlyUnearnedIncome: unearned,
+      countableResources: 0,
+      dependentCareExpenses: 0,
+      medicalExpenses: 0,
+      shelterCosts: 0,
+      investmentIncomeAnnual: 0,
+      qualifyingChildren: 0,
+      ssnVerified: true,
+      ...profile,
+    },
+    relevantAgencyFacts: agencyFacts,
+    adminExclusions: [],
+    jurisdictionCode,
+    jurisdictionPkg: resolveJurisdictionPackage(jurisdictionCode),
+    jurisdictionMatches: [
+      jurisdictionCode,
+      jurisdictionCode.replace(/-[^-]+$/, ''),
+    ].includes(findProgram(programCode).jurisdictionScope || jurisdictionCode),
+    effectiveMonthlyEarned: earned,
+    totalMonthlyIncome: Math.round(earned + unearned),
+    effectiveDate,
+    missingInformation: [],
+    conflictingOrStale: false,
+    solver: runZ3,
+  });
+}
+
+// [facts, outcome] pairs for one program and place.
+async function check(programCode, jurisdictionCode, cases) {
+  const results = await Promise.all(
+    cases.map(([facts]) => decide(programCode, jurisdictionCode, facts)),
+  );
+  cases.forEach(([facts, outcome], index) =>
+    assert.equal(
+      results[index].outcome,
+      outcome,
+      `${programCode} ${jurisdictionCode} ${JSON.stringify(facts)}: ${results[index].summary}`,
+    ),
+  );
+  return results;
+}
+
+const RENEWED = 'ex_parte_renewed';
+const NO = 'ineligible';
+const YES = 'eligible';
+const ASK = 'additional_info_needed';
+const REVIEW = 'manual_review_required';
+
+test('Medicaid for older or disabled adults takes off $20, then $65 and half of earnings', async () => {
+  const older = {applicantAge: 70};
+  // 100% of poverty is $1,330 a month for one person, 138% is $1,836 and 80% is $1,064.
+  for (const [place, limit] of [
+    ['US-PA', 1330],
+    ['US-PA-PHL', 1330],
+    ['US-DC', 1330],
+    ['US-IN', 1330],
+    ['US-MI', 1330],
+    ['US-CA', 1836],
+    ['US-NY', 1836],
+    ['US-VA', 1064],
+  ]) {
+    await check('MEDICAID', place, [
+      [{...older, unearned: limit + 20}, RENEWED],
+      [{...older, unearned: limit + 21}, NO],
+      [{...older, earned: limit * 2 + 85}, RENEWED],
+      [{...older, earned: limit * 2 + 86}, NO],
+    ]);
+  }
+  // Hawaii has its own guideline: $18,360 a year.
+  await check('MEDICAID', 'US-HI', [
+    [{...older, unearned: 1550}, RENEWED],
+    [{...older, unearned: 1551}, NO],
+  ]);
+});
+
+test('Medicaid for older or disabled adults asks whose income it is in a larger household', async () => {
+  const older = {applicantAge: 70, householdSize: 4};
+  await check('MEDICAID', 'US-PA', [
+    [{...older, unearned: 1350}, RENEWED],
+    [{...older, unearned: 1351}, ASK],
+    [{...older, earned: 6000}, ASK],
+    [{...older, unearned: 500, countableResources: 2000}, RENEWED],
+    [{...older, unearned: 500, countableResources: 2001}, ASK],
+  ]);
+});
+
+test('places with no such Medicaid group go to staff, except people on SSI', async () => {
+  for (const place of ['US-MD', 'US-NM', 'US-AK', 'US-GU']) {
+    await check('MEDICAID', place, [
+      [{applicantAge: 70, unearned: 500}, REVIEW],
+      [{applicantAge: 70, ssiRecipient: true}, RENEWED],
+    ]);
+  }
+});
+
+test('a pregnant minor gets the higher of the two Medicaid limits', async () => {
+  // One person: Michigan covers pregnancy to 200% ($2,660) and ages 6 to 18 to 217% ($2,887).
+  const minor = {applicantAge: 17, isPregnant: true};
+  await check('MEDICAID', 'US-MI', [
+    [{...minor, unearned: 2887}, RENEWED],
+    [{...minor, unearned: 2888}, NO],
+    [{...minor, applicantAge: 30, unearned: 2660}, RENEWED],
+    [{...minor, applicantAge: 30, unearned: 2661}, NO],
+  ]);
+});
+
+test('MAGI Medicaid says the limit it used', async () => {
+  const [, over] = await check('MEDICAID', 'US-PA', [
+    [{earned: 1836}, RENEWED],
+    [{earned: 1837}, NO],
+  ]);
+  assert.match(over.summary, /\(\$1836 including 5% disregard\)/);
+});
+
+test('SNAP has no net income test for a household under a broad-based gross limit', async () => {
+  // One person: 200% of poverty is $2,660 gross; the net limit is $1,330.
+  await check('SNAP', 'US-PA', [
+    [{unearned: 2660}, YES],
+    [{unearned: 2661}, NO],
+    [{unearned: 2660, countableResources: 90_000}, YES],
+  ]);
+  // Indiana has no broad-based eligibility, so the net income and resource tests stay.
+  await check('SNAP', 'US-IN', [
+    [{unearned: 1547}, YES],
+    [{unearned: 1548}, NO],
+    [{unearned: 1000, countableResources: 3000}, YES],
+    [{unearned: 1000, countableResources: 3001}, NO],
+  ]);
+});
+
+test('SNAP keeps the net income and resource tests for an older member over the broad-based limit', async () => {
+  const older = {applicantAge: 65, medicalExpenses: 2035};
+  // $3,000 gross is over 200%. Less $217 and $2,000 of medical costs, $783 is left.
+  await check('SNAP', 'US-PA', [
+    [{...older, unearned: 3000, countableResources: 4750}, YES],
+    [{...older, unearned: 3000, countableResources: 4751}, NO],
+    [{applicantAge: 65, unearned: 3000}, NO],
+    [{applicantAge: 65, unearned: 2660, countableResources: 9000}, YES],
+  ]);
+});
+
+test('SNAP goes to staff before the shared rules have a broad-based limit for the place', async () => {
+  await check('SNAP', 'US-DC', [
+    [{unearned: 2000, effectiveDate: '2026-11-17'}, REVIEW],
+    [{unearned: 2000, effectiveDate: '2026-11-18'}, YES],
+  ]);
+});
+
+test('SNAP keeps its poverty guideline through September', async () => {
+  await check('SNAP', 'US-PA', [
+    [{unearned: 2660, effectiveDate: '2027-09-30'}, YES],
+    [{unearned: 2661, effectiveDate: '2027-09-30'}, NO],
+    [{unearned: 2660, effectiveDate: '2027-10-01'}, REVIEW],
+  ]);
+});
+
+test('an Alaska area the rules do not know counts as missing', async () => {
+  const area = alaskaSnapArea => ({
+    agencyFacts: [
+      {
+        id: 'F-1',
+        factCode: 'alaska_snap_area',
+        verificationStatus: 'verified',
+        reliable: true,
+        factValue: {alaskaSnapArea},
+      },
+    ],
+  });
+  await check('SNAP', 'US-AK', [
+    [area('Urban'), YES],
+    [area('urban'), ASK],
+  ]);
+});
+
+test('SSI is not paid in four territories', async () => {
+  for (const place of ['US-GU', 'US-VI', 'US-PR', 'US-AS']) {
+    await check('SSI', place, [[{applicantAge: 70}, NO]]);
+  }
+});
+
+test('one SSI recipient does not make a larger SNAP household categorically eligible', async () => {
+  await check('SNAP', 'US-IN', [
+    [{ssiRecipient: true, unearned: 994, countableResources: 9000}, YES],
+    [
+      {
+        ssiRecipient: true,
+        householdSize: 2,
+        unearned: 994,
+        countableResources: 9000,
+      },
+      NO,
+    ],
+  ]);
+});
+
+test('New York SNAP cases its own rules leave open go to staff', async () => {
+  await check('SNAP', 'US-NY', [
+    [{unearned: 1547}, YES],
+    [{unearned: 1600}, REVIEW],
+    [{applicantAge: 70, unearned: 2660}, YES],
+    [{applicantAge: 70, unearned: 2661}, NO],
+  ]);
+});
+
+test('a case outside the dates of the shared rules goes to staff', async () => {
+  for (const [program, effectiveDate] of [
+    ['SNAP', '2028-06-01'],
+    ['MEDICAID', '2028-06-01'],
+    ['LIFELINE', '2028-06-01'],
+    ['SSI', '2028-06-01'],
+  ]) {
+    const result = await decide(program, 'US-PA', {
+      effectiveDate,
+      applicantAge: program === 'SSI' ? 70 : 30,
+    });
+    assert.equal(result.outcome, REVIEW, program);
+    assert.equal(result.z3Result, null, program);
+  }
+});
+
+test('being over an income limit asks about the other ways in', async () => {
+  const child = {householdSize: 2, hasMinorChild: true};
+  // Two people: 185% of poverty is $3,337 a month, 130% is $2,345, 135% is $2,435, 110% is $1,984.
+  await check('SEBT', 'US-PA', [
+    [{...child, earned: 3337}, YES],
+    [{...child, earned: 3338}, ASK],
+    [{earned: 100}, NO],
+  ]);
+  const [free, reduced] = await check('NSLP', 'US-PA', [
+    [{...child, earned: 2345}, YES],
+    [{...child, earned: 2346}, YES],
+    [{...child, earned: 3338}, ASK],
+    [{earned: 100}, NO],
+  ]);
+  assert.match(free.summary, /Meals are free/);
+  assert.match(reduced.summary, /reduced price/);
+  await check('LIFELINE', 'US-PA', [
+    [{householdSize: 2, earned: 2435}, YES],
+    [{householdSize: 2, earned: 2436}, ASK],
+    [{ssiRecipient: true, earned: 9000}, YES],
+  ]);
+  await check('LIHEAP', 'US-PA', [
+    [{householdSize: 2, earned: 1984}, YES],
+    [{householdSize: 2, earned: 1985}, REVIEW],
+  ]);
+});
+
+test('WIC needs someone it covers, and accepts Medicaid, SNAP or TANF over its limit', async () => {
+  await check('WIC', 'US-PA', [
+    [{isPregnant: true, earned: 2461}, YES],
+    [{isPregnant: true, earned: 2462}, ASK],
+    [{applicantAge: 4, earned: 2461}, YES],
+    [{applicantAge: 5, earned: 0}, ASK],
+    [{earned: 0}, ASK],
+  ]);
+});
+
+test('programs with no national income limit go to staff', async () => {
+  const child = {householdSize: 2, hasMinorChild: true};
+  await check('TANF', 'US-PA', [
+    [{...child}, REVIEW],
+    [{isPregnant: true}, REVIEW],
+    [{}, NO],
+  ]);
+  await check('CCDF', 'US-PA', [
+    [{...child}, REVIEW],
+    [{}, NO],
+  ]);
+  await check('SECTION8', 'US-PA', [[{}, REVIEW]]);
+});
+
+test('CHIP is for a child under 19 whose income is over children’s Medicaid', async () => {
+  // Pennsylvania, one person: Medicaid to 138% ($1,836) from age 6, CHIP to 319% ($4,243).
+  await check('CHIP', 'US-PA', [
+    [{applicantAge: 8, unearned: 1836}, REVIEW],
+    [{applicantAge: 8, unearned: 1837}, YES],
+    [{applicantAge: 18, unearned: 4243}, YES],
+    [{applicantAge: 18, unearned: 4244}, NO],
+    [{applicantAge: 19}, NO],
+    [{applicantAge: 30, hasMinorChild: true}, ASK],
+  ]);
+  // California has separate CHIP only for children under 2: 322% is $4,283. From 2, Medicaid covers them to 266%, $3,538.
+  await check('CHIP', 'US-CA', [
+    [{applicantAge: 1, unearned: 4283}, YES],
+    [{applicantAge: 2, unearned: 3538}, REVIEW],
+    [{applicantAge: 2, unearned: 3539}, NO],
+  ]);
+});
+
+test('VITA income over the guide amount goes to staff, not a denial', async () => {
+  await check('VITA', 'US-PA', [
+    [{earned: 5853}, YES],
+    [{earned: 5854}, REVIEW],
+  ]);
+});
+
+test('federal credits use the limits for the filing status', async () => {
+  // 2026 EITC, one child: $51,593, or $58,863 on a joint return.
+  const oneChild = {householdSize: 2, qualifyingChildren: 1};
+  await check('EITC', 'US-PA', [
+    [{...oneChild, earned: 4299}, YES],
+    [{...oneChild, earned: 4300}, ASK],
+    [{...oneChild, earned: 4906}, NO],
+    [{...oneChild, earned: 1000, investmentIncomeAnnual: 12_200}, YES],
+    [{...oneChild, earned: 1000, investmentIncomeAnnual: 12_201}, NO],
+    [{...oneChild, earned: 1000, ssnVerified: false}, ASK],
+    [{...oneChild, unearned: 1000}, NO],
+    [{applicantAge: 25, earned: 1000}, YES],
+    [{applicantAge: 24, earned: 1000}, NO],
+    [{applicantAge: 24, householdSize: 2, earned: 1000}, ASK],
+  ]);
+  // The credit reaches zero at the limit itself: $19,104 in 2025.
+  const year2025 = {effectiveDate: '2025-06-01', unearned: 1000};
+  await check('EITC', 'US-PA', [
+    [{...year2025, earned: 591}, YES],
+    [{...year2025, earned: 592}, ASK],
+  ]);
+  // The Child Tax Credit shrinks over $200,000 ($400,000 joint) and is gone $44,000 later for one child.
+  await check('CTC', 'US-PA', [
+    [{...oneChild, earned: 20_250}, YES],
+    [{...oneChild, earned: 20_251}, ASK],
+    [{...oneChild, earned: 36_917}, NO],
+    [{...oneChild, unearned: 1000}, ASK],
+    [{...oneChild, earned: 208}, ASK],
+    [{...oneChild, earned: 209}, YES],
+    [{earned: 1000}, NO],
+  ]);
+  for (const program of ['CDCC', 'TAX_LLC', 'TAX_SAVERS_CREDIT']) {
+    await check(program, 'US-PA', [[{earned: 1000}, ASK]]);
+  }
+  await check('AOTC', 'US-PA', [
+    [{earned: 14_999}, ASK],
+    [{earned: 15_000}, NO],
+  ]);
+});
+
+const taxReturn = facts => ({
+  agencyFacts: [
+    {
+      id: 'F-1',
+      factCode: 'state_eitc_tax_return',
+      factKind: 'income_verification',
+      verificationStatus: 'verified',
+      reliable: true,
+      factValue: {
+        taxYear: 2025,
+        annualEarnedIncomeCents: 2_000_000,
+        annualAgiCents: 2_000_000,
+        qualifyingChildren: 1,
+        federalEitcEligible: true,
+        federalEitcCents: 100_000,
+        marriedFilingJointly: false,
+        ...facts,
+      },
+    },
+  ],
+});
+
+test('jurisdiction earned income credits pay their share of the federal credit', async () => {
+  for (const [program, place, credit2025, credit2026] of [
+    ['PA_EITC', 'US-PA', 10_000, 10_000],
+    ['VA_EITC', 'US-VA', 20_000, 20_000],
+    ['IN_EITC', 'US-IN', 10_000, 10_000],
+    ['MI_EITC', 'US-MI', 30_000, 30_000],
+    ['NM_EITC', 'US-NM', 25_000, 25_000],
+    ['DC_EITC', 'US-DC', 100_000, 85_000],
+  ]) {
+    for (const [taxYear, credit] of [
+      [2025, credit2025],
+      [2026, credit2026],
+    ]) {
+      const [result] = await check(program, place, [
+        [taxReturn({taxYear}), YES],
+      ]);
+      assert.equal(
+        result.z3Result.model.state_credit_cents,
+        credit,
+        `${program} ${taxYear}`,
+      );
+    }
+    // 2025, one child: $50,434, or $57,554 on a joint return.
+    await check(program, place, [
+      [taxReturn({annualAgiCents: 5_043_399}), YES],
+      [taxReturn({annualAgiCents: 5_043_400}), NO],
+      [taxReturn({annualAgiCents: 5_755_399, marriedFilingJointly: true}), YES],
+      [taxReturn({taxYear: 2019}), REVIEW],
+    ]);
+  }
+  await check('PA_EITC', 'US-MD', [[taxReturn({}), NO]]);
+  await check('VA_EITC', 'US-MD', [[taxReturn({taxYear: 2030}), NO]]);
+});
+
+test('credits with rules of their own go to staff or ask', async () => {
+  const noChildren = {
+    qualifyingChildren: 0,
+    annualEarnedIncomeCents: 1_000_000,
+  };
+  await check('DC_EITC', 'US-DC', [
+    [taxReturn({...noChildren, annualAgiCents: 3_094_100}), REVIEW],
+    [taxReturn({...noChildren, annualAgiCents: 3_094_200}), NO],
+  ]);
+  await check('NM_EITC', 'US-NM', [
+    [
+      taxReturn({
+        ...noChildren,
+        annualAgiCents: 1_000_000,
+        federalEitcEligible: false,
+        federalEitcCents: 0,
+      }),
+      ASK,
+    ],
+  ]);
+  const california = facts => {
+    const facts2025 = taxReturn(facts);
+    const {
+      taxYear,
+      annualEarnedIncomeCents,
+      annualAgiCents,
+      qualifyingChildren,
+    } = facts2025.agencyFacts[0].factValue;
+    facts2025.agencyFacts[0].factValue = {
+      taxYear,
+      annualEarnedIncomeCents,
+      annualAgiCents,
+      qualifyingChildren,
+    };
+    return facts2025;
+  };
+  const [within] = await check('CA_CALEITC', 'US-CA', [
+    [california({annualAgiCents: 3_290_100}), YES],
+    [california({annualAgiCents: 3_290_200}), NO],
+  ]);
+  assert.match(within.summary, /up to \$2,016 for 2025/);
+});
+
+const phlFact = (factCode, factValue) => ({
+  agencyFacts: [
+    {
+      id: 'F-1',
+      factCode,
+      factKind: 'income_verification',
+      verificationStatus: 'verified',
+      reliable: true,
+      factValue,
+    },
+  ],
+});
+
+test('the senior tax freeze has no ownership test and counts a spouse', async () => {
+  const freeze = facts =>
+    phlFact('phl_senior_freeze_rule_facts', {
+      annualGrossHouseholdIncomeDollars: 33_500,
+      married: false,
+      primaryResidence: true,
+      ownerOccupied: true,
+      spouseAge65OrOlder: false,
+      qualifyingSurvivingSpouse: false,
+      currentAnnualPropertyTaxDollars: 1600,
+      frozenAnnualPropertyTaxDollars: 1200,
+      ...facts,
+    });
+  const widow = {qualifyingSurvivingSpouse: true};
+  await check('PHL_SENIOR_FREEZE', 'US-PA-PHL', [
+    [{applicantAge: 65, ...freeze()}, YES],
+    [{applicantAge: 64, ...freeze()}, NO],
+    [{applicantAge: 40, ...freeze({spouseAge65OrOlder: true})}, YES],
+    [{applicantAge: 50, ...freeze(widow)}, YES],
+    [{applicantAge: 49, ...freeze(widow)}, NO],
+  ]);
+});
+
+test('PACE is for people 65 or older, and PACENET goes to $33,500 or $41,500', async () => {
+  const pace = facts =>
+    phlFact('pa_pace_rule_facts', {
+      annualGrossHouseholdIncomeDollars: 33_500,
+      married: false,
+      isPennsylvaniaResident: true,
+      prescriptionRetailCostCents: 5000,
+      isBrandDrug: false,
+      ...facts,
+    });
+  await check('PA_PACE', 'US-PA', [
+    [{applicantAge: 65, ...pace()}, YES],
+    [{applicantAge: 64, hasDisability: true, ...pace()}, NO],
+    [
+      {applicantAge: 65, ...pace({annualGrossHouseholdIncomeDollars: 33_501})},
+      NO,
+    ],
+    [
+      {
+        applicantAge: 65,
+        ...pace({married: true, annualGrossHouseholdIncomeDollars: 41_500}),
+      },
+      YES,
+    ],
+  ]);
+});
+
+test('LOOP keeps a home that is already enrolled', async () => {
+  const loop = alreadyEnrolled =>
+    phlFact('phl_loop_rule_facts', {
+      annualGrossHouseholdIncomeDollars: 103_050,
+      ownerOccupiedYears: 12,
+      qualifyingPurchaseAssistance: false,
+      primaryResidence: true,
+      propertyTaxesCurrentOrAgreement: true,
+      alreadyEnrolled,
+      enrolledBefore2023: false,
+      oneYearAssessmentIncreaseBps: 0,
+      fiveYearAssessmentIncreaseBps: 0,
+      priorYearAssessmentDollars: 100_000,
+      fiveYearLowAssessmentDollars: 90_000,
+      currentAssessmentDollars: 180_000,
+    });
+  const [enrolled] = await check('PHL_LOOP', 'US-PA-PHL', [
+    [loop(true), YES],
+    [loop(false), NO],
+  ]);
+  assert.equal(enrolled.z3Result.model.benefit_amount_dollars, 0);
+  assert.match(enrolled.summary, /already enrolled/);
+});
+
+test('water bill help asks about a special hardship over 150% of poverty', async () => {
+  const tap = annualGrossHouseholdIncomeCents =>
+    phlFact('phl_tap_rule_facts', {
+      annualGrossHouseholdIncomeCents,
+      pwdAccountHolder: true,
+      monthlyWaterBillCents: 9000,
+    });
+  await check('PHL_TAP', 'US-PA-PHL', [
+    [tap(2_394_000), YES],
+    [tap(2_394_001), ASK],
+  ]);
+});
+
+test('the Homestead Exemption does not go with LOOP or an abatement', async () => {
+  const fact = (id, factCode, factValue) => ({
+    id,
+    factCode,
+    factKind: 'residency_verification',
+    verificationStatus: 'verified',
+    reliable: true,
+    factValue,
+  });
+  const owner = fact('F-1', 'owner_occupied', {isOwnerOccupied: true});
+  const relief = hasTaxAbatementOrLoop =>
+    fact('F-2', 'homestead_other_relief', {hasTaxAbatementOrLoop});
+  await check('PHL_HOMESTEAD', 'US-PA-PHL', [
+    [{agencyFacts: [owner, relief(false)]}, YES],
+    [{agencyFacts: [owner, relief(true)]}, NO],
+    [{agencyFacts: [owner]}, ASK],
+  ]);
+});
+
+test('an answer added to a newer record is not a conflict, a changed answer is', () => {
+  const record = (id, factValue) => ({
+    id,
+    programCode: 'PHL_SENIOR_FREEZE',
+    factCode: 'phl_senior_freeze_rule_facts',
+    verificationStatus: 'verified',
+    reliable: true,
+    factValue,
+  });
+  const conflicts = (...values) =>
+    detectVerifiedFactConflicts(
+      values.map((value, index) => record(`F-${index}`, value)),
+      'PHL_SENIOR_FREEZE',
+    ).length;
+  assert.equal(
+    conflicts({married: true}, {married: true, ownerOccupied: true}),
+    0,
+  );
+  assert.equal(conflicts({married: true}, {married: false}), 1);
+});
+
+test('the BIRT small business exemption ended after tax year 2024', async () => {
+  const [ended] = await check('PHL_BIRT_EXEMPT', 'US-PA-PHL', [
+    [{businessGrossReceiptsAnnual: 50_000, isPhiladelphiaBusiness: true}, NO],
+    [
+      {
+        businessGrossReceiptsAnnual: 50_000,
+        isPhiladelphiaBusiness: true,
+        effectiveDate: '2024-12-31',
+      },
+      YES,
+    ],
+  ]);
+  assert.match(ended.summary, /after tax year 2024/);
+});
+
+test('PHL City ID starts at 13 with no consent rule at 13', async () => {
+  const resident = {isPhiladelphiaResident: true};
+  await check('PHL_CITY_ID', 'US-PA-PHL', [
+    [{...resident, applicantAge: 13}, YES],
+    [{...resident, applicantAge: 12}, NO],
+  ]);
+});

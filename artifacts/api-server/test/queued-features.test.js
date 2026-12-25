@@ -1,7 +1,7 @@
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {closeZ3Pool, runZ3} from '../src/eligibility/z3-engine.js';
-import {PHL_PROGRAM_RULES} from '../src/eligibility/program-catalog.js';
+import {PHL_PROGRAM_RULES} from '../src/eligibility/figures-missing-from-shared-rules.js';
 import {detectRuleSourceConflict} from '../src/eligibility/shared-rule-store.js';
 import {
   buildMaryland502MefXml,

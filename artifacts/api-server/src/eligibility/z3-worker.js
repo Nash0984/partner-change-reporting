@@ -1,6 +1,6 @@
 // Isolated Z3 SMT solver worker thread.
 // Ported from jawn_the_younger's worker architecture (z3Worker.js) with proof production
-// and uniqueness verification for MAGI Medicaid, Non-MAGI Medicaid, SNAP, FPL benefit programs,
+// and uniqueness verification for MAGI Medicaid, Non-MAGI Medicaid, SNAP, income-limited programs,
 // and federal/state tax credits.
 import {parentPort, threadId} from 'node:worker_threads';
 import {init, killThreads} from 'z3-solver';
@@ -303,6 +303,33 @@ async function solveJob(c, solver, solverVersion, job) {
   };
 
   const {kind, facts, rules} = job;
+  // 20 CFR 416.1124(c)(12), then 416.1112(c): $20 off any income, $65 off earnings, then half of the earnings left.
+  // Half cents keep that half exact.
+  const countableHalfCents = () => {
+    const earned = integer('earned_income_cents', facts.earnedCents);
+    const unearned = integer('unearned_income_cents', facts.unearnedCents);
+    const generalExclusion = rules.generalExclusionDollars * 100;
+    const countedUnearned = derived(
+      'counted_unearned_cents',
+      nonnegative(unearned.sub(generalExclusion)),
+    );
+    const unusedExclusion = derived(
+      'unused_general_exclusion_cents',
+      nonnegative(c.Int.val(generalExclusion).sub(unearned)),
+    );
+    const earnedLeft = derived(
+      'earned_after_exclusions_cents',
+      nonnegative(
+        earned
+          .sub(unusedExclusion)
+          .sub(rules.earnedIncomeExclusionDollars * 100),
+      ),
+    );
+    return derived(
+      'countable_half_cents',
+      countedUnearned.mul(2).add(earnedLeft),
+    );
+  };
   let outputs = ['outcome_code'];
   let compiledRule = null;
   let ruleAssertions = [];
@@ -416,106 +443,34 @@ async function solveJob(c, solver, solverVersion, job) {
     );
     outputs = ['outcome_code', 'income_limit_dollars', 'effective_fpl_pct'];
   } else if (kind === 'medicaid_non_magi') {
-    // 42 CFR 435.120 / 435.121 / 435.230 Non-MAGI Aged, Blind, Disabled & SSI categorical link.
-    const monthlyIncome = integer(
-      'monthly_countable_income',
-      facts.monthlyIncome,
-    );
-    const countableResources = integer(
-      'countable_resources',
-      facts.countableResources,
-    );
-    const incomeLimit = integer(
-      'non_magi_income_limit',
-      rules.incomeLimitDollars,
-    );
-    const resourceLimit = integer(
-      'non_magi_resource_limit',
-      rules.resourceLimitDollars,
-    );
-    const resourceTestEnabled = integer(
-      'resource_test_enabled',
-      rules.resourceLimitDollars > 0 ? 1 : 0,
-    );
-    const ssiRecipient = integer('ssi_recipient', facts.ssiRecipient ? 1 : 0);
-    const qualifyingCategory = integer(
-      'qualifying_non_magi_category',
-      facts.qualifyingCategory ? 1 : 0,
-    );
-    const verified = integer(
-      'agency_facts_verified',
-      facts.agencyFactsVerified ? 1 : 0,
-    );
-    const conflictingOrStale = integer(
-      'conflicting_or_stale',
-      facts.conflictingOrStale ? 1 : 0,
-    );
+    // 42 CFR 435.120, 435.121 and 435.230: people who are 65 or older, blind or disabled, and SSI recipients.
+    // The limits are for one person. In a larger household, being over them depends on whose income it is.
+    const countable = countableHalfCents();
+    const resources = integer('countable_resources', facts.countableResources);
+    const incomeFits = countable.le(rules.incomeLimitDollars * 200);
 
-    const resourcePass = c.Or(
-      resourceTestEnabled.eq(0),
-      countableResources.le(resourceLimit),
-    );
-    const incomePass = monthlyIncome.le(incomeLimit);
-
-    // outcome_code: 0 = eligible (non-MAGI), 1 = eligible_categorical_ssi,
-    // 2 = over_income, 3 = over_resources, 4 = no_qualifying_category, 5 = additional_info_needed
+    // 0 = eligible, 1 = eligible_categorical_ssi, 2 = over_income, 3 = over_resources, 4 = no_qualifying_category,
+    // 5 = additional_info_needed, 6 = need_to_know_whose_income
     derived(
       'outcome_code',
-      c.If(
-        conflictingOrStale.eq(1),
-        5,
-        c.If(
-          verified.eq(0),
-          5,
-          c.If(
-            ssiRecipient.eq(1),
-            1,
-            c.If(
-              qualifyingCategory.eq(0),
-              4,
-              c.If(c.Not(incomePass), 2, c.If(c.Not(resourcePass), 3, 0)),
-            ),
-          ),
-        ),
-      ),
+      facts.conflictingOrStale || !facts.agencyFactsVerified
+        ? c.Int.val(5)
+        : facts.ssiRecipient
+          ? c.Int.val(1)
+          : !facts.qualifyingCategory
+            ? c.Int.val(4)
+            : c.If(
+                c.And(incomeFits, resources.le(rules.resourceLimitDollars)),
+                0,
+                facts.livesWithOthers ? 6 : c.If(incomeFits, 3, 2),
+              ),
     );
-    outputs = [
-      'outcome_code',
-      'non_magi_income_limit',
-      'non_magi_resource_limit',
-    ];
+    outputs = ['outcome_code', 'countable_half_cents'];
   } else if (kind === 'ssi_benefit') {
-    // 20 CFR 416.1124(c)(12), then 416.1112(c): $20 off any income, $65 off earnings, then half of the earnings left.
-    // Half cents keep that half exact.
-    const earned = integer('earned_income_cents', facts.earnedCents);
-    const unearned = integer('unearned_income_cents', facts.unearnedCents);
+    const countable = countableHalfCents();
     const resources = integer('countable_resource_cents', facts.resourceCents);
-    const generalExclusion = rules.generalExclusionDollars * 100;
-    const countedUnearned = derived(
-      'counted_unearned_cents',
-      nonnegative(unearned.sub(generalExclusion)),
-    );
-    const unusedExclusion = derived(
-      'unused_general_exclusion_cents',
-      nonnegative(c.Int.val(generalExclusion).sub(unearned)),
-    );
-    const earnedLeft = derived(
-      'earned_after_exclusions_cents',
-      nonnegative(
-        earned
-          .sub(unusedExclusion)
-          .sub(rules.earnedIncomeExclusionDollars * 100),
-      ),
-    );
-    const countable = derived(
-      'countable_half_cents',
-      countedUnearned.mul(2).add(earnedLeft),
-    );
     const individualRate = rules.individualRateDollars * 200;
-    const coupleRate = rules.coupleRateDollars * 200;
-    const fits = (rate, resourceDollars) =>
-      c.And(countable.le(rate), resources.le(resourceDollars * 100));
-    const {livesWithOthers, isChild} = facts;
+    const incomeFits = countable.le(individualRate);
 
     // 0 = eligible, 1 = already_receives_ssi, 2 = over_income, 3 = over_resources, 4 = no_qualifying_category,
     // 5 = additional_info_needed, 6 = need_to_know_whose_income
@@ -528,21 +483,12 @@ async function solveJob(c, solver, solverVersion, job) {
           : !facts.qualifyingCategory
             ? c.Int.val(4)
             : c.If(
-                fits(individualRate, rules.resourceLimitIndividualDollars),
-                0,
-                c.If(
-                  livesWithOthers
-                    ? isChild
-                      ? c.Bool.val(true)
-                      : fits(coupleRate, rules.resourceLimitCoupleDollars)
-                    : c.Bool.val(false),
-                  6,
-                  c.If(
-                    countable.gt(livesWithOthers ? coupleRate : individualRate),
-                    2,
-                    3,
-                  ),
+                c.And(
+                  incomeFits,
+                  resources.le(rules.resourceLimitIndividualDollars * 100),
                 ),
+                0,
+                facts.livesWithOthers ? 6 : c.If(incomeFits, 3, 2),
               ),
     );
     derived(
@@ -607,39 +553,56 @@ async function solveJob(c, solver, solverVersion, job) {
         share,
       ),
     );
-    const grossLimit =
-      rules.grossLimitOverride ??
-      lookupTable(rules.grossMonthlyIncomeLimit, facts.householdSize);
+    const grossLimit = lookupTable(
+      rules.grossMonthlyIncomeLimit,
+      facts.householdSize,
+    );
     const netLimit = lookupTable(
       rules.netMonthlyIncomeLimit,
       facts.householdSize,
     );
-    const grossFails =
-      facts.categoricallyEligible || facts.hasElderlyOrDisabledMember
-        ? c.Bool.val(false)
-        : gross.gt(grossLimit);
-    const netFails = facts.categoricallyEligible
+    // A categorically eligible household has no income or resource test (7 CFR 273.2(j)(2)). A jurisdiction can make
+    // every household under its own gross limit categorically eligible. A household with an older or disabled member
+    // that is over that limit still has the regular net income and resource tests.
+    const categorical = facts.categoricallyEligible
+      ? c.Bool.val(true)
+      : Number.isFinite(rules.broadBasedGrossLimit)
+        ? gross.le(rules.broadBasedGrossLimit)
+        : c.Bool.val(false);
+    const grossFails = facts.hasElderlyOrDisabledMember
       ? c.Bool.val(false)
-      : net.gt(netLimit);
+      : gross.gt(grossLimit);
+    const resources = integer(
+      'countable_resources',
+      facts.countableResources ?? 0,
+    );
+    const resourcesFail = Number.isFinite(rules.resourceLimit)
+      ? resources.gt(rules.resourceLimit)
+      : c.Bool.val(false);
 
-    // 0 = benefit, 1 = not_eligible_gross, 2 = not_eligible_net, 3 = no_benefit_initial_month, 4 = no_benefit
+    // 0 = benefit, 1 = not_eligible_gross, 2 = not_eligible_net, 3 = no_benefit_initial_month, 4 = no_benefit,
+    // 5 = over_resources
     const outcome = derived(
       'outcome_code',
       c.If(
-        grossFails,
+        c.And(c.Not(categorical), grossFails),
         1,
         c.If(
-          netFails,
+          c.And(c.Not(categorical), net.gt(netLimit)),
           2,
-          facts.initialMonth
-            ? c.If(
-                allotment.lt(rules.initialMonthMinimumAllotment),
-                3,
-                c.If(allotment.le(0), 4, 0),
-              )
-            : facts.householdSize <= rules.minimumBenefitHouseholdSize
-              ? 0
-              : c.If(allotment.le(0), 4, 0),
+          c.If(
+            c.And(c.Not(categorical), resourcesFail),
+            5,
+            facts.initialMonth
+              ? c.If(
+                  allotment.lt(rules.initialMonthMinimumAllotment),
+                  3,
+                  c.If(allotment.le(0), 4, 0),
+                )
+              : facts.householdSize <= rules.minimumBenefitHouseholdSize
+                ? 0
+                : c.If(allotment.le(0), 4, 0),
+          ),
         ),
       ),
     );
@@ -655,43 +618,12 @@ async function solveJob(c, solver, solverVersion, job) {
       ),
     );
     outputs = ['outcome_code', 'benefit', 'net_income', 'household_share'];
-  } else if (kind === 'fpl_benefit') {
-    // Formal Z3 eligibility verification for FPL-thresholded federal/state/local benefit programs.
-    const monthlyIncome = integer('monthly_income', facts.monthlyIncome);
-    const annualFpl = integer('annual_fpl_dollars', rules.annualFplDollars);
-    const limitPct = integer('income_limit_fpl_pct', rules.fplPct);
-    const incomeLimit = derived(
-      'income_limit_dollars',
-      annualFpl.mul(limitPct).add(1199).div(1200),
-    );
-    const age = integer('applicant_age', facts.age);
-    const minAge = integer('min_age_required', rules.minAge ?? 0);
-    const hasMinorChild = integer(
-      'has_minor_child',
-      facts.hasMinorChild ? 1 : 0,
-    );
-    const requiresMinorChild = integer(
-      'requires_minor_child',
-      rules.requiresMinorChild ? 1 : 0,
-    );
-    const verified = integer(
-      'agency_facts_verified',
-      facts.agencyFactsVerified ? 1 : 0,
-    );
-
-    const ageOk = age.ge(minAge);
-    const childOk = c.Or(requiresMinorChild.eq(0), hasMinorChild.eq(1));
-    const incomeOk = monthlyIncome.le(incomeLimit);
-
-    // 0 = eligible, 1 = over_income, 2 = age_not_met, 3 = household_composition_not_met, 4 = additional_info_needed
-    derived(
-      'outcome_code',
-      c.If(
-        verified.eq(0),
-        4,
-        c.If(c.Not(ageOk), 2, c.If(c.Not(childOk), 3, c.If(incomeOk, 0, 1))),
-      ),
-    );
+  } else if (kind === 'income_limit') {
+    // One income limit, already worked out from the shared rules.
+    const income = integer('income_dollars', facts.incomeDollars);
+    const limit = integer('income_limit_dollars', rules.incomeLimitDollars);
+    // 0 = within the limit, 1 = over it
+    derived('outcome_code', c.If(income.le(limit), 0, 1));
     outputs = ['outcome_code', 'income_limit_dollars'];
   } else if (kind === 'tax_credit') {
     // Formal Z3 verification of federal/state tax credit statutory bounds (IRC 32, 24, 25A, 21, 25B).
@@ -704,9 +636,13 @@ async function solveJob(c, solver, solverVersion, job) {
       'annual_investment_dollars',
       facts.annualInvestmentDollars,
     );
-    const phaseOutLimit = integer(
-      'income_phaseout_limit_dollars',
-      rules.incomePhaseOutLimitDollars,
+    const singleLimit = integer(
+      'single_income_limit_dollars',
+      rules.singleIncomeLimitDollars,
+    );
+    const jointLimit = integer(
+      'joint_income_limit_dollars',
+      rules.jointIncomeLimitDollars,
     );
     const investmentLimit = integer(
       'investment_income_limit_dollars',
@@ -727,7 +663,6 @@ async function solveJob(c, solver, solverVersion, job) {
     const ssnVerified = integer('ssn_verified', facts.ssnVerified ? 1 : 0);
 
     const ssnOk = ssnVerified.eq(1);
-    const incomeOk = annualIncome.le(phaseOutLimit);
     const investOk = c.Or(
       investmentLimit.eq(0),
       investmentIncome.le(investmentLimit),
@@ -739,7 +674,7 @@ async function solveJob(c, solver, solverVersion, job) {
     const earnedOk = c.Or(requiresEarnedIncome.eq(0), earnedIncome.gt(0));
 
     // 0 = eligible, 1 = ssn_unverified, 2 = over_income_limit, 3 = over_investment_limit,
-    // 4 = missing_qualifying_child, 5 = missing_earned_income
+    // 4 = missing_qualifying_child, 5 = missing_earned_income, 6 = depends_on_filing_status
     derived(
       'outcome_code',
       c.If(
@@ -751,184 +686,63 @@ async function solveJob(c, solver, solverVersion, job) {
           c.If(
             c.Not(childOk),
             4,
-            c.If(c.Not(investOk), 3, c.If(incomeOk, 0, 2)),
+            c.If(
+              c.Not(investOk),
+              3,
+              c.If(
+                annualIncome.le(singleLimit),
+                0,
+                c.If(annualIncome.le(jointLimit), 6, 2),
+              ),
+            ),
           ),
         ),
       ),
     );
-    outputs = ['outcome_code', 'income_phaseout_limit_dollars'];
+    outputs = [
+      'outcome_code',
+      'single_income_limit_dollars',
+      'joint_income_limit_dollars',
+    ];
   } else if (kind === 'state_eitc') {
-    const programCode = rules.programCode;
     const jurisdictionMatches = jurisdictionMatch(facts, rules);
-    const verified = integer(
-      'agency_facts_verified',
-      facts.agencyFactsVerified ? 1 : 0,
-    );
-    const conflicting = integer(
-      'conflicting_or_stale',
-      facts.conflictingOrStale ? 1 : 0,
-    );
-    const earnedCents = integer(
+    const earned = integer(
       'annual_earned_income_cents',
       facts.annualEarnedIncomeCents,
     );
-    const agiCents = integer('annual_agi_cents', facts.annualAgiCents);
-    const federalCreditCents = integer(
-      'federal_eitc_cents',
-      facts.federalEitcCents,
+    const agi = integer('annual_agi_cents', facts.annualAgiCents);
+    const federalCredit = integer('federal_eitc_cents', facts.federalEitcCents);
+    const limit = integer(
+      'income_limit_cents',
+      Math.max(0, rules.incomeLimitCents),
     );
-    const federalEligible = integer(
-      'federal_eitc_eligible',
-      facts.federalEitcEligible ? 1 : 0,
+    const eligible = c.And(
+      c.Bool.val(Boolean(facts.federalEitcEligible)),
+      earned.gt(0),
+      agi.le(limit),
+      rules.followsFederalCredit ? federalCredit.gt(0) : c.Bool.val(true),
     );
-    const qualifyingChildren = integer(
-      'qualifying_children',
-      facts.qualifyingChildren,
-    );
-    const jointFiler = integer(
-      'married_filing_jointly',
-      facts.marriedFilingJointly ? 1 : 0,
-    );
-    const taxLiabilityCents = integer(
-      'state_tax_liability_cents',
-      facts.stateTaxLiabilityCents,
-    );
-    let credit;
-    let incomeLimitCents = 0;
-    const refundable = rules.refundable ? 1 : 0;
-    let eligibility;
-
-    if (programCode === 'CA_CALEITC') {
-      const childIndex = Math.min(
-        3,
-        Math.max(0, Math.trunc(Number(facts.qualifyingChildren) || 0)),
-      );
-      const schedule = rules.calEitcByChildren[childIndex];
-      const cap = integer(
-        'annual_income_cap_cents',
-        Math.round(rules.annualIncomeCapDollars * 100),
-      );
-      const phaseInEnd = integer(
-        'phase_in_end_cents',
-        schedule.phaseInEndCents,
-      );
-      const phaseInRate = integer('phase_in_rate_bps', schedule.phaseInRateBps);
-      const maxCredit = integer(
-        'maximum_credit_cents',
-        schedule.maxCreditCents,
-      );
-      const phaseOutStart = integer(
-        'phase_out_start_cents',
-        schedule.phaseOutStartCents,
-      );
-      const phaseOutEnd = integer(
-        'phase_out_end_cents',
-        schedule.phaseOutEndCents,
-      );
-      const phaseInIncome = c.If(
-        earnedCents.le(phaseInEnd),
-        earnedCents,
-        phaseInEnd,
-      );
-      const phaseInCredit = c.If(
-        phaseInIncome.mul(phaseInRate).div(10000).le(maxCredit),
-        phaseInIncome.mul(phaseInRate).div(10000),
-        maxCredit,
-      );
-      const phaseOutCredit = c.If(
-        agiCents.le(phaseOutStart),
-        phaseInCredit,
-        c.If(
-          agiCents.ge(phaseOutEnd),
-          0,
-          phaseInCredit
-            .mul(phaseOutEnd.sub(agiCents))
-            .div(phaseOutEnd.sub(phaseOutStart)),
-        ),
-      );
-      incomeLimitCents = cap;
-      credit = c.If(
-        c.And(earnedCents.gt(0), agiCents.le(cap)),
-        phaseOutCredit,
-        0,
-      );
-      eligibility = c.And(earnedCents.gt(0), agiCents.le(cap));
-    } else {
-      const childIndex = c.If(
-        qualifyingChildren.le(0),
-        0,
-        c.If(qualifyingChildren.eq(1), 1, c.If(qualifyingChildren.eq(2), 2, 3)),
-      );
-      const singleLimits = rules.federalIncomeLimitDollars.single.map(value =>
-        c.Int.val(value * 100),
-      );
-      const jointLimits = rules.federalIncomeLimitDollars.joint.map(value =>
-        c.Int.val(value * 100),
-      );
-      const limitForChildren = limits =>
-        c.If(
-          childIndex.eq(0),
-          limits[0],
-          c.If(
-            childIndex.eq(1),
-            limits[1],
-            c.If(childIndex.eq(2), limits[2], limits[3]),
-          ),
-        );
-      incomeLimitCents = derived(
-        'federal_income_limit_cents',
-        c.If(
-          jointFiler.eq(1),
-          limitForChildren(jointLimits),
-          limitForChildren(singleLimits),
-        ),
-      );
-      const ratePercent =
-        programCode === 'DC_EITC'
-          ? c.If(
-              qualifyingChildren.gt(0),
-              rules.childRatePercent,
-              rules.childlessRatePercent,
-            )
-          : c.Int.val(rules.ratePercent);
-      const calculatedCredit = federalCreditCents.mul(ratePercent).div(100);
-      credit = refundable
-        ? calculatedCredit
-        : c.If(
-            calculatedCredit.le(taxLiabilityCents),
-            calculatedCredit,
-            taxLiabilityCents,
-          );
-      eligibility = c.And(
-        federalEligible.eq(1),
-        earnedCents.gt(0),
-        federalCreditCents.gt(0),
-        agiCents.le(incomeLimitCents),
-      );
-    }
-
+    // 0 = eligible, 1 = not_eligible, 3 = additional_info_needed, 4 = out_of_jurisdiction
     const status = derived(
       'outcome_code',
       c.If(
         jurisdictionMatches.eq(0),
         4,
-        c.If(
-          c.Or(verified.eq(0), conflicting.eq(1)),
-          3,
-          c.If(eligibility, 0, 1),
-        ),
+        facts.agencyFactsVerified && !facts.conflictingOrStale
+          ? c.If(eligible, 0, 1)
+          : 3,
       ),
     );
-    derived('state_credit_cents', c.If(status.eq(0), credit, 0));
-    derived('state_credit_refundable', refundable);
+    derived(
+      'state_credit_cents',
+      c.If(status.eq(0), federalCredit.mul(rules.ratePercent).div(100), 0),
+    );
     outputs = [
       'outcome_code',
       'jurisdiction_matches',
+      'income_limit_cents',
       'state_credit_cents',
-      'state_credit_refundable',
     ];
-    if (programCode === 'CA_CALEITC') outputs.push('annual_income_cap_cents');
-    else outputs.push('federal_income_limit_cents');
   } else if (kind === 'phl_program') {
     const programCode = rules.programCode;
     const jurisdictionMatches = jurisdictionMatch(facts, rules);
@@ -1084,7 +898,12 @@ async function solveJob(c, solver, solverVersion, job) {
       const fiveYearTrigger = fiveYearIncrease.ge(
         rules.fiveYearAssessmentIncreaseBps,
       );
-      const trigger = c.Or(oneYearTrigger, fiveYearTrigger);
+      // A home already in the program stays in while its owner qualifies. It needs no new increase.
+      const trigger = c.Or(
+        oneYearTrigger,
+        fiveYearTrigger,
+        c.Bool.val(Boolean(facts.alreadyEnrolled)),
+      );
       const oneYearCap = oneYearAssessment
         .mul(rules.oneYearAssessmentCapBps)
         .div(10000);
@@ -1126,13 +945,12 @@ async function solveJob(c, solver, solverVersion, job) {
           ),
         ),
       );
-      derived('assessment_cap_dollars', assessmentCap);
       derived(
         'benefit_amount_dollars',
         c.If(
           status.eq(0),
           c.If(
-            currentAssessment.gt(assessmentCap),
+            c.And(assessmentCap.gt(0), currentAssessment.gt(assessmentCap)),
             currentAssessment.sub(assessmentCap),
             0,
           ),
@@ -1372,21 +1190,13 @@ async function solveJob(c, solver, solverVersion, job) {
         'no_other_primary_residence',
         facts.noOtherPrimaryResidence ? 1 : 0,
       );
-      const delinquentTaxes = integer(
-        'delinquent_property_taxes',
-        facts.delinquentPropertyTaxes ? 1 : 0,
-      );
-      const yearsOwned = integer(
-        'owner_occupied_years',
-        facts.ownerOccupiedYears,
+      const spouseAge65 = integer(
+        'spouse_age_65_or_older',
+        facts.spouseAge65OrOlder ? 1 : 0,
       );
       const survivingSpouse = integer(
         'qualifying_surviving_spouse',
         facts.qualifyingSurvivingSpouse ? 1 : 0,
-      );
-      const priorEnrollment = integer(
-        'previously_enrolled',
-        facts.previouslyEnrolled ? 1 : 0,
       );
       const currentTaxBill = integer(
         'current_annual_property_tax_dollars',
@@ -1399,20 +1209,17 @@ async function solveJob(c, solver, solverVersion, job) {
       const ageOk = seniorProgram
         ? c.Or(
             age.ge(rules.minimumAge),
+            spouseAge65.eq(1),
             c.And(
               survivingSpouse.eq(1),
               age.ge(rules.survivingSpouseMinimumAge),
-              priorEnrollment.eq(1),
             ),
           )
-        : c.Bool.val(true);
-      const tenureOk = seniorProgram
-        ? yearsOwned.ge(rules.minOwnerOccupiedYears)
-        : c.Bool.val(true);
+        : noOtherPrimaryResidence.eq(1);
       const categoricalPass = c.And(
         primaryResidence.eq(1),
         ownerOccupied.eq(1),
-        seniorProgram ? delinquentTaxes.eq(0) : noOtherPrimaryResidence.eq(1),
+        ageOk,
       );
       const status = derived(
         'outcome_code',
@@ -1422,17 +1229,7 @@ async function solveJob(c, solver, solverVersion, job) {
           c.If(
             c.Or(verified.eq(0), conflicting.eq(1)),
             4,
-            c.If(
-              annualIncome.gt(incomeLimit),
-              2,
-              seniorProgram
-                ? c.If(
-                    c.Not(ageOk),
-                    1,
-                    c.If(c.Not(tenureOk), 3, c.If(categoricalPass, 0, 1)),
-                  )
-                : c.If(categoricalPass, 0, 1),
-            ),
+            c.If(annualIncome.gt(incomeLimit), 2, c.If(categoricalPass, 0, 1)),
           ),
         ),
       );
@@ -1634,14 +1431,6 @@ async function solveJob(c, solver, solverVersion, job) {
         'pennsylvania_resident',
         facts.isPennsylvaniaResident ? 1 : 0,
       );
-      const partD = integer(
-        'medicare_part_d_enrolled',
-        facts.medicarePartDEnrolled ? 1 : 0,
-      );
-      const disabled = integer(
-        'disabled_or_ssd',
-        facts.hasDisabilityOrSsd ? 1 : 0,
-      );
       const marriedLimit = integer('married_household', facts.married ? 1 : 0);
       const paceLimit = derived(
         'pace_income_limit_dollars',
@@ -1658,10 +1447,6 @@ async function solveJob(c, solver, solverVersion, job) {
           rules.pacenetMarriedIncomeLimitDollars,
           rules.pacenetSingleIncomeLimitDollars,
         ),
-      );
-      const ageCategory = c.Or(
-        age.ge(rules.minimumAge),
-        c.And(age.ge(rules.disabledMinimumAge), disabled.eq(1)),
       );
       const programTier = derived(
         'pace_tier',
@@ -1703,10 +1488,10 @@ async function solveJob(c, solver, solverVersion, job) {
             c.Or(verified.eq(0), conflicting.eq(1)),
             5,
             c.If(
-              c.Not(ageCategory),
+              age.lt(rules.minimumAge),
               3,
               c.If(
-                c.Or(pennsylvaniaResident.eq(0), partD.eq(0)),
+                pennsylvaniaResident.eq(0),
                 4,
                 c.If(programTier.eq(0), 2, programTier.sub(1)),
               ),
@@ -1738,7 +1523,7 @@ async function solveJob(c, solver, solverVersion, job) {
     }
   } else if (kind === 'phl_city_id') {
     // Philadelphia Municipal ID (PHL City ID): jurisdiction scope, residency, minimum age 13
-    // (Regs. Sec. E), and guardian consent under age 14 (Phila. Code Sec. 9-3201(3)-(4); Ch. 21-2700).
+    // (Regs. Sec. E; Phila. Code Sec. 9-3201(3); Ch. 21-2700).
     // No income test and no citizenship/immigration documentation requirement.
     const jurisdictionMatches = integer(
       'jurisdiction_matches_phl',
@@ -1754,14 +1539,6 @@ async function solveJob(c, solver, solverVersion, job) {
     );
     const age = integer('applicant_age', facts.age);
     const minAge = integer('min_age_required', rules.minAge);
-    const guardianConsentUnderAge = integer(
-      'guardian_consent_under_age',
-      rules.guardianConsentUnderAge,
-    );
-    const guardianConsentPresent = integer(
-      'guardian_consent_present',
-      facts.guardianConsentPresent ? 1 : 0,
-    );
     const verified = integer(
       'agency_facts_verified',
       facts.agencyFactsVerified ? 1 : 0,
@@ -1772,13 +1549,8 @@ async function solveJob(c, solver, solverVersion, job) {
     );
 
     const ageMeetsMinimum = age.ge(minAge);
-    const guardianConsentSatisfied = c.Or(
-      age.ge(guardianConsentUnderAge),
-      guardianConsentPresent.eq(1),
-    );
-
     // outcome_code: 0 = eligible, 1 = not_philadelphia_resident, 2 = below_minimum_age,
-    // 3 = guardian_consent_required, 4 = additional_info_needed, 5 = out_of_jurisdiction
+    // 4 = additional_info_needed, 5 = out_of_jurisdiction
     derived(
       'outcome_code',
       c.If(
@@ -1791,15 +1563,7 @@ async function solveJob(c, solver, solverVersion, job) {
             residencyVerified.eq(0),
           ),
           4,
-          c.If(
-            isResident.eq(0),
-            1,
-            c.If(
-              c.Not(ageMeetsMinimum),
-              2,
-              c.If(c.Not(guardianConsentSatisfied), 3, 0),
-            ),
-          ),
+          c.If(isResident.eq(0), 1, c.If(c.Not(ageMeetsMinimum), 2, 0)),
         ),
       ),
     );
@@ -1836,7 +1600,8 @@ async function solveJob(c, solver, solverVersion, job) {
       facts.conflictingOrStale ? 1 : 0,
     );
 
-    // outcome_code: 0 = eligible, 1 = not_owner_occupied, 2 = additional_info_needed, 3 = out_of_jurisdiction
+    // outcome_code: 0 = eligible, 1 = not_owner_occupied, 2 = additional_info_needed, 3 = out_of_jurisdiction,
+    // 4 = has_abatement_or_loop
     const outcome = derived(
       'outcome_code',
       c.If(
@@ -1849,7 +1614,7 @@ async function solveJob(c, solver, solverVersion, job) {
             ownerOccupancyVerified.eq(0),
           ),
           2,
-          c.If(isOwnerOccupied.eq(1), 0, 1),
+          c.If(isOwnerOccupied.eq(1), facts.hasOtherRelief ? 4 : 0, 1),
         ),
       ),
     );

@@ -10,6 +10,7 @@ import {
   normalizeJurisdictionCode,
 } from './program-catalog.js';
 import {getAgencyFactSchemas} from './agency-fact-schemas.js';
+import {SHARED_RULES_RELEASE} from './shared-rule-figures.js';
 import {
   addAgencyEligibilityFact,
   getEligibilityProfile,
@@ -65,7 +66,12 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
     req.path === '/v1/eligibility/shared-rules/release'
   ) {
     const release = await getActiveSharedRuleRelease(q);
-    return json(200, {success: true, release: release || null});
+    return json(200, {
+      success: true,
+      release: release || null,
+      // The release this portal carries and decides cases with.
+      portalRelease: SHARED_RULES_RELEASE,
+    });
   }
   if (req.method === 'GET' && req.path === '/v1/eligibility/programs') {
     const instanceScope = await resolveInstanceScope(
