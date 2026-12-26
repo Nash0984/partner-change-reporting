@@ -282,12 +282,11 @@ function StaffApp() {
   }, [location]);
   async function signOut() {
     try {
-      const {authClient} = await import('./auth-client');
-      // The portal's own session is the one that opens records, so its answer decides what the person is told.
-      await Promise.all([
-        authClient.signOut().catch(() => undefined),
-        api.signOut(),
-      ]);
+      // This session opens records, so end it first. Its answer decides what the person is told.
+      await api.signOut();
+      await import('./auth-client')
+        .then(({authClient}) => authClient.signOut())
+        .catch(() => undefined);
       setSessionError('');
     } catch (e) {
       const status = (e as {status?: number}).status;

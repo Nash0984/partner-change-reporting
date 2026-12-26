@@ -83,6 +83,20 @@ function matchesPlace(place: string, programScope: string): boolean {
 }
 
 type ContactMethod = 'email' | 'phone' | 'mail' | 'none';
+type Person = {
+  name: string;
+  method: ContactMethod;
+  contact: string;
+  agreed: boolean;
+  signature: string;
+};
+const NOBODY: Person = {
+  name: '',
+  method: 'email',
+  contact: '',
+  agreed: false,
+  signature: '',
+};
 const CONTACT_WORDS: Record<
   Exclude<ContactMethod, 'none'>,
   {label: string; autoComplete: string; type: string}
@@ -212,6 +226,7 @@ function Application({program}: {program: EligibilityProgram | null}) {
     next === 'start' ? base : `${base}?step=${next}${extra}`;
   const [results, setResults] = useState<PublicScreenResponse | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [person, setPerson] = useState<Person>(NOBODY);
   const [submitted, setSubmitted] =
     useState<SubmittedBenefitApplication | null>(null);
 
@@ -231,22 +246,31 @@ function Application({program}: {program: EligibilityProgram | null}) {
       (step === 'programs' ||
         ((step === 'contact' || step === 'sign') && selected.length > 0))) ||
     (step === 'sent' && submitted !== null);
+  // Send them to the first thing still missing, and to the start only when they have answered nothing.
+  const instead = to(
+    missing === null ? 'check' : missing === questions[0] ? 'start' : missing,
+  );
   useEffect(() => {
-    if (!allowed) setLocation(base, {replace: true});
-  }, [allowed, base, setLocation]);
+    if (!allowed) setLocation(instead, {replace: true});
+  }, [allowed, instead, setLocation]);
   if (!allowed) return null;
 
   function change(next: Partial<ApplyAnswers>) {
     setAnswers(before => ({...before, ...next}));
     setResults(null);
   }
-  function startOver() {
+  /** The next person at a shared computer must not see these answers. */
+  function forgetAnswers() {
     setAnswers(before => ({
       ...NO_ANSWERS,
       jurisdictionCode: asksPlace ? '' : before.jurisdictionCode,
     }));
+    setPerson(NOBODY);
     setResults(null);
     setSelected([]);
+  }
+  function startOver() {
+    forgetAnswers();
     setSubmitted(null);
     setLocation(base);
   }
@@ -293,11 +317,7 @@ function Application({program}: {program: EligibilityProgram | null}) {
                 r.outcome === 'additional_info_needed',
             )
             .map(r => r.programCode);
-          setSelected(
-            program || !likely.length
-              ? found.results.slice(0, 1).map(r => r.programCode)
-              : likely,
-          );
+          setSelected(program ? [program.code] : likely);
           setLocation(to('results'));
         }}
       />
@@ -326,10 +346,12 @@ function Application({program}: {program: EligibilityProgram | null}) {
     return (
       <ContactAndSign
         step={step}
+        person={person}
+        onChange={next => setPerson(before => ({...before, ...next}))}
         contactTo={to('contact')}
         programsTo={to('programs')}
         onContact={() => setLocation(to('sign'))}
-        send={async person => {
+        send={async () => {
           const {application} = await api.submitPublicApplication({
             applicationKind:
               program && selected.length === 1
@@ -337,10 +359,16 @@ function Application({program}: {program: EligibilityProgram | null}) {
                 : 'multi_benefit',
             selectedPrograms: selected,
             profile: profileFrom(context, answers),
-            ...person,
+            applicantName: person.name.trim(),
+            preferredContactMethod: person.method,
+            ...(person.method !== 'none'
+              ? {contactValue: person.contact.trim()}
+              : {}),
             attestationAccepted: true,
+            attestationSignedBy: person.signature.trim(),
           });
           setSubmitted(application);
+          forgetAnswers();
           setLocation(to('sent'), {replace: true});
         }}
       />
@@ -1227,7 +1255,7 @@ function ChoosePrograms({
         <Group
           field="programs"
           heading="Which programs do you want to apply for?"
-          hint="You can apply for any program, even if you may not qualify. We chose the likely ones for you."
+          hint={`You can apply for any program, even if you may not qualify.${selected.length ? ' We chose the likely ones for you.' : ''}`}
           problem={problems[0]?.message}
           headingRef={heading}
         >
@@ -1263,28 +1291,23 @@ function ChoosePrograms({
 
 function ContactAndSign({
   step,
+  person,
+  onChange,
   contactTo,
   programsTo,
   onContact,
   send,
 }: {
   step: 'contact' | 'sign';
+  person: Person;
+  onChange: (next: Partial<Person>) => void;
   contactTo: string;
   programsTo: string;
   onContact: () => void;
-  send: (person: {
-    applicantName: string;
-    preferredContactMethod: ContactMethod;
-    contactValue?: string;
-    attestationSignedBy: string;
-  }) => Promise<void>;
+  send: () => Promise<void>;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const [name, setName] = useState('');
-  const [method, setMethod] = useState<ContactMethod>('email');
-  const [contact, setContact] = useState('');
-  const [agreed, setAgreed] = useState(false);
-  const [signature, setSignature] = useState('');
+  const {name, method, contact, agreed, signature} = person;
   const [problems, setProblems] = useState<AnswerProblem[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1332,12 +1355,7 @@ function ContactAndSign({
     if (found.length || busy) return;
     setBusy(true);
     try {
-      await send({
-        applicantName: name.trim(),
-        preferredContactMethod: method,
-        ...(method !== 'none' ? {contactValue: contact.trim()} : {}),
-        attestationSignedBy: signature.trim(),
-      });
+      await send();
     } catch (err) {
       setError(responseError(err));
       setBusy(false);
@@ -1397,11 +1415,17 @@ function ContactAndSign({
         </h1>
         {step === 'contact' ? (
           <>
-            {field('applicantName', 'Your full name', name, setName, {
-              autoComplete: 'name',
-              max: 120,
-              testId: 'input-applicant-name',
-            })}
+            {field(
+              'applicantName',
+              'Your full name',
+              name,
+              value => onChange({name: value}),
+              {
+                autoComplete: 'name',
+                max: 120,
+                testId: 'input-applicant-name',
+              },
+            )}
             <fieldset className="usa-fieldset margin-top-3">
               <legend className="usa-legend text-bold">
                 What is the best way to contact you?
@@ -1420,10 +1444,7 @@ function ContactAndSign({
                   type="radio"
                   name="contact-method"
                   checked={method === value}
-                  onChange={() => {
-                    setMethod(value);
-                    setContact('');
-                  }}
+                  onChange={() => onChange({method: value, contact: ''})}
                   data-testid={`radio-contact-${value}`}
                 >
                   {label}
@@ -1435,7 +1456,7 @@ function ContactAndSign({
                 'contactValue',
                 CONTACT_WORDS[method].label,
                 contact,
-                setContact,
+                value => onChange({contact: value}),
                 {
                   autoComplete: CONTACT_WORDS[method].autoComplete,
                   type: CONTACT_WORDS[method].type,
@@ -1467,7 +1488,7 @@ function ContactAndSign({
                 tile
                 id="agreed"
                 checked={agreed}
-                onChange={e => setAgreed(e.target.checked)}
+                onChange={e => onChange({agreed: e.target.checked})}
                 aria-describedby={problem.agreed ? 'agreed-error' : undefined}
                 data-testid="checkbox-attestation"
               >
@@ -1481,7 +1502,7 @@ function ContactAndSign({
               'signature',
               'Type your full name to sign',
               signature,
-              setSignature,
+              value => onChange({signature: value}),
               {
                 autoComplete: 'name',
                 max: 120,

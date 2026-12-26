@@ -46,7 +46,8 @@
 .apply h1 { margin-bottom: 0.75rem; font-size: clamp(1.625rem, 1.35rem + 1.3vw, 2.25rem); line-height: 1.2; }
 .apply h1:focus, .apply .apply-errors:focus { outline: none; }
 .apply h2 { margin-top: 2rem; }
-.apply-question h1 label, .apply-question legend h1 { margin: 0; font: inherit; }
+.apply-question h1 label { margin: 0; font: inherit; }
+.apply-question legend h1 { margin-bottom: 0.5rem; }
 .apply-question legend { width: 100%; padding: 0; }
 .apply-question .usa-hint { margin-bottom: 0.75rem; font-size: 1.0625rem; }
 .apply-back { display: inline-flex; align-items: center; min-height: 2.75rem; }
