@@ -110,7 +110,7 @@ test('the Medicaid disregard is counted once, for the right group', async () => 
     assert.equal(over.outcome, 'ineligible', label);
   }
   // Groups that do not use MAGI get no 5 points: 100% of poverty here, after $20 comes off.
-  const older = await evaluate('MEDICAID', 'US-PA', {
+  const older = await evaluate('MEDICAID', 'US-IN', {
     applicantAge: 70,
     monthlyUnearnedIncome: 1351,
   });
@@ -147,6 +147,44 @@ test('asset limits for older or disabled adults are the 2026 ones', async () => 
     assert.equal(within.outcome, 'ex_parte_renewed', jurisdiction);
     assert.equal(over.outcome, 'ineligible', jurisdiction);
   }
+});
+
+test('Medicaid limits for older or disabled adults match MACPAC, KFF and agency charts', () => {
+  // Percent of poverty, then resources for one person and for a couple, December 2026. New York's 138% is its medically
+  // needy level (GIS 26 MA/05). Michigan's are from BEM 400.
+  for (const [place, percent, one, couple] of [
+    ['US-CA', 138, 130_000, 195_000],
+    ['US-DC', 100, 4_000, 6_000],
+    ['US-HI', 100, 2_000, 3_000],
+    ['US-IN', 100, 2_000, 3_000],
+    ['US-MI', 100, 9_950, 14_910],
+    ['US-NY', 138, 33_038, 44_796],
+    ['US-PA', 100, 2_000, 3_000],
+    ['US-VA', 80, 2_000, 3_000],
+  ]) {
+    const group = figures.medicaidOlderOrDisabled(place);
+    for (const people of [1, 2]) {
+      assert.equal(
+        group.incomeLimit(people),
+        monthlyIncomeLimit(annualPovertyGuideline(people, place), percent),
+        `${place} ${people}`,
+      );
+    }
+    assert.deepEqual(
+      [group.individualResources, group.coupleResources],
+      [one, couple],
+      place,
+    );
+  }
+  for (const place of ['US', 'US-AK', 'US-GU', 'US-MD', 'US-NM', 'US-VI']) {
+    assert.equal(figures.medicaidOlderOrDisabled(place), null, place);
+  }
+  // Michigan published new resource limits for 2027.
+  assert.equal(
+    sharedFiguresOn('2027-01-01').medicaidOlderOrDisabled('US-MI')
+      .individualResources,
+    10_320,
+  );
 });
 
 test('SNAP benefits use fiscal year 2027 amounts', async () => {

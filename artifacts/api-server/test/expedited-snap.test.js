@@ -61,7 +61,9 @@ test('unearned income counts as much as earned income', () => {
 });
 
 test('a day the shared rules do not cover gives no deadline', () => {
-  assert.deepEqual(expeditedSnapService(household(0, 0), '2010-01-01'), {});
+  assert.deepEqual(expeditedSnapService(household(0, 0), '2010-01-01'), {
+    expeditedServiceCheck: ['no_rule'],
+  });
   assert.equal(farmWorkQuestionFigures('2010-01-01'), null);
 });
 
@@ -152,6 +154,27 @@ test('staff are told what to find out when it could change the answer', () => {
     checkOf({utilityBills: null, monthlyEarnedIncome: 1400}),
     undefined,
   );
+
+  // $388 for one to three people in Virginia and $493 for more, $397 in DC, $504 in Indiana, $434 in New Mexico and $706 in
+  // Michigan, all from October 2026.
+  for (const [place, householdSize, allowance] of [
+    ['US-VA', 1, 388],
+    ['US-VA', 4, 493],
+    ['US-DC', 1, 397],
+    ['US-IN', 1, 504],
+    ['US-NM', 1, 434],
+    ['US-MI', 1, 706],
+  ]) {
+    const at = monthlyEarnedIncome =>
+      entitled({
+        ...household(monthlyEarnedIncome, 0, 500),
+        jurisdictionCode: place,
+        householdSize,
+        utilityBills: ['heating'],
+      });
+    assert.equal(at(500 + allowance - 1), true, place);
+    assert.equal(at(500 + allowance), false, place);
+  }
 
   // The shared rules have no October 2026 amount for Guam.
   assert.deepEqual(

@@ -17,6 +17,7 @@ const PERCENTAGE_EITC = 'dc in mi nm pa va'.split(' ');
 
 const PREFIXES = [
   'medicaid.magi-income-standards.',
+  'medicaid.aged-blind-disabled-standards.',
   'fpl.annual.first-person.',
   'fpl.annual.each-additional-person.',
   'snap.param.',
@@ -37,11 +38,11 @@ const ROOTS = [
   'snap.msfw.new-source-income-threshold-cents',
   'snap.msfw.new-source-lookback-days',
   'snap.msfw.new-source-days-after-application',
-  'register.medicaid-adult-magi-limit-bps.default.dc',
   'drive.fact-register.ssi-federal-benefit-rate-individual-monthly.us',
   'drive.fact-register.ssi-federal-benefit-rate-couple-monthly.us',
   'workbook.constants.ssi-resource-limit-individual.us',
   'workbook.constants.ssi-resource-limit-couple.us',
+  'ssi.countable-income-after-exclusions',
   'wic.monthly-income-eligibility-guideline-for-family-size',
   'free-and-reduced-price-meals.free-meals-income-eligibility-guideline-for-household-size.monthly',
   'free-and-reduced-price-meals.reduced-price-meals-income-eligibility-guideline-for-household-size.monthly',
@@ -61,6 +62,14 @@ const ROOTS = [
     `workbook.national-state-eitc.refundable.${code}`,
   ]),
   'workbook.yaml.phl-homestead-exemption-amount-cents.phl',
+  'register.phl-loop-min-tenure-years.default.phl',
+  'register.phl-loop-spike-1yr-bps.default.phl',
+  'register.phl-loop-spike-5yr-bps.default.phl',
+  // Yes or no tests that hold a figure the portal has to type. A test compares the two.
+  'fr-phl-tax-freeze-age',
+  'fr-phl-tax-freeze-income',
+  'fr-phl-uesf-income-175fpl',
+  'fr-phl-uesf-shutoff-emergency',
 ];
 
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');

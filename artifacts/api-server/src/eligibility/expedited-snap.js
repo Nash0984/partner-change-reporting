@@ -108,7 +108,16 @@ const PLACES = {
 };
 
 /** The lowest and highest allowance in cents, or null when the shared rules have none for this kind, place and day. */
-function allowanceRange(kind, {jurisdictionCode, householdSize}, figures) {
+function allowanceRange(kind, profile, figures) {
+  try {
+    return publishedAllowances(kind, profile, figures);
+  } catch (error) {
+    if (error instanceof MissingSharedFigure) return null;
+    throw error;
+  }
+}
+
+function publishedAllowances(kind, {jurisdictionCode, householdSize}, figures) {
   const places = PLACES[jurisdictionCode] || [
     {jurisdiction_code: jurisdictionCode.split('-')[1] || 'US'},
   ];
@@ -122,9 +131,7 @@ function allowanceRange(kind, {jurisdictionCode, householdSize}, figures) {
       hh: Math.max(1, householdSize || 1),
     };
     const id = 'snap.standard-utility-allowance';
-    if (!figures.has(id) || !figures.value(`${id}.published`, facts)) {
-      return null;
-    }
+    if (!figures.value(`${id}.published`, facts)) return null;
     amounts.push(figures.value(id, facts));
   }
   return {low: Math.min(...amounts), high: Math.max(...amounts)};
@@ -186,8 +193,9 @@ export function expeditedSnapService(profile, day) {
     }
     return check.length ? {expeditedServiceCheck: check} : {};
   } catch (error) {
-    // Only a day before the rules' first version has no figure, and no application can be filed on one.
-    if (error instanceof MissingSharedFigure) return {};
+    if (error instanceof MissingSharedFigure) {
+      return {expeditedServiceCheck: ['no_rule']};
+    }
     throw error;
   }
 }

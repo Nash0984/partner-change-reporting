@@ -1,31 +1,6 @@
 // Figures this portal still types itself, because the shared rules release it carries does not hold them as a figure.
 // Every other figure comes from shared-rule-figures.js. Move a figure there, and delete it here, once a release has it.
 
-// Income limit (percent of poverty) and resource limits for the group that covers people who are 65 or older, blind or
-// disabled, by jurisdiction. Alaska, Maryland and New Mexico have no such group, and the shared rules and this file have
-// no Medicaid figures for Guam and the Virgin Islands. New York's level is its medically needy level.
-// MACPAC MACStats Exhibit 37 (December 2026); KFF 50-jurisdiction survey (2026); NYS DOH GIS 26 MA/05; MDHHS BEM 400.
-export const MEDICAID_FOR_OLDER_OR_DISABLED = {
-  CA: {percent: 138, individualResources: 130_000, coupleResources: 195_000},
-  DC: {percent: 100, individualResources: 4000, coupleResources: 6000},
-  HI: {percent: 100, individualResources: 2000, coupleResources: 3000},
-  IN: {percent: 100, individualResources: 2000, coupleResources: 3000},
-  MI: {percent: 100, individualResources: 9950, coupleResources: 14_910},
-  NY: {percent: 138, individualResources: 33_038, coupleResources: 44_796},
-  PA: {percent: 100, individualResources: 2000, coupleResources: 3000},
-  VA: {percent: 80, individualResources: 2000, coupleResources: 3000},
-};
-
-// Dollars a month taken off income before it is compared with an SSI or Medicaid limit: $20 of any income, then $65 and
-// half of the rest of earnings. The shared rules hold these only inside yes or no tests, and none of them moves the
-// unused part of the $20 to earnings (20 CFR 416.1112(c)(4), 416.1124(c)(12)).
-export const SSI_INCOME_EXCLUSIONS = {
-  citation:
-    '42 U.S.C. 1382; 20 CFR 416.202; 416.410; 416.412; 416.1112; 416.1124; 416.1205',
-  general: 20,
-  earned: 65,
-};
-
 export const PHL_LOCAL_RULES_2026 = {
   cityId: {
     id: 'phl-city-id-2026-z3',
@@ -67,10 +42,7 @@ export const PHL_PROGRAM_RULES = {
     id: 'phl-loop-2027-z3',
     citation:
       'Philadelphia Code §§ 19-3901(4), 19-3902(1), 19-3903(1), 19-3905(1)(c)-(d); City of Philadelphia LOOP guidance',
-    minOwnerOccupiedYears: 10,
     minOwnerOccupiedYearsWithPurchaseAssistance: 5,
-    oneYearAssessmentIncreaseBps: 5000,
-    fiveYearAssessmentIncreaseBps: 7500,
     oneYearAssessmentCapBps: 15000,
     fiveYearAssessmentCapBps: 17500,
     annualIncomeLimit150Ami: {
@@ -100,6 +72,7 @@ export const PHL_PROGRAM_RULES = {
     id: 'phl-uesf-2026-z3',
     citation:
       'UESF Utility Grant Program administrator page; reported benefit is the UESF-funded share only per owner direction; 24-month repeat interval for both utilities is owner-directed and differs from the published 12-month PECO interval',
+    // The shared rules hold the income limits and the $75 only inside yes or no tests.
     pecoIncomeLimitFplPercent: 150,
     pwdIncomeLimitFplPercent: 300,
     pwdArrearsMinimumDollars: 75,
@@ -123,6 +96,7 @@ export const PHL_PROGRAM_RULES = {
     id: 'phl-senior-freeze-2026-z3',
     citation:
       'City of Philadelphia, Low-Income Senior Citizen Real Estate Tax Freeze, eligibility page',
+    // The shared rules hold the age and income limits only inside yes or no tests.
     minimumAge: 65,
     survivingSpouseMinimumAge: 50,
     singleIncomeLimitDollars: 33500,
@@ -134,6 +108,7 @@ export const PHL_PROGRAM_RULES = {
       'Philadelphia Code §§ 19-1508 (amended by Bill No. 200016, law March 12, 2020), 19-1703(1)(d), 19-2803(1)(a); Philadelphia Income Tax Regulations §§ 408, 601',
     supportedTaxYearFrom: 2021,
     supportedTaxYearThrough: 2026,
+    // The shared rules have the 1.5 percent rate from 2025 only, and this refund goes back to 2021.
     residentCityRateBps: 0,
     residentPicaRateBps: 150,
     nonresidentRateBps: 150,

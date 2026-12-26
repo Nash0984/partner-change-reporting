@@ -79,27 +79,41 @@ const REVIEW = 'manual_review_required';
 test('Medicaid for older or disabled adults takes off $20, then $65 and half of earnings', async () => {
   const older = {applicantAge: 70};
   // 100% of poverty is $1,330 a month for one person, 138% is $1,836 and 80% is $1,064.
-  for (const [place, limit] of [
-    ['US-PA', 1330],
-    ['US-PA-PHL', 1330],
-    ['US-DC', 1330],
-    ['US-IN', 1330],
-    ['US-MI', 1330],
-    ['US-CA', 1836],
-    ['US-NY', 1836],
-    ['US-VA', 1064],
+  // Only Indiana has no medically needy group, so only there does being over the limit settle it.
+  for (const [place, limit, over] of [
+    ['US-PA', 1330, ASK],
+    ['US-PA-PHL', 1330, ASK],
+    ['US-DC', 1330, ASK],
+    ['US-IN', 1330, NO],
+    ['US-MI', 1330, ASK],
+    ['US-CA', 1836, ASK],
+    ['US-NY', 1836, ASK],
+    ['US-VA', 1064, ASK],
+    // Hawaii has its own guideline: $18,360 a year.
+    ['US-HI', 1530, ASK],
   ]) {
     await check('MEDICAID', place, [
       [{...older, unearned: limit + 20}, RENEWED],
-      [{...older, unearned: limit + 21}, NO],
+      [{...older, unearned: limit + 21}, over],
       [{...older, earned: limit * 2 + 85}, RENEWED],
-      [{...older, earned: limit * 2 + 86}, NO],
+      [{...older, earned: limit * 2 + 86}, over],
     ]);
   }
-  // Hawaii has its own guideline: $18,360 a year.
-  await check('MEDICAID', 'US-HI', [
-    [{...older, unearned: 1550}, RENEWED],
-    [{...older, unearned: 1551}, NO],
+});
+
+test('medical bills can bring an older or disabled person under a Medicaid limit, so staff check first', async () => {
+  // Pennsylvania: $2,000 in resources, or $2,400 in its medically needy group.
+  const older = {applicantAge: 70};
+  const [income] = await check('MEDICAID', 'US-PA', [
+    [{...older, unearned: 5000, countableResources: 2400}, ASK],
+    [{...older, unearned: 5000, countableResources: 2401}, NO],
+    [{...older, unearned: 500, countableResources: 2000}, RENEWED],
+    [{...older, unearned: 500, countableResources: 2001}, ASK],
+    [{...older, unearned: 500, countableResources: 2401}, NO],
+  ]);
+  assert.match(income.summary, /medically needy group/);
+  await check('MEDICAID', 'US-IN', [
+    [{...older, unearned: 500, countableResources: 2001}, NO],
   ]);
 });
 

@@ -446,7 +446,7 @@ export async function evaluateSharedRuleFromDb(
           },
           body: JSON.stringify({
             facts,
-            ...(effectiveOn ? {day: effectiveOn} : {}),
+            ...(effectiveOn ? {on: effectiveOn} : {}),
             verify: true,
           }),
           signal: AbortSignal.timeout(10000),
@@ -457,8 +457,7 @@ export async function evaluateSharedRuleFromDb(
         return {
           errorStatus: response.status,
           error:
-            payload?.message ||
-            payload?.error ||
+            payload?.error?.message ||
             `Rules Jawn API could not evaluate rule "${ruleId}".`,
         };
       }
