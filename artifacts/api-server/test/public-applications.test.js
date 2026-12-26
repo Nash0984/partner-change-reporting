@@ -422,10 +422,33 @@ test('a SNAP application due in 7 days is flagged to the applicant and to SNAP s
   const medicaidOnly = await apply(['MEDICAID'], {monthlyEarnedIncome: 0});
   assert.equal(flagOf(medicaidOnly), undefined);
 
+  // The two questions: a farmworker with no other pay, and rent plus the $887 Pennsylvania heating allowance.
+  const farmworker = await apply(['SNAP'], {
+    monthlyEarnedIncome: 900,
+    farmWork: 'pay_ended_or_not_started',
+  });
+  assert.deepEqual(flagOf(farmworker), expected);
+  const heating = await apply(['SNAP'], {
+    monthlyEarnedIncome: 900,
+    shelterCosts: 200,
+    utilityCosts: 150,
+    utilityBills: ['heating'],
+    farmWork: 'no',
+  });
+  assert.deepEqual(flagOf(heating), expected);
+
   const saved = await q(
     `select case_id, expedited_snap_eligible as flag
      from benefit_applications where case_id = any($1)`,
-    [[urgent.caseId, ordinary.caseId, medicaidOnly.caseId]],
+    [
+      [
+        urgent.caseId,
+        ordinary.caseId,
+        medicaidOnly.caseId,
+        farmworker.caseId,
+        heating.caseId,
+      ],
+    ],
   );
   assert.deepEqual(
     Object.fromEntries(saved.map(row => [row.case_id, row.flag])),
@@ -433,6 +456,8 @@ test('a SNAP application due in 7 days is flagged to the applicant and to SNAP s
       [urgent.caseId]: true,
       [ordinary.caseId]: false,
       [medicaidOnly.caseId]: false,
+      [farmworker.caseId]: true,
+      [heating.caseId]: true,
     },
   );
 
@@ -441,13 +466,18 @@ test('a SNAP application due in 7 days is flagged to the applicant and to SNAP s
       .applications;
   for (const cookie of [adminCookie, snapOnlyCookie]) {
     const list = await listFor(cookie);
-    // Two applications came in after it, and it still comes first.
-    assert.equal(list[0].caseId, urgent.caseId);
-    assert.deepEqual(flagOf(list[0]), expected);
-    assert.equal(
-      flagOf(list.find(a => a.caseId === ordinary.caseId)),
-      undefined,
+    // Applications that are not due in 7 days came in after the first one, and it still comes before them.
+    assert.deepEqual(
+      list.slice(0, 3).map(a => a.caseId),
+      [heating.caseId, farmworker.caseId, urgent.caseId],
     );
+    assert.deepEqual(flagOf(list[2]), expected);
+    const other = list.find(a => a.caseId === ordinary.caseId);
+    assert.equal(flagOf(other), undefined);
+    // It left both questions blank.
+    assert.deepEqual(other.screeningResults[0].expeditedServiceCheck, [
+      'farm_work',
+    ]);
   }
 
   // Staff who do not handle SNAP see the Medicaid part, without the flag or its place at the top.

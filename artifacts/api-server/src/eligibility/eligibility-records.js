@@ -10,6 +10,7 @@ import {
   findAgencyFactSchema,
   validateStructuredFactValue,
 } from './agency-fact-schemas.js';
+import {expeditedSnapAnswerProblems} from './expedited-snap.js';
 import {
   AGENCY_ADMIN_EXCLUSIONS,
   AGENCY_ADMIN_EXCLUSION_CODES,
@@ -343,6 +344,7 @@ export function validateProfileInput(body) {
       problems.push(`${nullableFlag} must be true, false, or null.`);
     }
   }
+  problems.push(...expeditedSnapAnswerProblems(body));
   return problems;
 }
 

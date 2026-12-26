@@ -111,6 +111,10 @@ function normalizeProfileSnapshot(body = {}) {
     dependentCareExpenses: Number(body.dependentCareExpenses) || 0,
     medicalExpenses: Number(body.medicalExpenses) || 0,
     shelterCosts: Number(body.shelterCosts) || 0,
+    // The part of shelterCosts that pays for utilities, which ones, and farm work. Null where not answered.
+    utilityCosts: Number(body.utilityCosts) || 0,
+    utilityBills: body.utilityBills ?? null,
+    farmWork: body.farmWork ?? null,
     hasMinorChild: Boolean(body.hasMinorChild),
     isPregnant: Boolean(body.isPregnant),
     hasDisability: Boolean(body.hasDisability),
@@ -162,8 +166,6 @@ async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
     prog.code,
     profile.jurisdictionCode,
   );
-  const expeditedService =
-    prog.code === 'SNAP' ? expeditedSnapService(profile, effectiveDate) : null;
   return {
     programCode: prog.code,
     programKey: prog.key,
@@ -181,7 +183,9 @@ async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
       ? {estimatedMonthlyAllotment: evaluated.estimatedMonthlyAllotment}
       : {}),
     ...(officialPortal ? {officialPortal} : {}),
-    ...(expeditedService ? {expeditedService} : {}),
+    ...(prog.code === 'SNAP'
+      ? expeditedSnapService(profile, effectiveDate)
+      : {}),
   };
 }
 

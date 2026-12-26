@@ -10,6 +10,7 @@ import {
   normalizeJurisdictionCode,
 } from './program-catalog.js';
 import {getAgencyFactSchemas} from './agency-fact-schemas.js';
+import {farmWorkQuestionFigures} from './expedited-snap.js';
 import {SHARED_RULES_RELEASE} from './shared-rule-figures.js';
 import {
   addAgencyEligibilityFact,
@@ -86,6 +87,9 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
       rulePackageVersion: RULE_PACKAGE_VERSION,
       sharedRulesRelease,
       instanceScope,
+      farmWorkQuestion: farmWorkQuestionFigures(
+        new Date().toISOString().slice(0, 10),
+      ),
       programCount: scopedPrograms.length,
       programs: scopedPrograms.map(p => ({
         code: p.code,

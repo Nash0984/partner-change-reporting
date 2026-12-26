@@ -30,6 +30,13 @@ const PREFIXES = [
 const ROOTS = [
   'snap.exp.entitled',
   'snap.exp.issue-days',
+  'snap.standard-utility-allowance',
+  'snap.standard-utility-allowance.published',
+  'snap.sua.lua-min-utilities',
+  'snap.sua.liheap-requires-elderly-disabled',
+  'snap.msfw.new-source-income-threshold-cents',
+  'snap.msfw.new-source-lookback-days',
+  'snap.msfw.new-source-days-after-application',
   'register.medicaid-adult-magi-limit-bps.default.dc',
   'drive.fact-register.ssi-federal-benefit-rate-individual-monthly.us',
   'drive.fact-register.ssi-federal-benefit-rate-couple-monthly.us',

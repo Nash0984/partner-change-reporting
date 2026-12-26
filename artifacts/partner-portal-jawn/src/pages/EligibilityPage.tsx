@@ -1174,10 +1174,9 @@ export function EligibilityPage({user}: {user: StaffUser}) {
               </table>
             </div>
             <p>
-              Expedited service is checked from income, cash and shelter costs.
-              The form does not ask about migrant or seasonal farm work or a
-              standard utility allowance, so ask about those on other SNAP
-              applications (7 CFR 273.2(i)).
+              Expedited service is checked from income, cash, rent, utility
+              bills and farm work. A household counts the higher of its own
+              utility bills and the standard allowance (7 CFR 273.2(i)).
             </p>
           </>
         )}

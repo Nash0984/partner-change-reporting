@@ -158,6 +158,13 @@ test('a household that must get SNAP within 7 days is told so', async () => {
   assert.equal(urgent.MEDICAID.expeditedService, undefined);
   const ordinary = await screen({monthlyEarnedIncome: 1000});
   assert.equal(ordinary.SNAP.expeditedService, undefined);
+  const farmworker = await screen({
+    monthlyEarnedIncome: 1000,
+    farmWork: 'pay_ended_or_not_started',
+  });
+  assert.equal(farmworker.SNAP.expeditedService.days, 7);
+  const {body} = await demonstration('/v1/eligibility/programs');
+  assert.equal(body.farmWorkQuestion.newJobPay, 25);
 });
 
 test('a visitor cannot send in an application, and answers never reach the database', async () => {

@@ -14,7 +14,10 @@ import {
   monthlyIncomeLimit,
   sharedFiguresOn,
 } from './shared-rule-figures.js';
-import {expeditedSnapService} from './expedited-snap.js';
+import {
+  expeditedSnapService,
+  farmWorkQuestionFigures,
+} from './expedited-snap.js';
 import {runZ3} from './z3-engine.js';
 
 const JURISDICTION_CODE = 'ALDER-VALLEY';
@@ -255,10 +258,6 @@ async function screen(home, programs, solver) {
       home,
       solver,
     );
-    const expeditedService =
-      program.code === 'SNAP'
-        ? expeditedSnapService(home.answers, today())
-        : null;
     results.push({
       programCode: program.code,
       programKey: program.key,
@@ -271,7 +270,9 @@ async function screen(home, programs, solver) {
       pathway: 'demonstration',
       z3Verified: isProved,
       ...answer,
-      ...(expeditedService ? {expeditedService} : {}),
+      ...(program.code === 'SNAP'
+        ? expeditedSnapService(home.answers, today())
+        : {}),
     });
   }
   return results;
@@ -292,6 +293,7 @@ export async function demonstrationRoutes(req, solver = runZ3) {
       rulePackageVersion: DEMONSTRATION_RULES_VERSION,
       sharedRulesRelease: null,
       instanceScope: DEMONSTRATION_SCOPE,
+      farmWorkQuestion: farmWorkQuestionFigures(today()),
       programCount: programs.length,
       programs: programs.map(program => ({
         code: program.code,

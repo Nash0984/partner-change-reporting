@@ -1,5 +1,9 @@
 // Where applicants and staff see that SNAP benefits are due within 7 days (7 CFR 273.2(i)).
-import type {PublicScreenResult, SubmittedBenefitApplication} from '../api';
+import type {
+  ExpeditedServiceCheck,
+  PublicScreenResult,
+  SubmittedBenefitApplication,
+} from '../api';
 import {DateText, Notice, tagClass} from '../components';
 import {expeditedSnapDueDate} from '../expeditedSnap';
 
@@ -47,6 +51,15 @@ export function ExpeditedSnapNotice({
   );
 }
 
+const CHECKS: Record<ExpeditedServiceCheck, string> = {
+  farm_work: 'Ask about migrant or seasonal farm work.',
+  utility_bills: 'Ask which utility bills the household pays.',
+  utility_allowance:
+    'Look up the utility allowance for this household. The portal has no amount for it.',
+  utility_area:
+    'Ask where the household lives. The utility allowance there decides this.',
+};
+
 /** In the staff list of incoming applications. */
 export function ExpeditedSnapDeadline({
   application,
@@ -59,6 +72,17 @@ export function ExpeditedSnapDeadline({
       <span className={tagClass('returned')}>
         Benefits due by <DateText value={due} />
       </span>
+    );
+  }
+  const check = application.screeningResults.flatMap(
+    result => result.expeditedServiceCheck ?? [],
+  );
+  if (check.length) {
+    return (
+      <>
+        <span className={tagClass('pending')}>Check today</span>{' '}
+        {check.map(item => CHECKS[item]).join(' ')}
+      </>
     );
   }
   // Staff see only their own programs, so this cannot say the application leaves SNAP out.
