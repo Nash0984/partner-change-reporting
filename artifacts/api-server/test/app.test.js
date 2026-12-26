@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {PGlite} from '@electric-sql/pglite';
-import {createApp} from '../src/app.ts';
+import {createApp, resolveClientIp} from '../src/app.ts';
 import {closeZ3Pool, prewarmZ3Pool} from '../src/eligibility/z3-engine.js';
 import {
   resolveDatabaseUrl,
@@ -345,6 +345,25 @@ test('recording staging uses only its separate database and confirms identical n
   );
 });
 
+test('the Cloudflare address header counts only on Render, where a caller cannot write it', () => {
+  const req = {
+    headers: {
+      'cf-connecting-ip': '203.0.113.9',
+      'x-forwarded-for': '198.51.100.7, 192.0.2.4',
+    },
+    socket: {remoteAddress: '10.0.0.1'},
+  };
+  assert.equal(resolveClientIp(req, {RENDER: 'true'}), '203.0.113.9');
+  assert.equal(resolveClientIp(req, {}), '192.0.2.4');
+  assert.equal(
+    resolveClientIp(
+      {headers: {'x-forwarded-for': '192.0.2.4'}, socket: {}},
+      {RENDER: 'true'},
+    ),
+    '192.0.2.4',
+  );
+});
+
 test('production mode serves built static UI with anti-framing and content-type headers, and /openapi.json works without a database', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pcr-static-'));
   await fs.writeFile(
@@ -365,10 +384,16 @@ test('production mode serves built static UI with anti-framing and content-type 
     const rootRes = await fetch(`${prodBase}/`);
     assert.equal(rootRes.status, 200);
     assert.match(await rootRes.text(), /<title>Console<\/title>/);
-    assert.equal(
-      rootRes.headers.get('content-security-policy'),
+    const policy = rootRes.headers.get('content-security-policy').split(';');
+    for (const directive of [
+      "default-src 'self'",
+      "script-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
       "frame-ancestors 'none'",
-    );
+    ])
+      assert.ok(policy.includes(directive), directive);
     assert.equal(rootRes.headers.get('x-frame-options'), 'DENY');
     assert.equal(rootRes.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(rootRes.headers.get('referrer-policy'), 'no-referrer');

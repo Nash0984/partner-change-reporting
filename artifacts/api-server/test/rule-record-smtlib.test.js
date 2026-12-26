@@ -447,6 +447,124 @@ test('pct rounding modes, decimal rate refs, and lookupAddl evaluate accurately 
   assert.equal(hh10.value, 219_600);
 });
 
+test('a key that is not in the table goes to staff, and a branch the case never reaches does not', async () => {
+  const quote = 'Household table for this test.';
+  const basis = [
+    {citation: '7 CFR 273.9', role: 'sets', quote, quote_sha256: sha256(quote)},
+  ];
+  const record = (id, unit, content, inputs) => ({
+    format: 'rule-record/1',
+    id,
+    unit,
+    ...(inputs ? {inputs} : {}),
+    versions: [
+      {
+        effective: {from: '2025-01-01'},
+        status: 'active',
+        ...content,
+        legal_basis: basis,
+        evidence: {tier: 0},
+      },
+    ],
+  });
+  const size = {fact: 'household_size'};
+  const inputs = [{fact: 'household_size', unit: 'count'}];
+  const table = record('t.table', 'json', {value: {1: 100, 2: 200, 4: 400}});
+  const addl = record('t.addl', 'cents', {value: 50});
+  const lookup = {op: 'lookup', table: 't.table', key: size};
+  const small = {op: 'le', args: [size, 2]};
+  const rules = {
+    plain: record('t.plain', 'cents', {logic: {expr: lookup}}, inputs),
+    clamped: record(
+      't.clamped',
+      'cents',
+      {logic: {expr: {...lookup, clamp: 4}}},
+      inputs,
+    ),
+    more: record(
+      't.more',
+      'cents',
+      {
+        logic: {
+          expr: {
+            op: 'lookupAddl',
+            table: 't.table',
+            addl: 't.addl',
+            key: size,
+            from: 4,
+          },
+        },
+      },
+      inputs,
+    ),
+    branch: record(
+      't.branch',
+      'cents',
+      {logic: {expr: {op: 'if', args: [small, {ref: 't.plain'}, 7]}}},
+      inputs,
+    ),
+    cases: record(
+      't.cases',
+      'cents',
+      {
+        logic: {
+          cases: [{priority: 1, when: small, then: {ref: 't.plain'}}],
+          default: 7,
+        },
+      },
+      inputs,
+    ),
+    join: record(
+      't.join',
+      'bool',
+      {
+        logic: {
+          expr: {op: 'and', args: [small, {op: 'ge', args: [lookup, 100]}]},
+        },
+      },
+      inputs,
+    ),
+  };
+  const resolveRule = createRuleRecordResolver([
+    table,
+    addl,
+    ...Object.values(rules),
+  ]);
+  const answer = async (name, household_size) => {
+    const result = await evaluateRuleRecord(rules[name], {
+      effectiveOn: '2025-06-30',
+      facts: {household_size},
+      resolveRule,
+    });
+    return result.status === 'resolved' ? result.value : result.status;
+  };
+  for (const [name, householdSize, expected] of [
+    ['plain', 2, 200],
+    ['plain', 3, 'unresolved'],
+    ['plain', 5, 'unresolved'],
+    ['plain', 0, 'unresolved'],
+    ['clamped', 9, 400],
+    ['clamped', 3, 'unresolved'],
+    ['more', 2, 200],
+    ['more', 3, 'unresolved'],
+    ['more', 6, 500],
+    ['branch', 2, 200],
+    ['branch', 3, 7],
+    ['branch', 0, 'unresolved'],
+    ['cases', 2, 200],
+    ['cases', 3, 7],
+    ['cases', 0, 'unresolved'],
+    ['join', 1, true],
+    ['join', 3, false],
+    ['join', 0, 'unresolved'],
+  ])
+    assert.equal(
+      await answer(name, householdSize),
+      expected,
+      `${name} ${householdSize}`,
+    );
+});
+
 test('runtime safety gate excludes deterministic partner operations and verifies attested quotes', async () => {
   assert.throws(
     () => assertLiveZ3Allowed('monthly_work_requirement_status'),

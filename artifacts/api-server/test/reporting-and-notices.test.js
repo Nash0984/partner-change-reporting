@@ -7,7 +7,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {handle} from '../src/partner-reporting/routes.js';
 import {DEMO_PARTNERS} from '../src/partner-reporting/store.js';
 import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
-import {PRIVACY_SAFE_SMS_TEXT} from '../src/partner-reporting/notices.js';
+import {privacySafeSmsText} from '../src/partner-reporting/notices.js';
 import {signerFor, partnerCall} from './partner-request.js';
 import {
   DEFAULT_TEST_AGENCY,
@@ -611,6 +611,43 @@ test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed
   );
 });
 
+const TEXT_WITHOUT_DATE = `${DEFAULT_TEST_AGENCY.displayName}: You have a new update. Sign in with your agency access code to read it. Reply STOP to opt out.`;
+
+test('the text message gives a date only when a notice set one that has not passed, and fits two messages', async () => {
+  const text = async (program, noticeDate) => {
+    await q(
+      `update tracked_cases set noncompliance_notice_date = ${noticeDate} where case_id = 'C-1002'`,
+    );
+    const preview = await call(
+      'GET',
+      '/v1/staff/cases/C-1002/months/2027-08/notice-preview',
+      null,
+      ownerCookie,
+      {program},
+    );
+    assert.equal(preview.body.notice.outcomeStatus, 'short');
+    return preview.body.notice.smsText;
+  };
+  const lastDay = new Date().toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    dateStyle: 'long',
+  });
+  assert.equal(
+    await text('medicaid', 'current_date - 34'),
+    `${DEFAULT_TEST_AGENCY.displayName}: You have a new update. Please respond by ${lastDay}. Sign in with your agency access code to read it. Reply STOP to opt out.`,
+  );
+  assert.equal(await text('medicaid', 'current_date - 35'), TEXT_WITHOUT_DATE);
+  assert.equal(await text('medicaid', 'null'), TEXT_WITHOUT_DATE);
+  assert.equal(await text('snap', 'current_date - 10'), TEXT_WITHOUT_DATE);
+  // Two joined text messages hold 306 characters.
+  assert.ok(
+    privacySafeSmsText({
+      agencyName: 'A'.repeat(120),
+      respondBy: '2027-09-30',
+    }).length <= 306,
+  );
+});
+
 test('plain-language notice preview enforces program access and privacy-safe SMS content', async () => {
   // SNAP-only worker cannot preview a Medicaid notice.
   const forbidden = await call(
@@ -637,7 +674,7 @@ test('plain-language notice preview enforces program access and privacy-safe SMS
     preview.body.notice.bodyText,
     /eligibility worker makes official benefit decisions/i,
   );
-  assert.equal(preview.body.notice.smsText, PRIVACY_SAFE_SMS_TEXT);
+  assert.equal(preview.body.notice.smsText, TEXT_WITHOUT_DATE);
   assert.doesNotMatch(
     preview.body.notice.smsText,
     /SNAP|Medicaid|C-1001|hours|exemption|medical/i,
@@ -710,7 +747,7 @@ test('outbound delivery adapters use Telnyx and Lob, handle SMS opt-out, and rep
 
   // Verify Telnyx received only generic privacy-safe SMS text.
   const smsCall = calls.find(c => c.url.includes('telnyx'));
-  assert.equal(smsCall.body.text, PRIVACY_SAFE_SMS_TEXT);
+  assert.equal(smsCall.body.text, TEXT_WITHOUT_DATE);
   const emailCall = calls.find(c => c.url.endsWith('/email_messages'));
   assert.equal(emailCall.body.text_body.length > 0, true);
   assert.equal(emailCall.body.reply_to, 'replies@agency.example.gov');

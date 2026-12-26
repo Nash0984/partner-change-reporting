@@ -4,6 +4,7 @@
 // - Contact details are stored per case for agency staff only; partner routes never read them.
 // - SMS text is strictly generic and never contains program names, benefit details, medical info, or case IDs.
 // - Audit entries record only metadata (noticeId, caseId, channel, provider, status, providerMessageId) — never PII.
+import {medicaidNoticeResponse} from '../eligibility/notice-and-hearing-days.js';
 import {audit} from './audit-log.js';
 import {
   jurisdictionOf,
@@ -130,9 +131,39 @@ const US_ZIP = /^\d{5}(-\d{4})?$/;
 const CHANNELS = ['sms', 'email', 'mail'];
 const PROGRAM_LABELS = {snap: 'SNAP', medicaid: 'Medicaid'};
 
-// Generic, privacy-safe SMS content: no program name, medical details, benefit amounts, or case ID.
-export const PRIVACY_SAFE_SMS_TEXT =
-  'You have a new verification update in your agency portal. Sign in with your agency access code to review it. Reply STOP to opt out.';
+// Names the agency first, so the text does not read like a scam, and keeps out the program, hours, amounts and case number.
+// The date is there only when the agency sent a notice that gives the person a last day to answer. The longest agency
+// name allowed, 120 characters, keeps it within two joined text messages.
+export function privacySafeSmsText({agencyName, respondBy = null}) {
+  const date =
+    respondBy &&
+    new Date(`${respondBy}T00:00:00Z`).toLocaleDateString('en-US', {
+      timeZone: 'UTC',
+      dateStyle: 'long',
+    });
+  return [
+    `${agencyName || 'Your benefits agency'}: You have a new update.`,
+    ...(date ? [`Please respond by ${date}.`] : []),
+    'Sign in with your agency access code to read it. Reply STOP to opt out.',
+  ].join(' ');
+}
+
+async function smsTextFor(q, caseId, result) {
+  const [row] = await q(
+    `select (select a.display_name from agency_tenants a
+              where a.agency_key = current_setting('app.agency_key', true)) as agency_name,
+            (select (t.noncompliance_notice_date + $2::int)::text from tracked_cases t
+              where t.case_id = $1 and t.noncompliance_notice_date + $2::int >= current_date) as respond_by`,
+    [caseId, medicaidNoticeResponse().lastDayAfterNotice],
+  );
+  return privacySafeSmsText({
+    agencyName: row?.agency_name,
+    respondBy:
+      result.program === 'medicaid' && result.status === 'short'
+        ? row?.respond_by
+        : null,
+  });
+}
 
 function cleanText(value, maxLen) {
   if (value === null || value === undefined) return null;
@@ -209,7 +240,6 @@ export function buildPlainLanguageNotice(caseId, result) {
         `Sources checked in order:\n${sourcesSummary}`,
         workerNote,
       ].join('\n\n'),
-      smsText: PRIVACY_SAFE_SMS_TEXT,
       sourcesChecked: result.sourcesChecked || [],
     };
   }
@@ -235,7 +265,6 @@ export function buildPlainLanguageNotice(caseId, result) {
         `Sources checked in order:\n${sourcesSummary}`,
         workerNote,
       ].join('\n\n'),
-      smsText: PRIVACY_SAFE_SMS_TEXT,
       sourcesChecked: result.sourcesChecked || [],
     };
   }
@@ -252,7 +281,6 @@ export function buildPlainLanguageNotice(caseId, result) {
       result.reason || 'No rule applies to this month.',
       workerNote,
     ].join('\n\n'),
-    smsText: PRIVACY_SAFE_SMS_TEXT,
     sourcesChecked: result.sourcesChecked || [],
   };
 }
@@ -499,7 +527,10 @@ export async function previewNotice(
     chosenProgram,
   ]);
   const result = monthResult(chosenProgram, month, records);
-  const notice = buildPlainLanguageNotice(caseId, result);
+  const notice = {
+    ...buildPlainLanguageNotice(caseId, result),
+    smsText: await smsTextFor(q, caseId, result),
+  };
   const prefRows = await q(
     'select * from case_contact_preferences where case_id = $1',
     [caseId],
@@ -525,7 +556,10 @@ export async function dispatchNoticeForCaseMonth(
 ) {
   const records = visibleRecords(await loadCaseRecords(q, caseId), [program]);
   const result = monthResult(program, month, records);
-  const draft = buildPlainLanguageNotice(caseId, result);
+  const draft = {
+    ...buildPlainLanguageNotice(caseId, result),
+    smsText: await smsTextFor(q, caseId, result),
+  };
   const prefRows = await q(
     'select * from case_contact_preferences where case_id = $1',
     [caseId],
