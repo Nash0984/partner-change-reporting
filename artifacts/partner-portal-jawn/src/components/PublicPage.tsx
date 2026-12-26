@@ -1,5 +1,11 @@
 // The frame around every page that needs no staff account: header, demonstration strip, main column and footer.
-import {createContext, useContext, useEffect, type ReactNode} from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from 'react';
 import {Link, useLocation} from 'wouter';
 import {api, type EligibilityCatalogResponse} from '../api';
 import {useAgencyTheme} from '../agencyTheme';
@@ -32,9 +38,9 @@ export function usePageTitle(title: string) {
 }
 
 const LINKS = [
-  {href: '/apply', label: 'Apply for benefits'},
-  {href: '/consent', label: 'Your sharing choices'},
-  {href: '/developer/api', label: 'For partners'},
+  {href: '/apply', label: 'Apply'},
+  {href: '/consent', label: 'Sharing choices'},
+  {href: '/developer/api', label: 'Partners'},
   {href: '/staff', label: 'Staff sign in'},
 ];
 
@@ -43,8 +49,13 @@ export function PublicPage({children}: {children: ReactNode}) {
   const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
   const scope = catalog.data?.instanceScope ?? null;
   useAgencyTheme(scope?.themeId);
+  // Moving to another page starts at its top and tells a screen reader. The first page needs neither.
+  const shown = useRef(location);
   useEffect(() => {
-    document.getElementById('main')?.focus();
+    if (shown.current === location) return;
+    shown.current = location;
+    window.scrollTo(0, 0);
+    document.getElementById('main')?.focus({preventScroll: true});
   }, [location]);
   const name =
     scope?.agencyName || (catalog.loading ? null : 'Benefits portal');

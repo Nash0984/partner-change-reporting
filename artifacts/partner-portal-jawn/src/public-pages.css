@@ -7,15 +7,16 @@
 /* A theme may ask for serif headings; every other theme keeps Public Sans, so headings do not change font as it loads. */
 :root:not([data-agency-theme]) .public-frame :is(h1, h2, h3), [data-agency-theme='uswds'] .public-frame :is(h1, h2, h3) { font-family: inherit; }
 .public-main { flex: 1 0 auto; }
-.public-main:focus { outline: none; }
-.public-frame :is(a, button, input, select, summary, [tabindex]):focus-visible { outline: 0.25rem solid #0050d8; outline-offset: 0.125rem; }
+/* Headings and boxes that take focus only so a screen reader reads them are not controls, so they get no focus ring. */
+.public-frame [tabindex='-1']:is(:focus, :focus-visible) { outline: none; }
+.public-frame :is(a, button, input, select, textarea, summary):focus-visible { outline: 0.25rem solid #0050d8; outline-offset: 0.125rem; }
 .public-demonstration { margin: 0; padding: 0.5rem 1rem; background: #ffbe2e; color: #1b1b1b; text-align: center; font-size: 0.9375rem; line-height: 1.4; }
 
 .public-header { border-bottom: 0.25rem solid var(--navy); }
 .public-header__inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 2rem; padding-block: 0.75rem; }
 .public-header__name { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--navy); font-size: 1.1875rem; font-weight: 700; line-height: 1.25; text-decoration: none; }
 .public-header__name:hover { color: var(--navy); text-decoration: underline; }
-.public-nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
+.public-nav { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0; padding: 0; list-style: none; }
 .public-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; }
 .public-nav a:hover { text-decoration: underline; }
 .public-nav a[aria-current] { color: var(--ink); font-weight: 700; box-shadow: inset 0 -0.25rem 0 var(--teal); }
@@ -44,7 +45,6 @@
 /* Apply */
 .apply { max-width: 40rem; margin-inline: auto; padding: 1.5rem 1rem 3rem; }
 .apply h1 { margin-bottom: 0.75rem; font-size: clamp(1.625rem, 1.35rem + 1.3vw, 2.25rem); line-height: 1.2; }
-.apply h1:focus, .apply .apply-errors:focus { outline: none; }
 .apply h2 { margin-top: 2rem; }
 .apply-question h1 label { margin: 0; font: inherit; }
 .apply-question legend h1 { margin-bottom: 0.5rem; }
