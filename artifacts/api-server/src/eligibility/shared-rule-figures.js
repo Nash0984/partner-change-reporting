@@ -33,7 +33,6 @@ const LAST_DAY_NEXT_YEAR = {
   'fpl.annual.first-person.48-states-and-dc': '03-31',
   'fpl.annual.first-person.alaska': '03-31',
   'fpl.annual.first-person.hawaii': '03-31',
-  'wic.monthly-income-eligibility-guideline-for-family-size': '06-30',
   'workbook.constants.vita-income-threshold-annual.us': '12-31',
 };
 
@@ -215,24 +214,70 @@ export function sharedFiguresOn(day) {
     medicaid(jurisdictionCode) {
       const state = stateOf(jurisdictionCode).toLowerCase();
       const standards = value(`medicaid.magi-income-standards.${state}`);
-      // The district lowered its adult limit on January 1, 2026. The register rule has the new one with the disregard in it.
-      const adult =
-        state === 'dc'
-          ? value('register.medicaid-adult-magi-limit-bps.default.dc') - 5
-          : standards.medicaid_adult_group;
       const children = {
         under1: standards.medicaid_infants_under_1,
         age1To5: standards.medicaid_children_1_to_5,
         age6To18: standards.medicaid_children_6_to_18,
       };
       return {
-        adult,
+        adult: standards.medicaid_adult_group,
         age19And20: standards.medicaid_young_adults_19_and_20 ?? null,
         pregnant: standards.medicaid_pregnant_women,
         children,
         chip: standards.chip_children,
         chipUnderAge: standards.chip_children_under_age,
       };
+    },
+
+    // Limits for people who are 65 or older, blind or disabled, or null where the shared rules have no poverty level group
+    // for a jurisdiction. New York has none either, and decides everyone in this group at its medically needy level.
+    medicaidOlderOrDisabled(jurisdictionCode) {
+      const state = stateOf(jurisdictionCode).toLowerCase();
+      const id = `medicaid.aged-blind-disabled-standards.${state}`;
+      if (!knownIds.has(id)) return null;
+      const limits = value(id);
+      const percent = limits.poverty_level_group_income_percent;
+      if (percent === null && state !== 'ny') return null;
+      const resources =
+        percent === null
+          ? 'medically_needy_resource'
+          : 'poverty_level_group_resource_limit';
+      const spendDown = limits.medically_needy_resource_individual_cents;
+      return {
+        incomeLimit: people => {
+          if (percent !== null) {
+            return monthlyIncomeLimit(
+              poverty(people, jurisdictionCode),
+              percent,
+            );
+          }
+          const who = people === 1 ? 'individual' : 'couple';
+          return limits[`medically_needy_income_${who}_cents`] / 100;
+        },
+        individualResources: limits[`${resources}_individual_cents`] / 100,
+        coupleResources: limits[`${resources}_couple_cents`] / 100,
+        // The most one person can hold and still qualify by spending income down on medical bills. Null where no
+        // medically needy group covers them.
+        spendDownResources:
+          limits.medically_needy_covers_aged_blind_disabled &&
+          spendDown !== null
+            ? spendDown / 100
+            : null,
+      };
+    },
+
+    // The dollars taken off income before an SSI or Medicaid limit, read back from the shared computation: the first part
+    // of any income, then the first part of earnings.
+    ssiIncomeExclusions() {
+      const amount = 1_000_000;
+      const countable = (earned, unearned) =>
+        value('ssi.countable-income-after-exclusions', {
+          earned_income: earned,
+          unearned_monthly_income: unearned,
+        });
+      const general = amount - countable(0, amount);
+      const earned = amount - 2 * countable(amount, general);
+      return {general: general / 100, earned: earned / 100};
     },
 
     ssi() {

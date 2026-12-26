@@ -471,7 +471,11 @@ export type EligibilityDetermination = {
 };
 
 export type ExpeditedServiceCheck =
-  'farm_work' | 'utility_bills' | 'utility_allowance' | 'utility_area';
+  | 'no_rule'
+  | 'farm_work'
+  | 'utility_bills'
+  | 'utility_allowance'
+  | 'utility_area';
 
 export type PublicScreenResult = {
   programCode: string;

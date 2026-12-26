@@ -52,6 +52,8 @@ export function ExpeditedSnapNotice({
 }
 
 const CHECKS: Record<ExpeditedServiceCheck, string> = {
+  no_rule:
+    'Check the 7 day test by hand. The portal has no rule for this date.',
   farm_work: 'Ask about migrant or seasonal farm work.',
   utility_bills: 'Ask which utility bills the household pays.',
   utility_allowance:

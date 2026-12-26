@@ -7,10 +7,8 @@ import {
   isValidIsoDate,
 } from './agency-fact-schemas.js';
 import {
-  MEDICAID_FOR_OLDER_OR_DISABLED,
   PHL_LOCAL_RULES_2026,
   PHL_PROGRAM_RULES,
-  SSI_INCOME_EXCLUSIONS,
 } from './figures-missing-from-shared-rules.js';
 import {decideByIncome} from './income-programs.js';
 import {
@@ -20,7 +18,6 @@ import {
 import {
   MissingSharedFigure,
   SNAP_ALLOTMENT_AREAS,
-  monthlyIncomeLimit,
   sharedFiguresOn,
 } from './shared-rule-figures.js';
 import {decideStateEitc, decideTaxCredit} from './tax-credits.js';
@@ -462,6 +459,13 @@ export function philadelphiaRules(programCode, figures) {
     case 'PHL_LOOP':
       return {
         ...PHL_PROGRAM_RULES.loop,
+        minOwnerOccupiedYears: figures.value(
+          'register.phl-loop-min-tenure-years.default.phl',
+        ),
+        oneYearAssessmentIncreaseBps:
+          figures.value('register.phl-loop-spike-1yr-bps.default.phl') * 100,
+        fiveYearAssessmentIncreaseBps:
+          figures.value('register.phl-loop-spike-5yr-bps.default.phl') * 100,
         annualIncomeLimit120Ami: figures.bySize(
           size => `register.phl-loop-income-limit-cents.hh-size-${size}.phl`,
           sizes(10),
@@ -506,6 +510,7 @@ async function evaluateSsi({
   }
   const year = effectiveDate.slice(0, 4);
   const rules = figures.ssi();
+  const exclusions = figures.ssiIncomeExclusions();
   const livesWithOthers = profile.householdSize >= 2;
   const z3Result = await solver({
     kind: 'ssi_benefit',
@@ -521,8 +526,8 @@ async function evaluateSsi({
     },
     rules: {
       individualRateDollars: rules.individualRate,
-      generalExclusionDollars: SSI_INCOME_EXCLUSIONS.general,
-      earnedIncomeExclusionDollars: SSI_INCOME_EXCLUSIONS.earned,
+      generalExclusionDollars: exclusions.general,
+      earnedIncomeExclusionDollars: exclusions.earned,
       resourceLimitIndividualDollars: rules.resourceLimitIndividual,
     },
   });
@@ -640,7 +645,8 @@ async function decideProgram({
       solver,
     }));
     pathway = 'non_magi';
-    controllingAuthority = SSI_INCOME_EXCLUSIONS.citation;
+    controllingAuthority =
+      '42 U.S.C. 1382; 20 CFR 416.202; 416.410; 416.412; 416.1112; 416.1124; 416.1205';
   } else if (prog.ruleEngine === 'z3_medicaid') {
     const useNonMagi =
       pathway === 'non_magi' ||
@@ -653,8 +659,7 @@ async function decideProgram({
 
     if (useNonMagi) {
       pathway = 'non_magi';
-      const state = jurisdictionCode.split('-')[1];
-      const group = MEDICAID_FOR_OLDER_OR_DISABLED[state];
+      const group = figures.medicaidOlderOrDisabled(jurisdictionCode);
       const ssi = receivesSsi(profile, adminExclusions);
       if (!group && !ssi) {
         return {
@@ -666,13 +671,8 @@ async function decideProgram({
         };
       }
       const livesWithOthers = profile.householdSize >= 2;
-      const incomeLimit = people =>
-        group
-          ? monthlyIncomeLimit(
-              figures.poverty(people, jurisdictionCode),
-              group.percent,
-            )
-          : 0;
+      const incomeLimit = people => group?.incomeLimit(people) ?? 0;
+      const exclusions = figures.ssiIncomeExclusions();
 
       z3Result = await solver({
         kind: 'medicaid_non_magi',
@@ -687,8 +687,8 @@ async function decideProgram({
           conflictingOrStale,
         },
         rules: {
-          generalExclusionDollars: SSI_INCOME_EXCLUSIONS.general,
-          earnedIncomeExclusionDollars: SSI_INCOME_EXCLUSIONS.earned,
+          generalExclusionDollars: exclusions.general,
+          earnedIncomeExclusionDollars: exclusions.earned,
           incomeLimitDollars: incomeLimit(1),
           resourceLimitDollars: group?.individualResources ?? 0,
         },
@@ -712,7 +712,19 @@ async function decideProgram({
           'Ex parte renewed via Non-MAGI SSI categorical eligibility (agency-held exclusion verified; work requirement excluded).';
       } else if (code === 0) {
         outcome = 'ex_parte_renewed';
-        summary = `Ex parte renewed via Non-MAGI pathway: countable monthly income ${countable} is within the $${incomeLimit(1)} limit after the $${SSI_INCOME_EXCLUSIONS.general} and $${SSI_INCOME_EXCLUSIONS.earned} exclusions, and resources $${Math.round(profile.countableResources)} are within $${group.individualResources}.`;
+        summary = `Ex parte renewed via Non-MAGI pathway: countable monthly income ${countable} is within the $${incomeLimit(1)} limit after the $${exclusions.general} and $${exclusions.earned} exclusions, and resources $${Math.round(profile.countableResources)} are within $${group.individualResources}.`;
+      } else if (
+        (code === 2 || code === 3) &&
+        group.spendDownResources !== null &&
+        profile.countableResources <= group.spendDownResources
+      ) {
+        // An agency has to look at every group before it denies or ends Medicaid (42 CFR 435.916).
+        outcome = 'additional_info_needed';
+        summary = `${
+          code === 2
+            ? `Countable monthly income (${countable}) is over the ${jurisdictionCode} limit ($${incomeLimit(1)})`
+            : `Countable resources ($${Math.round(profile.countableResources)}) are over the ${jurisdictionCode} limit ($${group.individualResources})`
+        }. ${jurisdictionPkg.name} also has a medically needy group for people who are 65 or older, blind or disabled, where medical bills can bring income down to its limit. Staff need to check that group before any denial.`;
       } else if (code === 2) {
         outcome = 'ineligible';
         summary = `Non-MAGI countable monthly income (${countable}) exceeds the ${jurisdictionCode} limit ($${incomeLimit(1)}).`;
