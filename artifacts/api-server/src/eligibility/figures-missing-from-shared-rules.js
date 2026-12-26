@@ -4,12 +4,6 @@
 // Medicaid and CHIP percentages the shared rules copy from a CMS table of December 2023, changed since then. Each `right`
 // is used from its date, and only while the shared rules still hold `wrong`, so a corrected release takes over by itself.
 export const MEDICAID_PERCENTAGES_SINCE_CHANGED = {
-  // Nevada SPA 25-0006, approved May 2, 2025.
-  nv: {
-    from: '2025-07-01',
-    wrong: {medicaid_pregnant_women: 160},
-    right: {medicaid_pregnant_women: 200},
-  },
   // Oregon SPA 24-0006 and CHIP SPA 24-0140, approved December 5, 2025: children in separate CHIP moved to Medicaid.
   or: {
     from: '2024-01-01',

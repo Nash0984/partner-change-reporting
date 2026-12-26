@@ -1,6 +1,7 @@
 // Benefit rules that were wrong before December 25, 2026, each checked on both sides of its limit.
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
+import {highestPregnancyPercent} from '../src/eligibility/income-programs.js';
 import {
   findProgram,
   resolveJurisdictionPackage,
@@ -138,13 +139,18 @@ test('places with no such Medicaid group go to staff, except people on SSI', asy
 });
 
 test('a pregnant minor gets the higher of the two Medicaid limits', async () => {
-  // One person: Michigan covers pregnancy to 200% ($2,660) and ages 6 to 18 to 217% ($2,887).
+  // The expected baby makes a family of two. Michigan covers pregnancy to 200% ($3,607) and ages 6 to 18 to 217%
+  // ($3,914). Twins make it three: $4,554 and $4,941.
   const minor = {applicantAge: 17, isPregnant: true};
   await check('MEDICAID', 'US-MI', [
-    [{...minor, unearned: 2887}, RENEWED],
-    [{...minor, unearned: 2888}, NO],
-    [{...minor, applicantAge: 30, unearned: 2660}, RENEWED],
-    [{...minor, applicantAge: 30, unearned: 2661}, NO],
+    [{...minor, unearned: 3914}, RENEWED],
+    [{...minor, unearned: 3915}, ASK],
+    [{...minor, unearned: 4942}, NO],
+    [{...minor, applicantAge: 30, unearned: 3607}, RENEWED],
+    [{...minor, applicantAge: 30, unearned: 3608}, ASK],
+    [{...minor, applicantAge: 30, unearned: 4554}, ASK],
+    [{...minor, applicantAge: 30, unearned: 4555}, NO],
+    [{medicaidCategory: 'pregnant', unearned: 3607}, RENEWED],
   ]);
 });
 
@@ -315,8 +321,9 @@ test('being over an income limit asks about the other ways in', async () => {
 
 test('WIC needs someone it covers, and accepts Medicaid, SNAP or TANF over its limit', async () => {
   await check('WIC', 'US-PA', [
-    [{isPregnant: true, earned: 2461}, YES],
-    [{isPregnant: true, earned: 2462}, ASK],
+    // 7 CFR 246.7(d)(2)(vii): the expected baby makes a family of two, $3,337.
+    [{isPregnant: true, earned: 3337}, YES],
+    [{isPregnant: true, earned: 3338}, ASK],
     [{applicantAge: 4, earned: 2461}, YES],
     [{applicantAge: 5, earned: 0}, ASK],
     [{earned: 0}, ASK],
@@ -404,22 +411,55 @@ test('recorded California facts settle CHIP', async () => {
 });
 
 test('CHIP covers pregnancy where the jurisdiction has it', async () => {
-  // Virginia, one person: Medicaid to 148% ($1,969), CHIP to 205% ($2,727).
-  await check('CHIP', 'US-VA', [
-    [{isPregnant: true, unearned: 1969}, REVIEW],
-    [{isPregnant: true, unearned: 1970}, YES],
-    [{isPregnant: true, unearned: 2727}, YES],
-    [{isPregnant: true, unearned: 2728}, NO],
+  // Virginia, one person and an expected baby: Medicaid to 148% ($2,669), CHIP to 205% ($3,697, or $4,668 for twins).
+  const [, first] = await check('CHIP', 'US-VA', [
+    [{isPregnant: true, unearned: 2669}, REVIEW],
+    [{isPregnant: true, unearned: 2670}, YES],
+    [{isPregnant: true, unearned: 3697}, YES],
+    [{isPregnant: true, unearned: 3698}, ASK],
+    [{isPregnant: true, unearned: 4668}, ASK],
+    [{isPregnant: true, unearned: 4669}, NO],
     [{unearned: 1970}, NO],
   ]);
-  await check('CHIP', 'US-PA', [[{isPregnant: true, unearned: 1970}, REVIEW]]);
+  assert.match(first.summary, /other health insurance/);
+  // No record for Pennsylvania, so staff check at any income.
+  await check('CHIP', 'US-PA', [[{isPregnant: true, unearned: 9000}, REVIEW]]);
 });
 
-test('Medicaid uses the percentages Nevada and Oregon changed since the CMS table', async () => {
-  // Nevada, pregnancy, one person: 165% ($2,195) to June 2025, 205% ($2,727) after.
+test('programs that look at immigration status go to staff, up to their limit', async () => {
+  // California, one person and an expected baby: 322% is $5,807, or $7,331 for twins.
+  const [within] = await check('CHIP', 'US-CA', [
+    [{isPregnant: true, unearned: 5807}, REVIEW],
+    [{isPregnant: true, unearned: 5808}, ASK],
+    [{isPregnant: true, unearned: 7331}, ASK],
+    [{isPregnant: true, unearned: 7332}, NO],
+  ]);
+  assert.match(within.summary, /Medi-Cal Access Program \(MCAP\)/);
+  // Medi-Cal in pregnancy ends at 213%: $3,842, or $4,850 for twins. MCAP goes further, so a denial points to CHIP.
+  const [, , points, far] = await check('MEDICAID', 'US-CA', [
+    [{isPregnant: true, unearned: 3842}, RENEWED],
+    [{isPregnant: true, unearned: 4850}, ASK],
+    [{isPregnant: true, unearned: 4851}, NO],
+    [{isPregnant: true, unearned: 5808}, NO],
+  ]);
+  assert.match(points.summary, /run CHIP next/);
+  assert.doesNotMatch(far.summary, /run CHIP next/);
+});
+
+test('a pregnancy program with no limit on file is not read as no limit or as zero', () => {
+  const at = percent => ({income_up_to_percent_with_disregard: percent});
+  assert.equal(highestPregnancyPercent([at(200), at(265)]), 265);
+  assert.equal(highestPregnancyPercent([at(200), at(null)]), null);
+  assert.equal(highestPregnancyPercent([]), null);
+  assert.equal(highestPregnancyPercent(null), null);
+});
+
+test('Medicaid uses what Nevada and Oregon changed since the CMS table', async () => {
+  // Nevada, one person and an expected baby: 200% plus 5 is $3,697, or $4,668 for twins.
   await check('MEDICAID', 'US-NV', [
-    [{isPregnant: true, unearned: 2727}, RENEWED],
-    [{isPregnant: true, unearned: 2728}, NO],
+    [{isPregnant: true, unearned: 3697}, RENEWED],
+    [{isPregnant: true, unearned: 3698}, ASK],
+    [{isPregnant: true, unearned: 4669}, NO],
     [{unearned: 2196}, NO],
   ]);
   // Oregon children: 305% ($4,057) in Medicaid at every age, and no separate CHIP.

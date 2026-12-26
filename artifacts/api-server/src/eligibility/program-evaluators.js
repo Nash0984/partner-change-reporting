@@ -10,7 +10,11 @@ import {
   PHL_LOCAL_RULES_2026,
   PHL_PROGRAM_RULES,
 } from './figures-missing-from-shared-rules.js';
-import {decideByIncome} from './income-programs.js';
+import {
+  TWINS_COULD_FIT,
+  decideByIncome,
+  highestPregnancyPercent,
+} from './income-programs.js';
 import {
   AGENCY_ADMIN_EXCLUSIONS,
   RULE_PACKAGE_VERSION,
@@ -71,12 +75,14 @@ export function collectAdminExclusions(profile, agencyFacts) {
 // the person could qualify under. This picks that one group, so the disregard is counted once.
 export const MAGI_DISREGARD_PERCENT = 5;
 
+const isPregnant = profile =>
+  Boolean(profile.isPregnant) || profile.medicaidCategory === 'pregnant';
+
 function resolveMedicaidMagiFplPct(profile, standards) {
   const byAge = magiPercentForAge(profile, standards);
-  const percent =
-    profile.isPregnant || profile.medicaidCategory === 'pregnant'
-      ? Math.max(standards.pregnant, byAge ?? 0)
-      : byAge;
+  const percent = isPregnant(profile)
+    ? Math.max(standards.pregnant, byAge ?? 0)
+    : byAge;
   if (percent === null) {
     throw new MissingSharedFigure('This jurisdiction has no adult group.');
   }
@@ -849,6 +855,11 @@ async function decideProgram({
       }
     } else {
       pathway = 'magi';
+      const pregnant = isPregnant(profile);
+      const familySize = figures.magiFamilySize(
+        profile.householdSize,
+        pregnant ? 1 : 0,
+      );
       const baseFplPct = resolveMedicaidMagiFplPct(
         profile,
         figures.medicaid(jurisdictionCode),
@@ -862,12 +873,9 @@ async function decideProgram({
           conflictingOrStale,
         },
         rules: {
-          annualFplDollars: figures.poverty(
-            profile.householdSize,
-            jurisdictionCode,
-          ),
+          annualFplDollars: figures.poverty(familySize, jurisdictionCode),
           localPovertyMonthlyCents: figures.localPovertyMonthlyCents(
-            profile.householdSize,
+            familySize,
             jurisdictionCode,
           ),
           baseFplPct,
@@ -894,6 +902,31 @@ async function decideProgram({
       } else if (code === 2) {
         outcome = 'ineligible';
         summary = `Monthly MAGI income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} limit ($${effLimit} including 5% disregard).`;
+        if (pregnant) {
+          const withTwins = figures.medicaidMonthlyLimit(
+            figures.magiFamilySize(profile.householdSize, 2),
+            jurisdictionCode,
+            baseFplPct + MAGI_DISREGARD_PERCENT,
+          );
+          const highest = highestPregnancyPercent(
+            figures.pregnancyPrograms(jurisdictionCode),
+          );
+          if (totalMonthlyIncome <= withTwins) {
+            outcome = 'additional_info_needed';
+            summary = TWINS_COULD_FIT;
+          } else if (
+            highest !== null &&
+            totalMonthlyIncome <=
+              figures.medicaidMonthlyLimit(
+                familySize,
+                jurisdictionCode,
+                highest,
+              )
+          ) {
+            summary +=
+              ' CHIP here covers a pregnancy to a higher income, so run CHIP next.';
+          }
+        }
       } else {
         outcome = 'additional_info_needed';
         summary =

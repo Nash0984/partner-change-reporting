@@ -119,11 +119,23 @@ test('a low-income family gets proved answers from current federal figures', asy
 });
 
 test('income limits match the published monthly tables to the dollar', async () => {
-  // 7 CFR 246.7 guidelines at 91 FR 23050: 185 percent for one person is $2,461 a month.
-  const at = await screen({monthlyEarnedIncome: 2461, isPregnant: true});
-  const over = await screen({monthlyEarnedIncome: 2462, isPregnant: true});
+  // 7 CFR 246.7 guidelines at 91 FR 23050: 185 percent for two people, one of them the expected baby, is $3,337 a month.
+  const at = await screen({monthlyEarnedIncome: 3337, isPregnant: true});
+  const over = await screen({monthlyEarnedIncome: 3338, isPregnant: true});
   assert.equal(at.WIC.outcome, 'eligible');
+  assert.match(at.WIC.summary, /household of 2, counting the expected baby/);
   assert.equal(over.WIC.outcome, 'ineligible');
+  // Medicaid at 138 percent: $2,489 for two, $1,836 for one.
+  const [baby, overBaby, one, overOne] = await Promise.all([
+    screen({monthlyEarnedIncome: 2489, isPregnant: true}),
+    screen({monthlyEarnedIncome: 2490, isPregnant: true}),
+    screen({monthlyEarnedIncome: 1836}),
+    screen({monthlyEarnedIncome: 1837}),
+  ]);
+  assert.deepEqual(
+    [baby, overBaby, one, overOne].map(({MEDICAID}) => MEDICAID.outcome),
+    ['eligible', 'ineligible', 'eligible', 'ineligible'],
+  );
   // SNAP gross income limit for one person from October 2026: $1,729.
   assert.equal(
     (await screen({monthlyEarnedIncome: 1729})).SNAP.outcome,

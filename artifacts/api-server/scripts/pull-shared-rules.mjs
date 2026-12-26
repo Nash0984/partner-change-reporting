@@ -20,6 +20,7 @@ const SNAP_LIMITS = 'ak ca dc gu hi md mi nm ny pa va'.split(' ');
 
 const PREFIXES = [
   'medicaid.magi-income-standards.',
+  'pregnancy.coverage-beyond-medicaid.',
   'medicaid.aged-blind-disabled-standards.',
   'fpl.annual.first-person.',
   'fpl.annual.each-additional-person.',
@@ -32,6 +33,7 @@ const PREFIXES = [
 ];
 
 const ROOTS = [
+  'medicaid.magi.family-size',
   'snap.exp.entitled',
   'snap.exp.issue-days',
   'snap.standard-utility-allowance',

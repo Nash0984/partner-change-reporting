@@ -9,6 +9,9 @@ const review = summary => ({outcome: 'manual_review_required', summary});
 const ask = summary => ({outcome: 'additional_info_needed', summary});
 const no = summary => ({outcome: 'ineligible', summary});
 
+export const TWINS_COULD_FIT =
+  'Income is over the limit counting one expected baby, and within it for twins (42 CFR 435.603(b)). Staff need to ask how many babies are expected.';
+
 const NEEDS_A_CHILD = {
   TANF: 'TANF is for families with a child, and for people who are pregnant.',
   CCDF: 'Child care assistance is for families with a child under 13.',
@@ -22,20 +25,43 @@ const CALIFORNIA_CHIP_COUNTIES = {
   'Santa Clara': '06085',
 };
 
-// CHIP for an adult who is pregnant. Only some jurisdictions have it, and then only over their Medicaid limit.
+// The highest percentage of poverty, with the disregard, that any program on file covers a pregnancy to. Null where the
+// shared rules have no record, or a program has no limit on file.
+export function highestPregnancyPercent(programs) {
+  const percents = (programs ?? []).map(
+    program => program.income_up_to_percent_with_disregard,
+  );
+  return percents.length > 0 && !percents.includes(null)
+    ? Math.max(...percents)
+    : null;
+}
+
+// CHIP for an adult who is pregnant. Only some jurisdictions have it, and most of those look at immigration status or
+// other insurance, which the case does not hold.
 function chipForPregnancy({figures, jurisdictionCode, percentLimit}) {
   const {pregnant, chipPregnant} = figures.medicaid(jurisdictionCode);
-  if (chipPregnant === null) {
+  const programs = figures.pregnancyPrograms(jurisdictionCode);
+  const highest = highestPregnancyPercent(programs);
+  if (chipPregnant === null && highest === null) {
     return {
       answer: review(
         `The rules on file have no CHIP for pregnant adults in ${jurisdictionCode}. Some jurisdictions cover a pregnancy through CHIP from conception (42 CFR 457.10), so staff need to check.`,
       ),
     };
   }
+  if (chipPregnant === null) {
+    return {
+      limit: percentLimit(highest),
+      basis: `${highest}% FPL in ${jurisdictionCode}, counting one expected baby`,
+      within: review(
+        `This may fit: ${programs.map(program => program.program_name).join('; ')}. Staff need to check immigration status and other insurance, which this case does not hold.`,
+      ),
+    };
+  }
   const percent = chipPregnant + CHIP_DISREGARD_PERCENT;
   return {
     limit: percentLimit(percent),
-    basis: `${percent}% FPL in ${jurisdictionCode}, pregnancy`,
+    basis: `${percent}% FPL in ${jurisdictionCode}, counting one expected baby`,
     medicaidLimit: percentLimit(pregnant + CHIP_DISREGARD_PERCENT),
     medicaidGroup: 'Medicaid during pregnancy, so this person',
   };
@@ -129,13 +155,28 @@ function programRules(request) {
 
   switch (prog.code) {
     case 'CHIP': {
-      const local = figures.localPovertyMonthlyCents(size, jurisdictionCode);
-      return chip({
+      const limitWith = babies => percent =>
+        figures.medicaidMonthlyLimit(
+          figures.magiFamilySize(size, babies),
+          jurisdictionCode,
+          percent,
+        );
+      const rules = chip({
         ...request,
-        percentLimit: local
-          ? percent => Math.floor((local * percent) / 10_000)
-          : percentLimit,
+        percentLimit: limitWith(profile.isPregnant ? 1 : 0),
       });
+      return {
+        ...rules,
+        // Two or more babies raise the limit again, and the case does not say how many are expected.
+        ...(profile.isPregnant && !rules.answer
+          ? {
+              limitWithTwins: chip({...request, percentLimit: limitWith(2)})
+                .limit,
+            }
+          : {}),
+        alsoCheck:
+          ' CHIP does not cover someone who has other health insurance (42 CFR 457.310(b)(2)), so staff need to confirm that.',
+      };
     }
     case 'TANF':
       return {
@@ -167,7 +208,12 @@ function programRules(request) {
     case 'WIC': {
       const hasCategory = profile.isPregnant || profile.applicantAge < 5;
       return {
-        limit: figures.wicMonthlyLimit(size, jurisdictionCode),
+        // 7 CFR 246.7(d)(2)(vii) counts the expected baby.
+        limit: figures.wicMonthlyLimit(
+          size,
+          jurisdictionCode,
+          profile.isPregnant ? 1 : 0,
+        ),
         basis: '185% FPL',
         within: hasCategory
           ? null
@@ -261,6 +307,9 @@ export async function decideByIncome(request) {
       ),
     };
   }
+  if (code !== 0 && totalMonthlyIncome <= rules.limitWithTwins) {
+    return {z3Result, ...ask(TWINS_COULD_FIT)};
+  }
   if (code !== 0) {
     return {
       z3Result,
@@ -291,6 +340,6 @@ export async function decideByIncome(request) {
   return {
     z3Result,
     outcome: 'eligible',
-    summary: `${prog.fullName} eligible (Z3-proved): monthly income $${totalMonthlyIncome} is within the $${rules.limit} limit for a household of ${profile.householdSize} (${rules.basis}).${meals}`,
+    summary: `${prog.fullName} eligible (Z3-proved): monthly income $${totalMonthlyIncome} is within the $${rules.limit} limit for a household of ${profile.householdSize} (${rules.basis}).${meals}${rules.alsoCheck ?? ''}`,
   };
 }

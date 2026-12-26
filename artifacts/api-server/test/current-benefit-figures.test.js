@@ -98,10 +98,15 @@ test('the Medicaid disregard is counted once, for the right group', async () => 
     ['US-NY', {isPregnant: true}, 223],
   ];
   for (const [jurisdiction, facts, percent] of cases) {
-    const limit = monthlyIncomeLimit(annualPovertyGuideline(1), percent);
+    // The answer counts one expected baby. Staff ask about twins before a denial.
+    const limitFor = size =>
+      monthlyIncomeLimit(annualPovertyGuideline(size), percent);
     const label = `${jurisdiction} ${JSON.stringify(facts)}`;
     const [within, over] = await Promise.all(
-      [limit, limit + 1].map(monthlyIncome =>
+      (facts.isPregnant
+        ? [limitFor(2), limitFor(3) + 1]
+        : [limitFor(1), limitFor(1) + 1]
+      ).map(monthlyIncome =>
         evaluate('MEDICAID', jurisdiction, {...facts, monthlyIncome}),
       ),
     );
