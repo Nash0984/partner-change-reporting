@@ -4,7 +4,7 @@ import {
 } from './figures-missing-from-shared-rules.js';
 import {SHARED_RULES_RELEASE} from './shared-rule-figures.js';
 
-// Authoritative 41-program catalog aligned with jawn_iee, jurisdiction rule packages,
+// Program catalog, first aligned with jawn_iee's 41 programs, jurisdiction rule packages,
 // agency-held administrative exclusions, and FTI log redaction utilities.
 
 // The portal's own rule logic, then the release of the shared rules its figures come from.
@@ -202,7 +202,7 @@ export const AGENCY_ADMIN_EXCLUSION_CODES = new Set(
   AGENCY_ADMIN_EXCLUSIONS.map(e => e.code),
 );
 
-// Complete 41 jawn_iee program codes with explicit rule-engine routing and statutory authority.
+// The 41 jawn_iee program codes and PECO's MEAF, with explicit rule-engine routing and authority.
 export const PROGRAM_CATALOG = [
   {
     code: 'SNAP',
@@ -649,6 +649,17 @@ export const PROGRAM_CATALOG = [
     jurisdictionScope: 'US-PA',
     authority: PHL_PROGRAM_RULES.pace.citation,
   },
+  {
+    code: 'PA_MEAF',
+    key: 'pa_meaf',
+    label: 'PECO MEAF',
+    fullName: 'PECO Matching Energy Assistance Fund (MEAF)',
+    agency: 'PECO',
+    category: 'local_benefit',
+    ruleEngine: 'z3_phl_program',
+    jurisdictionScope: 'US-PA',
+    authority: PHL_PROGRAM_RULES.meaf.citation,
+  },
 ];
 
 export const ALL_PROGRAM_KEYS = PROGRAM_CATALOG.map(p => p.key);
@@ -1032,6 +1043,12 @@ const PROGRAM_SPECIFIC_PORTALS = {
     url: 'https://pacecares.magellanhealth.com/',
     agency: 'Pennsylvania Dept. of Aging',
     note: 'Official Pennsylvania PACE/PACENET prescription assistance application.',
+  },
+  PA_MEAF: {
+    label: 'PECO Matching Energy Assistance Fund',
+    url: 'https://www.peco.com/meaf',
+    agency: 'PECO',
+    note: 'Apply through the MEAF agency for the county where the customer lives.',
   },
 };
 

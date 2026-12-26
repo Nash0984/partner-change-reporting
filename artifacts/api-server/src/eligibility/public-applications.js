@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import {audit} from '../partner-reporting/audit-log.js';
 import {isStorableText} from '../partner-reporting/rules.js';
 import {
+  PROGRAM_CATALOG,
   RULE_PACKAGE_VERSION,
   findProgram,
   normalizeJurisdictionCode,
@@ -286,7 +287,7 @@ export function validatePublicApplicationInput(body) {
   if (
     !Array.isArray(body.selectedPrograms) ||
     body.selectedPrograms.length === 0 ||
-    body.selectedPrograms.length > 41
+    body.selectedPrograms.length > PROGRAM_CATALOG.length
   ) {
     problems.push('Choose at least one program to apply for.');
   } else {

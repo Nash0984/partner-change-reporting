@@ -180,12 +180,12 @@ after(async () => {
   await closeZ3Pool();
 });
 
-test('public eligibility catalog exposes all 41 jawn_iee program codes, jurisdiction units, and admin exclusions', async () => {
+test('public eligibility catalog exposes every program code, jurisdiction units, and admin exclusions', async () => {
   const res = await call('GET', '/v1/eligibility/programs');
   assert.equal(res.status, 200);
-  assert.equal(res.body.programCount, 41);
-  assert.equal(res.body.programs.length, 41);
-  assert.equal(PROGRAM_CATALOG.length, 41);
+  assert.equal(res.body.programCount, 42);
+  assert.equal(res.body.programs.length, 42);
+  assert.equal(PROGRAM_CATALOG.length, 42);
   const codes = new Set(res.body.programs.map(p => p.code));
   for (const required of [
     'MEDICAID',
@@ -199,6 +199,7 @@ test('public eligibility catalog exposes all 41 jawn_iee program codes, jurisdic
     'PHL_HOMESTEAD',
     'PHL_BIRT_EXEMPT',
     'PA_PACE',
+    'PA_MEAF',
     'SSI',
   ]) {
     assert.ok(codes.has(required), `missing program code ${required}`);
@@ -1258,6 +1259,38 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
       code,
     );
     assert.equal(again.outcome_code, code);
+  }
+
+  // PECO's plan: income to 200% of poverty, up to $1,250, once in 12 months, and only when the grant clears the notice.
+  const meafRules = {
+    incomeLimitFplPercent: 200,
+    grantLimitDollars: 1250,
+    annualFplDollars: 15_960,
+  };
+  const owed = {
+    monthlyHouseholdIncomeDollars: 2660,
+    isPecoResidentialCustomer: true,
+    hasTerminationNotice: true,
+    serviceTerminated: false,
+    terminationAmountDueDollars: 1500,
+    otherPaymentsDollars: 250,
+    meafGrantInLast12Months: false,
+  };
+  for (const [change, code, grant] of [
+    [{}, 0, 1250],
+    [{otherPaymentsDollars: 249}, 6, 0],
+    [{otherPaymentsDollars: 1499}, 0, 1],
+    [{otherPaymentsDollars: 1500}, 8, 0],
+    [{monthlyHouseholdIncomeDollars: 2661}, 2, 0],
+    [{meafGrantInLast12Months: true}, 3, 0],
+    [{hasTerminationNotice: false}, 1, 0],
+    [{hasTerminationNotice: false, serviceTerminated: true}, 0, 1250],
+    [{isPecoResidentialCustomer: false}, 7, 0],
+    [{agencyFactsVerified: false}, 4, 0],
+    [{jurisdictionCode: 'US-VA'}, 5, 0],
+  ]) {
+    const meaf = await prove('PA_MEAF', {...owed, ...change}, meafRules, code);
+    assert.equal(meaf.benefit_amount_dollars, grant, JSON.stringify(change));
   }
 
   const taxFreeze = await prove(
