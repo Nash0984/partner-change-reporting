@@ -716,7 +716,8 @@ test("each program asks for proof of an applicant's answers only where its own r
     assert.ok(!asksForProof(await renew(code)), code);
   assert.equal((await renew('NSLP')).outcome, 'eligible');
 
-  // An income record from an earlier renewal is not a check of today's answers. A current one is, for Medicaid.
+  // An income record from an earlier renewal, or for a month still to come, is not a check of today's answers. A current
+  // one is, for Medicaid.
   const addIncome = month =>
     call(
       'POST',
@@ -731,6 +732,7 @@ test("each program asks for proof of an applicant's answers only where its own r
       adminCookie,
     );
   assert.equal((await addIncome('2025-11')).status, 201);
+  assert.equal((await addIncome('2027-01')).status, 201);
   assert.ok(asksForProof(await renew('MEDICAID')));
   assert.equal((await addIncome('2025-12')).status, 201);
   const medicaid = await renew('MEDICAID');

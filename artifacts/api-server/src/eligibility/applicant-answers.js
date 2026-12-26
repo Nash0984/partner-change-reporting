@@ -89,7 +89,10 @@ export function proofStillNeeded({
     programCode === 'MEDICAID' &&
     usesMagi(profile, pathwayOverride) &&
     agencyMonthlyRows.some(
-      row => row.kind === 'income' && row.month >= earliest,
+      row =>
+        row.kind === 'income' &&
+        row.month >= earliest &&
+        row.month <= effectiveDate.slice(0, 7),
     )
   )
     return null;
