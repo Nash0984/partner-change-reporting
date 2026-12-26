@@ -1,4 +1,4 @@
-// API routes for the 41-program neurosymbolic eligibility engine, agency-held administrative facts,
+// API routes for the neurosymbolic eligibility engine, agency-held administrative facts,
 // ex parte renewals, conflict resolution, and delegated VITA tax workflows.
 import {audit} from '../partner-reporting/audit-log.js';
 import {isStorableText} from '../partner-reporting/rules.js';

@@ -134,8 +134,8 @@ test('retention coverage enumerates programs without creating deployment default
   });
   assert.equal(result.status, 200);
   const body = await result.json();
-  assert.equal(body.coverage.total, 41);
-  assert.equal(body.programs.length, 41);
+  assert.equal(body.coverage.total, 42);
+  assert.equal(body.programs.length, 42);
   assert.ok(
     body.programs.some(
       program =>
@@ -170,7 +170,7 @@ test('retention coverage enumerates programs without creating deployment default
   assert.ok(
     body.programs.every(program => program.deploymentSchedules.length === 0),
   );
-  assert.equal(listRetentionPolicies().length, 41);
+  assert.equal(listRetentionPolicies().length, 42);
 });
 
 test('platform admins register deployments without storing their ingest token in clear text', async () => {
