@@ -237,7 +237,7 @@ async function currentPerson(q, req) {
   const rows = await q(
     `update person_sessions set last_seen_at = now()
      where token_hash = $1 and last_seen_at > now() - make_interval(mins => $2) and created_at > now() - make_interval(mins => $3)
-     returning case_id`,
+     returning case_id, extract(epoch from created_at + make_interval(mins => $3) - now())::int as seconds_left`,
     [sha256hex(token), PERSON_IDLE_MINUTES, PERSON_ABSOLUTE_MINUTES],
   );
   if (!rows.length) {
@@ -246,7 +246,11 @@ async function currentPerson(q, req) {
     ]);
     return null;
   }
-  return {caseId: rows[0].case_id, tokenHash: sha256hex(token)};
+  return {
+    caseId: rows[0].case_id,
+    secondsLeft: rows[0].seconds_left,
+    tokenHash: sha256hex(token),
+  };
 }
 
 async function listConsents(q, person) {
@@ -478,6 +482,11 @@ export function personMonth(caseId, {month, results}) {
         status: r.status,
         hoursCounted: r.hours?.total ?? null,
         hoursNeeded: r.hoursRequired ?? null,
+        // Why no hours are needed yet, or why coverage is safe while they are missing.
+        note:
+          r.status === 'unknown'
+            ? (r.reason ?? null)
+            : (r.coverageProtection?.reason ?? null),
         actionNeeded: summary.actionNeeded,
         headline: summary.subject,
         explanation: summary.bodyText,
@@ -508,10 +517,24 @@ export const personRules = () => ({
 async function personVerificationStatus(q, person) {
   const res = await getMonths(q, {programs: PROGRAMS}, person.caseId);
   if (res.status !== 200) return res;
+  // A program this person does not have asks nothing of them.
+  const notTheirs = new Set(
+    (
+      await q(
+        "select program from case_program_status where case_id = $1 and status in ('closed', 'not_enrolled')",
+        [person.caseId],
+      )
+    ).map(row => row.program),
+  );
   const months = (res.body.months || [])
     .slice()
     .reverse()
-    .map(m => personMonth(person.caseId, m));
+    .map(({month, results}) =>
+      personMonth(person.caseId, {
+        month,
+        results: results.filter(({program}) => !notTheirs.has(program)),
+      }),
+    );
 
   const [
     agencyRecords,
@@ -826,6 +849,7 @@ export async function personRoutes(q, req, rateCheck) {
     return json(200, {
       success: true,
       caseId: person.caseId,
+      secondsLeft: person.secondsLeft,
       notice: consentNotice(),
     });
   if (method === 'GET' && path === '/v1/person/status') {

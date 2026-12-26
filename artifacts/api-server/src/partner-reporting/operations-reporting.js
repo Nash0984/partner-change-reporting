@@ -2,6 +2,7 @@
 //
 // Aggregates monthly work-requirement verification outcomes for the staff member's assigned programs.
 // Strictly separate from eligibility worker benefit determinations.
+import {KEEP_PASSED_DAYS} from './answer-deadlines.js';
 import {monthResult, visibleRecords} from './monthly-results.js';
 import {jurisdictionsOfCases} from '../eligibility/medicaid-work-requirement.js';
 import {programOf} from './rules.js';
@@ -173,14 +174,14 @@ export async function getOperationsReport(q, staff, requestedMonth) {
     });
   }
 
-  // A last day stays on the list for 90 days after it passes, so staff can still see who did not answer.
+  // A last day stays on the list for a while after it passes, so staff can still see who did not answer.
   const deadlines = await q(
     `select case_id, program, notice_date::text as notice_date, last_day::text as last_day,
             last_day - current_date as days_remaining
      from answer_deadlines
-     where withdrawn_at is null and program = any($1) and last_day >= current_date - 90
+     where withdrawn_at is null and program = any($1) and last_day >= current_date - $2::int
      order by last_day, id limit 500`,
-    [programs],
+    [programs, KEEP_PASSED_DAYS],
   );
   const upcomingDeadlines = deadlines.map(d => ({
     caseId: d.case_id,

@@ -15,9 +15,11 @@ import {
 } from '../components';
 import {
   PROGRAM_NAMES,
+  daysBetween,
   daysLeftInWords,
   monthInWords,
   monthsInWords,
+  todayHere,
 } from '../residentWords';
 import {formatDate, responseError, useRemote} from '../useRemote';
 
@@ -31,6 +33,9 @@ function monthChoices(others: string[]): string[] {
   );
   return [...new Set([...recent, ...others])].sort().reverse();
 }
+
+const daysLeft = (notice: RecordedNotice) =>
+  daysBetween(todayHere(), notice.lastDay);
 
 export function AnswerDeadlinesPanel({
   caseId,
@@ -57,6 +62,15 @@ export function AnswerDeadlinesPanel({
   const open = rows.filter(({withdrawnAt}) => !withdrawnAt);
   const off = rows.filter(({withdrawnAt}) => withdrawnAt);
 
+  // Where focus goes when the form or button that had it is gone.
+  const top = useRef<HTMLDivElement>(null);
+  function closeDialogs() {
+    setLate(null);
+    setMistake(null);
+    setReceivedOn('');
+    setReason('');
+  }
+
   async function save(run: () => Promise<unknown>, done: string) {
     setError('');
     setMessage('');
@@ -67,10 +81,8 @@ export function AnswerDeadlinesPanel({
     } catch (e) {
       setError(responseError(e));
     }
-    setLate(null);
-    setMistake(null);
-    setReceivedOn('');
-    setReason('');
+    closeDialogs();
+    top.current?.focus();
   }
 
   return (
@@ -94,22 +106,27 @@ export function AnswerDeadlinesPanel({
         )
       }
     >
-      {message && (
-        <Notice tone="success" testId="status-answer-deadline">
-          {message}
-        </Notice>
-      )}
-      {error && (
-        <Notice tone="error" testId="status-answer-deadline-error">
-          {error}
-        </Notice>
-      )}
+      <div ref={top} tabIndex={-1} role="group" aria-label="Notices">
+        {message && (
+          <Notice tone="success" testId="status-answer-deadline">
+            {message}
+          </Notice>
+        )}
+        {error && (
+          <Notice tone="error" testId="status-answer-deadline-error">
+            {error}
+          </Notice>
+        )}
+      </div>
       {adding && (
         <RecordNotice
           caseId={caseId}
           programs={programs}
           months={monthChoices(shortMonths)}
-          onCancel={() => setAdding(false)}
+          onCancel={() => {
+            setAdding(false);
+            top.current?.focus();
+          }}
           onSaved={notice => {
             setAdding(false);
             setError('');
@@ -117,6 +134,7 @@ export function AnswerDeadlinesPanel({
               `Notice recorded. ${PROGRAM_NAMES[notice.program]} has to be answered by ${formatDate(notice.lastDay)}.`,
             );
             notices.reload();
+            top.current?.focus();
           }}
         />
       )}
@@ -143,14 +161,14 @@ export function AnswerDeadlinesPanel({
               </strong>{' '}
               <span
                 className={tagClass(
-                  notice.daysLeft < 0
+                  daysLeft(notice) < 0
                     ? 'inactive'
-                    : notice.daysLeft <= 7
+                    : daysLeft(notice) <= 7
                       ? 'pending'
                       : 'active',
                 )}
               >
-                {daysLeftInWords(notice.daysLeft)}
+                {daysLeftInWords(daysLeft(notice))}
               </span>
               <p className="margin-y-05">
                 Notice dated <DateText value={notice.noticeDate} />.
@@ -212,7 +230,7 @@ export function AnswerDeadlinesPanel({
           confirmLabel="Change the last day"
           danger={false}
           confirmDisabled={!receivedOn || !reason.trim()}
-          onCancel={() => setLate(null)}
+          onCancel={closeDialogs}
           onConfirm={() =>
             void save(
               () =>
@@ -239,10 +257,10 @@ export function AnswerDeadlinesPanel({
       {mistake && (
         <ConfirmDialog
           title="Take this notice off?"
-          description="Use this for a notice recorded by mistake. The person stops seeing its date. The record and your reason are kept."
+          description="Use this when it was recorded by mistake, or when the agency has decided. The person stops seeing its date. The record and your reason are kept."
           confirmLabel="Take off"
           confirmDisabled={!reason.trim()}
-          onCancel={() => setMistake(null)}
+          onCancel={closeDialogs}
           onConfirm={() =>
             void save(
               () => api.withdrawAnswerDeadline(caseId, mistake.id, reason),

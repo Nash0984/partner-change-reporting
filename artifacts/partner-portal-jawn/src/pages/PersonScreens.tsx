@@ -1,5 +1,5 @@
 // What a signed-in resident sees: what to do and by when, how to answer, what the agency counted, and free tax help.
-import {useState, type ReactNode} from 'react';
+import {useEffect, useState, type ReactNode} from 'react';
 import {Link} from 'wouter';
 import type {
   AnswerDeadline,
@@ -47,6 +47,10 @@ export function PersonScreen({
 }) {
   const heading = useScreenHeading();
   usePageTitle(title);
+  // The control that was pressed may be gone now, so focus goes back to the top of the screen.
+  useEffect(() => {
+    if (message) heading.current?.focus();
+  }, [message, heading]);
   return (
     <div className="apply" data-testid={testId}>
       {backTo && <BackLink to={backTo} />}
@@ -71,7 +75,10 @@ function AnswerBy({item}: {item: AnswerDeadline}) {
     return (
       <p className="answer-by" data-testid={`answer-by-${item.program}`}>
         <strong>Look for the last day on your notice</strong>
-        <span>We do not have the date here. Do not wait to answer.</span>
+        <span>
+          We do not have a date here. If you got a notice about this, answer it
+          by the day it gives.
+        </span>
       </p>
     );
   return (
@@ -102,7 +109,7 @@ function HoursFound({
     return result && result.hoursCounted !== null ? (
       <p key={month}>
         For {monthInWords(month)}, the agency has {result.hoursCounted} of the{' '}
-        {result.hoursNeeded} hours you need.
+        {result.hoursNeeded} hours you need. {result.note}
       </p>
     ) : (
       <p key={month}>The agency is asking about {monthInWords(month)}.</p>
@@ -117,6 +124,7 @@ export function PersonHome({
   onRetry,
   sharingWith,
   message,
+  error,
 }: {
   overview: PersonVerificationOverview | null;
   months: PersonVerificationMonth[];
@@ -125,6 +133,7 @@ export function PersonHome({
   onRetry: () => void;
   sharingWith: number;
   message?: string;
+  error?: string;
 }) {
   const answers = overview?.answerDeadlines ?? [];
   const items = overview?.missingItems ?? [];
@@ -135,6 +144,11 @@ export function PersonHome({
   const count = answers.length + returned.length;
   return (
     <PersonScreen title="What you need to do" backTo={null} message={message}>
+      {error && (
+        <Notice tone="error" testId="status-person-error">
+          {error}
+        </Notice>
+      )}
       {problem ? (
         <Notice tone="error" testId="status-person-verification-error">
           We could not load your case, so something may be missing here.{' '}
@@ -150,7 +164,8 @@ export function PersonHome({
         </Notice>
       ) : count === 0 ? (
         <p className="usa-intro" data-testid="text-person-nothing-to-do">
-          You do not need to do anything right now.
+          We do not see anything you need to do. If you got a notice from the
+          agency, answer it by the day it gives.
         </p>
       ) : (
         <ul className="to-do" data-testid="list-person-to-do">
@@ -353,7 +368,8 @@ export function HowToAnswer({
         {program === 'medicaid' && (
           <li>
             <strong>
-              You keep your Medicaid until the agency makes that decision.
+              If you have Medicaid now, you keep it until the agency makes that
+              decision.
             </strong>
           </li>
         )}
@@ -440,9 +456,14 @@ export function MonthsScreen({
                     <span className={tagClass(words.tone)}>{words.tag}</span>
                   </dt>
                   <dd className="answer-list__wide">
-                    {words.words}
+                    {result.status === 'unknown' && result.note
+                      ? result.note
+                      : words.words}
                     {result.hoursCounted !== null &&
                       ` Counted: ${result.hoursCounted} hours. Needed: ${result.hoursNeeded}.`}
+                    {result.status !== 'unknown' && result.note && (
+                      <> {result.note}</>
+                    )}
                     {result.sourcesChecked.length > 0 && (
                       <details>
                         <summary>
@@ -526,7 +547,8 @@ export function TaxHelpScreen({
   busy: boolean;
   error: string;
   message?: string;
-  onAsk: (note: string) => Promise<void>;
+  /** False when the request could not be sent, so what the person wrote stays. */
+  onAsk: (note: string) => Promise<boolean>;
   onCancel: (id: number) => void;
 }) {
   const [note, setNote] = useState('');
@@ -583,7 +605,7 @@ export function TaxHelpScreen({
       <form
         onSubmit={event => {
           event.preventDefault();
-          void onAsk(note.trim()).then(() => setNote(''));
+          void onAsk(note.trim()).then(sent => sent && setNote(''));
         }}
         data-testid="form-person-vita-referral"
       >

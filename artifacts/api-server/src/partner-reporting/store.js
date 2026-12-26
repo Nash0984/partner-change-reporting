@@ -135,7 +135,8 @@ export async function resetDemo(q, insertQuery = q) {
     .slice(0, 10);
   st.push([
     `insert into answer_deadlines (case_id, program, months, notice_date, last_day, recorded_by)
-            values ('C-1002', 'medicaid', $1::text[], $2, $3, 'system')`,
+            select 'C-1002', 'medicaid', $1::text[], $2::date, $3::date, 'system'
+            where nullif(current_setting('app.agency_key', true), '') is not null`,
     [
       [tenDaysAgo.slice(0, 7)],
       tenDaysAgo,

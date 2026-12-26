@@ -49,6 +49,8 @@ const refuse = (status, error) => json(status, {success: false, error});
 const CASE_ID = /^[A-Za-z0-9-]{3,64}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY_MS = 86_400_000;
+// A last day that passed longer ago than this is no longer shown.
+export const KEEP_PASSED_DAYS = 90;
 const SETTLED = new Set(['met', 'exempt', 'excluded']);
 
 const dayOf = value =>
@@ -147,7 +149,8 @@ export async function recordAnswerDeadline(q, req, staff, caseId) {
   )
     return refuse(422, 'Choose the months the notice asks about, 1 to 12.');
   const today = await todayOf(q);
-  if (!isDate(noticeDate) || noticeDate > today)
+  // The database counts days in UTC. Guam and the Northern Mariana Islands reach a new day before it does.
+  if (!isDate(noticeDate) || noticeDate > addDays(today, 1))
     return refuse(
       422,
       'Enter the date printed on the notice. It cannot be after today.',
@@ -161,6 +164,12 @@ export async function recordAnswerDeadline(q, req, staff, caseId) {
     return refuse(
       422,
       'The last day to ask for a hearing has to be after the date of the notice.',
+    );
+  const farthest = addDays(noticeDate, 366);
+  if (dateOnNotice > farthest || hearingBy > farthest)
+    return refuse(
+      422,
+      'That day is more than a year after the notice. Check the year.',
     );
   let lastDay = dateOnNotice;
   if (program === 'medicaid') {
@@ -228,7 +237,11 @@ export async function correctReceiptDay(q, req, staff, caseId, idText) {
   const jurisdictionCode = await jurisdictionOf(q, caseId);
   const {receivedAfterDays} = medicaidNoticeResponse(jurisdictionCode);
   const assumed = addDays(noticeDate, receivedAfterDays);
-  if (!isDate(receivedOn) || receivedOn <= assumed || receivedOn > today)
+  if (
+    !isDate(receivedOn) ||
+    receivedOn <= assumed ||
+    receivedOn > addDays(today, 1)
+  )
     return refuse(
       422,
       `Enter a day after ${assumed} and not after today. The rule already counts the notice as received on ${assumed}.`,
@@ -300,9 +313,10 @@ export function answersNeeded(rows, months, today) {
     const open = row.months.filter(
       month => !settled.has(`${row.program} ${month}`),
     );
-    if (!open.length) continue;
     for (const month of open) needed.get(row.program).delete(month);
     const lastDay = dayOf(row.last_day);
+    if (!open.length || daysBetween(today, lastDay) < -KEEP_PASSED_DAYS)
+      continue;
     items.push({
       program: row.program,
       months: open,
@@ -325,8 +339,13 @@ export function answersNeeded(rows, months, today) {
         hearingBy: null,
       });
   }
-  return items.sort((a, b) =>
-    (a.lastDay ?? '9999').localeCompare(b.lastDay ?? '9999'),
+  // What can still be answered in time comes first, soonest first. Days that have passed come last, newest first.
+  const passed = item => item.daysLeft !== null && item.daysLeft < 0;
+  return items.sort(
+    (a, b) =>
+      passed(a) - passed(b) ||
+      (passed(a) ? -1 : 1) *
+        (a.lastDay ?? '9999').localeCompare(b.lastDay ?? '9999'),
   );
 }
 

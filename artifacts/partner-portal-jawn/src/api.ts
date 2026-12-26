@@ -1629,7 +1629,8 @@ export const api = {
     ),
   openapi: (signal?: AbortSignal) =>
     request<JsonRecord>('/openapi.json', 'GET', undefined, signal),
-  personSession: () => request<JsonRecord>('/v1/person/session'),
+  personSession: () =>
+    request<{caseId: string; secondsLeft: number}>('/v1/person/session'),
   personSignIn: (caseId: string, code: string) =>
     request<JsonRecord>('/v1/person/sign-in', 'POST', {caseId, code}),
   personConsents: () => request<PersonConsents>('/v1/person/consents'),
@@ -1729,6 +1730,7 @@ export type PersonVerificationResult = {
   status: string;
   hoursCounted: number | null;
   hoursNeeded: number | null;
+  note: string | null;
   actionNeeded: boolean;
   headline: string;
   explanation: string;

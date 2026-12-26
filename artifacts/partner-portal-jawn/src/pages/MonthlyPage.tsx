@@ -334,6 +334,8 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                               Record<string, unknown>
                             >)
                           : [];
+                        const protection = result.coverageProtection as
+                          Record<string, unknown> | undefined;
                         const hours = result.hours as
                           Record<string, unknown> | undefined;
                         return (
@@ -370,6 +372,15 @@ export function MonthlyPage({user}: {user: StaffUser}) {
                                 data-testid={`citation-${period.month}-${safeText(result.program)}`}
                               >
                                 Authority: {resultCitation(result)}
+                              </p>
+                            )}
+                            {protection && (
+                              <p data-testid={`protection-${period.month}`}>
+                                <strong>
+                                  Coverage cannot end for these hours alone.
+                                </strong>{' '}
+                                {safeText(protection.reason)}{' '}
+                                {safeText(protection.citation, '')}
                               </p>
                             )}
                             {hours && (

@@ -1,16 +1,16 @@
 // The right to a hearing, in plain words. The day counts come from the shared rules through the API.
 // SNAP: 7 CFR 273.15(f), (g), (h) and (k). Medicaid: 42 CFR 431.206, 431.221, 431.224 and 431.230.
-import type {HearingRight, Program} from '../api';
+import type {AnswerDeadline, HearingRight} from '../api';
 import {PROGRAM_NAMES, dayInWords} from '../residentWords';
 
 export function HearingRights({
   rights,
-  noticeDays = {},
+  notices = [],
   heading: Heading = 'h2',
 }: {
   rights: HearingRight[];
-  /** The last day a notice on this case gives, by program. It wins over the general rule. */
-  noticeDays?: Partial<Record<Program, string>>;
+  /** The notices on this case. A day that a notice gives wins over the general rule. */
+  notices?: AnswerDeadline[];
   heading?: 'h2' | 'h3';
 }) {
   const medicaid = rights.some(({program}) => program === 'medicaid');
@@ -26,13 +26,22 @@ export function HearingRights({
         {rights.map(({program, days, jurisdictionMaySetFewer}) => (
           <li key={program} data-testid={`text-hearing-${program}`}>
             <strong>{PROGRAM_NAMES[program]}:</strong>{' '}
-            {noticeDays[program]
-              ? `your notice gives you until ${dayInWords(noticeDays[program])}.`
-              : jurisdictionMaySetFewer
-                ? `look for the last day on your notice. It can be up to ${days} days from the day the notice was mailed.`
-                : `within ${days} days of the decision or change.`}
+            {jurisdictionMaySetFewer
+              ? `look for the last day on your notice. It can be up to ${days} days from the day the notice was mailed.`
+              : `within ${days} days of the decision or change.`}
           </li>
         ))}
+        {notices.map(
+          ({program, noticeDate, hearingBy}) =>
+            noticeDate &&
+            hearingBy && (
+              <li key={`${program}-${noticeDate}`}>
+                Your {PROGRAM_NAMES[program]} notice dated{' '}
+                {dayInWords(noticeDate)} gives you until{' '}
+                <strong>{dayInWords(hearingBy)}</strong>.
+              </li>
+            ),
+        )}
       </ul>
       <Heading>Keep your benefits while you wait</Heading>
       <p>

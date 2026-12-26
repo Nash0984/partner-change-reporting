@@ -19,7 +19,7 @@ import {
   TextAnswer,
   useScreenHeading,
 } from '../components/QuestionParts';
-import {dayInWords} from '../residentWords';
+import {dayInWords, daysBetween, todayHere} from '../residentWords';
 import {caseIdValid, formatDate, responseError} from '../useRemote';
 import {
   HowToAnswer,
@@ -103,11 +103,17 @@ export function PersonPage() {
   const today = example?.today ?? new Date().toISOString().slice(0, 10);
   const signedIn = data !== null;
 
-  async function loadCase() {
+  // Goes up at each sign-out, so an answer that comes late cannot put a case back on the screen.
+  const visit = useRef(0);
+  const [loadError, setLoadError] = useState('');
+
+  const loadCase = useCallback(async () => {
+    const started = visit.current;
     const [consents, results] = await Promise.allSettled([
       api.personConsents(),
       api.personVerificationStatus(),
     ]);
+    if (started !== visit.current) return;
     if (consents.status === 'rejected') throw consents.reason;
     lastRequest.current = Date.now();
     setData(consents.value);
@@ -115,9 +121,20 @@ export function PersonPage() {
     setStatusError(
       results.status === 'fulfilled' ? '' : responseError(results.reason),
     );
-  }
+  }, []);
+  // A message belongs to the screen it was written for.
+  const shown = useRef(view);
+  useEffect(() => {
+    if (shown.current === view) return;
+    shown.current = view;
+    setMessage('');
+    setError('');
+  }, [view]);
   const leave = useCallback(
     (note = '') => {
+      visit.current += 1;
+      shown.current = '';
+      setLoadError('');
       setData(null);
       setStatus(null);
       setStatusError('');
@@ -133,6 +150,17 @@ export function PersonPage() {
     [setLocation],
   );
 
+  /** Loads the case of a person who is signed in. Their code is used up, so a failure offers to try this part again. */
+  const openCase = useCallback(async () => {
+    setLoadError('');
+    try {
+      await loadCase();
+    } catch (e) {
+      if (signedOut(e)) leave(SESSION_ENDED);
+      else setLoadError(responseError(e));
+    }
+  }, [leave, loadCase]);
+
   // The demonstration agency has no cases, so there is no session to look for.
   const mayHaveSession = !catalog.loading && !demonstration;
   useEffect(() => {
@@ -140,7 +168,11 @@ export function PersonPage() {
     let open = true;
     api
       .personSession()
-      .then(() => (open ? loadCase() : undefined))
+      .then(({secondsLeft}) => {
+        if (!open) return;
+        signedInAt.current = Date.now() + secondsLeft * 1000 - TOTAL_LIMIT;
+        return openCase();
+      })
       .catch(() => undefined)
       .finally(() => {
         if (open) setLoading(false);
@@ -148,16 +180,7 @@ export function PersonPage() {
     return () => {
       open = false;
     };
-  }, [mayHaveSession]);
-
-  // A message belongs to the screen it was written for.
-  const shown = useRef(view);
-  useEffect(() => {
-    if (shown.current === view) return;
-    shown.current = view;
-    setMessage('');
-    setError('');
-  }, [view]);
+  }, [mayHaveSession, openCase]);
 
   useEffect(() => {
     if (!signedIn || example) return;
@@ -193,7 +216,7 @@ export function PersonPage() {
     run: () => Promise<string>,
     showOn: string,
     inExample: () => string,
-  ) {
+  ): Promise<boolean> {
     setError('');
     setMessage('');
     setBusy(true);
@@ -207,9 +230,11 @@ export function PersonPage() {
       shown.current = showOn;
       setLocation(personLink(showOn), {replace: true});
       setMessage(done);
+      return true;
     } catch (e) {
       if (signedOut(e)) leave(SESSION_ENDED);
       else setError(responseError(e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -250,7 +275,8 @@ export function PersonPage() {
         );
         return done;
       },
-    ).then(() => {
+    ).then(saved => {
+      if (!saved) return;
       setPartnerId(null);
       setLength(null);
     });
@@ -306,20 +332,43 @@ export function PersonPage() {
         <Loading label="Checking if you are signed in" />
       </div>
     );
+  const dayHere = example?.today ?? todayHere();
+  const answers = (status?.overview?.answerDeadlines ?? []).map(item => ({
+    ...item,
+    daysLeft: item.lastDay ? daysBetween(dayHere, item.lastDay) : null,
+  }));
+  const rights =
+    status?.overview?.rules.hearingRights ?? catalog.data?.hearingRights;
   // Anyone can read this, with or without a code.
   const hearing = (
     <PersonScreen title="Your right to a hearing">
-      <HearingRights
-        rights={catalog.data?.hearingRights ?? []}
-        noticeDays={Object.fromEntries(
-          (status?.overview?.answerDeadlines ?? []).flatMap(item =>
-            item.hearingBy ? [[item.program, item.hearingBy]] : [],
-          ),
-        )}
-      />
+      {rights ? (
+        <HearingRights rights={rights} notices={answers} />
+      ) : (
+        <ErrorState
+          message="We could not load this page."
+          retry={catalog.reload}
+        />
+      )}
     </PersonScreen>
   );
   if (!data && view === 'hearing') return hearing;
+  if (!data && loadError)
+    return (
+      <PersonScreen title="We could not load your case" backTo={null}>
+        <p>You are signed in. You do not need a new code.</p>
+        <ErrorState message={loadError} retry={() => void openCase()} />
+        <div className="apply-actions">
+          <button
+            type="button"
+            className="usa-button usa-button--outline"
+            onClick={() => void signOut()}
+          >
+            Sign out
+          </button>
+        </div>
+      </PersonScreen>
+    );
   if (!data)
     return (
       <SignIn
@@ -328,8 +377,8 @@ export function PersonPage() {
         onSignedIn={async () => {
           signedInAt.current = Date.now();
           toldHourIsUp.current = false;
-          await loadCase();
           setMessage('');
+          await openCase();
         }}
         onExample={found => {
           setExample(found);
@@ -341,13 +390,18 @@ export function PersonPage() {
     );
 
   const stay = () => {
+    const before = lastRequest.current;
     setEnding(null);
     lastRequest.current = Date.now();
-    void api.personSession().catch(() => leave(SESSION_ENDED));
+    void api.personSession().catch(e => {
+      if (signedOut(e)) leave(SESSION_ENDED);
+      // The agency did not hear this, so the time is still running out and the question comes back.
+      else lastRequest.current = before;
+    });
   };
   const overview = status?.overview ?? null;
   const months = status?.months ?? [];
-  const answering = overview?.answerDeadlines[Number(params.get('item')) - 1];
+  const answering = answers[Number(params.get('item')) - 1];
   const sharingNow = data.consents.filter(choice => isSharing(choice, today));
   const choices = data.partners.filter(
     ({id}) => !sharingNow.some(choice => choice.partnerId === id),
@@ -452,7 +506,7 @@ export function PersonPage() {
   else
     screen = (
       <PersonHome
-        overview={overview}
+        overview={overview && {...overview, answerDeadlines: answers}}
         months={months}
         problem={overview ? '' : statusError || 'Try again in a moment.'}
         onRetry={() =>
@@ -462,6 +516,7 @@ export function PersonPage() {
         }
         sharingWith={sharingNow.length}
         message={message}
+        error={error}
       />
     );
 

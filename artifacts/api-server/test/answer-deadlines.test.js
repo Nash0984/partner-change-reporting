@@ -193,6 +193,29 @@ test('a settled month drops out, and a month with no notice still shows without 
   );
 });
 
+test('days still open come first, and days long passed are left out', async () => {
+  for (const [daysAgo, month] of [
+    [60, '2026-03'],
+    [5, '2026-05'],
+    [20, '2026-04'],
+    [126, '2026-01'],
+  ])
+    await record('C-8112', {months: [month], noticeDate: day(-daysAgo)});
+  const items = await personAnswerDeadlines(
+    q,
+    'C-8112',
+    short('medicaid', '2026-01', '2026-03', '2026-04', '2026-05'),
+  );
+  assert.deepEqual(
+    items.map(item => [item.months[0], item.daysLeft]),
+    [
+      ['2026-04', 14],
+      ['2026-05', 29],
+      ['2026-03', -26],
+    ],
+  );
+});
+
 test('SNAP uses the last day the notice gives, and staff must enter it', async () => {
   const without = await record('C-8120', {
     program: 'snap',
@@ -236,7 +259,9 @@ test('a Medicaid notice cannot give fewer days than the rule', async () => {
 
 test('impossible entries are refused in plain words', async () => {
   for (const [body, message] of [
-    [{noticeDate: day(1)}, /cannot be after today/],
+    [{noticeDate: day(2)}, /cannot be after today/],
+    [{noticeDate: day(-1), dateOnNotice: day(3650)}, /more than a year/],
+    [{noticeDate: day(-1), hearingBy: day(3650)}, /more than a year/],
     [{noticeDate: '2027-02-30'}, /date printed on the notice/],
     [{}, /date printed on the notice/],
     [{noticeDate: day(-1), months: []}, /Choose the months/],
@@ -266,7 +291,7 @@ test('a person who shows the notice came late gets their full days from that day
     422,
   );
   assert.equal(
-    (await correct({receivedOn: day(1), reason: 'Postmark'})).status,
+    (await correct({receivedOn: day(2), reason: 'Postmark'})).status,
     422,
   );
   assert.equal((await correct({receivedOn: day(-14)})).status, 422);
@@ -386,6 +411,28 @@ test('the signed-in person gets their dates and hearing rights with their own ca
   assert.deepEqual(
     hearingRights.map(right => right.days),
     [90, 90],
+  );
+
+  // A program the person does not have asks nothing of them.
+  const programsShown = async () => {
+    const seen = await call('GET', '/v1/person/verification-status', null, {
+      cookie: signedIn.headers['Set-Cookie'].split(';')[0],
+    });
+    return seen.body.months[0].results.map(result => result.program);
+  };
+  assert.deepEqual(await programsShown(), ['snap', 'medicaid']);
+  const off = await call('POST', '/v1/staff/cases/C-1002/program-status', {
+    program: 'snap',
+    status: 'not_enrolled',
+  });
+  assert.equal(off.status, 200);
+  assert.deepEqual(await programsShown(), ['medicaid']);
+
+  const session = await call('GET', '/v1/person/session', null, {
+    cookie: signedIn.headers['Set-Cookie'].split(';')[0],
+  });
+  assert.ok(
+    session.body.secondsLeft > 3500 && session.body.secondsLeft <= 3600,
   );
 });
 

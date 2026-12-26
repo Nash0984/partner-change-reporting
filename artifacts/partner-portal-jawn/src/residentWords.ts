@@ -83,3 +83,16 @@ export function daysLeftInWords(daysLeft: number): string {
   if (daysLeft === 0) return 'Today is the last day';
   return daysLeft === 1 ? 'Tomorrow is the last day' : `${daysLeft} days left`;
 }
+
+/** Today where the reader is, as "2027-09-04". A last day lasts until their own midnight. */
+export function todayHere(): string {
+  const now = new Date();
+  const two = (part: number) => String(part).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
+export const daysBetween = (from: string, to: string) =>
+  Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+      86_400_000,
+  );
