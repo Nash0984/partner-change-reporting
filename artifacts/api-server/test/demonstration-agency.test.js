@@ -145,6 +145,21 @@ test('answers that need other rules or other people are not guessed', async () =
   assert.match(saver.SNAP.summary, /over the \$3,000 limit/);
 });
 
+test('a household that must get SNAP within 7 days is told so', async () => {
+  const urgent = await screen({
+    monthlyEarnedIncome: 1000,
+    countableResources: 199.6,
+    shelterCosts: 1200,
+  });
+  assert.deepEqual(urgent.SNAP.expeditedService, {
+    days: 7,
+    authority: '7 CFR 273.2(i)',
+  });
+  assert.equal(urgent.MEDICAID.expeditedService, undefined);
+  const ordinary = await screen({monthlyEarnedIncome: 1000});
+  assert.equal(ordinary.SNAP.expeditedService, undefined);
+});
+
 test('a visitor cannot send in an application, and answers never reach the database', async () => {
   const {status} = await demonstration('/v1/public/applications', {
     selectedPrograms: ['SNAP'],

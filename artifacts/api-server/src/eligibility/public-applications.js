@@ -22,6 +22,7 @@ import {
   validateJurisdictionAgainstScope,
   validateProgramAgainstScope,
 } from './instance-scope.js';
+import {expeditedSnapService} from './expedited-snap.js';
 import {runZ3} from './z3-engine.js';
 
 export const LEGAL_DISCLOSURES = [
@@ -92,20 +93,6 @@ export const PUBLIC_APPLICATIONS_WORKFLOW_SCHEMA = [
 
 const CONTACT_METHODS = new Set(['email', 'phone', 'mail', 'none']);
 
-export function computeExpeditedSnapEligible(selectedPrograms, profile) {
-  if (!Array.isArray(selectedPrograms) || !selectedPrograms.includes('SNAP'))
-    return false;
-  const monthlyIncome =
-    (Number(profile.monthlyEarnedIncome) || 0) +
-    (Number(profile.monthlyUnearnedIncome) || 0);
-  const resources = Number(profile.countableResources) || 0;
-  const shelter = Number(profile.shelterCosts) || 0;
-  // 7 CFR 273.2(i)(1): expedited 7-day SNAP processing
-  if (monthlyIncome < 150 && resources <= 100) return true;
-  if (shelter > 0 && monthlyIncome + resources < shelter) return true;
-  return false;
-}
-
 function normalizeProfileSnapshot(body = {}) {
   const jurisdictionCode = normalizeJurisdictionCode(
     body.jurisdictionCode || 'US',
@@ -175,6 +162,8 @@ async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
     prog.code,
     profile.jurisdictionCode,
   );
+  const expeditedService =
+    prog.code === 'SNAP' ? expeditedSnapService(profile, effectiveDate) : null;
   return {
     programCode: prog.code,
     programKey: prog.key,
@@ -192,6 +181,7 @@ async function evaluateProgramPublic(prog, profile, solver, q, effectiveDate) {
       ? {estimatedMonthlyAllotment: evaluated.estimatedMonthlyAllotment}
       : {}),
     ...(officialPortal ? {officialPortal} : {}),
+    ...(expeditedService ? {expeditedService} : {}),
   };
 }
 
@@ -405,8 +395,9 @@ export async function submitPublicApplication(
     `insert into benefit_applications (
        case_id, application_kind, selected_programs, jurisdiction_code,
        applicant_name, preferred_contact_method, contact_value,
-       household_snapshot, screening_results, attestation_signed_by)
-     values ($1,$2,$3::jsonb,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10)
+       household_snapshot, screening_results, attestation_signed_by,
+       expedited_snap_eligible)
+     values ($1,$2,$3::jsonb,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10,$11)
      returning *`,
     [
       caseId,
@@ -419,6 +410,7 @@ export async function submitPublicApplication(
       JSON.stringify(profile),
       JSON.stringify(screen.results),
       body.attestationSignedBy.trim(),
+      screen.results.some(result => result.expeditedService),
     ],
   );
 
@@ -496,12 +488,18 @@ export async function submitPublicApplication(
 }
 
 export async function listStaffApplications(q, staff) {
-  const rows = await q(
-    'select * from benefit_applications order by created_at desc, id desc limit 50',
-  );
   const isAdmin = staff.role === 'admin';
   const allowedKeys = new Set(
     Array.isArray(staff.programs) ? staff.programs : [],
+  );
+  // Recent expedited SNAP applications come first for staff who handle SNAP, so newer ones never push them off the list.
+  const rows = await q(
+    `select * from benefit_applications
+     order by ($1 and expedited_snap_eligible and status = 'submitted'
+               and created_at > now() - interval '30 days') desc,
+              created_at desc, id desc
+     limit 50`,
+    [isAdmin || allowedKeys.has('snap')],
   );
 
   return rows

@@ -26,6 +26,7 @@ import {
 } from '../components';
 import {caseIdValid, responseError, useRemote} from '../useRemote';
 import {DeterminationCard} from './EligibilityShared';
+import {ExpeditedSnapDeadline} from './ExpeditedSnap';
 
 const MEDICAID_CATEGORIES: Array<{value: MedicaidCategory; label: string}> = [
   {value: 'adult_expansion', label: 'Adult expansion (MAGI)'},
@@ -1110,63 +1111,75 @@ export function EligibilityPage({user}: {user: StaffUser}) {
             profile and Z3 screening findings appear here automatically.
           </Empty>
         ) : (
-          <div className="usa-table-container--scrollable" tabIndex={0}>
-            <table
-              className="usa-table usa-table--borderless"
-              data-testid="table-incoming-applications"
-            >
-              <thead>
-                <tr>
-                  <th>Application</th>
-                  <th>Case</th>
-                  <th>Applicant</th>
-                  <th>Programs</th>
-                  <th>Jurisdiction</th>
-                  <th>Submitted</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {incomingApplications.map(app => (
-                  <tr key={app.id} data-testid={`row-application-${app.id}`}>
-                    <td className="mono">{app.id}</td>
-                    <td className="mono">{app.caseId}</td>
-                    <td>{app.applicantName || 'Not recorded'}</td>
-                    <td>{app.selectedPrograms.join(', ')}</td>
-                    <td className="mono">{app.jurisdictionCode}</td>
-                    <td>
-                      <DateText value={app.submittedAt} />
-                    </td>
-                    <td>
-                      <div className="page-actions">
-                        <button
-                          type="button"
-                          className="usa-button usa-button--outline"
-                          onClick={() => {
-                            setEntry(app.caseId);
-                            setCaseId(app.caseId);
-                            setLatestScreen(null);
-                            setMessage('');
-                            setError('');
-                          }}
-                          data-testid={`button-load-app-${app.id}`}
-                        >
-                          Load profile
-                        </button>
-                        <Link
-                          className="usa-button usa-button--outline"
-                          href={`/staff/ex-parte?caseId=${encodeURIComponent(app.caseId)}`}
-                          data-testid={`link-app-ex-parte-${app.id}`}
-                        >
-                          Ex parte
-                        </Link>
-                      </div>
-                    </td>
+          <>
+            <div className="usa-table-container--scrollable" tabIndex={0}>
+              <table
+                className="usa-table usa-table--borderless"
+                data-testid="table-incoming-applications"
+              >
+                <thead>
+                  <tr>
+                    <th>Application</th>
+                    <th>Case</th>
+                    <th>Applicant</th>
+                    <th>Programs</th>
+                    <th>Jurisdiction</th>
+                    <th>Submitted</th>
+                    <th>SNAP expedited service</th>
+                    <th>Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {incomingApplications.map(app => (
+                    <tr key={app.id} data-testid={`row-application-${app.id}`}>
+                      <td className="mono">{app.id}</td>
+                      <td className="mono">{app.caseId}</td>
+                      <td>{app.applicantName || 'Not recorded'}</td>
+                      <td>{app.selectedPrograms.join(', ')}</td>
+                      <td className="mono">{app.jurisdictionCode}</td>
+                      <td>
+                        <DateText value={app.submittedAt} />
+                      </td>
+                      <td data-testid={`text-expedited-${app.id}`}>
+                        <ExpeditedSnapDeadline application={app} />
+                      </td>
+                      <td>
+                        <div className="page-actions">
+                          <button
+                            type="button"
+                            className="usa-button usa-button--outline"
+                            onClick={() => {
+                              setEntry(app.caseId);
+                              setCaseId(app.caseId);
+                              setLatestScreen(null);
+                              setMessage('');
+                              setError('');
+                            }}
+                            data-testid={`button-load-app-${app.id}`}
+                          >
+                            Load profile
+                          </button>
+                          <Link
+                            className="usa-button usa-button--outline"
+                            href={`/staff/ex-parte?caseId=${encodeURIComponent(app.caseId)}`}
+                            data-testid={`link-app-ex-parte-${app.id}`}
+                          >
+                            Ex parte
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p>
+              Expedited service is checked from income, cash and shelter costs.
+              The form does not ask about migrant or seasonal farm work or a
+              standard utility allowance, so ask about those on other SNAP
+              applications (7 CFR 273.2(i)).
+            </p>
+          </>
         )}
       </Panel>
 
