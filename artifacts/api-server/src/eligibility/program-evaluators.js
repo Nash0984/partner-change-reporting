@@ -535,8 +535,9 @@ const meafEligibleInSharedRules = (figures, facts, annualFplDollars) =>
     utility_service_terminated: facts.serviceTerminated,
     has_payment_arrangement_under_2021_puc_order:
       facts.hasPaymentArrangementUnder2021Order,
+    // Staff record whether a grant came inside the wait, not the month, so a recent grant is given as this month's.
     has_received_meaf_grant: facts.meafGrantInLast12Months,
-    months_since_last_meaf_grant: 0,
+    ...(facts.meafGrantInLast12Months ? {months_since_last_meaf_grant: 0} : {}),
     // The result names the agency for the customer's own county.
     applies_for_meaf_in_county_of_residence: true,
     peco_agreed_to_other_meaf_terms: facts.pecoAgreedToOtherTerms,
