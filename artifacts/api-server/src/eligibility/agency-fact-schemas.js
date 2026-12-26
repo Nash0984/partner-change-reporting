@@ -187,6 +187,34 @@ const phlProgramFields = {
     ['prescriptionRetailCostCents', 'number'],
     ['isBrandDrug', 'boolean'],
   ],
+  PA_MEAF: [
+    ['monthlyGrossHouseholdIncomeDollars', 'number'],
+    [
+      'isPecoResidentialCustomer',
+      'boolean',
+      {label: 'Has a PECO home electric or gas account'},
+    ],
+    ['hasTerminationNotice', 'boolean'],
+    ['serviceTerminated', 'boolean'],
+    [
+      'terminationAmountDueDollars',
+      'number',
+      {
+        label:
+          'Amount due on the termination notice, without debt from before the Customer Assistance Program',
+      },
+    ],
+    [
+      'otherPaymentsDollars',
+      'number',
+      {label: 'Customer payments and other grants toward that amount'},
+    ],
+    [
+      'meafGrantInLast12Months',
+      'boolean',
+      {label: 'MEAF grant in the last 12 months'},
+    ],
+  ],
 };
 
 const phlFactCodes = {
@@ -200,6 +228,7 @@ const phlFactCodes = {
   PHL_SENIOR_FREEZE: 'phl_senior_freeze_rule_facts',
   PHL_WAGE_TAX_REFUND: 'phl_wage_tax_refund_rule_facts',
   PA_PACE: 'pa_pace_rule_facts',
+  PA_MEAF: 'pa_meaf_rule_facts',
 };
 
 const phlSchemas = Object.fromEntries(

@@ -822,7 +822,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
     <>
       <PageIntro eyebrow="Administration" title="Staff accounts">
         Manage staff access, agency roles, and program scope across all{' '}
-        {allCatalogPrograms.length || 41} catalog programs. Invited staff sign
+        {allCatalogPrograms.length || ''} catalog programs. Invited staff sign
         in through Better Auth using their email link, passkey, or agency SSO.
       </PageIntro>
       {message && <Notice tone="success">{message}</Notice>}

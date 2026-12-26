@@ -1987,7 +1987,7 @@ export function openApiSpec(origin) {
       '/v1/eligibility/programs': {
         get: {
           summary:
-            'Public catalog of all 41 integrated eligibility and tax program codes, jurisdiction packages, agency administrative exclusions, and VITA certification tiers',
+            'Public catalog of all integrated eligibility and tax program codes, jurisdiction packages, agency administrative exclusions, and VITA certification tiers',
           responses: {
             200: {
               description:
