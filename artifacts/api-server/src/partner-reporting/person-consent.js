@@ -517,7 +517,7 @@ export const personRules = () => ({
 async function personVerificationStatus(q, person) {
   const res = await getMonths(q, {programs: PROGRAMS}, person.caseId);
   if (res.status !== 200) return res;
-  // A program this person does not have asks nothing of them.
+  // A program this person does not have asks nothing of them. What it already settled stays in view.
   const notTheirs = new Set(
     (
       await q(
@@ -532,7 +532,9 @@ async function personVerificationStatus(q, person) {
     .map(({month, results}) =>
       personMonth(person.caseId, {
         month,
-        results: results.filter(({program}) => !notTheirs.has(program)),
+        results: results.filter(
+          ({program, status}) => !notTheirs.has(program) || status !== 'short',
+        ),
       }),
     );
 
