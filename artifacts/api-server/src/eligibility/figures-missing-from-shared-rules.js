@@ -1,27 +1,6 @@
 // Figures this portal still types itself, because the shared rules release it carries does not hold them as a figure.
 // Every other figure comes from shared-rule-figures.js. Move a figure there, and delete it here, once a release has it.
 
-// Medicaid and CHIP percentages the shared rules copy from a CMS table of December 2023, changed since then. Each `right`
-// is used from its date, and only while the shared rules still hold `wrong`, so a corrected release takes over by itself.
-export const MEDICAID_PERCENTAGES_SINCE_CHANGED = {
-  // Oregon SPA 24-0006 and CHIP SPA 24-0140, approved December 5, 2025: children in separate CHIP moved to Medicaid.
-  or: {
-    from: '2024-01-01',
-    wrong: {
-      medicaid_infants_under_1: 185,
-      medicaid_children_1_to_5: 133,
-      medicaid_children_6_to_18: 133,
-      chip_children: 300,
-    },
-    right: {
-      medicaid_infants_under_1: 300,
-      medicaid_children_1_to_5: 300,
-      medicaid_children_6_to_18: 300,
-      chip_children: null,
-    },
-  },
-};
-
 export const PHL_LOCAL_RULES_2026 = {
   cityId: {
     id: 'phl-city-id-2026-z3',

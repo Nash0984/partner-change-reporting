@@ -19,6 +19,7 @@ const PERCENTAGE_EITC = 'dc in mi nm pa va'.split(' ');
 const SNAP_LIMITS = 'ak ca dc gu hi md mi nm ny pa va'.split(' ');
 
 const PREFIXES = [
+  'pa.peco-matching-energy-assistance-fund.',
   'medicaid.magi-income-standards.',
   'pregnancy.coverage-beyond-medicaid.',
   'medicaid.aged-blind-disabled-standards.',

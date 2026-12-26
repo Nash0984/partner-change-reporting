@@ -1,5 +1,6 @@
 import {PHL_LOCAL_RULES_2026} from './figures-missing-from-shared-rules.js';
 import {findProgram} from './program-catalog.js';
+import {latestSharedVersion} from './shared-rule-figures.js';
 
 function displayLabel(name) {
   const words = name
@@ -194,8 +195,28 @@ const phlProgramFields = {
       'boolean',
       {label: 'Has a PECO home electric or gas account'},
     ],
+    [
+      'countyOfResidence',
+      'string',
+      {
+        enum: Object.keys(
+          latestSharedVersion(
+            'pa.peco-matching-energy-assistance-fund.agency-by-county',
+          ).value,
+        ),
+        label: 'County where the customer lives',
+      },
+    ],
     ['hasTerminationNotice', 'boolean'],
     ['serviceTerminated', 'boolean'],
+    [
+      'hasPaymentArrangementUnder2021Order',
+      'boolean',
+      {
+        label:
+          "Long term payment arrangement under the Public Utility Commission's March 2021 order",
+      },
+    ],
     [
       'terminationAmountDueDollars',
       'number',
@@ -205,9 +226,22 @@ const phlProgramFields = {
       },
     ],
     [
-      'otherPaymentsDollars',
+      'customerPaymentDollars',
       'number',
-      {label: 'Customer payments and other grants toward that amount'},
+      {label: "Customer's own payment toward that amount"},
+    ],
+    [
+      'otherGrantsDollars',
+      'number',
+      {label: 'Other grants toward that amount'},
+    ],
+    [
+      'pecoAgreedToOtherTerms',
+      'boolean',
+      {
+        label:
+          'PECO agreed to stop the shutoff or restore service without clearing the whole notice',
+      },
     ],
     [
       'meafGrantInLast12Months',
