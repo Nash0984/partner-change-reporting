@@ -10,7 +10,14 @@ import {
   hearingRequest,
   medicaidNoticeResponse,
 } from '../src/eligibility/notice-and-hearing-days.js';
-import {validateActivity} from '../src/partner-reporting/rules.js';
+import {
+  jobSearchNote,
+  validateActivity,
+} from '../src/partner-reporting/rules.js';
+import {
+  medicaidMonthlyIncomeNeeded,
+  monthlyHoursNeeded,
+} from '../src/partner-reporting/work-hours-needed.js';
 import {signerFor, partnerCall, grantConsent} from './partner-request.js';
 import {
   DEFAULT_TEST_AGENCY,
@@ -198,6 +205,17 @@ test('Medicaid: income at 80 times the federal minimum wage meets it', () => {
     monthResult('medicaid', '2027-03', income(579.99)).status,
     'short',
   );
+});
+
+test('the hours and income needed come from the shared rules for the month', () => {
+  assert.equal(monthlyHoursNeeded('snap', '2026-12'), 80);
+  assert.equal(monthlyHoursNeeded('medicaid', '2027-03'), 80);
+  // Nebraska starts before the day the federal hours are recorded from.
+  assert.equal(monthlyHoursNeeded('medicaid', '2026-05'), 80);
+  assert.equal(medicaidMonthlyIncomeNeeded('2027-03'), 7.25 * 80);
+  // Job search counts only under half the SNAP hours.
+  assert.equal(jobSearchNote('JSS', 39), null);
+  assert.match(jobSearchNote('JSS', 40), /80-hour/);
 });
 
 test('the Medicaid requirement starts on the shared date for each jurisdiction, and not a month before', () => {

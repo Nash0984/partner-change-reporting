@@ -71,6 +71,8 @@ const ROOTS = [
   'federal.income-tax.ctc-parameters',
   'register.actc-earned-income-floor-cents.default.us',
   'federal.income-tax.education-credit-phaseout',
+  'drive.fact-register.american-opportunity-credit-identification-rule.us',
+  'federal.lifetime-learning-credit.identification-rule',
   'dc.eitc.childless-income-limit',
   ...PERCENTAGE_EITC.flatMap(code => [
     `workbook.state-eitc.2025.pct-of-federal.${code}`,
@@ -94,7 +96,12 @@ const ROOTS = [
   'register.phl-loop-min-tenure-years.default.phl',
   'register.phl-loop-spike-1yr-bps.default.phl',
   'register.phl-loop-spike-5yr-bps.default.phl',
-  // Yes or no tests that hold a figure the portal has to type. A test compares the two.
+  // The hours a month in the SNAP and Medicaid work rules, and the federal minimum wage.
+  'snap.abawd.hours-per-month',
+  'drive.parameters-json.medicaid-community-engagement-hours.us',
+  'drive.parameters-json.flsa-minimum-wage-hourly.us',
+  // Yes or no tests the portal reads a limit out of.
+  'ontology.phl-city-id-residency',
   'fr-phl-tax-freeze-age',
   'fr-phl-tax-freeze-income',
   'fr-phl-uesf-income-175fpl',

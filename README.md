@@ -52,11 +52,11 @@ The `Dockerfile` builds the API and the web app into one image. Both hosts use `
 
 | Host | Settings file | Database | When migrations run |
 | --- | --- | --- | --- |
-| Render, free plan | `render.yaml` | Neon, free plan, Postgres 18 | At startup, before the server accepts requests (`RUN_MIGRATIONS_AT_STARTUP=true`) |
-| Railway | `railway.json` | Railway Postgres | In the pre-deploy step |
+| Railway (production) | `railway.json` | Railway Postgres | In the pre-deploy step |
+| Render, free plan (the way back) | `render.yaml` | Neon, free plan, Postgres 18 | At startup, before the server accepts requests (`RUN_MIGRATIONS_AT_STARTUP=true`) |
 
-**Where production runs.** On December 25, 2026 the owner decided to move production from Railway to Render and Neon so that hosting is free. Railway serves https://verify.appliedpolicysystems.com until that address points at Render. The Neon database starts empty, and the owner account is created again after the switch.
+**Where production runs.** Since December 26, 2026, Railway serves https://verify.appliedpolicysystems.com with its own Railway Postgres. The copy on Render stays up as the way back, with an empty Neon database, so `render.yaml` stays too.
 
 **Database address.** The app uses the first of `RAILWAY_DATABASE_URL`, `NEON_DATABASE_URL` and `DATABASE_URL` that is set. The login user must be able to create roles and bypass row-level security. On Neon, use a role made in the Neon console or API and the direct address, not the pooled one.
 
-**Free plan limits.** Render stops the service after 15 minutes without a request, and the next visit waits about a minute while it starts. Neon stops the database after 5 idle minutes and allows 100 compute hours a month. Nothing in the app queries the database on a short timer, so an idle portal uses neither.
+**Free plan limits of the Render copy.** Render stops the service after 15 minutes without a request, and the next visit waits about a minute while it starts. Neon stops the database after 5 idle minutes and allows 100 compute hours a month. Nothing in the app queries the database on a short timer, so an idle portal uses neither.

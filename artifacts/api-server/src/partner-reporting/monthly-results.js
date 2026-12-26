@@ -10,12 +10,13 @@ import {audit} from './audit-log.js';
 import {
   EXEMPTION_BASES,
   MEDICAID_EXEMPTION_BASES,
-  MONTHLY_HOURS_NEEDED,
-  MEDICAID_MONTHLY_HOURS_NEEDED,
-  MEDICAID_MINIMUM_MONTHLY_INCOME,
   programOf,
   isStorableText,
 } from './rules.js';
+import {
+  medicaidMonthlyIncomeNeeded,
+  monthlyHoursNeeded,
+} from './work-hours-needed.js';
 import {
   getEligibilityProfile,
   listAgencyEligibilityFacts,
@@ -55,14 +56,12 @@ function addMonths(month, n) {
 
 const RULES = {
   snap: {
-    hoursRequired: MONTHLY_HOURS_NEEDED,
     hoursCitation: '7 U.S.C. 2015(o)(2); 7 CFR 273.24(a)(1)(i)',
     exemptionStatus: 'exempt',
     bases: EXEMPTION_BASES,
     askCitation: '7 CFR 273.24(l); 273.2(f)(1)(xiv)',
   },
   medicaid: {
-    hoursRequired: MEDICAID_MONTHLY_HOURS_NEEDED,
     hoursCitation: '42 CFR 435.552(a)(1)-(5)',
     exemptionStatus: 'excluded',
     bases: MEDICAID_EXEMPTION_BASES,
@@ -223,6 +222,8 @@ export function monthResult(
       sourcesChecked: [],
     };
   }
+  const hoursRequired = monthlyHoursNeeded(program, month);
+  const incomeNeeded = medicaidMonthlyIncomeNeeded(month);
   const forProgram = r => r.program === null || r.program === program;
   const agencyMonth = agency.filter(
     r => !r.superseded_at && r.month === month && forProgram(r),
@@ -257,7 +258,7 @@ export function monthResult(
           .filter(r => r.body.activityTypeCode === 'JSS')
           .reduce((t, r) => t + Number(r.hours), 0)
       : 0;
-  const jobSearchCounted = jobSearch < rule.hoursRequired / 2 ? jobSearch : 0;
+  const jobSearchCounted = jobSearch < hoursRequired / 2 ? jobSearch : 0;
   const hoursFromPartners =
     partnerHours.reduce((t, r) => t + Number(r.hours), 0) -
     jobSearch +
@@ -281,7 +282,7 @@ export function monthResult(
   const base = {
     month,
     program,
-    hoursRequired: rule.hoursRequired,
+    hoursRequired,
     sourcesChecked,
     pendingPartnerRecords: pending,
     ...(jobSearch && jobSearchCounted === 0
@@ -306,21 +307,21 @@ export function monthResult(
         hours: {agency: agencyHours, partners: hoursFromPartners},
       };
   }
-  // 2. Medicaid income at or above the federal minimum wage times 80 hours (42 CFR 435.552(a)(6)).
-  if (program === 'medicaid' && agencyIncome >= MEDICAID_MINIMUM_MONTHLY_INCOME)
+  // 2. Medicaid income at or above the federal minimum wage times the hours needed (42 CFR 435.552(a)(6)).
+  if (program === 'medicaid' && agencyIncome >= incomeNeeded)
     return {
       ...base,
       status: 'met',
       decidedBy: 'agency income',
       income: {
         monthly: agencyIncome,
-        needed: MEDICAID_MINIMUM_MONTHLY_INCOME,
+        needed: incomeNeeded,
         citation: '42 CFR 435.552(a)(6); 29 U.S.C. 206(a)(1)(C)',
       },
       hours: {agency: agencyHours, partners: hoursFromPartners},
     };
   // 3. The agency's own hours.
-  if (agencyHours >= rule.hoursRequired)
+  if (agencyHours >= hoursRequired)
     return {
       ...base,
       status: 'met',
@@ -346,7 +347,7 @@ export function monthResult(
   }
   // 5. Agency and partner hours together.
   const total = agencyHours + hoursFromPartners;
-  if (total >= rule.hoursRequired)
+  if (total >= hoursRequired)
     return {
       ...base,
       status: 'met',
@@ -376,7 +377,7 @@ export function monthResult(
       : {}),
     hours: {agency: agencyHours, partners: hoursFromPartners, total},
     citation: rule.hoursCitation,
-    reason: `${total} of ${rule.hoursRequired} hours found in the agency's records and approved partner records. Only after checking these may the agency ask the person (${rule.askCitation}).${pauseReason ? ` ${pauseReason}` : ''}`,
+    reason: `${total} of ${hoursRequired} hours found in the agency's records and approved partner records. Only after checking these may the agency ask the person (${rule.askCitation}).${pauseReason ? ` ${pauseReason}` : ''}`,
   };
 }
 

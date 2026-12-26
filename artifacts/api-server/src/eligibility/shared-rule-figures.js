@@ -43,6 +43,25 @@ export function latestSharedVersion(...ids) {
   throw new MissingSharedFigure(`The shared rules have no ${ids.at(-1)}.`);
 }
 
+/** Stands for a figure in the wording `figuresInTest` expects. */
+export const figure = name => ({figureNamed: name});
+
+// Whether a shared rule's logic is written exactly as expected, collecting the figure found at each marked place.
+function matchesWording(actual, expected, found) {
+  if (expected?.figureNamed) {
+    found[expected.figureNamed] = actual;
+    return Number.isInteger(actual) && actual > 0;
+  }
+  if (typeof expected !== 'object') return actual === expected;
+  const parts = Object.keys(expected);
+  return (
+    typeof actual === 'object' &&
+    actual !== null &&
+    Object.keys(actual).length === parts.length &&
+    parts.every(part => matchesWording(actual[part], expected[part], found))
+  );
+}
+
 const stateOf = jurisdictionCode =>
   String(jurisdictionCode || '').split('-')[1] || '';
 
@@ -136,6 +155,18 @@ export function sharedFiguresOn(day) {
     value,
     dollars,
     poverty,
+
+    // The figures inside a shared yes or no test. A test written any other way than expected is a missing figure, so a
+    // changed rule goes to staff and is never misread.
+    figuresInTest(id, expected) {
+      const found = {};
+      const expression = has(id) && book.versionOn(id, day).logic?.expr;
+      if (!matchesWording(expression, expected, found)) {
+        throw new MissingSharedFigure(`${id} gives no figure on ${day}.`);
+      }
+      rulesRead.add(id);
+      return found;
+    },
 
     // The percentage inside a shared "income is at or below N percent of poverty" test. A test written any other way is a
     // missing figure, so a changed rule goes to staff and is never misread.
