@@ -120,6 +120,32 @@ const ORDER: readonly {id: QuestionId; section: SectionId}[] = [
   {id: 'philadelphia', section: 'local'},
 ];
 
+// Each program counts a household its own way: SNAP by who buys and cooks food together, plus spouses and children who
+// always count (7 CFR 273.1(a), (b)(1)); Medicaid by the tax return (42 CFR 435.603(f)); WIC (7 CFR 246.2), school
+// meals (7 CFR 245.2), LIHEAP (42 U.S.C. 8622(5)) and Lifeline (47 CFR 54.400(h)) by who shares money and bills.
+const FOOD =
+  'Count yourself and the people you live with and buy and cook food with. Always count your spouse and children who live with you. Do not count roommates who buy their own food.';
+const TAXES =
+  'Count yourself, your spouse and your children who live with you, and anyone else you claim on your taxes. Do not count roommates.';
+const SHARED_MONEY =
+  'Count yourself and the people you live with who share money and bills with you. Do not count roommates who pay their own way.';
+const WHO_TO_COUNT: Record<string, string> = {
+  SNAP: FOOD,
+  MEDICAID: TAXES,
+  CHIP: TAXES,
+  WIC: SHARED_MONEY,
+  NSLP: SHARED_MONEY,
+  LIHEAP: SHARED_MONEY,
+  LIFELINE: SHARED_MONEY,
+};
+
+/** Who belongs in the number of people, in the words of the program being checked. */
+export function whoToCount(context: ApplyContext): string {
+  const only = context.oneProgram ? context.programs[0]?.code : undefined;
+  if (only) return WHO_TO_COUNT[only] ?? SHARED_MONEY;
+  return `${FOOD} Some programs count a little differently, so staff check who counts for each one.`;
+}
+
 function questionsForPrograms(
   context: ApplyContext,
   jurisdictionCode: string,

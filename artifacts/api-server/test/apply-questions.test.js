@@ -9,6 +9,7 @@ import {
   profileFrom,
   questionsFor,
   sectionsFor,
+  whoToCount,
 } from '../../partner-portal-jawn/src/applyQuestions.ts';
 import {programWords} from '../../partner-portal-jawn/src/programWords.ts';
 import {demonstrationRoutes} from '../src/eligibility/demonstration-agency.js';
@@ -212,6 +213,20 @@ test('each visit asks only what its programs read', () => {
       applicantAge: '17',
     }).includes('children'),
   );
+});
+
+test('the household question follows how each program counts people', () => {
+  const one = code =>
+    whoToCount(demonstration(programs.find(program => program.code === code)));
+  assert.match(one('SNAP'), /buy and cook food with/);
+  assert.match(one('MEDICAID'), /claim on your taxes/);
+  for (const code of ['WIC', 'NSLP', 'LIHEAP', 'LIFELINE'])
+    assert.match(one(code), /share money and bills/);
+  for (const text of [
+    ...programs.map(p => one(p.code)),
+    whoToCount(demonstration()),
+  ])
+    assert.match(text, /Do not count roommates/);
 });
 
 test('the number of steps never changes with the answers', () => {

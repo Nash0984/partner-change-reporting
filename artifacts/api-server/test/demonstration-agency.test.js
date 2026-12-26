@@ -143,8 +143,35 @@ test('income limits match the published monthly tables to the dollar', async () 
   );
   assert.match(
     (await screen({monthlyEarnedIncome: 1730})).SNAP.summary,
-    /gross income limit/,
+    /^Monthly income of \$1,730 is over the \$1,729 limit for a household of 1\.$/,
   );
+});
+
+test('every SNAP result says which limit it was held against', async () => {
+  const family = await screen({
+    householdSize: 3,
+    monthlyEarnedIncome: 1500,
+    shelterCosts: 900,
+  });
+  // 7 CFR 273.9(a)(1): 130 percent of poverty for three people from October 2026 is $2,960 a month.
+  assert.equal(
+    family.SNAP.summary,
+    'Monthly income of $1,500 is within the $2,960 limit for a household of 3. After deductions, $575 of the $1,500 monthly income counts.',
+  );
+  const older = await screen({applicantAge: 70, monthlyUnearnedIncome: 1500});
+  assert.match(
+    older.SNAP.summary,
+    /^After deductions, \$1,283 of the \$1,500 monthly income counts\. That is within the \$1,330 limit/,
+  );
+  const olderOver = await screen({
+    applicantAge: 70,
+    monthlyUnearnedIncome: 2000,
+  });
+  assert.equal(olderOver.SNAP.outcome, 'ineligible');
+  assert.match(olderOver.SNAP.summary, /That is over the \$1,330 limit/);
+  const ssi = await screen({ssiRecipient: true, monthlyUnearnedIncome: 200});
+  assert.match(ssi.SNAP.summary, /^A person who gets SSI has no SNAP income/);
+  assert.match(ssi.SNAP.summary, /none of the \$200/);
 });
 
 test('answers that need other rules or other people are not guessed', async () => {
