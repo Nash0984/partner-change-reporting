@@ -11,6 +11,7 @@ import {
 } from './program-catalog.js';
 import {getAgencyFactSchemas} from './agency-fact-schemas.js';
 import {farmWorkQuestionFigures} from './expedited-snap.js';
+import {hearingRights} from './notice-and-hearing-days.js';
 import {SHARED_RULES_RELEASE} from './shared-rule-figures.js';
 import {
   addAgencyEligibilityFact,
@@ -90,6 +91,7 @@ export async function publicEligibilityRoutes(req, q, rateCheck, env = {}) {
       farmWorkQuestion: farmWorkQuestionFigures(
         new Date().toISOString().slice(0, 10),
       ),
+      hearingRights: hearingRights(),
       programCount: scopedPrograms.length,
       programs: scopedPrograms.map(p => ({
         code: p.code,

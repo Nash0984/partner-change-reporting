@@ -256,7 +256,7 @@ test('operations reporting is program-scoped, aggregates verification rates, bac
   // 42 CFR 435.558(a)(2), (c)(4): 5-day presumed receipt + 30-day response period starting on receipt day = notice date + 34 days.
   const expectedDue = (
     await q(
-      "select (noncompliance_notice_date + 34)::text as due from tracked_cases where case_id = 'C-1002'",
+      "select (notice_date + 34)::text as due from answer_deadlines where case_id = 'C-1002'",
     )
   )[0].due;
   assert.equal(both.body.upcomingDeadlines[0].responseDue, expectedDue);
@@ -614,10 +614,15 @@ test('case correspondence is encrypted, admin-assigned, program-scoped, reviewed
 const TEXT_WITHOUT_DATE = `${DEFAULT_TEST_AGENCY.displayName}: You have a new update. Sign in with your agency access code to read it. Reply STOP to opt out.`;
 
 test('the text message gives a date only when a notice set one that has not passed, and fits two messages', async () => {
-  const text = async (program, noticeDate) => {
+  const text = async (program, noticeDate, month = '2027-08') => {
     await q(
-      `update tracked_cases set noncompliance_notice_date = ${noticeDate} where case_id = 'C-1002'`,
+      "update answer_deadlines set withdrawn_at = now(), withdrawn_reason = 'test' where case_id = 'C-1002'",
     );
+    if (noticeDate)
+      await q(
+        `insert into answer_deadlines (case_id, program, months, notice_date, last_day, recorded_by)
+         values ('C-1002', 'medicaid', array['${month}'], ${noticeDate}, ${noticeDate} + 34, 'staff:test')`,
+      );
     const preview = await call(
       'GET',
       '/v1/staff/cases/C-1002/months/2027-08/notice-preview',
@@ -637,7 +642,11 @@ test('the text message gives a date only when a notice set one that has not pass
     `${DEFAULT_TEST_AGENCY.displayName}: You have a new update. Please respond by ${lastDay}. Sign in with your agency access code to read it. Reply STOP to opt out.`,
   );
   assert.equal(await text('medicaid', 'current_date - 35'), TEXT_WITHOUT_DATE);
-  assert.equal(await text('medicaid', 'null'), TEXT_WITHOUT_DATE);
+  assert.equal(await text('medicaid', null), TEXT_WITHOUT_DATE);
+  assert.equal(
+    await text('medicaid', 'current_date - 10', '2027-07'),
+    TEXT_WITHOUT_DATE,
+  );
   assert.equal(await text('snap', 'current_date - 10'), TEXT_WITHOUT_DATE);
   // Two joined text messages hold 306 characters.
   assert.ok(

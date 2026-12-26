@@ -1541,6 +1541,157 @@ export function openApiSpec(origin) {
           },
         },
       },
+      '/v1/staff/cases/{caseId}/answer-deadlines': {
+        get: {
+          summary:
+            'Staff: the notices recorded on the case that ask the person to answer, with the last day to answer each one. Only the programs assigned to the staff member.',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+          ],
+          responses: {
+            200: {description: 'Recorded notices, withdrawn ones last'},
+            422: err('Case number not valid'),
+          },
+        },
+        post: {
+          summary:
+            'Staff: record a notice that went out, so the person sees the last day to answer. Medicaid counts the days from the shared rules, and a later day on the notice stands. SNAP uses the last day the notice gives.',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['program', 'months', 'noticeDate'],
+                  properties: {
+                    program: {type: 'string', enum: ['snap', 'medicaid']},
+                    months: {
+                      type: 'array',
+                      minItems: 1,
+                      maxItems: 12,
+                      items: {type: 'string', example: '2027-08'},
+                    },
+                    noticeDate: {type: 'string', format: 'date'},
+                    dateOnNotice: {
+                      type: 'string',
+                      format: 'date',
+                      description:
+                        'The last day to answer that the notice gives. Needed for SNAP.',
+                    },
+                    hearingBy: {
+                      type: 'string',
+                      format: 'date',
+                      description:
+                        'The last day to ask for a hearing, when the notice gives one.',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            201: {description: 'Recorded'},
+            403: err('Program not assigned to this staff member'),
+            422: err('A date or month is missing or not possible'),
+          },
+        },
+      },
+      '/v1/staff/cases/{caseId}/answer-deadlines/{deadlineId}/receipt': {
+        post: {
+          summary:
+            'Staff: the person showed that a Medicaid notice came later than the rule assumes. The days to answer start on the later day.',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'deadlineId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string', example: 'D-7'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['receivedOn', 'reason'],
+                  properties: {
+                    receivedOn: {type: 'string', format: 'date'},
+                    reason: {type: 'string', maxLength: 300},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'The new last day'},
+            404: err('No such open notice on this case'),
+            422: err('The day or the reason is not valid'),
+          },
+        },
+      },
+      '/v1/staff/cases/{caseId}/answer-deadlines/{deadlineId}/withdraw': {
+        post: {
+          summary:
+            'Staff: take off a notice recorded by mistake. The record stays, and the person stops seeing its date.',
+          security: [{staffSession: []}],
+          parameters: [
+            {
+              name: 'caseId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string'},
+            },
+            {
+              name: 'deadlineId',
+              in: 'path',
+              required: true,
+              schema: {type: 'string', example: 'D-7'},
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['reason'],
+                  properties: {
+                    reason: {type: 'string', maxLength: 300},
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: {description: 'Taken off'},
+            404: err('No such open notice on this case'),
+            422: err('The reason is missing'),
+          },
+        },
+      },
       '/v1/staff/cases/{caseId}/consents': {
         get: {
           summary:

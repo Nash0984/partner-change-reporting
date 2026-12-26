@@ -6,6 +6,7 @@ import {Link, useLocation, useSearch} from 'wouter';
 import {
   api,
   type EligibilityProgram,
+  type HearingRight,
   type PublicScreenResponse,
   type PublicScreenResult,
   type SubmittedBenefitApplication,
@@ -29,7 +30,14 @@ import {
   type YesNo,
 } from '../applyQuestions';
 import {Check, DateText, ErrorState, Loading, Notice} from '../components';
+import {HearingRights} from '../components/HearingRights';
 import {useCatalog, usePageTitle} from '../components/PublicPage';
+import {
+  BackLink,
+  ErrorSummary,
+  TextAnswer,
+  useScreenHeading,
+} from '../components/QuestionParts';
 import {programWords} from '../programWords';
 import {responseError} from '../useRemote';
 import {ExpeditedSnapNote, ExpeditedSnapNotice} from './ExpeditedSnap';
@@ -351,6 +359,9 @@ function Application({program}: {program: EligibilityProgram | null}) {
         onChange={next => setPerson(before => ({...before, ...next}))}
         contactTo={to('contact')}
         programsTo={to('programs')}
+        hearingRights={(data?.hearingRights ?? []).filter(right =>
+          selected.includes(right.program.toUpperCase()),
+        )}
         onContact={() => setLocation(to('sign'))}
         send={async () => {
           const {application} = await api.submitPublicApplication({
@@ -391,15 +402,6 @@ function Application({program}: {program: EligibilityProgram | null}) {
 }
 
 /** Moves the reader to the top of the new screen and reads its heading aloud. */
-function useScreenHeading() {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    window.scrollTo(0, 0);
-    heading.current?.focus({preventScroll: true});
-  }, []);
-  return heading;
-}
-
 function Progress({
   sections,
   current,
@@ -424,53 +426,6 @@ function Progress({
           />
         ))}
       </ol>
-    </div>
-  );
-}
-
-function BackLink({to}: {to: string}) {
-  return (
-    <Link className="apply-back" href={to} data-testid="link-apply-back">
-      Back
-    </Link>
-  );
-}
-
-/** What went wrong, at the top of the screen, with a link to each field. */
-function ErrorSummary({problems}: {problems: AnswerProblem[]}) {
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (problems.length) box.current?.focus();
-  }, [problems]);
-  if (!problems.length) return null;
-  return (
-    <div
-      className="usa-alert usa-alert--error apply-errors margin-bottom-3"
-      role="alert"
-      tabIndex={-1}
-      ref={box}
-      data-testid="status-public-apply-error"
-    >
-      <div className="usa-alert__body">
-        <h2 className="usa-alert__heading margin-top-0">
-          Check your answer to continue
-        </h2>
-        <ul className="usa-list margin-0">
-          {problems.map(({field, message}) => (
-            <li key={field}>
-              <a
-                href={`#${field}`}
-                onClick={event => {
-                  event.preventDefault();
-                  document.getElementById(field)?.focus();
-                }}
-              >
-                {message}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </div>
     </div>
   );
 }
@@ -1300,6 +1255,7 @@ function ContactAndSign({
   onChange,
   contactTo,
   programsTo,
+  hearingRights,
   onContact,
   send,
 }: {
@@ -1308,6 +1264,8 @@ function ContactAndSign({
   onChange: (next: Partial<Person>) => void;
   contactTo: string;
   programsTo: string;
+  /** Only for the programs on this application (7 CFR 273.15(f); 42 CFR 431.206(c)). */
+  hearingRights: HearingRight[];
   onContact: () => void;
   send: () => Promise<void>;
 }) {
@@ -1367,44 +1325,6 @@ function ContactAndSign({
     }
   }
 
-  const field = (
-    id: string,
-    label: string,
-    value: string,
-    set: (value: string) => void,
-    options: {
-      autoComplete: string;
-      type?: string;
-      max: number;
-      testId: string;
-    },
-  ) => (
-    <div
-      className={`usa-form-group${problem[id] ? ' usa-form-group--error' : ''}`}
-    >
-      <label className="usa-label text-bold" htmlFor={id}>
-        {label}
-      </label>
-      {problem[id] && (
-        <span className="usa-error-message" id={`${id}-error`}>
-          {problem[id]}
-        </span>
-      )}
-      <input
-        className="usa-input"
-        id={id}
-        type={options.type ?? 'text'}
-        autoComplete={options.autoComplete}
-        maxLength={options.max}
-        value={value}
-        onChange={e => set(e.target.value)}
-        aria-invalid={problem[id] ? true : undefined}
-        aria-describedby={problem[id] ? `${id}-error` : undefined}
-        data-testid={options.testId}
-      />
-    </div>
-  );
-
   return (
     <div className="apply">
       <BackLink to={step === 'contact' ? programsTo : contactTo} />
@@ -1420,17 +1340,16 @@ function ContactAndSign({
         </h1>
         {step === 'contact' ? (
           <>
-            {field(
-              'applicantName',
-              'Your full name',
-              name,
-              value => onChange({name: value}),
-              {
-                autoComplete: 'name',
-                max: 120,
-                testId: 'input-applicant-name',
-              },
-            )}
+            <TextAnswer
+              id="applicantName"
+              label="Your full name"
+              value={name}
+              onChange={value => onChange({name: value})}
+              problem={problem.applicantName}
+              autoComplete="name"
+              maxLength={120}
+              testId="input-applicant-name"
+            />
             <fieldset className="usa-fieldset margin-top-3">
               <legend className="usa-legend text-bold">
                 What is the best way to contact you?
@@ -1456,19 +1375,17 @@ function ContactAndSign({
                 </Check>
               ))}
             </fieldset>
-            {method !== 'none' &&
-              field(
-                'contactValue',
-                CONTACT_WORDS[method].label,
-                contact,
-                value => onChange({contact: value}),
-                {
-                  autoComplete: CONTACT_WORDS[method].autoComplete,
-                  type: CONTACT_WORDS[method].type,
-                  max: 200,
-                  testId: 'input-contact-value',
-                },
-              )}
+            {method !== 'none' && (
+              <TextAnswer
+                id="contactValue"
+                {...CONTACT_WORDS[method]}
+                value={contact}
+                onChange={value => onChange({contact: value})}
+                problem={problem.contactValue}
+                maxLength={200}
+                testId="input-contact-value"
+              />
+            )}
           </>
         ) : (
           <>
@@ -1477,6 +1394,17 @@ function ContactAndSign({
               agency checks its own records first, and asks you only for what is
               missing.
             </p>
+            <p>
+              <strong>You have a right to a hearing.</strong> If you do not
+              agree with what the agency decides, or it takes too long, you can
+              ask for one. The letter with its decision says how.
+            </p>
+            {hearingRights.length > 0 && (
+              <details className="margin-bottom-3">
+                <summary>How a hearing works</summary>
+                <HearingRights rights={hearingRights} />
+              </details>
+            )}
             <div
               className={
                 problem.agreed
@@ -1503,17 +1431,16 @@ function ContactAndSign({
                 eligibility.
               </Check>
             </div>
-            {field(
-              'signature',
-              'Type your full name to sign',
-              signature,
-              value => onChange({signature: value}),
-              {
-                autoComplete: 'name',
-                max: 120,
-                testId: 'input-attestation-signature',
-              },
-            )}
+            <TextAnswer
+              id="signature"
+              label="Type your full name to sign"
+              value={signature}
+              onChange={value => onChange({signature: value})}
+              problem={problem.signature}
+              autoComplete="name"
+              maxLength={120}
+              testId="input-attestation-signature"
+            />
           </>
         )}
         <div aria-live="assertive">

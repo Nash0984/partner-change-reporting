@@ -15,14 +15,24 @@
 // lock the case for 15 minutes.
 import crypto from 'node:crypto';
 import {NO_ACTION_CONFIRMATION} from '@workspace/design-tokens';
+import {hearingRights} from '../eligibility/notice-and-hearing-days.js';
+import {personAnswerDeadlines} from './answer-deadlines.js';
 import {audit} from './audit-log.js';
+import {
+  medicaidMonthlyIncomeNeeded,
+  monthlyHoursNeeded,
+} from './work-hours-needed.js';
 import {
   createBenefitsToVitaReferral,
   listCaseReferrals,
   updateReferralStatus,
 } from './case-referrals.js';
 import {getMonths, getPersonMonths} from './monthly-results.js';
-import {buildPlainLanguageNotice, listCaseNotices} from './notices.js';
+import {
+  buildPlainLanguageNotice,
+  formatMonthLabel,
+  listCaseNotices,
+} from './notices.js';
 import {isDate, programOf, PROGRAMS} from './rules.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows.
@@ -210,7 +220,7 @@ async function signIn(q, req) {
 // What the person is told before they give consent (42 CFR 435.945(f); 431.306(d); 7 CFR 273.2(f)(4)).
 export function consentNotice() {
   return [
-    'When you say yes, the organization you choose may send the agency records of your work hours, activities or reasons you are exempt.',
+    'When you say yes, the organization you choose may send the agency records of your work or activity hours, or of why the monthly hours may not apply to you.',
     'The agency checks its own records first. Records from organizations fill gaps.',
     'The organization sees only what it sent and whether the agency accepted it. It is not told which benefits you get.',
     `Your yes lasts until the date you pick, at most ${MAX_CONSENT_DAYS} days. You can stop it at any time here, or by calling the agency.`,
@@ -224,7 +234,7 @@ async function currentPerson(q, req) {
   const rows = await q(
     `update person_sessions set last_seen_at = now()
      where token_hash = $1 and last_seen_at > now() - make_interval(mins => $2) and created_at > now() - make_interval(mins => $3)
-     returning case_id`,
+     returning case_id, extract(epoch from created_at + make_interval(mins => $3) - now())::int as seconds_left`,
     [sha256hex(token), PERSON_IDLE_MINUTES, PERSON_ABSOLUTE_MINUTES],
   );
   if (!rows.length) {
@@ -233,7 +243,11 @@ async function currentPerson(q, req) {
     ]);
     return null;
   }
-  return {caseId: rows[0].case_id, tokenHash: sha256hex(token)};
+  return {
+    caseId: rows[0].case_id,
+    secondsLeft: rows[0].seconds_left,
+    tokenHash: sha256hex(token),
+  };
 }
 
 async function listConsents(q, person) {
@@ -454,6 +468,45 @@ function formatApplicationStatus(status) {
   return String(status || 'Received').replace(/_/g, ' ');
 }
 
+/** One month's results as the person sees them. */
+export function personMonth(caseId, {month, results}) {
+  return {
+    month,
+    results: results.map(r => {
+      const summary = buildPlainLanguageNotice(caseId, r);
+      return {
+        program: r.program,
+        status: r.status,
+        hoursCounted: r.hours?.total ?? null,
+        hoursNeeded: r.hoursRequired ?? null,
+        // Why no hours are needed yet, or why coverage is safe while they are missing.
+        note:
+          r.status === 'unknown'
+            ? (r.reason ?? null)
+            : (r.coverageProtection?.reason ?? null),
+        actionNeeded: summary.actionNeeded,
+        headline: summary.subject,
+        explanation: summary.bodyText,
+        sourcesChecked: (r.sourcesChecked || []).map(s => ({
+          order: s.order,
+          source: s.source,
+          found: s.found,
+        })),
+      };
+    }),
+  };
+}
+
+/** What the person has to show each month, from the same rules that decide the month. */
+export const personRules = month => ({
+  hoursNeeded: {
+    snap: monthlyHoursNeeded('snap', month),
+    medicaid: monthlyHoursNeeded('medicaid', month),
+  },
+  medicaidMonthlyPay: medicaidMonthlyIncomeNeeded(month),
+  hearingRights: hearingRights(),
+});
+
 // Signed-in resident view of their own monthly verification status AND unified plain-language overview:
 // what was received, which programs each item applies to, what is missing, who can access it,
 // what happens next, and any Benefits <-> VITA connections.
@@ -461,27 +514,26 @@ function formatApplicationStatus(status) {
 async function personVerificationStatus(q, person) {
   const res = await getMonths(q, {programs: PROGRAMS}, person.caseId);
   if (res.status !== 200) return res;
+  // A program this person does not have asks nothing of them. What it already settled stays in view.
+  const notTheirs = new Set(
+    (
+      await q(
+        "select program from case_program_status where case_id = $1 and status in ('closed', 'not_enrolled')",
+        [person.caseId],
+      )
+    ).map(row => row.program),
+  );
   const months = (res.body.months || [])
     .slice()
     .reverse()
-    .map(m => ({
-      month: m.month,
-      results: m.results.map(r => {
-        const summary = buildPlainLanguageNotice(person.caseId, r);
-        return {
-          program: r.program,
-          status: r.status,
-          actionNeeded: summary.actionNeeded,
-          headline: summary.subject,
-          explanation: summary.bodyText,
-          sourcesChecked: (r.sourcesChecked || []).map(s => ({
-            order: s.order,
-            source: s.source,
-            found: s.found,
-          })),
-        };
+    .map(({month, results}) =>
+      personMonth(person.caseId, {
+        month,
+        results: results.filter(
+          ({program, status}) => !notTheirs.has(program) || status !== 'short',
+        ),
       }),
-    }));
+    );
 
   const [
     agencyRecords,
@@ -548,11 +600,11 @@ async function personVerificationStatus(q, person) {
         ? 'Work or activity hours'
         : r.kind === 'income'
           ? 'Monthly earnings'
-          : 'Exemption record';
+          : 'A reason the monthly hours may not apply to you';
     receivedItems.push({
       id: `agency-${r.id}`,
       category: 'agency_record',
-      title: `${kindLabel} (${r.month})`,
+      title: `${kindLabel}, ${formatMonthLabel(r.month)}`,
       programs,
       receivedAt: r.added_at,
       status: 'On file with the agency',
@@ -563,7 +615,9 @@ async function personVerificationStatus(q, person) {
   for (const s of partnerSubmissions) {
     const prog = labelProgram(programOf(s.body));
     const kindLabel =
-      s.kind === 'activity' ? 'Activity hours report' : 'Exemption report';
+      s.kind === 'activity'
+        ? 'Hours report'
+        : 'Report on why the monthly hours may not apply to you';
     receivedItems.push({
       id: `partner-${s.id}`,
       category: 'partner_report',
@@ -655,10 +709,10 @@ async function personVerificationStatus(q, person) {
         missingItems.push({
           id: `month-${monthEntry.month}-${result.program}`,
           programs: [labelProgram(result.program)],
-          title: `${labelProgram(result.program)} needs more information for ${monthEntry.month}`,
+          title: `${labelProgram(result.program)} needs more information for ${formatMonthLabel(monthEntry.month)}`,
           detail: result.headline,
           nextStep:
-            'Send proof of work hours, qualifying activities, or an exemption, or ask an approved community partner to submit it.',
+            'Send proof of your work, training, school or community service hours, or tell the agency why the monthly hours should not apply to you. A community partner you approve can also send it.',
         });
       }
     }
@@ -705,6 +759,8 @@ async function personVerificationStatus(q, person) {
     note: 'Shows what the agency has received for your case, which programs each item applies to, what is still missing, who can access your information, and what happens next. An eligibility worker makes official benefit decisions.',
     months,
     overview: {
+      answerDeadlines: await personAnswerDeadlines(q, person.caseId, months),
+      rules: personRules(),
       receivedItems,
       missingItems,
       access: {
@@ -792,6 +848,7 @@ export async function personRoutes(q, req, rateCheck) {
     return json(200, {
       success: true,
       caseId: person.caseId,
+      secondsLeft: person.secondsLeft,
       notice: consentNotice(),
     });
   if (method === 'GET' && path === '/v1/person/status') {

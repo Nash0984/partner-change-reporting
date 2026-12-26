@@ -140,12 +140,6 @@ const AGENCY_ROLES = [
 export default function App() {
   const [location] = useLocation();
   const personRoute = isConsentPath(location);
-  if (personRoute)
-    return (
-      <Suspense fallback={null}>
-        <PersonPage />
-      </Suspense>
-    );
   if (location === '/staff' || location.startsWith('/staff/'))
     return <StaffApp />;
   return (
@@ -158,6 +152,11 @@ export default function App() {
         }
       >
         <Switch>
+          {personRoute && (
+            <Route>
+              <PersonPage />
+            </Route>
+          )}
           <Route path="/">
             <HomePage />
           </Route>
@@ -166,7 +165,7 @@ export default function App() {
             {params => <ApplyPage initialProgramCode={params.programCode} />}
           </Route>
           <Route path="/developer/api">
-            <PartnerApi />
+            <ApiPage />
           </Route>
           <Route>
             <PageNotFound />
@@ -174,15 +173,6 @@ export default function App() {
         </Switch>
       </Suspense>
     </PublicPage>
-  );
-}
-
-function PartnerApi() {
-  usePageTitle('For partners');
-  return (
-    <div className="public-width public-section">
-      <ApiPage />
-    </div>
   );
 }
 

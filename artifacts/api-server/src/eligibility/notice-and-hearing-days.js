@@ -52,3 +52,11 @@ export function hearingRequest(program) {
     citation: citationsOf(version),
   };
 }
+
+/** How long a person has to ask for a hearing, by program, for the resident pages. */
+export function hearingRights() {
+  return ['snap', 'medicaid'].map(program => ({
+    program,
+    ...hearingRequest(program),
+  }));
+}

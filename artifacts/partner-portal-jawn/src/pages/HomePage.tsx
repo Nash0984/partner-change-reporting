@@ -73,12 +73,12 @@ export function HomePage() {
           <ul className="public-doors">
             <li>
               <h3>
-                <Link href="/consent">Choose who can share about you</Link>
+                <Link href="/consent">See your case</Link>
               </h3>
               <p>
-                An employer, school or community group can tell the agency about
-                your work or activities, but only if you say yes. You can stop
-                it at any time.
+                If you get SNAP or Medicaid, see what the agency needs from you
+                and the last day to answer. You also choose who can share about
+                you.
               </p>
             </li>
             <li>

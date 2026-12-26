@@ -10,7 +10,6 @@ import {Link, useLocation} from 'wouter';
 import {api, type EligibilityCatalogResponse} from '../api';
 import {useAgencyTheme} from '../agencyTheme';
 import {useRemote} from '../useRemote';
-import '../public-pages.css';
 
 type Catalog = {
   data: EligibilityCatalogResponse | null;
@@ -39,7 +38,7 @@ export function usePageTitle(title: string) {
 
 const LINKS = [
   {href: '/apply', label: 'Apply'},
-  {href: '/consent', label: 'Sharing choices'},
+  {href: '/consent', label: 'Your case'},
   {href: '/developer/api', label: 'Partners'},
   {href: '/staff', label: 'Staff sign in'},
 ];

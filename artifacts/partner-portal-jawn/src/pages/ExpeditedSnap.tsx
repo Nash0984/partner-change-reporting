@@ -1,4 +1,5 @@
-// Where applicants and staff see that SNAP benefits are due within 7 days (7 CFR 273.2(i)).
+// Where applicants and staff see that SNAP benefits are due within 7 days (7 CFR 273.2(i)). Identity is the only proof
+// that can hold them up (273.2(i)(4)), and 273.2(f)(1)(vii) lists what can show it.
 import type {
   ExpeditedServiceCheck,
   PublicScreenResult,
@@ -43,7 +44,9 @@ export function ExpeditedSnapNotice({
           <>
             <strong>You may get SNAP faster.</strong> If you qualify, your
             benefits must be available by <DateText value={due} />. The agency
-            must confirm who you are first, so have proof of identity ready.
+            only has to confirm who you are first. A driver’s license, a work or
+            school ID, a health card or a birth certificate can work. Other
+            missing papers cannot hold this up.
           </>
         )}
       </Notice>

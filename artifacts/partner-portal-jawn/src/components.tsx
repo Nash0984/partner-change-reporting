@@ -520,6 +520,8 @@ export function ConfirmDialog({
   confirmLabel,
   onConfirm,
   onCancel,
+  onDismiss = onCancel,
+  cancelLabel = 'Cancel',
   danger = true,
   confirmDisabled = false,
   children,
@@ -529,6 +531,10 @@ export function ConfirmDialog({
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** What Escape or a press outside the box does, when that is not the same as the cancel button. */
+  onDismiss?: () => void;
+  cancelLabel?: string;
+  /** The confirm button loses something. It is red, and the box opens on the cancel button instead. */
   danger?: boolean;
   /** Keeps the confirm button off until the form inside is filled in. */
   confirmDisabled?: boolean;
@@ -538,19 +544,23 @@ export function ConfirmDialog({
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement;
-    ref.current
-      ?.querySelector<HTMLElement>('textarea, input, select, button')
-      ?.focus();
+    const box = ref.current;
+    (
+      box?.querySelector<HTMLElement>('textarea, input, select') ??
+      box?.querySelectorAll<HTMLElement>('button')[danger ? 0 : 1]
+    )?.focus();
     return () => {
       if (previous instanceof HTMLElement) previous.focus();
     };
+    // Focus moves once, when the box opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <div className="usa-modal-wrapper is-visible">
       <div
         className="usa-modal-overlay"
         onMouseDown={e => {
-          if (e.target === e.currentTarget) onCancel();
+          if (e.target === e.currentTarget) onDismiss();
         }}
       >
         <section
@@ -562,7 +572,7 @@ export function ConfirmDialog({
           tabIndex={-1}
           ref={ref}
           onKeyDown={e => {
-            if (e.key === 'Escape') onCancel();
+            if (e.key === 'Escape') onDismiss();
             if (e.key === 'Tab' && ref.current) {
               const controls = Array.from(
                 ref.current.querySelectorAll<HTMLElement>(
@@ -598,7 +608,7 @@ export function ConfirmDialog({
                       type="button"
                       data-testid="button-cancel-confirm"
                     >
-                      Cancel
+                      {cancelLabel}
                     </button>
                   </li>
                   <li className="usa-button-group__item">
