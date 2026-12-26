@@ -180,7 +180,7 @@ function normalizePhone(raw) {
   return undefined;
 }
 
-function formatMonthLabel(month) {
+export function formatMonthLabel(month) {
   const [y, m] = month.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', {
     month: 'long',

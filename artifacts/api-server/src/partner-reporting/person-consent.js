@@ -15,7 +15,8 @@
 // lock the case for 15 minutes.
 import crypto from 'node:crypto';
 import {NO_ACTION_CONFIRMATION} from '@workspace/design-tokens';
-import {hearingRights, personAnswerDeadlines} from './answer-deadlines.js';
+import {hearingRights} from '../eligibility/notice-and-hearing-days.js';
+import {personAnswerDeadlines} from './answer-deadlines.js';
 import {audit} from './audit-log.js';
 import {
   createBenefitsToVitaReferral,
@@ -23,8 +24,19 @@ import {
   updateReferralStatus,
 } from './case-referrals.js';
 import {getMonths, getPersonMonths} from './monthly-results.js';
-import {buildPlainLanguageNotice, listCaseNotices} from './notices.js';
-import {isDate, programOf, PROGRAMS} from './rules.js';
+import {
+  buildPlainLanguageNotice,
+  formatMonthLabel,
+  listCaseNotices,
+} from './notices.js';
+import {
+  isDate,
+  MEDICAID_MINIMUM_MONTHLY_INCOME,
+  MEDICAID_MONTHLY_HOURS_NEEDED,
+  MONTHLY_HOURS_NEEDED,
+  programOf,
+  PROGRAMS,
+} from './rules.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows.
 async function runAll(q, statements) {
@@ -211,7 +223,7 @@ async function signIn(q, req) {
 // What the person is told before they give consent (42 CFR 435.945(f); 431.306(d); 7 CFR 273.2(f)(4)).
 export function consentNotice() {
   return [
-    'When you say yes, the organization you choose may send the agency records of your work hours, activities or reasons you are exempt.',
+    'When you say yes, the organization you choose may send the agency records of your work or activity hours, or of why the monthly hours may not apply to you.',
     'The agency checks its own records first. Records from organizations fill gaps.',
     'The organization sees only what it sent and whether the agency accepted it. It is not told which benefits you get.',
     `Your yes lasts until the date you pick, at most ${MAX_CONSENT_DAYS} days. You can stop it at any time here, or by calling the agency.`,
@@ -455,6 +467,40 @@ function formatApplicationStatus(status) {
   return String(status || 'Received').replace(/_/g, ' ');
 }
 
+/** One month's results as the person sees them. */
+export function personMonth(caseId, {month, results}) {
+  return {
+    month,
+    results: results.map(r => {
+      const summary = buildPlainLanguageNotice(caseId, r);
+      return {
+        program: r.program,
+        status: r.status,
+        hoursCounted: r.hours?.total ?? null,
+        hoursNeeded: r.hoursRequired ?? null,
+        actionNeeded: summary.actionNeeded,
+        headline: summary.subject,
+        explanation: summary.bodyText,
+        sourcesChecked: (r.sourcesChecked || []).map(s => ({
+          order: s.order,
+          source: s.source,
+          found: s.found,
+        })),
+      };
+    }),
+  };
+}
+
+/** What the person has to show each month, from the same rules that decide the month. */
+export const personRules = () => ({
+  hoursNeeded: {
+    snap: MONTHLY_HOURS_NEEDED,
+    medicaid: MEDICAID_MONTHLY_HOURS_NEEDED,
+  },
+  medicaidMonthlyPay: MEDICAID_MINIMUM_MONTHLY_INCOME,
+  hearingRights: hearingRights(),
+});
+
 // Signed-in resident view of their own monthly verification status AND unified plain-language overview:
 // what was received, which programs each item applies to, what is missing, who can access it,
 // what happens next, and any Benefits <-> VITA connections.
@@ -465,26 +511,7 @@ async function personVerificationStatus(q, person) {
   const months = (res.body.months || [])
     .slice()
     .reverse()
-    .map(m => ({
-      month: m.month,
-      results: m.results.map(r => {
-        const summary = buildPlainLanguageNotice(person.caseId, r);
-        return {
-          program: r.program,
-          status: r.status,
-          hoursCounted: r.hours?.total ?? null,
-          hoursNeeded: r.hoursRequired ?? null,
-          actionNeeded: summary.actionNeeded,
-          headline: summary.subject,
-          explanation: summary.bodyText,
-          sourcesChecked: (r.sourcesChecked || []).map(s => ({
-            order: s.order,
-            source: s.source,
-            found: s.found,
-          })),
-        };
-      }),
-    }));
+    .map(m => personMonth(person.caseId, m));
 
   const [
     agencyRecords,
@@ -555,7 +582,7 @@ async function personVerificationStatus(q, person) {
     receivedItems.push({
       id: `agency-${r.id}`,
       category: 'agency_record',
-      title: `${kindLabel} (${r.month})`,
+      title: `${kindLabel}, ${formatMonthLabel(r.month)}`,
       programs,
       receivedAt: r.added_at,
       status: 'On file with the agency',
@@ -660,7 +687,7 @@ async function personVerificationStatus(q, person) {
         missingItems.push({
           id: `month-${monthEntry.month}-${result.program}`,
           programs: [labelProgram(result.program)],
-          title: `${labelProgram(result.program)} needs more information for ${monthEntry.month}`,
+          title: `${labelProgram(result.program)} needs more information for ${formatMonthLabel(monthEntry.month)}`,
           detail: result.headline,
           nextStep:
             'Send proof of your work, training, school or community service hours, or tell the agency why the monthly hours should not apply to you. A community partner you approve can also send it.',
@@ -711,7 +738,7 @@ async function personVerificationStatus(q, person) {
     months,
     overview: {
       answerDeadlines: await personAnswerDeadlines(q, person.caseId, months),
-      hearingRights: hearingRights(),
+      rules: personRules(),
       receivedItems,
       missingItems,
       access: {

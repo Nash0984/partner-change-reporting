@@ -10,6 +10,7 @@ import {
   medicaidLastDay,
   personAnswerDeadlines,
 } from '../src/partner-reporting/answer-deadlines.js';
+import {exampleCase} from '../src/partner-reporting/example-case.js';
 import {handle} from '../src/partner-reporting/routes.js';
 import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
 import {
@@ -55,7 +56,7 @@ async function record(caseId, body, headers) {
   const r = await call(
     'POST',
     url(caseId),
-    {program: 'medicaid', months: ['2027-02'], ...body},
+    {program: 'medicaid', months: ['2026-02'], ...body},
     headers,
   );
   return r;
@@ -130,7 +131,7 @@ test('the person sees the last day, and the count on each side of it', async () 
     const [item] = await personAnswerDeadlines(
       q,
       caseId,
-      short('medicaid', '2027-02'),
+      short('medicaid', '2026-02'),
     );
     assert.equal(item.lastDay, day(daysLeft));
     assert.equal(item.daysLeft, daysLeft);
@@ -140,39 +141,44 @@ test('the person sees the last day, and the count on each side of it', async () 
 
 test('with no recorded notice the person is told there is no date, and none is worked out', async () => {
   const items = await personAnswerDeadlines(q, 'C-8110', [
-    ...short('medicaid', '2027-03', '2027-02'),
-    ...short('snap', '2027-02'),
+    ...short('medicaid', '2026-03', '2026-02'),
+    ...short('snap', '2026-02'),
   ]);
   assert.deepEqual(
     items.map(item => [item.program, item.months, item.lastDay, item.daysLeft]),
     [
-      ['snap', ['2027-02'], null, null],
-      ['medicaid', ['2027-02', '2027-03'], null, null],
+      ['snap', ['2026-02'], null, null],
+      ['medicaid', ['2026-02', '2026-03'], null, null],
     ],
   );
   assert.deepEqual(await personAnswerDeadlines(q, 'C-8110', []), []);
+  // This month is not over, so with no notice there is nothing to answer yet.
+  assert.deepEqual(
+    await personAnswerDeadlines(q, 'C-8110', short('snap', day(0).slice(0, 7))),
+    [],
+  );
 });
 
 test('a settled month drops out, and a month with no notice still shows without a date', async () => {
   await record('C-8111', {
-    months: ['2027-02', '2027-03', '2027-02'],
+    months: ['2026-02', '2026-03', '2026-02'],
     noticeDate: day(-3),
   });
   const items = await personAnswerDeadlines(q, 'C-8111', [
-    {month: '2027-02', results: [{program: 'medicaid', status: 'met'}]},
-    ...short('medicaid', '2027-03', '2027-04'),
+    {month: '2026-02', results: [{program: 'medicaid', status: 'met'}]},
+    ...short('medicaid', '2026-03', '2026-04'),
   ]);
   assert.deepEqual(
     items.map(item => [item.months, item.lastDay]),
     [
-      [['2027-03'], day(31)],
-      [['2027-04'], null],
+      [['2026-03'], day(31)],
+      [['2026-04'], null],
     ],
   );
   assert.deepEqual(
     await personAnswerDeadlines(q, 'C-8111', [
-      {month: '2027-02', results: [{program: 'medicaid', status: 'met'}]},
-      {month: '2027-03', results: [{program: 'medicaid', status: 'exempt'}]},
+      {month: '2026-02', results: [{program: 'medicaid', status: 'met'}]},
+      {month: '2026-03', results: [{program: 'medicaid', status: 'exempt'}]},
     ]),
     [],
   );
@@ -180,7 +186,7 @@ test('a settled month drops out, and a month with no notice still shows without 
   assert.equal(
     (
       await personAnswerDeadlines(q, 'C-8111', [
-        {month: '2027-02', results: [{program: 'medicaid', status: 'unknown'}]},
+        {month: '2026-02', results: [{program: 'medicaid', status: 'unknown'}]},
       ])
     )[0].lastDay,
     day(31),
@@ -205,7 +211,7 @@ test('SNAP uses the last day the notice gives, and staff must enter it', async (
   const [item] = await personAnswerDeadlines(
     q,
     'C-8120',
-    short('snap', '2027-02'),
+    short('snap', '2026-02'),
   );
   assert.deepEqual(
     [item.lastDay, item.daysLeft, item.hearingBy, item.countedAsReceivedOn],
@@ -273,7 +279,7 @@ test('a person who shows the notice came late gets their full days from that day
   const [item] = await personAnswerDeadlines(
     q,
     'C-8140',
-    short('medicaid', '2027-02'),
+    short('medicaid', '2026-02'),
   );
   assert.deepEqual(
     [item.lastDay, item.countedAsReceivedOn],
@@ -307,7 +313,7 @@ test('a notice taken off stays on record and stops showing to the person', async
   const [item] = await personAnswerDeadlines(
     q,
     'C-8150',
-    short('medicaid', '2027-02'),
+    short('medicaid', '2026-02'),
   );
   assert.equal(item.lastDay, null);
   const listed = await call('GET', url('C-8150'));
@@ -362,7 +368,12 @@ test('the signed-in person gets their dates and hearing rights with their own ca
     cookie: signedIn.headers['Set-Cookie'].split(';')[0],
   });
   assert.equal(mine.status, 200);
-  const {answerDeadlines, hearingRights} = mine.body.overview;
+  const {
+    answerDeadlines,
+    rules: {hearingRights, hoursNeeded, medicaidMonthlyPay},
+  } = mine.body.overview;
+  assert.deepEqual(hoursNeeded, {snap: 80, medicaid: 80});
+  assert.equal(medicaidMonthlyPay, 580);
   // The starting data records one Medicaid notice sent 10 days ago.
   const medicaid = answerDeadlines.find(item => item.program === 'medicaid');
   assert.equal(medicaid.lastDay, day(24));
@@ -376,4 +387,34 @@ test('the signed-in person gets their dates and hearing rights with their own ca
     hearingRights.map(right => right.days),
     [90, 90],
   );
+});
+
+test('the example case follows the same rules as a real one, and only the demonstration agency serves it', async () => {
+  const {status, today, consents} = exampleCase();
+  assert.equal(today, '2027-08-14');
+  const [snap, medicaid] = status.overview.answerDeadlines;
+  assert.deepEqual(
+    [snap.program, snap.lastDay, snap.daysLeft],
+    ['snap', '2027-08-24', 10],
+  );
+  assert.deepEqual(
+    [medicaid.program, medicaid.lastDay, medicaid.countedAsReceivedOn],
+    ['medicaid', '2027-09-05', '2027-08-07'],
+  );
+  const july = status.months[0].results;
+  assert.deepEqual(
+    july.map(result => [
+      result.status,
+      result.hoursCounted,
+      result.hoursNeeded,
+    ]),
+    [
+      ['short', 45, 80],
+      ['short', 20, 80],
+    ],
+  );
+  assert.ok(status.months[1].results.every(result => result.status === 'met'));
+  assert.equal(consents.consents.length, 1);
+  const real = await call('GET', '/v1/public/example-case', null, {});
+  assert.equal(real.status, 404);
 });

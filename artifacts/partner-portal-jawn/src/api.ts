@@ -284,11 +284,20 @@ export type ApplicationProfile = Partial<EligibilityProfile> & {
   farmWork?: FarmWork | null;
 };
 
+/** How long a person has to ask for a hearing. An agency's own notice may give another day. */
+export type HearingRight = {
+  program: Program;
+  days: number;
+  jurisdictionMaySetFewer: boolean;
+  citation: string;
+};
+
 export type EligibilityCatalogResponse = {
   success: true;
   rulePackageVersion: string;
   instanceScope?: InstanceScope;
   farmWorkQuestion: FarmWorkQuestion | null;
+  hearingRights: HearingRight[];
   programCount: number;
   programs: EligibilityProgram[];
   agencyWideFactSchemas: AgencyFactSchema[];
@@ -1623,7 +1632,46 @@ export const api = {
   personSession: () => request<JsonRecord>('/v1/person/session'),
   personSignIn: (caseId: string, code: string) =>
     request<JsonRecord>('/v1/person/sign-in', 'POST', {caseId, code}),
-  personConsents: () => request<JsonRecord>('/v1/person/consents'),
+  personConsents: () => request<PersonConsents>('/v1/person/consents'),
+  exampleCase: () => request<ExampleCase>('/v1/public/example-case'),
+  answerDeadlines: (caseId: string, signal?: AbortSignal) =>
+    request<{deadlines: RecordedNotice[]}>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/answer-deadlines`,
+      'GET',
+      undefined,
+      signal,
+    ),
+  recordAnswerDeadline: (
+    caseId: string,
+    notice: {
+      program: Program;
+      months: string[];
+      noticeDate: string;
+      dateOnNotice?: string;
+      hearingBy?: string;
+    },
+  ) =>
+    request<{deadline: RecordedNotice}>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/answer-deadlines`,
+      'POST',
+      notice,
+    ),
+  correctReceiptDay: (
+    caseId: string,
+    id: string,
+    change: {receivedOn: string; reason: string},
+  ) =>
+    request<{deadline: RecordedNotice}>(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/answer-deadlines/${encodeURIComponent(id)}/receipt`,
+      'POST',
+      change,
+    ),
+  withdrawAnswerDeadline: (caseId: string, id: string, reason: string) =>
+    request(
+      `/v1/staff/cases/${encodeURIComponent(caseId)}/answer-deadlines/${encodeURIComponent(id)}/withdraw`,
+      'POST',
+      {reason},
+    ),
   personVerificationStatus: () =>
     request<PersonVerificationStatusResponse>('/v1/person/verification-status'),
   personCreateVitaReferral: (contactNote?: string) =>
@@ -1677,8 +1725,10 @@ export const api = {
 };
 
 export type PersonVerificationResult = {
-  program: string;
+  program: Program;
   status: string;
+  hoursCounted: number | null;
+  hoursNeeded: number | null;
   actionNeeded: boolean;
   headline: string;
   explanation: string;
@@ -1732,7 +1782,68 @@ export type PersonMissingItem = {
   nextStep: string;
 };
 
+/** Something the person still has to answer. With no recorded notice, every date is null. */
+export type AnswerDeadline = {
+  program: Program;
+  months: string[];
+  noticeDate: string | null;
+  countedAsReceivedOn: string | null;
+  lastDay: string | null;
+  daysLeft: number | null;
+  hearingBy: string | null;
+};
+
+export type PersonRules = {
+  hoursNeeded: Record<Program, number>;
+  medicaidMonthlyPay: number;
+  hearingRights: HearingRight[];
+};
+
+export type PersonConsent = {
+  id: number;
+  partnerId: number;
+  partner: string;
+  status: string;
+  startsOn: string;
+  endsOn: string;
+  stoppedAt?: string | null;
+};
+
+export type PersonConsents = {
+  caseId: string;
+  notice: string[];
+  partners: Array<{id: number; name: string}>;
+  consents: PersonConsent[];
+};
+
+export type ExampleCase = {
+  today: string;
+  consents: PersonConsents;
+  status: PersonVerificationStatusResponse;
+};
+
+/** A notice staff recorded on a case, with the last day the person has to answer it. */
+export type RecordedNotice = {
+  id: string;
+  program: Program;
+  months: string[];
+  noticeDate: string;
+  dateOnNotice: string | null;
+  receivedOn: string | null;
+  receivedOnReason: string | null;
+  lastDay: string;
+  daysLeft: number;
+  hearingBy: string | null;
+  recordedAt: string;
+  recordedBy: string;
+  withdrawnAt: string | null;
+  withdrawnBy: string | null;
+  withdrawnReason: string | null;
+};
+
 export type PersonVerificationOverview = {
+  answerDeadlines: AnswerDeadline[];
+  rules: PersonRules;
   receivedItems: PersonReceivedItem[];
   missingItems: PersonMissingItem[];
   access: {

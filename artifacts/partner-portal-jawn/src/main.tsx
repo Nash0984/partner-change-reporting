@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import App from './App';
 import './uswds.scss';
 import '../index.css';
+import './public-pages.css';
 
 // A new release replaces the page files. A tab that was open before it asks for files that are gone, so load the new
 // release once. A second failure within a minute is something else, and reloading again would never end.

@@ -11,6 +11,7 @@ import {
   Panel,
   tagClass,
 } from '../components';
+import {AnswerDeadlinesPanel} from '../components/AnswerDeadlinesPanel';
 import {caseIdValid, formatDate, safeText, useRemote} from '../useRemote';
 
 type Basis = {id: string; label: string; claimable: boolean; citation?: string};
@@ -416,6 +417,16 @@ export function MonthlyPage({user}: {user: StaffUser}) {
               </div>
             )}
           </Panel>
+          <AnswerDeadlinesPanel
+            key={caseId}
+            caseId={caseId}
+            programs={monthlyPrograms}
+            shortMonths={grouped
+              .filter(period =>
+                period.results.some(result => result.status === 'short'),
+              )
+              .map(period => period.month)}
+          />
           <Panel
             title="Agency records"
             subtitle="Agency-provided records for the selected case."

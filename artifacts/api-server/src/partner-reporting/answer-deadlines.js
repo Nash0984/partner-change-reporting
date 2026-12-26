@@ -7,10 +7,7 @@
 // Medicaid: the person has 30 calendar days from the day they get the notice, that day included, and is taken to get it
 // 5 days after its date unless they show they did not (42 CFR 435.558(a)(2), (c)(4)). SNAP has no single count for this
 // notice, so staff record the last day the notice itself gives (7 CFR 273.2(f)).
-import {
-  hearingRequest,
-  medicaidNoticeResponse,
-} from '../eligibility/notice-and-hearing-days.js';
+import {medicaidNoticeResponse} from '../eligibility/notice-and-hearing-days.js';
 import {audit} from './audit-log.js';
 import {jurisdictionOf} from './monthly-results.js';
 import {isDate, isStorableText} from './rules.js';
@@ -268,7 +265,7 @@ export async function withdrawAnswerDeadline(q, req, staff, caseId, idText) {
   const problem = reasonProblem(reason, 'why this notice should come off');
   if (problem) return refuse(422, problem);
   await q(
-    `update answer_deadlines set withdrawn_at = now(), withdrawn_by = $2, withdrawn_reason = $3 where id = $1`,
+    'update answer_deadlines set withdrawn_at = now(), withdrawn_by = $2, withdrawn_reason = $3 where id = $1',
     [row.id, 'staff:' + staff.username, reason.trim()],
   );
   await audit(q, 'staff:' + staff.username, 'ANSWER_DEADLINE_WITHDRAWN', {
@@ -283,7 +280,7 @@ export async function withdrawAnswerDeadline(q, req, staff, caseId, idText) {
  * results as the person's page shows them. A month that has since been settled drops out. A month this portal has no rule
  * for does not, because the notice is the agency's and the person still has to answer it.
  */
-export async function personAnswerDeadlines(q, caseId, months) {
+export function answersNeeded(rows, months, today) {
   const needed = new Map([
     ['snap', new Set()],
     ['medicaid', new Set()],
@@ -291,15 +288,13 @@ export async function personAnswerDeadlines(q, caseId, months) {
   const settled = new Set();
   for (const {month, results} of months) {
     for (const {program, status} of results) {
-      if (status === 'short') needed.get(program)?.add(month);
-      else if (SETTLED.has(status)) settled.add(`${program} ${month}`);
+      if (status === 'short') {
+        // Without a notice, a month that is not over yet asks nothing of the person.
+        if (month < today.slice(0, 7)) needed.get(program)?.add(month);
+      }
+      if (SETTLED.has(status)) settled.add(`${program} ${month}`);
     }
   }
-  const rows = await q(
-    'select * from answer_deadlines where case_id = $1 and withdrawn_at is null order by last_day, id',
-    [caseId],
-  );
-  const today = await todayOf(q);
   const items = [];
   for (const row of rows) {
     const open = row.months.filter(
@@ -312,8 +307,7 @@ export async function personAnswerDeadlines(q, caseId, months) {
       program: row.program,
       months: open,
       noticeDate: dayOf(row.notice_date),
-      countedAsReceivedOn:
-        row.program === 'medicaid' ? receivedDay(row) : null,
+      countedAsReceivedOn: row.program === 'medicaid' ? receivedDay(row) : null,
       lastDay,
       daysLeft: daysBetween(today, lastDay),
       hearingBy: dayOf(row.hearing_by),
@@ -336,14 +330,14 @@ export async function personAnswerDeadlines(q, caseId, months) {
   );
 }
 
+export async function personAnswerDeadlines(q, caseId, months) {
+  const rows = await q(
+    'select * from answer_deadlines where case_id = $1 and withdrawn_at is null order by last_day, id',
+    [caseId],
+  );
+  return answersNeeded(rows, months, await todayOf(q));
+}
+
 const receivedDay = row =>
   dayOf(row.received_on) ??
   addDays(dayOf(row.notice_date), medicaidNoticeResponse().receivedAfterDays);
-
-/** How long a person has to ask for a hearing, by program, for the resident pages. */
-export function hearingRights() {
-  return ['snap', 'medicaid'].map(program => ({
-    program,
-    ...hearingRequest(program),
-  }));
-}
