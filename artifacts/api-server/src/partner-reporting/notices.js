@@ -5,7 +5,11 @@
 // - SMS text is strictly generic and never contains program names, benefit details, medical info, or case IDs.
 // - Audit entries record only metadata (noticeId, caseId, channel, provider, status, providerMessageId) — never PII.
 import {audit} from './audit-log.js';
-import {monthResult, visibleRecords} from './monthly-results.js';
+import {
+  jurisdictionOf,
+  monthResult,
+  visibleRecords,
+} from './monthly-results.js';
 import {isStorableText, PROGRAMS} from './rules.js';
 import {
   providerReadiness,
@@ -225,6 +229,9 @@ export function buildPlainLanguageNotice(caseId, result) {
       bodyText: [
         `For ${monthLabel} (${programLabel}, case ${caseId}), we checked agency records first and then approved community partner records, and found ${totalHours} of the ${needed} hours needed.`,
         'What you can do: Submit additional proof of qualifying work, training, community service, education, or an applicable exemption directly to the agency, or authorize a community partner to share your records.',
+        ...(result.coverageProtection
+          ? [`Your coverage: ${result.coverageProtection.reason}`]
+          : []),
         `Sources checked in order:\n${sourcesSummary}`,
         workerNote,
       ].join('\n\n'),
@@ -454,7 +461,7 @@ async function loadCaseRecords(q, caseId) {
      where s.case_id = $1 order by s.id`,
     [caseId],
   );
-  return {agency, partner};
+  return {agency, partner, jurisdictionCode: await jurisdictionOf(q, caseId)};
 }
 
 export async function previewNotice(

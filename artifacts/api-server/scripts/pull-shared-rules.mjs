@@ -29,10 +29,21 @@ const PREFIXES = [
   'register.snap-gross-limit-bps.tier-',
   'workbook.caleitc.',
   'workbook.phl-bsrp-ami-80pct.',
+  'medicaid.community-engagement.start-date.',
+  'drive.parameters-json.medicaid-community-engagement-start-date.',
+  'drive.parameters-json.medicaid-community-engagement-response-days.',
   'register.phl-loop-income-limit-cents.',
 ];
 
+// Whether coverage can be denied or ended only for the Medicaid work requirement, where a jurisdiction has paused that.
+const WORK_REQUIREMENT_PAUSES = ['dc', 'md', 'nm', 'pa', 'va'];
+
 const ROOTS = [
+  'snap.hearing.request-window-days',
+  'workbook.hearing-program-config.medicaid.hearing-request-window-days.us',
+  ...WORK_REQUIREMENT_PAUSES.map(
+    code => `ontology.${code}-medicaid-work-req-adverse-action-4001`,
+  ),
   'medicaid.magi.family-size',
   'snap.exp.entitled',
   'snap.exp.issue-days',

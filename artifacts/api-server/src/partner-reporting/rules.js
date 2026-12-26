@@ -153,9 +153,6 @@ export const MEDICAID_MONTHLY_HOURS_NEEDED = 80;
 // 42 CFR 435.552(a)(6): monthly income of at least the federal minimum wage, $7.25 an hour under
 // 29 U.S.C. 206(a)(1)(C), times 80 hours.
 export const MEDICAID_MINIMUM_MONTHLY_INCOME = 7.25 * 80;
-// 42 CFR 435.559(a): compliance is a condition of eligibility for medical assistance furnished on or
-// after January 1, 2027.
-export const MEDICAID_REQUIREMENT_STARTS = '2027-01';
 
 export const MEDICAID_ACTIVITIES = [
   {

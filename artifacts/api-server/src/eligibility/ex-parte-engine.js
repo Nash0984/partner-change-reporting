@@ -3,6 +3,7 @@
 // strictly before approved partner records (42 CFR 435.916, 435.557(b), 435.948; 7 CFR 273.24(l)).
 import {audit} from '../partner-reporting/audit-log.js';
 import {programOf} from '../partner-reporting/rules.js';
+import {proofStillNeeded} from './applicant-answers.js';
 import {
   CONFLICT_RESOLUTION_SCHEMA,
   DATE_RE,
@@ -119,7 +120,9 @@ export async function runExParteDetermination(
   const sourcesChecked = [
     {
       order: 1,
-      source: 'Agency eligibility profile and administrative exclusions',
+      source: profile?.selfReported
+        ? "Applicant's own answers, not verified, and agency administrative records"
+        : 'Agency eligibility profile and administrative exclusions',
       found: (profile ? 1 : 0) + relevantAgencyFacts.length,
       ids: relevantAgencyFacts.map(f => f.id),
       citation: '42 CFR 435.916(b); 435.553; 435.948',
@@ -166,6 +169,15 @@ export async function runExParteDetermination(
         'Multiple eligibility profile versions exist or no active profile version is confirmed; staff review is required before determining eligibility.',
     });
   }
+
+  const proofNeeded = proofStillNeeded({
+    programCode: prog.code,
+    profile,
+    pathwayOverride,
+    agencyMonthlyRows,
+    effectiveDate,
+  });
+  if (proofNeeded) missingInformation.push(proofNeeded);
 
   for (const f of relevantAgencyFacts) {
     if (f.verificationStatus === 'conflicting') {

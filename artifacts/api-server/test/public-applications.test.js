@@ -365,10 +365,63 @@ test('public direct application persists, syncs case profile for staff ex parte 
     snapOnlyCookie,
   );
   assert.equal(exParte.status, 200);
-  assert.equal(exParte.body.determination.outcome, 'eligible');
-  assert.equal(exParte.body.determination.z3Proof.proofVerified, true);
+  assert.equal(exParte.body.determination.outcome, 'additional_info_needed');
+  assert.match(
+    exParte.body.determination.sourcesChecked[0].source,
+    /^Applicant's own answers, not verified/,
+  );
+  assert.deepEqual(
+    exParte.body.determination.missingInformation.map(i => [i.item, i.reason]),
+    [['applicant_answers', 'unverified']],
+  );
+  assert.match(
+    exParte.body.determination.missingInformation[0].detail,
+    /7 CFR 273\.2\(f\)\(1\), \(f\)\(8\)/,
+  );
+
+  // Staff check the answers and save them unchanged, and the same renewal goes through.
+  const profilePath = `/v1/staff/cases/${encodeURIComponent(multiCaseId)}/eligibility-profile`;
+  const before = await call('GET', profilePath, null, snapOnlyCookie);
+  assert.equal(before.body.profile.selfReported, true);
+  const confirmed = await call('PUT', profilePath, {}, snapOnlyCookie);
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmed.body.profile.selfReported, false);
+  assert.equal(confirmed.body.profile.monthlyEarnedIncome, 1200);
+  const after = await call('GET', profilePath, null, snapOnlyCookie);
+  assert.equal(after.body.versions.length, 1);
+  assert.equal(after.body.versions[0].status, 'active');
+  assert.equal(after.body.versions[0].recordedBy, 'applicant:public');
+  assert.match(after.body.versions[0].reviewedBy, /^staff:/);
+  assert.equal(
+    (
+      await q(
+        "select id from audit_log where action = 'APPLICANT_ANSWERS_CONFIRMED'",
+      )
+    ).length,
+    1,
+  );
+  // Saving it again changes nothing.
+  await call('PUT', profilePath, {}, snapOnlyCookie);
+  assert.equal(
+    (
+      await q(
+        "select id from audit_log where action = 'APPLICANT_ANSWERS_CONFIRMED'",
+      )
+    ).length,
+    1,
+  );
+
+  const renewed = await call(
+    'POST',
+    `/v1/staff/cases/${encodeURIComponent(multiCaseId)}/ex-parte-renewal`,
+    {programCode: 'SNAP'},
+    snapOnlyCookie,
+  );
+  assert.equal(renewed.body.determination.outcome, 'eligible');
+  assert.deepEqual(renewed.body.determination.missingInformation, []);
+  assert.equal(renewed.body.determination.z3Proof.proofVerified, true);
   // $1,200 less 20% and the $217 standard deduction: the profile staff see is the one the applicant sent.
-  assert.equal(exParte.body.determination.z3Proof.model.net_income, 743);
+  assert.equal(renewed.body.determination.z3Proof.model.net_income, 743);
 
   // Audit log must not contain applicant name or contact value
   const auditRows = await q(
@@ -604,4 +657,87 @@ test('white-label agency jurisdiction lock isolates catalog, screening, applicat
     snapOnlyCookie,
   );
   assert.equal(nonAdmin.status, 403);
+});
+
+test("each program asks for proof of an applicant's answers only where its own rules do", async () => {
+  const programs = [
+    'SNAP',
+    'MEDICAID',
+    'WIC',
+    'SSI',
+    'LIFELINE',
+    'CHIP',
+    'NSLP',
+    'SEBT',
+    'LIHEAP',
+  ];
+  const submitted = await call('POST', '/v1/public/applications', {
+    applicationKind: 'multi_benefit',
+    selectedPrograms: programs,
+    profile: {
+      jurisdictionCode: 'US-VA',
+      householdSize: 3,
+      applicantAge: 34,
+      monthlyEarnedIncome: 1500,
+      monthlyUnearnedIncome: 0,
+      countableResources: 500,
+      hasMinorChild: true,
+    },
+    applicantName: 'Robin Applicant',
+    preferredContactMethod: 'none',
+    attestationAccepted: true,
+    attestationSignedBy: 'Robin Applicant',
+  });
+  assert.equal(submitted.status, 201);
+  const casePath = `/v1/staff/cases/${encodeURIComponent(submitted.body.application.caseId)}`;
+  const renew = async programCode =>
+    (
+      await call(
+        'POST',
+        `${casePath}/ex-parte-renewal`,
+        {programCode},
+        adminCookie,
+      )
+    ).body.determination;
+  const asksForProof = determination =>
+    determination.missingInformation.some(i => i.item === 'applicant_answers');
+
+  for (const code of ['SNAP', 'MEDICAID', 'WIC', 'SSI', 'LIFELINE']) {
+    const determination = await renew(code);
+    assert.ok(asksForProof(determination), code);
+    assert.ok(
+      !['eligible', 'ex_parte_renewed', 'excluded'].includes(
+        determination.outcome,
+      ),
+      `${code}: ${determination.outcome}`,
+    );
+  }
+  for (const code of ['CHIP', 'NSLP', 'SEBT', 'LIHEAP'])
+    assert.ok(!asksForProof(await renew(code)), code);
+  assert.equal((await renew('NSLP')).outcome, 'eligible');
+
+  // An income record from an earlier renewal, or for a month still to come, is not a check of today's answers. A current
+  // one is, for Medicaid.
+  const addIncome = month =>
+    call(
+      'POST',
+      `${casePath}/agency-records`,
+      {
+        month,
+        program: 'medicaid',
+        kind: 'income',
+        monthlyIncome: 1500,
+        source: 'Quarterly wage records',
+      },
+      adminCookie,
+    );
+  assert.equal((await addIncome('2025-11')).status, 201);
+  assert.equal((await addIncome('2027-01')).status, 201);
+  assert.ok(asksForProof(await renew('MEDICAID')));
+  assert.equal((await addIncome('2025-12')).status, 201);
+  const medicaid = await renew('MEDICAID');
+  assert.ok(!asksForProof(medicaid));
+  assert.equal(medicaid.outcome, 'ex_parte_renewed');
+  // The Medicaid record says nothing for SNAP, which still needs its own proof.
+  assert.ok(asksForProof(await renew('SNAP')));
 });
