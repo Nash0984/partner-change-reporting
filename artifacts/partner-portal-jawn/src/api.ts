@@ -453,6 +453,8 @@ export type PublicScreenResult = {
   summary: string;
   z3Verified: boolean;
   estimatedMonthlyAllotment?: number;
+  /** On the SNAP result when the answers show the household is entitled to expedited service. */
+  expeditedService?: {days: number; authority: string};
 };
 
 export type PublicScreenResponse = {

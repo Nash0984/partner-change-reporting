@@ -28,6 +28,8 @@ const PREFIXES = [
 ];
 
 const ROOTS = [
+  'snap.exp.entitled',
+  'snap.exp.issue-days',
   'register.medicaid-adult-magi-limit-bps.default.dc',
   'drive.fact-register.ssi-federal-benefit-rate-individual-monthly.us',
   'drive.fact-register.ssi-federal-benefit-rate-couple-monthly.us',

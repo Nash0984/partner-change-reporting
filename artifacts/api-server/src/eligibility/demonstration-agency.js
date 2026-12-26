@@ -14,6 +14,7 @@ import {
   monthlyIncomeLimit,
   sharedFiguresOn,
 } from './shared-rule-figures.js';
+import {expeditedSnapService} from './expedited-snap.js';
 import {runZ3} from './z3-engine.js';
 
 const JURISDICTION_CODE = 'ALDER-VALLEY';
@@ -57,6 +58,7 @@ function readHousehold(profile) {
   const ssi = Boolean(profile.ssiRecipient);
   const disabled = Boolean(profile.hasDisability) || ssi;
   return {
+    answers: profile,
     size: count('householdSize', 1),
     age,
     earned,
@@ -233,8 +235,10 @@ function chooseHouseholdAndPrograms(body, codes) {
   return {home: readHousehold(answers), programs: chosen};
 }
 
+const today = () => new Date().toISOString().slice(0, 10);
+
 async function answerFor(program, home, solver) {
-  const figures = sharedFiguresOn(new Date().toISOString().slice(0, 10));
+  const figures = sharedFiguresOn(today());
   try {
     return await EVALUATORS[program.code](home, figures, solver);
   } catch (error) {
@@ -251,6 +255,10 @@ async function screen(home, programs, solver) {
       home,
       solver,
     );
+    const expeditedService =
+      program.code === 'SNAP'
+        ? expeditedSnapService(home.answers, today())
+        : null;
     results.push({
       programCode: program.code,
       programKey: program.key,
@@ -263,6 +271,7 @@ async function screen(home, programs, solver) {
       pathway: 'demonstration',
       z3Verified: isProved,
       ...answer,
+      ...(expeditedService ? {expeditedService} : {}),
     });
   }
   return results;

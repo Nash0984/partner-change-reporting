@@ -383,6 +383,98 @@ test('public direct application persists, syncs case profile for staff ex parte 
   }
 });
 
+test('a SNAP application due in 7 days is flagged to the applicant and to SNAP staff only', async () => {
+  const apply = async (selectedPrograms, profile) => {
+    const res = await call('POST', '/v1/public/applications', {
+      applicationKind:
+        selectedPrograms.length === 1 ? 'single_program' : 'multi_benefit',
+      selectedPrograms,
+      profile: {
+        jurisdictionCode: 'US-PA',
+        householdSize: 1,
+        applicantAge: 40,
+        ...profile,
+      },
+      applicantName: 'Casey Example',
+      preferredContactMethod: 'none',
+      attestationAccepted: true,
+      attestationSignedBy: 'Casey Example',
+    });
+    assert.equal(res.status, 201);
+    return res.body.application;
+  };
+  const flagOf = application =>
+    application.screeningResults.find(r => r.expeditedService)
+      ?.expeditedService;
+  const expected = {days: 7, authority: '7 CFR 273.2(i)'};
+
+  const urgent = await apply(['MEDICAID', 'SNAP'], {
+    monthlyEarnedIncome: 100,
+    countableResources: 50,
+  });
+  assert.deepEqual(flagOf(urgent), expected);
+  assert.equal(
+    urgent.screeningResults.find(r => r.expeditedService).programCode,
+    'SNAP',
+  );
+  const ordinary = await apply(['SNAP'], {monthlyEarnedIncome: 900});
+  assert.equal(flagOf(ordinary), undefined);
+  const medicaidOnly = await apply(['MEDICAID'], {monthlyEarnedIncome: 0});
+  assert.equal(flagOf(medicaidOnly), undefined);
+
+  const saved = await q(
+    `select case_id, expedited_snap_eligible as flag
+     from benefit_applications where case_id = any($1)`,
+    [[urgent.caseId, ordinary.caseId, medicaidOnly.caseId]],
+  );
+  assert.deepEqual(
+    Object.fromEntries(saved.map(row => [row.case_id, row.flag])),
+    {
+      [urgent.caseId]: true,
+      [ordinary.caseId]: false,
+      [medicaidOnly.caseId]: false,
+    },
+  );
+
+  const listFor = async cookie =>
+    (await call('GET', '/v1/staff/applications', null, cookie)).body
+      .applications;
+  for (const cookie of [adminCookie, snapOnlyCookie]) {
+    const list = await listFor(cookie);
+    // Two applications came in after it, and it still comes first.
+    assert.equal(list[0].caseId, urgent.caseId);
+    assert.deepEqual(flagOf(list[0]), expected);
+    assert.equal(
+      flagOf(list.find(a => a.caseId === ordinary.caseId)),
+      undefined,
+    );
+  }
+
+  // Staff who do not handle SNAP see the Medicaid part, without the flag or its place at the top.
+  const medicaidWorker = await call(
+    'POST',
+    '/v1/staff/users',
+    {
+      username: 'medicaidworker',
+      displayName: 'Medicaid Worker',
+      email: 'medicaidworker@example.gov',
+      role: 'caseworker',
+      programs: ['medicaid'],
+    },
+    adminCookie,
+  );
+  assert.equal(medicaidWorker.status, 201);
+  const {cookie} = await signInStaffForTest(q, {
+    agencyKey: env.AGENCY_KEY,
+    username: 'medicaidworker',
+  });
+  const list = await listFor(cookie);
+  assert.equal(list[0].caseId, medicaidOnly.caseId);
+  const seen = list.find(a => a.caseId === urgent.caseId);
+  assert.deepEqual(seen.selectedPrograms, ['MEDICAID']);
+  assert.equal(flagOf(seen), undefined);
+});
+
 test('white-label agency jurisdiction lock isolates catalog, screening, applications, and staff endpoints', async () => {
   const {agencyQuery: mdQuery} = await provisionTestAgency(rawQ, {
     agencyKey: 'maryland-dhs',

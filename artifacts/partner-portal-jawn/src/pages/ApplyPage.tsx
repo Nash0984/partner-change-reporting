@@ -23,6 +23,7 @@ import {
 } from '../components';
 import {responseError, useRemote} from '../useRemote';
 import {formatOutcomeLabel, outcomeBadgeClass} from './EligibilityShared';
+import {ExpeditedSnapNote, ExpeditedSnapNotice} from './ExpeditedSnap';
 
 type TriState = 'unset' | 'yes' | 'no';
 
@@ -723,7 +724,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
             {showShelterField && (
               <Field
                 label="Monthly shelter costs ($)"
-                hint="Rent, mortgage, or utilities (helps calculate SNAP deductions)."
+                hint="Rent or mortgage, plus utilities (used for SNAP deductions and faster SNAP)."
               >
                 <input
                   type="number"
@@ -984,6 +985,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
                       <p style={{marginTop: 8, marginBottom: 6}}>
                         {res.summary}
                       </p>
+                      <ExpeditedSnapNote result={res} />
                       <div className="report-meta">
                         <span>{res.agency}</span>
                         <span>{res.authority}</span>
@@ -1156,6 +1158,11 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
               </div>
             </>
           )}
+
+          <ExpeditedSnapNotice
+            application={submitted}
+            demonstration={demonstration}
+          />
 
           <div className="list-cards" style={{marginTop: 16}}>
             {submitted.screeningResults.map(res => (
