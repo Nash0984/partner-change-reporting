@@ -3,7 +3,6 @@ import {
   ACTIVITY_COMPONENTS,
   EXEMPTION_BASES,
   RATE_LIMIT_PER_MINUTE,
-  MONTHLY_HOURS_NEEDED,
   validateActivity,
   validateExemption,
   expectedChange,
@@ -18,9 +17,9 @@ import {
   PARTNER_TYPES,
   MEDICAID_ACTIVITIES,
   MEDICAID_EXEMPTION_BASES,
-  MEDICAID_MONTHLY_HOURS_NEEDED,
   programOf,
 } from './rules.js';
+import {monthlyHoursNeeded} from './work-hours-needed.js';
 import {
   verifyPartnerRequest,
   verifyRecord,
@@ -806,10 +805,10 @@ async function getCompliance(q, req, env, caseId) {
     organization: g.partner.name,
     note: 'Shows only reports your organization sent. approvedHours counts SNAP reports; medicaid counts Medicaid reports.',
     approvedHours: hoursFor('snap'),
-    monthlyHoursNeeded: MONTHLY_HOURS_NEEDED,
+    monthlyHoursNeeded: monthlyHoursNeeded('snap'),
     medicaid: {
       approvedHours: hoursFor('medicaid'),
-      monthlyHoursNeeded: MEDICAID_MONTHLY_HOURS_NEEDED,
+      monthlyHoursNeeded: monthlyHoursNeeded('medicaid'),
     },
     reports: rows.map(r => ({
       id: 'S-' + r.id,
@@ -1087,7 +1086,7 @@ async function getLedger(q, staff, caseId) {
     balanced: out.filter(r => r.result === 'balanced').length,
     dollarsToReview: dollarsToReview(rows),
     partnerHours: out.reduce((t, r) => t + r.hours, 0),
-    monthlyHoursNeeded: MONTHLY_HOURS_NEEDED,
+    monthlyHoursNeeded: monthlyHoursNeeded('snap'),
   });
 }
 

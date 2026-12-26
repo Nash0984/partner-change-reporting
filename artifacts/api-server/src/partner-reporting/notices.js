@@ -11,6 +11,7 @@ import {
   visibleRecords,
 } from './monthly-results.js';
 import {isStorableText, PROGRAMS} from './rules.js';
+import {monthlyHoursNeeded} from './work-hours-needed.js';
 import {
   providerReadiness,
   sendEmailTelnyx,
@@ -245,7 +246,8 @@ export function buildPlainLanguageNotice(caseId, result) {
     const totalHours =
       result.hours?.total ??
       (result.hours?.agency ?? 0) + (result.hours?.partners ?? 0);
-    const needed = result.hoursRequired ?? 80;
+    const needed =
+      result.hoursRequired ?? monthlyHoursNeeded(result.program, result.month);
     return {
       caseId,
       month: result.month,

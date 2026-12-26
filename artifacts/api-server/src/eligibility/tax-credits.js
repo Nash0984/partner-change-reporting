@@ -24,7 +24,14 @@ const EXPENSE_CREDITS = {
   TAX_SAVERS_CREDIT:
     'what was put into a retirement account, and filing status',
 };
-const EDUCATION_CREDITS = new Set(['AOTC', 'TAX_AOC', 'TAX_LLC']);
+// The shared rule on the Social Security numbers each education credit needs on the return, from tax year 2026.
+const AMERICAN_OPPORTUNITY =
+  'drive.fact-register.american-opportunity-credit-identification-rule.us';
+const EDUCATION_CREDITS = {
+  AOTC: AMERICAN_OPPORTUNITY,
+  TAX_AOC: AMERICAN_OPPORTUNITY,
+  TAX_LLC: 'federal.lifetime-learning-credit.identification-rule',
+};
 
 // The tax year the case falls in, or the year before while the shared rules have no figures for the new one yet.
 function figuresForTaxYear(effectiveDate, id) {
@@ -59,7 +66,9 @@ export async function decideTaxCredit({
   const children = Math.max(0, profile.qualifyingChildren);
 
   if (EXPENSE_CREDITS[prog.code]) {
-    if (EDUCATION_CREDITS.has(prog.code)) {
+    let numbersNeeded = '';
+    const numbersRule = EDUCATION_CREDITS[prog.code];
+    if (numbersRule) {
       const id = 'federal.income-tax.education-credit-phaseout';
       const {figures, taxYear} = figuresForTaxYear(effectiveDate, id);
       const highest = figures.value(id).phaseOutEndCents.joint / 100;
@@ -72,11 +81,17 @@ export async function decideTaxCredit({
           ),
         };
       }
+      const year = effectiveDate.slice(0, 4);
+      const inTaxYear = sharedFiguresOn(`${year}-12-31`);
+      if (inTaxYear.has(numbersRule)) {
+        numbersNeeded = ` The ${year} return also has to show this: ${inTaxYear.value(numbersRule)}`;
+        rulesRead.add(numbersRule);
+      }
     }
     return {
       z3Result: null,
       ...ask(
-        `${prog.fullName} depends on ${EXPENSE_CREDITS[prog.code]}. Staff need those from the tax return.`,
+        `${prog.fullName} depends on ${EXPENSE_CREDITS[prog.code]}. Staff need those from the tax return.${numbersNeeded}`,
       ),
     };
   }

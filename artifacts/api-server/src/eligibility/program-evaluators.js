@@ -22,6 +22,7 @@ import {
 import {
   MissingSharedFigure,
   SNAP_ALLOTMENT_AREAS,
+  figure,
   sharedFiguresOn,
 } from './shared-rule-figures.js';
 import {decideStateEitc, decideTaxCredit} from './tax-credits.js';
@@ -560,6 +561,57 @@ const MEAF_SUMMARIES = {
 };
 
 // The rules of one Philadelphia or Pennsylvania program: its tables from the shared rules, the rest typed here.
+// How the shared rules word the yes or no tests that hold these limits.
+const op = (name, ...args) => ({op: name, args});
+const fact = name => ({fact: name});
+const AGE = fact('age');
+const CITY_ID_TEST = op(
+  'or',
+  op(
+    'not',
+    op(
+      'and',
+      fact('is_phl_resident'),
+      op('ge', AGE, figure('minAge')),
+      fact('identity_verified'),
+    ),
+  ),
+  fact('phl_city_id_eligible'),
+);
+const SENIOR_FREEZE_INCOME_TEST = op(
+  'le',
+  fact('gross_annual_income'),
+  op('if', fact('married'), figure('marriedCents'), figure('singleCents')),
+);
+const uesfProvider = (provider, test) =>
+  op('and', op('eq', fact('utility_provider'), provider), test);
+const uesfIncome = percent =>
+  op(
+    'le',
+    op('mul', 100, fact('gross_monthly_income')),
+    op('mul', percent, fact('federal_poverty_level')),
+  );
+const UESF_INCOME_TEST = op(
+  'or',
+  uesfProvider('PECO', uesfIncome(figure('pecoIncomeLimitFplPercent'))),
+  uesfProvider('PWD', uesfIncome(figure('pwdIncomeLimitFplPercent'))),
+);
+const UESF_EMERGENCY_TEST = op(
+  'or',
+  uesfProvider(
+    'PECO',
+    op('or', fact('has_shutoff_notice'), fact('utility_service_terminated')),
+  ),
+  uesfProvider(
+    'PWD',
+    op(
+      'or',
+      fact('has_shutoff_notice'),
+      op('ge', fact('utility_arrearage_balance'), figure('arrearsCents')),
+    ),
+  ),
+);
+
 export function philadelphiaRules(programCode, figures, {taxYear} = {}) {
   const sizes = count => Array.from({length: count}, (_, index) => index + 1);
   switch (programCode) {
@@ -608,6 +660,12 @@ export function philadelphiaRules(programCode, figures, {taxYear} = {}) {
       );
       return {
         ...PHL_PROGRAM_RULES.uesf,
+        ...figures.figuresInTest('fr-phl-uesf-income-175fpl', UESF_INCOME_TEST),
+        pwdArrearsMinimumDollars:
+          figures.figuresInTest(
+            'fr-phl-uesf-shutoff-emergency',
+            UESF_EMERGENCY_TEST,
+          ).arrearsCents / 100,
         pecoGrantLimitDollars: grant.peco_cents,
         pwdGrantLimitDollars: grant.water_cents,
         pecoMonthsBetweenGrants: monthsStaffRecord(between.peco_months),
@@ -641,8 +699,29 @@ export function philadelphiaRules(programCode, figures, {taxYear} = {}) {
         ),
       };
     }
-    case 'PHL_SENIOR_FREEZE':
-      return PHL_PROGRAM_RULES.seniorFreeze;
+    case 'PHL_SENIOR_FREEZE': {
+      const income = figures.figuresInTest(
+        'fr-phl-tax-freeze-income',
+        SENIOR_FREEZE_INCOME_TEST,
+      );
+      return {
+        ...PHL_PROGRAM_RULES.seniorFreeze,
+        ...figures.figuresInTest(
+          'fr-phl-tax-freeze-age',
+          op('ge', AGE, figure('minimumAge')),
+        ),
+        singleIncomeLimitDollars: income.singleCents / 100,
+        marriedIncomeLimitDollars: income.marriedCents / 100,
+      };
+    }
+    case 'PHL_CITY_ID':
+      return {
+        ...PHL_LOCAL_RULES_2026.cityId,
+        ...figures.figuresInTest(
+          'ontology.phl-city-id-residency',
+          CITY_ID_TEST,
+        ),
+      };
     default:
       return undefined;
   }
@@ -1406,7 +1485,7 @@ async function decideProgram({
           'Verify current Philadelphia residency before determining PHL_CITY_ID eligibility (no income or citizenship documentation required).',
       });
     }
-    const rules = PHL_LOCAL_RULES_2026.cityId;
+    const rules = philadelphiaRules(prog.code, figures);
     z3Result = await solver({
       kind: 'phl_city_id',
       facts: {

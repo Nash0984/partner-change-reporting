@@ -128,6 +128,11 @@ test('Philadelphia programs have no limits when a rule is retired', async () => 
     ['PHL_TAP', 'phl.tiered-assistance-program.bill-share-of-income'],
     ['PHL_UESF', 'phl.utility-emergency-services-fund.largest-grant'],
     ['PHL_UESF', 'phl.utility-emergency-services-fund.months-between-grants'],
+    ['PHL_UESF', 'fr-phl-uesf-income-175fpl'],
+    ['PHL_UESF', 'fr-phl-uesf-shutoff-emergency'],
+    ['PHL_SENIOR_FREEZE', 'fr-phl-tax-freeze-age'],
+    ['PHL_SENIOR_FREEZE', 'fr-phl-tax-freeze-income'],
+    ['PHL_CITY_ID', 'ontology.phl-city-id-residency'],
     [
       'PHL_BSRP',
       'phl.basic-systems-repair-program.income-limit-each-person-above-8',

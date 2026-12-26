@@ -6,7 +6,6 @@ export const PHL_LOCAL_RULES_2026 = {
     id: 'phl-city-id-2026-z3',
     citation:
       'Phila. Code Ch. 21-2700 (Bill No. 160151); Phila. Municipal ID Regs. Sec. E; Phila. Code Sec. 9-3201(3)-(4)',
-    minAge: 13,
     noIncomeTest: true,
     noCitizenshipTest: true,
   },
@@ -50,10 +49,6 @@ export const PHL_PROGRAM_RULES = {
     id: 'phl-uesf-2026-z3',
     citation:
       'UESF Utility Grant Program administrator page; reported benefit is the UESF-funded share only',
-    // The shared rules hold the income limits and the $75 only inside yes or no tests.
-    pecoIncomeLimitFplPercent: 150,
-    pwdIncomeLimitFplPercent: 300,
-    pwdArrearsMinimumDollars: 75,
   },
   taxFreeze: {
     id: 'phl-low-income-tax-freeze-2026-z3',
@@ -68,11 +63,7 @@ export const PHL_PROGRAM_RULES = {
     id: 'phl-senior-freeze-2026-z3',
     citation:
       'City of Philadelphia, Low-Income Senior Citizen Real Estate Tax Freeze, eligibility page',
-    // The shared rules hold the age and income limits only inside yes or no tests.
-    minimumAge: 65,
     survivingSpouseMinimumAge: 50,
-    singleIncomeLimitDollars: 33500,
-    marriedIncomeLimitDollars: 41500,
   },
   wageTaxRefund: {
     id: 'phl-wage-tax-refund-2026-z3',
