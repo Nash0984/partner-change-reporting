@@ -2,8 +2,8 @@ import {useEffect, useMemo, useState} from 'react';
 import {Link} from 'wouter';
 import {
   api,
+  type ApplicationProfile,
   type EligibilityPathway,
-  type EligibilityProfile,
   type MedicaidCategory,
   type PublicScreenResponse,
   type SubmittedBenefitApplication,
@@ -24,6 +24,12 @@ import {
 import {responseError, useRemote} from '../useRemote';
 import {formatOutcomeLabel, outcomeBadgeClass} from './EligibilityShared';
 import {ExpeditedSnapNote, ExpeditedSnapNotice} from './ExpeditedSnap';
+import {
+  ExpeditedSnapQuestions,
+  NO_EXPEDITED_SNAP_ANSWERS,
+  utilityCostsOf,
+  type ExpeditedSnapAnswers,
+} from './ExpeditedSnapQuestions';
 
 type TriState = 'unset' | 'yes' | 'no';
 
@@ -39,7 +45,7 @@ type ScreeningAnswers = {
   countableResources: string;
   dependentCareExpenses: string;
   medicalExpenses: string;
-  shelterCosts: string;
+  rentOrMortgage: string;
   investmentIncomeAnnual: string;
   hasMinorChild: boolean;
   isPregnant: boolean;
@@ -53,7 +59,7 @@ type ScreeningAnswers = {
   isOwnerOccupied: TriState;
   isPhiladelphiaBusiness: TriState;
   businessGrossReceiptsAnnual: string;
-};
+} & ExpeditedSnapAnswers;
 
 function defaultAnswers(): ScreeningAnswers {
   return {
@@ -68,7 +74,7 @@ function defaultAnswers(): ScreeningAnswers {
     countableResources: '0',
     dependentCareExpenses: '0',
     medicalExpenses: '0',
-    shelterCosts: '0',
+    rentOrMortgage: '0',
     investmentIncomeAnnual: '0',
     hasMinorChild: false,
     isPregnant: false,
@@ -82,6 +88,7 @@ function defaultAnswers(): ScreeningAnswers {
     isOwnerOccupied: 'unset',
     isPhiladelphiaBusiness: 'unset',
     businessGrossReceiptsAnnual: '',
+    ...NO_EXPEDITED_SNAP_ANSWERS,
   };
 }
 
@@ -184,7 +191,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
     setError('');
   }, [activeSingleProgram, initialProgramCode, instanceScope?.locked]);
 
-  function buildProfilePayload(): Partial<EligibilityProfile> | null {
+  function buildProfilePayload(): ApplicationProfile | null {
     const num = (
       raw: string,
       label: string,
@@ -223,7 +230,8 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
       'Dependent care expenses',
     );
     const medicalExpenses = num(answers.medicalExpenses, 'Medical expenses');
-    const shelterCosts = num(answers.shelterCosts, 'Shelter costs');
+    const rentOrMortgage = num(answers.rentOrMortgage, 'Rent or mortgage');
+    const utilityCosts = num(utilityCostsOf(answers), 'Utility bills');
     const investmentIncomeAnnual = num(
       answers.investmentIncomeAnnual,
       'Annual investment income',
@@ -237,7 +245,8 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
       countableResources === null ||
       dependentCareExpenses === null ||
       medicalExpenses === null ||
-      shelterCosts === null ||
+      rentOrMortgage === null ||
+      utilityCosts === null ||
       investmentIncomeAnnual === null
     ) {
       return null;
@@ -267,7 +276,10 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
       countableResources,
       dependentCareExpenses,
       medicalExpenses,
-      shelterCosts,
+      shelterCosts: rentOrMortgage + utilityCosts,
+      utilityCosts,
+      utilityBills: answers.utilityBills,
+      farmWork: answers.farmWork,
       investmentIncomeAnnual,
       hasMinorChild: answers.hasMinorChild,
       isPregnant: answers.isPregnant,
@@ -723,21 +735,29 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
 
             {showShelterField && (
               <Field
-                label="Monthly shelter costs ($)"
-                hint="Rent or mortgage, plus utilities (used for SNAP deductions and faster SNAP)."
+                label="Monthly rent or mortgage ($)"
+                hint="Include property tax and home insurance. Leave out utility bills."
               >
                 <input
                   type="number"
                   min="0"
                   step="0.01"
-                  value={answers.shelterCosts}
+                  value={answers.rentOrMortgage}
                   onChange={e =>
-                    setAnswers(a => ({...a, shelterCosts: e.target.value}))
+                    setAnswers(a => ({...a, rentOrMortgage: e.target.value}))
                   }
                   required
                   data-testid="input-public-shelter"
                 />
               </Field>
+            )}
+
+            {showShelterField && (
+              <ExpeditedSnapQuestions
+                answers={answers}
+                farmWorkQuestion={catalog.data?.farmWorkQuestion ?? null}
+                onChange={change => setAnswers(a => ({...a, ...change}))}
+              />
             )}
 
             {showHouseholdCircumstances && (

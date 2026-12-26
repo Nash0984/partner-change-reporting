@@ -255,10 +255,40 @@ export type AgencyScopeOptions = {
   themes: DesignThemeOption[];
 };
 
+/** Bills an applicant can check, and help with energy bills, which can count like a heating bill. */
+export type UtilityBill =
+  | 'heating'
+  | 'cooling'
+  | 'electricity'
+  | 'gas'
+  | 'water'
+  | 'sewer'
+  | 'trash'
+  | 'phone'
+  | 'energy_assistance';
+
+export type FarmWork = 'no' | 'pay_ended_or_not_started' | 'other_income';
+
+/** The amounts in the farm work question, from the shared rules. */
+export type FarmWorkQuestion = {
+  newJobPay: number;
+  daysBefore: number;
+  daysAfter: number;
+};
+
+/** An application's household answers: the case profile and the answers only the 7 day SNAP check uses. */
+export type ApplicationProfile = Partial<EligibilityProfile> & {
+  /** The part of shelterCosts that pays for utilities. */
+  utilityCosts?: number;
+  utilityBills?: UtilityBill[] | null;
+  farmWork?: FarmWork | null;
+};
+
 export type EligibilityCatalogResponse = {
   success: true;
   rulePackageVersion: string;
   instanceScope?: InstanceScope;
+  farmWorkQuestion: FarmWorkQuestion | null;
   programCount: number;
   programs: EligibilityProgram[];
   agencyWideFactSchemas: AgencyFactSchema[];
@@ -440,6 +470,9 @@ export type EligibilityDetermination = {
   determinedAt: string;
 };
 
+export type ExpeditedServiceCheck =
+  'farm_work' | 'utility_bills' | 'utility_allowance' | 'utility_area';
+
 export type PublicScreenResult = {
   programCode: string;
   programKey: string;
@@ -455,6 +488,8 @@ export type PublicScreenResult = {
   estimatedMonthlyAllotment?: number;
   /** On the SNAP result when the answers show the household is entitled to expedited service. */
   expeditedService?: {days: number; authority: string};
+  /** On the SNAP result when staff have to find something out before they can rule expedited service out. */
+  expeditedServiceCheck?: ExpeditedServiceCheck[];
 };
 
 export type PublicScreenResponse = {
@@ -1307,7 +1342,7 @@ export const api = {
       body,
     ),
   publicEligibilityScreen: (body: {
-    profile: Partial<EligibilityProfile>;
+    profile: ApplicationProfile;
     programCodes?: string[];
   }) =>
     request<PublicScreenResponse>(
@@ -1318,7 +1353,7 @@ export const api = {
   submitPublicApplication: (body: {
     applicationKind: 'multi_benefit' | 'single_program';
     selectedPrograms: string[];
-    profile: Partial<EligibilityProfile>;
+    profile: ApplicationProfile;
     applicantName: string;
     preferredContactMethod: 'email' | 'phone' | 'mail' | 'none';
     contactValue?: string;
