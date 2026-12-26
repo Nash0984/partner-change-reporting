@@ -4,7 +4,6 @@
 // - Contact details are stored per case for agency staff only; partner routes never read them.
 // - SMS text is strictly generic and never contains program names, benefit details, medical info, or case IDs.
 // - Audit entries record only metadata (noticeId, caseId, channel, provider, status, providerMessageId) — never PII.
-import {medicaidNoticeResponse} from '../eligibility/notice-and-hearing-days.js';
 import {audit} from './audit-log.js';
 import {
   jurisdictionOf,
@@ -152,16 +151,14 @@ async function smsTextFor(q, caseId, result) {
   const [row] = await q(
     `select (select a.display_name from agency_tenants a
               where a.agency_key = current_setting('app.agency_key', true)) as agency_name,
-            (select (t.noncompliance_notice_date + $2::int)::text from tracked_cases t
-              where t.case_id = $1 and t.noncompliance_notice_date + $2::int >= current_date) as respond_by`,
-    [caseId, medicaidNoticeResponse().lastDayAfterNotice],
+            (select min(d.last_day)::text from answer_deadlines d
+              where d.case_id = $1 and d.program = $2 and $3 = any(d.months)
+                and d.withdrawn_at is null and d.last_day >= current_date) as respond_by`,
+    [caseId, result.program, result.month],
   );
   return privacySafeSmsText({
     agencyName: row?.agency_name,
-    respondBy:
-      result.program === 'medicaid' && result.status === 'short'
-        ? row?.respond_by
-        : null,
+    respondBy: result.status === 'short' ? row?.respond_by : null,
   });
 }
 
@@ -258,7 +255,7 @@ export function buildPlainLanguageNotice(caseId, result) {
       subject: `Action needed: ${programLabel} verification for ${monthLabel}`,
       bodyText: [
         `For ${monthLabel} (${programLabel}, case ${caseId}), we checked agency records first and then approved community partner records, and found ${totalHours} of the ${needed} hours needed.`,
-        'What you can do: Submit additional proof of qualifying work, training, community service, education, or an applicable exemption directly to the agency, or authorize a community partner to share your records.',
+        'What you can do: Send the agency proof of your work, training, community service or school hours. Or tell the agency why this rule should not apply to you. You can also let a community partner send your records.',
         ...(result.coverageProtection
           ? [`Your coverage: ${result.coverageProtection.reason}`]
           : []),

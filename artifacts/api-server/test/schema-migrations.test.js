@@ -225,8 +225,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0024_rls_platform_auth_hooks',
         '0025_password_minimum_length',
         '0026_staff_second_factor',
+        '0027_answer_deadlines',
       ],
-      current: '0026_staff_second_factor',
+      current: '0027_answer_deadlines',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -370,6 +371,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0024_rls_platform_auth_hooks',
         '0025_password_minimum_length',
         '0026_staff_second_factor',
+        '0027_answer_deadlines',
       ],
     );
 

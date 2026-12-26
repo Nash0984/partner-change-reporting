@@ -15,6 +15,7 @@
 // lock the case for 15 minutes.
 import crypto from 'node:crypto';
 import {NO_ACTION_CONFIRMATION} from '@workspace/design-tokens';
+import {hearingRights, personAnswerDeadlines} from './answer-deadlines.js';
 import {audit} from './audit-log.js';
 import {
   createBenefitsToVitaReferral,
@@ -471,6 +472,8 @@ async function personVerificationStatus(q, person) {
         return {
           program: r.program,
           status: r.status,
+          hoursCounted: r.hours?.total ?? null,
+          hoursNeeded: r.hoursRequired ?? null,
           actionNeeded: summary.actionNeeded,
           headline: summary.subject,
           explanation: summary.bodyText,
@@ -548,7 +551,7 @@ async function personVerificationStatus(q, person) {
         ? 'Work or activity hours'
         : r.kind === 'income'
           ? 'Monthly earnings'
-          : 'Exemption record';
+          : 'A reason the monthly hours may not apply to you';
     receivedItems.push({
       id: `agency-${r.id}`,
       category: 'agency_record',
@@ -563,7 +566,9 @@ async function personVerificationStatus(q, person) {
   for (const s of partnerSubmissions) {
     const prog = labelProgram(programOf(s.body));
     const kindLabel =
-      s.kind === 'activity' ? 'Activity hours report' : 'Exemption report';
+      s.kind === 'activity'
+        ? 'Hours report'
+        : 'Report on why the monthly hours may not apply to you';
     receivedItems.push({
       id: `partner-${s.id}`,
       category: 'partner_report',
@@ -658,7 +663,7 @@ async function personVerificationStatus(q, person) {
           title: `${labelProgram(result.program)} needs more information for ${monthEntry.month}`,
           detail: result.headline,
           nextStep:
-            'Send proof of work hours, qualifying activities, or an exemption, or ask an approved community partner to submit it.',
+            'Send proof of your work, training, school or community service hours, or tell the agency why the monthly hours should not apply to you. A community partner you approve can also send it.',
         });
       }
     }
@@ -705,6 +710,8 @@ async function personVerificationStatus(q, person) {
     note: 'Shows what the agency has received for your case, which programs each item applies to, what is still missing, who can access your information, and what happens next. An eligibility worker makes official benefit decisions.',
     months,
     overview: {
+      answerDeadlines: await personAnswerDeadlines(q, person.caseId, months),
+      hearingRights: hearingRights(),
       receivedItems,
       missingItems,
       access: {

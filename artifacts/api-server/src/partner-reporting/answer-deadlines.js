@@ -15,6 +15,7 @@ import {audit} from './audit-log.js';
 import {jurisdictionOf} from './monthly-results.js';
 import {isDate, isStorableText} from './rules.js';
 
+// This replaces tracked_cases.noncompliance_notice_date, which no screen or API call could ever set.
 export const ANSWER_DEADLINES_SCHEMA = [
   `create table answer_deadlines (
      id serial primary key,
@@ -44,11 +45,6 @@ export const ANSWER_DEADLINES_SCHEMA = [
      with check (agency_key = nullif(current_setting('app.agency_key', true), ''))`,
   'grant select, insert, update on answer_deadlines to agency_tenant_runtime',
   'grant usage, select on sequence answer_deadlines_id_seq to agency_tenant_runtime',
-  // The one notice date each case could hold before. The 34 days are the federal count those dates were shown with.
-  `insert into answer_deadlines (agency_key, case_id, program, months, notice_date, last_day, recorded_by)
-     select agency_key, case_id, 'medicaid', array[to_char(noncompliance_notice_date, 'YYYY-MM')],
-            noncompliance_notice_date, noncompliance_notice_date + 34, 'system'
-     from tracked_cases where noncompliance_notice_date is not null and agency_key is not null`,
 ];
 
 const json = (status, body) => ({status, body});
@@ -56,6 +52,7 @@ const refuse = (status, error) => json(status, {success: false, error});
 const CASE_ID = /^[A-Za-z0-9-]{3,64}$/;
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DAY_MS = 86_400_000;
+const SETTLED = new Set(['met', 'exempt', 'excluded']);
 
 const dayOf = value =>
   value instanceof Date ? value.toISOString().slice(0, 10) : (value ?? null);
@@ -283,7 +280,8 @@ export async function withdrawAnswerDeadline(q, req, staff, caseId, idText) {
 
 /**
  * What the person sees: one item for each program that still needs an answer, soonest first. `months` holds each month's
- * results as the person's page shows them. A month that has since been settled drops out.
+ * results as the person's page shows them. A month that has since been settled drops out. A month this portal has no rule
+ * for does not, because the notice is the agency's and the person still has to answer it.
  */
 export async function personAnswerDeadlines(q, caseId, months) {
   const needed = new Map([
@@ -292,9 +290,9 @@ export async function personAnswerDeadlines(q, caseId, months) {
   ]);
   const settled = new Set();
   for (const {month, results} of months) {
-    for (const {program, actionNeeded} of results) {
-      if (actionNeeded) needed.get(program)?.add(month);
-      else settled.add(`${program} ${month}`);
+    for (const {program, status} of results) {
+      if (status === 'short') needed.get(program)?.add(month);
+      else if (SETTLED.has(status)) settled.add(`${program} ${month}`);
     }
   }
   const rows = await q(

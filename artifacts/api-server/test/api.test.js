@@ -791,8 +791,9 @@ test('Medicaid exclusions use 42 CFR 435.554(c) bases; SNAP-only and removed bas
 });
 
 test('only Medicaid reports carry a case notice deadline and they sort before other reports', async () => {
-  await q(
-    "update tracked_cases set noncompliance_notice_date = '2026-12-01' where case_id = 'C-1002'",
+  await agencyQuery(
+    `insert into answer_deadlines (case_id, program, months, notice_date, last_day, recorded_by)
+     values ('C-1002', 'medicaid', array['2026-12'], '2026-12-01', '2027-01-04', 'staff:test')`,
   );
   const older = await call(
     'POST',
@@ -917,7 +918,7 @@ test('spec and unknown route; the reset route is gone and the reset function kee
     404,
   );
   const before = (await q('select count(*)::int as n from audit_log'))[0].n;
-  await resetDemo(q);
+  await resetDemo(q, agencyQuery);
   assert.equal(
     (await call('GET', '/v1/staff/queue', null, asStaff)).body.items.length,
     0,

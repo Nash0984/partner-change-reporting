@@ -4,7 +4,6 @@
 // Strictly separate from eligibility worker benefit determinations.
 import {monthResult, visibleRecords} from './monthly-results.js';
 import {jurisdictionsOfCases} from '../eligibility/medicaid-work-requirement.js';
-import {medicaidNoticeResponse} from '../eligibility/notice-and-hearing-days.js';
 import {programOf} from './rules.js';
 
 const json = (status, body) => ({status, body});
@@ -40,12 +39,7 @@ export async function getOperationsReport(q, staff, requestedMonth) {
 
   const programs = staff.programs;
   const trackedCases = await q(
-    `select case_id, jurisdiction, noncompliance_notice_date,
-            case when noncompliance_notice_date is not null
-              then noncompliance_notice_date + $1::int else null::date end as response_due
-     from tracked_cases
-     order by case_id`,
-    [medicaidNoticeResponse().lastDayAfterNotice],
+    'select case_id, jurisdiction from tracked_cases order by case_id',
   );
   const caseIds = trackedCases.map(c => c.case_id);
 
@@ -78,7 +72,7 @@ export async function getOperationsReport(q, staff, requestedMonth) {
   }
 
   const byProgram = [];
-  const medicaidCaseStatus = new Map();
+  const caseStatus = new Map();
 
   for (const program of programs) {
     const resolution = {
@@ -112,8 +106,7 @@ export async function getOperationsReport(q, staff, requestedMonth) {
       });
       const current = monthResult(program, month, records);
 
-      if (program === 'medicaid')
-        medicaidCaseStatus.set(c.case_id, current.status);
+      caseStatus.set(`${program} ${c.case_id}`, current.status);
 
       if (current.status === 'unknown') {
         resolution.unknown += 1;
@@ -180,33 +173,23 @@ export async function getOperationsReport(q, staff, requestedMonth) {
     });
   }
 
-  const todayMs = Date.parse(
-    `${new Date().toISOString().slice(0, 10)}T00:00:00Z`,
+  // A last day stays on the list for 90 days after it passes, so staff can still see who did not answer.
+  const deadlines = await q(
+    `select case_id, program, notice_date::text as notice_date, last_day::text as last_day,
+            last_day - current_date as days_remaining
+     from answer_deadlines
+     where withdrawn_at is null and program = any($1) and last_day >= current_date - 90
+     order by last_day, id limit 500`,
+    [programs],
   );
-  const upcomingDeadlines = programs.includes('medicaid')
-    ? trackedCases
-        .filter(c => c.noncompliance_notice_date && c.response_due)
-        .map(c => {
-          const noticeDate = new Date(c.noncompliance_notice_date)
-            .toISOString()
-            .slice(0, 10);
-          const responseDue = new Date(c.response_due)
-            .toISOString()
-            .slice(0, 10);
-          const daysRemaining = Math.round(
-            (Date.parse(`${responseDue}T00:00:00Z`) - todayMs) / 86_400_000,
-          );
-          return {
-            caseId: c.case_id,
-            program: 'medicaid',
-            noticeDate,
-            responseDue,
-            daysRemaining,
-            monthlyStatus: medicaidCaseStatus.get(c.case_id) || 'unknown',
-          };
-        })
-        .sort((a, b) => a.responseDue.localeCompare(b.responseDue))
-    : [];
+  const upcomingDeadlines = deadlines.map(d => ({
+    caseId: d.case_id,
+    program: d.program,
+    noticeDate: d.notice_date,
+    responseDue: d.last_day,
+    daysRemaining: Number(d.days_remaining),
+    monthlyStatus: caseStatus.get(`${d.program} ${d.case_id}`) || 'unknown',
+  }));
 
   return json(200, {
     success: true,

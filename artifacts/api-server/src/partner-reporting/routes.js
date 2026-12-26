@@ -62,6 +62,12 @@ import {
   sendNoticeOnDemand,
   staffListCaseNotices,
 } from './notices.js';
+import {
+  correctReceiptDay,
+  listAnswerDeadlines,
+  recordAnswerDeadline,
+  withdrawAnswerDeadline,
+} from './answer-deadlines.js';
 import {openApiSpec} from './openapi.js';
 import {handleProviderWebhook} from './notice-webhooks.js';
 import {
@@ -92,7 +98,6 @@ import {
   publicEligibilityRoutes,
   staffEligibilityRoutes,
 } from '../eligibility/routes.js';
-import {medicaidNoticeResponse} from '../eligibility/notice-and-hearing-days.js';
 import {staffPolicyRuleRoutes} from '../eligibility/policy-engine.js';
 
 // Request handling for the partner portal API. The database is passed in as q(text, params) => rows.
@@ -818,17 +823,16 @@ async function getCompliance(q, req, env, caseId) {
   });
 }
 
-// Pending Medicaid reports with a case notice come first, nearest deadline first. Receipt is
-// presumed some days after the notice date, and the shared rules hold both counts (42 CFR
-// 435.558(a)(2), (c)(4)). Other pending reports go oldest first. Then the 20 most recent decisions.
-// No score orders the queue.
+// Pending reports on a case with a recorded notice come first, nearest last day first (see answer-deadlines.js).
+// Other pending reports go oldest first. Then the 20 most recent decisions. No score orders the queue.
 async function getQueue(q, staff) {
   const rows = await q(
     `select * from (
      (select s.*, p.name as partner_name, 0 as part,
-        case when coalesce(s.body->>'program', 'snap') = 'medicaid'
-          then t.noncompliance_notice_date + $2::int else null::date end as response_due
-       from submissions s join partners p on p.id = s.partner_id left join tracked_cases t on t.case_id = s.case_id
+        (select d.last_day from answer_deadlines d
+           where d.case_id = s.case_id and d.program = coalesce(s.body->>'program', 'snap') and d.withdrawn_at is null
+           order by d.last_day < current_date, abs(d.last_day - current_date) limit 1) as response_due
+       from submissions s join partners p on p.id = s.partner_id
        where s.status = 'pending' and coalesce(s.body->>'program', 'snap') = any($1))
      union all
      (select s.*, p.name as partner_name, 1 as part, null::date as response_due
@@ -836,7 +840,7 @@ async function getQueue(q, staff) {
        where s.status <> 'pending' and not (s.status = 'superseded' and s.reviewed_at is null) and coalesce(s.body->>'program', 'snap') = any($1) order by s.reviewed_at desc limit 20)) queue
      order by part, response_due nulls last,
        case when part = 0 then extract(epoch from created_at) else -extract(epoch from reviewed_at) end, id`,
-    [staff.programs, medicaidNoticeResponse().lastDayAfterNotice],
+    [staff.programs],
   );
   const monthlyVerification = await getQueueMonthlyVerification(q, staff, rows);
   return json(200, {
@@ -1302,6 +1306,21 @@ export async function handle(req, q, env) {
         const id = segment(m[1]);
         if (id === null) return badPath();
         return await deleteCorrespondenceAfterReview(q, req, staff, id, m[2]);
+      }
+      m = path.match(
+        /^\/v1\/staff\/cases\/([^/]+)\/answer-deadlines(?:\/([^/]+)\/(receipt|withdraw))?$/,
+      );
+      if (m) {
+        const id = segment(m[1]);
+        if (id === null) return badPath();
+        if (!m[2] && method === 'GET')
+          return await listAnswerDeadlines(q, staff, id);
+        if (!m[2] && method === 'POST')
+          return await recordAnswerDeadline(q, req, staff, id);
+        if (m[3] === 'receipt' && method === 'POST')
+          return await correctReceiptDay(q, req, staff, id, m[2]);
+        if (m[3] === 'withdraw' && method === 'POST')
+          return await withdrawAnswerDeadline(q, req, staff, id, m[2]);
       }
       m = path.match(/^\/v1\/staff\/cases\/([^/]+)\/consents(\/revoke)?$/);
       if (m) {

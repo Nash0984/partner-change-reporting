@@ -1,5 +1,6 @@
 // Database tables and the starting partners, cases and ledger rows.
 import crypto from 'node:crypto';
+import {medicaidLastDay} from './answer-deadlines.js';
 import {CONSENT_PURPOSE} from './person-consent.js';
 import {keyFingerprint} from './partner-signatures.js';
 import {migrateSchema} from './schema-migrations.js';
@@ -102,7 +103,7 @@ export async function runAll(q, statements) {
 export async function resetDemo(q, insertQuery = q) {
   await ensureSchema(q);
   await q(
-    'truncate notice_deliveries, client_notices, case_contact_preferences, case_correspondence, case_program_status, submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_users, partner_keys, partners, case_eligibility_profile_versions, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, benefit_applications, vita_certifications, vita_filing_season_closures, vita_mef_payloads, vita_efile_transmissions, vita_returns, policy_rule_validations, policy_rule_sources, policy_rule_packages restart identity cascade',
+    'truncate answer_deadlines, notice_deliveries, client_notices, case_contact_preferences, case_correspondence, case_program_status, submissions, agency_records, ledger_rows, rate_hits, seen_request_ids, tracked_cases, partner_consents, person_codes, person_access, person_sessions, partner_users, partner_keys, partners, case_eligibility_profile_versions, case_eligibility_profiles, agency_eligibility_facts, eligibility_determinations, benefit_applications, vita_certifications, vita_filing_season_closures, vita_mef_payloads, vita_efile_transmissions, vita_returns, policy_rule_validations, policy_rule_sources, policy_rule_packages restart identity cascade',
   );
   const st = [];
   for (const p of DEMO_PARTNERS) {
@@ -129,9 +130,17 @@ export async function resetDemo(q, insertQuery = q) {
     [CONSENT_PURPOSE],
   ]);
   // C-1002 got a noncompliance notice 10 days ago, so its reports go to the top of the queue.
+  const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
   st.push([
-    "update tracked_cases set noncompliance_notice_date = current_date - 10 where case_id = 'C-1002'",
-    [],
+    `insert into answer_deadlines (case_id, program, months, notice_date, last_day, recorded_by)
+            values ('C-1002', 'medicaid', $1::text[], $2, $3, 'system')`,
+    [
+      [tenDaysAgo.slice(0, 7)],
+      tenDaysAgo,
+      medicaidLastDay({noticeDate: tenDaysAgo}),
+    ],
   ]);
   for (const r of LEDGER)
     st.push([
