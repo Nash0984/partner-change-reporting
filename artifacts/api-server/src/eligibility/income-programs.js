@@ -34,8 +34,23 @@ function chip({profile, figures, jurisdictionCode, percentLimit}) {
   const age = profile.applicantAge;
   const medicaid =
     age < 1 ? children.under1 : age < 6 ? children.age1To5 : children.age6To18;
-  const hasSeparate = separate !== null && age < chipUnderAge;
+  // California's separate CHIP is for some children: under 2 when it covered the pregnancy, and under 19 in three
+  // counties (CMS eligibility levels, note 6). The case does not hold either fact.
+  const onlySomeChildren =
+    separate !== null && jurisdictionCode.startsWith('US-CA');
+  const hasSeparate =
+    separate !== null && (age < chipUnderAge || onlySomeChildren);
   const percent = (hasSeparate ? separate : medicaid) + CHIP_DISREGARD_PERCENT;
+  let within = null;
+  if (!hasSeparate) {
+    within = review(
+      `${jurisdictionCode} covers this child through Medicaid, with no separate CHIP at this age. Income is within its limit, so run Medicaid instead.`,
+    );
+  } else if (onlySomeChildren) {
+    within = ask(
+      'Income is over California’s Medicaid limit for children and within its CHIP limit. That CHIP covers a child under 2 whose mother had the Medi-Cal Access Program, and a child under 19 in San Francisco, San Mateo or Santa Clara County. Staff need to check for either one.',
+    );
+  }
   return {
     limit: percentLimit(percent),
     basis: `${percent}% FPL in ${jurisdictionCode}`,
@@ -43,11 +58,7 @@ function chip({profile, figures, jurisdictionCode, percentLimit}) {
     medicaidLimit: hasSeparate
       ? percentLimit(medicaid + CHIP_DISREGARD_PERCENT)
       : null,
-    within: hasSeparate
-      ? null
-      : review(
-          `${jurisdictionCode} covers this child through Medicaid, with no separate CHIP at this age. Income is within its limit, so run Medicaid instead.`,
-        ),
+    within,
   };
 }
 
@@ -71,8 +82,15 @@ function programRules(request) {
   }
 
   switch (prog.code) {
-    case 'CHIP':
-      return chip({...request, percentLimit});
+    case 'CHIP': {
+      const local = figures.localPovertyMonthlyCents(size, jurisdictionCode);
+      return chip({
+        ...request,
+        percentLimit: local
+          ? percent => Math.floor((local * percent) / 10_000)
+          : percentLimit,
+      });
+    }
     case 'TANF':
       return {
         answer: review(
@@ -206,7 +224,6 @@ export async function decideByIncome(request) {
         )),
     };
   }
-  if (rules.within) return {z3Result, ...rules.within};
   if (
     rules.medicaidLimit !== null &&
     rules.medicaidLimit !== undefined &&
@@ -219,6 +236,7 @@ export async function decideByIncome(request) {
       ),
     };
   }
+  if (rules.within) return {z3Result, ...rules.within};
   const meals = rules.freeLimit
     ? totalMonthlyIncome <= rules.freeLimit
       ? ' Meals are free.'

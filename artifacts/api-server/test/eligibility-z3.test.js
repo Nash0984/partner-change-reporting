@@ -422,7 +422,7 @@ test('staff record an Alaska SNAP area, then the renewal uses that area', async 
   await call(
     'PUT',
     '/v1/staff/cases/C-SSI-1/eligibility-profile',
-    {jurisdictionCode: 'US-PA', applicantAge: 70, monthlyUnearnedIncome: 1030},
+    {jurisdictionCode: 'US-TX', applicantAge: 70, monthlyUnearnedIncome: 1030},
     adminCookie,
   );
   const outcomes = [];
@@ -1052,7 +1052,7 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
   const loopLegacy = await prove(
     'PHL_LOOP',
     {
-      annualHouseholdIncomeDollars: 128850,
+      annualHouseholdIncomeDollars: 128849,
       ownerOccupiedYears: 5,
       qualifyingPurchaseAssistance: true,
       primaryResidence: true,

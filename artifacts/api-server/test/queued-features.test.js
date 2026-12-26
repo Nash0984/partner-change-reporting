@@ -1,7 +1,8 @@
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {closeZ3Pool, runZ3} from '../src/eligibility/z3-engine.js';
-import {PHL_PROGRAM_RULES} from '../src/eligibility/figures-missing-from-shared-rules.js';
+import {philadelphiaRules} from '../src/eligibility/program-evaluators.js';
+import {sharedFiguresOn} from '../src/eligibility/shared-rule-figures.js';
 import {detectRuleSourceConflict} from '../src/eligibility/shared-rule-store.js';
 import {
   buildMaryland502MefXml,
@@ -29,7 +30,7 @@ test('PHL_UESF requires a LIHEAP application when LIHEAP season is open for PECO
     grantInLast24Months: false,
   };
   const rules = {
-    ...PHL_PROGRAM_RULES.uesf,
+    ...philadelphiaRules('PHL_UESF', sharedFiguresOn('2026-12-25')),
     programCode: 'PHL_UESF',
     jurisdictionScope: 'US-PA-PHL',
     annualFplDollars: 15_600,

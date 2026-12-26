@@ -200,8 +200,8 @@ test('SNAP benefits use fiscal year 2027 amounts', async () => {
   assert.equal(alone.z3Result.model.benefit, 306);
 });
 
-const ssi = facts =>
-  evaluate('SSI', 'US-CA', {applicantAge: 70, ...facts}).then(
+const ssi = (facts, jurisdiction = 'US-TX') =>
+  evaluate('SSI', jurisdiction, {applicantAge: 70, ...facts}).then(
     ({outcome, summary, z3Result}) => ({
       outcome,
       summary,
@@ -210,27 +210,30 @@ const ssi = facts =>
   );
 
 test('SSI uses the federal payment rate for the year, after its own exclusions', async () => {
-  // Unearned income: $20 comes off. $1,014 leaves $994, the 2026 rate; $1,049 leaves $1,029, the 2027 rate.
+  // Unearned income: $20 comes off. $1,014 leaves $994, the 2026 rate; $1,049 leaves $1,029, the 2027 rate. Income equal
+  // to the rate leaves no payment, and SSA stops benefits there (20 CFR 416.1323).
   for (const [effectiveDate, limit] of [
     ['2026-12-31', 1014],
     ['2027-01-01', 1049],
   ]) {
-    const [none, at, over] = await Promise.all(
-      [0, limit, limit + 1].map(monthlyUnearnedIncome =>
+    const [none, under, at] = await Promise.all(
+      [0, limit - 1, limit].map(monthlyUnearnedIncome =>
         ssi({effectiveDate, monthlyUnearnedIncome}),
       ),
     );
     assert.equal(none.payment, (limit - 20) * 100);
-    assert.equal(at.outcome, 'eligible', effectiveDate);
-    assert.equal(at.payment, 0);
-    assert.equal(over.outcome, 'ineligible', effectiveDate);
+    assert.equal(under.outcome, 'eligible', effectiveDate);
+    assert.equal(under.payment, 100);
+    assert.equal(at.outcome, 'ineligible', effectiveDate);
+    assert.match(at.summary, /leaves no federal SSI payment/);
   }
   // Earnings only: $20 and $65 come off, then half. $2,073 leaves $994.
-  const [atLimit, overLimit] = await Promise.all(
-    [2073, 2074].map(monthlyIncome => ssi({monthlyIncome})),
+  const [underLimit, atLimit] = await Promise.all(
+    [2072, 2073].map(monthlyIncome => ssi({monthlyIncome})),
   );
-  assert.equal(atLimit.outcome, 'eligible');
-  assert.equal(overLimit.outcome, 'ineligible');
+  assert.equal(underLimit.outcome, 'eligible');
+  assert.equal(underLimit.payment, 50);
+  assert.equal(atLimit.outcome, 'ineligible');
   // Both kinds: $300 less $20 is $280; $500 less $65, halved, is $217.50. The payment is $994 less $497.50.
   const both = await ssi({monthlyIncome: 500, monthlyUnearnedIncome: 300});
   assert.equal(both.payment, 49_650);
@@ -239,6 +242,32 @@ test('SSI uses the federal payment rate for the year, after its own exclusions',
   assert.equal(shared.payment, 78_400);
   const later = await ssi({effectiveDate: '2028-01-01'});
   assert.equal(later.outcome, 'manual_review_required');
+});
+
+test('SSI over the federal rate goes to staff where a supplement may still be payable', async () => {
+  // Pennsylvania adds $22.10 for one person: $1,016.10 in 2026.
+  const outcomes = await Promise.all(
+    [
+      {monthlyUnearnedIncome: 1013},
+      {monthlyUnearnedIncome: 1014},
+      {monthlyUnearnedIncome: 1036},
+      {monthlyUnearnedIncome: 1037},
+      {monthlyUnearnedIncome: 1036, countableResources: 2000},
+      {monthlyUnearnedIncome: 1036, countableResources: 2001},
+    ].map(facts => ssi(facts, 'US-PA')),
+  );
+  assert.deepEqual(
+    outcomes.map(({outcome}) => outcome),
+    [
+      'eligible',
+      'additional_info_needed',
+      'additional_info_needed',
+      'ineligible',
+      'additional_info_needed',
+      'ineligible',
+    ],
+  );
+  assert.match(outcomes[1].summary, /supplement is payable/);
 });
 
 test('SSI checks resources, category, household and place', async () => {
@@ -373,10 +402,43 @@ test('New York SNAP gross limits depend on the household', async () => {
 
 test('Medicaid and CHIP go to staff where no figures are on file', async () => {
   for (const program of ['MEDICAID', 'CHIP']) {
-    const {outcome} = await evaluate(program, 'US-GU', {
+    const {outcome} = await evaluate(program, 'US-AS', {
       applicantAge: 8,
       monthlyIncome: 500,
     });
     assert.equal(outcome, 'manual_review_required');
   }
+});
+
+test('Medicaid in Guam and the Virgin Islands uses their own poverty level', async () => {
+  // Guam, one person: 138% of $1,156 a month is $1,595.28. The Virgin Islands: 138% of $980.83 is
+  // $1,353.54. The national guideline would allow $1,836.
+  const outcomes = await Promise.all(
+    [
+      ['US-GU', {monthlyIncome: 1595}],
+      ['US-GU', {monthlyIncome: 1596}],
+      ['US-VI', {monthlyIncome: 1353}],
+      ['US-VI', {monthlyIncome: 1354}],
+      ['US-VI', {monthlyIncome: 1000, householdSize: 19}],
+    ].map(([place, facts]) => evaluate('MEDICAID', place, facts)),
+  );
+  assert.deepEqual(
+    outcomes.map(({outcome}) => outcome),
+    [
+      'ex_parte_renewed',
+      'ineligible',
+      'ex_parte_renewed',
+      'ineligible',
+      'manual_review_required',
+    ],
+  );
+  // No separate CHIP in either: a child within the limit is told to use Medicaid.
+  const [within, over] = await Promise.all(
+    [1595, 1596].map(monthlyIncome =>
+      evaluate('CHIP', 'US-GU', {applicantAge: 8, monthlyIncome}),
+    ),
+  );
+  assert.equal(within.outcome, 'manual_review_required');
+  assert.match(within.summary, /run Medicaid instead/);
+  assert.equal(over.outcome, 'ineligible');
 });

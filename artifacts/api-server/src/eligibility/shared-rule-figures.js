@@ -210,6 +210,24 @@ export function sharedFiguresOn(day) {
       return monthlyIncomeLimit(guideline, percent);
     },
 
+    // Guam and the Virgin Islands measure Medicaid income against a poverty level of their own. Null everywhere else.
+    localPovertyMonthlyCents(householdSize, jurisdictionCode) {
+      const state = stateOf(jurisdictionCode).toLowerCase();
+      const standards = value(`medicaid.magi-income-standards.${state}`);
+      if (standards.percents_are_of !== 'local_poverty_level') return null;
+      const levels =
+        standards.local_poverty_level_monthly_cents_by_household_size;
+      if (levels[householdSize]) return levels[householdSize];
+      const largest = Math.max(...Object.keys(levels).map(Number));
+      const more = standards.local_poverty_level_each_more_person_monthly_cents;
+      if (!more || !(householdSize > largest)) {
+        throw new MissingSharedFigure(
+          `${jurisdictionCode} has no poverty level for ${householdSize} people.`,
+        );
+      }
+      return levels[largest] + (householdSize - largest) * more;
+    },
+
     // MAGI percentages before the 5 point disregard in 42 CFR 435.603(d)(4).
     medicaid(jurisdictionCode) {
       const state = stateOf(jurisdictionCode).toLowerCase();
@@ -264,6 +282,14 @@ export function sharedFiguresOn(day) {
             ? spendDown / 100
             : null,
       };
+    },
+
+    // What one person can have and still get SSI or a supplement the jurisdiction adds, or null where none is on file.
+    ssiLimitWithSupplement(jurisdictionCode) {
+      const id = `medicaid.aged-blind-disabled-standards.${stateOf(jurisdictionCode).toLowerCase()}`;
+      if (!knownIds.has(id)) return null;
+      const cents = value(id).ssi_related_income_individual_cents;
+      return cents === null ? null : cents / 100;
     },
 
     // The dollars taken off income before an SSI or Medicaid limit, read back from the shared computation: the first part

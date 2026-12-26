@@ -323,11 +323,23 @@ test('CHIP is for a child under 19 whose income is over children’s Medicaid', 
     [{applicantAge: 19}, NO],
     [{applicantAge: 30, hasMinorChild: true}, ASK],
   ]);
-  // California has separate CHIP only for children under 2: 322% is $4,283. From 2, Medicaid covers them to 266%, $3,538.
-  await check('CHIP', 'US-CA', [
-    [{applicantAge: 1, unearned: 4283}, YES],
-    [{applicantAge: 2, unearned: 3538}, REVIEW],
-    [{applicantAge: 2, unearned: 3539}, NO],
+  // California covers children to 266% ($3,538) in Medicaid. Its CHIP goes to 322% ($4,283) for some children only (CMS
+  // eligibility levels, note 6), so staff check the two facts the case does not hold.
+  for (const applicantAge of [1, 2, 18]) {
+    const [, some] = await check('CHIP', 'US-CA', [
+      [{applicantAge, unearned: 3538}, REVIEW],
+      [{applicantAge, unearned: 3539}, ASK],
+      [{applicantAge, unearned: 4283}, ASK],
+      [{applicantAge, unearned: 4284}, NO],
+    ]);
+    assert.match(some.summary, /San Francisco, San Mateo or Santa Clara/);
+  }
+  // New Mexico, all in Medicaid: 305% ($4,057) before age 6 and 245% ($3,259) from age 6.
+  await check('CHIP', 'US-NM', [
+    [{applicantAge: 5, unearned: 4057}, REVIEW],
+    [{applicantAge: 5, unearned: 4058}, NO],
+    [{applicantAge: 6, unearned: 3259}, REVIEW],
+    [{applicantAge: 6, unearned: 3260}, NO],
   ]);
 });
 
@@ -564,6 +576,34 @@ test('LOOP keeps a home that is already enrolled', async () => {
   assert.match(enrolled.summary, /already enrolled/);
 });
 
+test('LOOP income limits run through 2027, with 150% for homes enrolled before 2023', async () => {
+  const loop = (income, enrolledBefore2023, effectiveDate) => ({
+    ...phlFact('phl_loop_rule_facts', {
+      annualGrossHouseholdIncomeDollars: income,
+      ownerOccupiedYears: 12,
+      qualifyingPurchaseAssistance: false,
+      primaryResidence: true,
+      propertyTaxesCurrentOrAgreement: true,
+      alreadyEnrolled: true,
+      enrolledBefore2023,
+      oneYearAssessmentIncreaseBps: 0,
+      fiveYearAssessmentIncreaseBps: 0,
+      priorYearAssessmentDollars: 100_000,
+      fiveYearLowAssessmentDollars: 90_000,
+      currentAssessmentDollars: 180_000,
+    }),
+    effectiveDate,
+  });
+  await check('PHL_LOOP', 'US-PA-PHL', [
+    [loop(103_050, false, '2027-01-01'), YES],
+    [loop(103_051, false, '2027-01-01'), NO],
+    // The City says less than 150% of the area median, $128,850 for one person.
+    [loop(128_849, true, '2027-12-31'), YES],
+    [loop(128_850, true, '2027-12-31'), NO],
+    [loop(50_000, false, '2028-01-01'), REVIEW],
+  ]);
+});
+
 test('water bill help asks about a special hardship over 150% of poverty', async () => {
   const tap = annualGrossHouseholdIncomeCents =>
     phlFact('phl_tap_rule_facts', {
@@ -617,7 +657,7 @@ test('an answer added to a newer record is not a conflict, a changed answer is',
   assert.equal(conflicts({married: true}, {married: false}), 1);
 });
 
-test('the BIRT small business exemption ended after tax year 2024', async () => {
+test('the BIRT small business exemption follows the tax year', async () => {
   const [ended] = await check('PHL_BIRT_EXEMPT', 'US-PA-PHL', [
     [{businessGrossReceiptsAnnual: 50_000, isPhiladelphiaBusiness: true}, NO],
     [
@@ -628,8 +668,23 @@ test('the BIRT small business exemption ended after tax year 2024', async () => 
       },
       YES,
     ],
+    // $75,000 for tax year 2015, $100,000 from 2016.
+    ...[
+      [75_000, '2015-12-31', YES],
+      [75_001, '2015-12-31', NO],
+      [100_000, '2024-12-31', YES],
+      [100_001, '2024-12-31', NO],
+      [1, '2025-01-01', NO],
+    ].map(([businessGrossReceiptsAnnual, effectiveDate, outcome]) => [
+      {
+        businessGrossReceiptsAnnual,
+        effectiveDate,
+        isPhiladelphiaBusiness: true,
+      },
+      outcome,
+    ]),
   ]);
-  assert.match(ended.summary, /after tax year 2024/);
+  assert.match(ended.summary, /no small business exemption for tax year 2026/);
 });
 
 test('PHL City ID starts at 13 with no consent rule at 13', async () => {

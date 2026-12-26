@@ -92,6 +92,12 @@ for (const [program, place, facts] of [
   ['EITC', 'US-PA', {...over, ...parent}],
   ['CTC', 'US-PA', {...over, ...parent}],
   ['VITA', 'US-PA', over],
+  ['MEDICAID', 'US-GU', over],
+  [
+    'PHL_BIRT_EXEMPT',
+    'US-PA-PHL',
+    {businessGrossReceiptsAnnual: 1, isPhiladelphiaBusiness: true},
+  ],
 ]) {
   test(`${program} in ${place} goes to staff when a rule it reads is retired`, async () => {
     const {sharedRulesRead} = await decide(program, place, facts);
@@ -110,7 +116,14 @@ test('Philadelphia programs have no limits when a rule is retired', async () => 
   for (const [program, id] of [
     ['PHL_LOOP', 'register.phl-loop-income-limit-cents.hh-size-4.phl'],
     ['PHL_LOOP', 'register.phl-loop-spike-1yr-bps.default.phl'],
+    [
+      'PHL_LOOP',
+      'phl.longtime-owner-occupants-program.income-limit-enrolled-before-2023',
+    ],
     ['PHL_BSRP', 'workbook.phl-bsrp-ami-80pct.4.annual-income-limit.phl'],
+    ['PHL_TAP', 'phl.tiered-assistance-program.bill-share-of-income'],
+    ['PHL_UESF', 'phl.utility-emergency-services-fund.largest-grant'],
+    ['PA_PACE', 'pa.pace-and-pacenet.standards'],
   ]) {
     await whileRetired(id, () =>
       assert.throws(
