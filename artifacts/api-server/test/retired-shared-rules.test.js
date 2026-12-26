@@ -93,6 +93,8 @@ for (const [program, place, facts] of [
   ['CTC', 'US-PA', {...over, ...parent}],
   ['VITA', 'US-PA', over],
   ['MEDICAID', 'US-GU', over],
+  ['SNAP', 'US-NM', over],
+  ['CHIP', 'US-VA', {...over, isPregnant: true}],
   [
     'PHL_BIRT_EXEMPT',
     'US-PA-PHL',
@@ -123,6 +125,16 @@ test('Philadelphia programs have no limits when a rule is retired', async () => 
     ['PHL_BSRP', 'workbook.phl-bsrp-ami-80pct.4.annual-income-limit.phl'],
     ['PHL_TAP', 'phl.tiered-assistance-program.bill-share-of-income'],
     ['PHL_UESF', 'phl.utility-emergency-services-fund.largest-grant'],
+    ['PHL_UESF', 'phl.utility-emergency-services-fund.months-between-grants'],
+    [
+      'PHL_BSRP',
+      'phl.basic-systems-repair-program.income-limit-each-person-above-8',
+    ],
+    ['PHL_TAX_FREEZE', 'phl.low-income-tax-freeze.standards'],
+    [
+      'PHL_WAGE_TAX_REFUND',
+      'register.phl-wage-tax-reduced-rate-bps.default.phl',
+    ],
     ['PA_PACE', 'pa.pace-and-pacenet.standards'],
   ]) {
     await whileRetired(id, () =>

@@ -6,6 +6,7 @@
 // date throws MissingSharedFigure, which sends the case to staff review.
 import {createHash} from 'node:crypto';
 import {RuleBook, RuleError} from './shared-rules/rule-book.js';
+import {MEDICAID_PERCENTAGES_SINCE_CHANGED} from './figures-missing-from-shared-rules.js';
 import pack from './shared-rules/release.json' with {type: 'json'};
 
 for (const {sha256, record} of pack.rules) {
@@ -194,11 +195,17 @@ export function sharedFiguresOn(day) {
           value(`register.snap-gross-limit-bps.tier-${name}.ny`);
         if (elderlyOrDisabled || dependentCareCosts)
           return tier('aged-disabled-or-dep-care');
-        return earnedIncome ? tier('earned-income') : null;
+        return tier(earnedIncome ? 'earned-income' : 'general');
       }
       // No such rule at all means no broad-based eligibility there. A rule with no version for the day is a missing figure.
       const id = `snap.state.opt.bbce-gross-pct.${state}`;
       return knownIds.has(id) ? value(id) : null;
+    },
+
+    // Most jurisdictions with a limit of their own drop the net income test under it. New Mexico keeps it.
+    snapBroadBasedKeepsNetTest(jurisdictionCode) {
+      const id = `snap.categorical-eligibility-limits.${stateOf(jurisdictionCode).toLowerCase()}`;
+      return knownIds.has(id) && value(id).net_income_test_applies === true;
     },
 
     // SNAP keeps one year's poverty guideline from October through September.
@@ -231,7 +238,15 @@ export function sharedFiguresOn(day) {
     // MAGI percentages before the 5 point disregard in 42 CFR 435.603(d)(4).
     medicaid(jurisdictionCode) {
       const state = stateOf(jurisdictionCode).toLowerCase();
-      const standards = value(`medicaid.magi-income-standards.${state}`);
+      const shared = value(`medicaid.magi-income-standards.${state}`);
+      const change = MEDICAID_PERCENTAGES_SINCE_CHANGED[state];
+      const isOutOfDate =
+        change &&
+        day >= change.from &&
+        Object.entries(change.wrong).every(
+          ([name, percent]) => shared[name] === percent,
+        );
+      const standards = isOutOfDate ? {...shared, ...change.right} : shared;
       const children = {
         under1: standards.medicaid_infants_under_1,
         age1To5: standards.medicaid_children_1_to_5,
@@ -241,6 +256,7 @@ export function sharedFiguresOn(day) {
         adult: standards.medicaid_adult_group,
         age19And20: standards.medicaid_young_adults_19_and_20 ?? null,
         pregnant: standards.medicaid_pregnant_women,
+        chipPregnant: standards.chip_pregnant_women,
         children,
         chip: standards.chip_children,
         chipUnderAge: standards.chip_children_under_age,
@@ -346,6 +362,16 @@ export function sharedFiguresOn(day) {
         joint: toDollars(value('federal.eitc.agi-limit.joint')),
         investmentIncome: dollars('federal.eitc.investment-income-limit'),
       };
+    },
+
+    // The Philadelphia Wage Tax rate, in percent, for people with Pennsylvania tax forgiveness in one tax year.
+    lowIncomeWageTaxPercent(taxYear) {
+      const inTaxYear = sharedFiguresOn(`${taxYear}-12-31`);
+      const percent = inTaxYear.value(
+        'register.phl-wage-tax-reduced-rate-bps.default.phl',
+      );
+      inTaxYear.rulesRead.forEach(id => rulesRead.add(id));
+      return percent;
     },
 
     // Share of the federal credit a jurisdiction pays. The 2025 rules carry that year only.

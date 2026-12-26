@@ -8,7 +8,10 @@ import {
   SHARED_RULES_RELEASE,
   sharedFiguresOn,
 } from '../src/eligibility/shared-rule-figures.js';
-import {PHL_PROGRAM_RULES} from '../src/eligibility/figures-missing-from-shared-rules.js';
+import {
+  MEDICAID_PERCENTAGES_SINCE_CHANGED,
+  PHL_PROGRAM_RULES,
+} from '../src/eligibility/figures-missing-from-shared-rules.js';
 import {philadelphiaRules} from '../src/eligibility/program-evaluators.js';
 import {PROGRAM_CATALOG} from '../src/eligibility/program-catalog.js';
 
@@ -175,9 +178,32 @@ test('Philadelphia and Pennsylvania figures come from the shared rules', () => {
     [150, [50, 100, 150], [200, 250, 300], 1200],
   );
   assert.deepEqual(
-    picked('PHL_UESF', ['pecoGrantLimitDollars', 'pwdGrantLimitDollars']),
-    [1250, 3000],
+    picked('PHL_UESF', [
+      'pecoGrantLimitDollars',
+      'pwdGrantLimitDollars',
+      'pecoMonthsBetweenGrants',
+      'pwdMonthsBetweenGrants',
+    ]),
+    [1250, 3000, 12, 24],
   );
+  // City of Philadelphia, low income tax freeze page.
+  assert.deepEqual(
+    picked('PHL_TAX_FREEZE', [
+      'singleIncomeLimitDollars',
+      'marriedIncomeLimitDollars',
+    ]),
+    [33_500, 41_500],
+  );
+  // PHDC income guidelines, more than 8 people.
+  const [repairs] = picked('PHL_BSRP', ['annualIncomeLimitByHouseholdSize']);
+  assert.equal(repairs.perAdditional, 9800);
+  // Phila. Code 19-1508: 1.5% in each year a refund can still be claimed for.
+  for (const taxYear of [2021, 2024, 2025, 2026]) {
+    const {lowIncomeRateBps} = philadelphiaRules('PHL_WAGE_TAX_REFUND', today, {
+      taxYear,
+    });
+    assert.equal(lowIncomeRateBps, 150, String(taxYear));
+  }
   // City of Philadelphia, 150% of area median income, for homes enrolled before 2023.
   for (const [day, one, ten] of [
     ['2026-06-29', 125_400, 265_100],
@@ -195,6 +221,40 @@ test('children’s coverage limits match the CMS table', () => {
   const {children, chip} = today.medicaid('US-NM');
   assert.deepEqual(children, {under1: 300, age1To5: 300, age6To18: 240});
   assert.equal(chip, null);
+});
+
+test('a percentage changed since the CMS table applies from its own date', () => {
+  assert.equal(sharedFiguresOn('2025-06-30').medicaid('US-NV').pregnant, 160);
+  assert.equal(sharedFiguresOn('2025-07-01').medicaid('US-NV').pregnant, 200);
+  assert.equal(sharedFiguresOn('2023-12-31').medicaid('US-OR').chip, 300);
+  assert.equal(sharedFiguresOn('2024-01-01').medicaid('US-OR').chip, null);
+  // Delete the entry in MEDICAID_PERCENTAGES_SINCE_CHANGED when this fails: the shared rules have caught up.
+  for (const [state, {wrong}] of Object.entries(
+    MEDICAID_PERCENTAGES_SINCE_CHANGED,
+  )) {
+    const shared = today.value(`medicaid.magi-income-standards.${state}`);
+    for (const [name, percent] of Object.entries(wrong)) {
+      assert.equal(shared[name], percent, `${state} ${name}`);
+    }
+  }
+});
+
+test('both shared rules on SNAP limits give the same percentage', () => {
+  for (const state of 'AK CA DC GU HI MD MI NM PA VA'.split(' ')) {
+    const {groups} = today.value(
+      `snap.categorical-eligibility-limits.${state.toLowerCase()}`,
+    );
+    assert.deepEqual(
+      groups.map(group => group.gross_income_limit_percent_of_poverty),
+      [today.snapBroadBasedPercent(`US-${state}`, {})],
+      state,
+    );
+    assert.equal(
+      today.snapBroadBasedKeepsNetTest(`US-${state}`),
+      state === 'NM',
+      state,
+    );
+  }
 });
 
 test('Guam and the Virgin Islands use a poverty level of their own', () => {

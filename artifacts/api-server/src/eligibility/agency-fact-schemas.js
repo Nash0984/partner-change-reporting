@@ -233,6 +233,34 @@ const localFactSchemas = {
       citation: '7 CFR 272.7',
     }),
   ],
+  CHIP: [
+    structuredSchema({
+      programCode: 'CHIP',
+      factCode: 'california_chip_coverage',
+      factKind: 'residency_verification',
+      label: 'California CHIP coverage (California cases only)',
+      fields: [
+        [
+          'californiaCounty',
+          'string',
+          {
+            enum: [
+              'San Francisco',
+              'San Mateo',
+              'Santa Clara',
+              'Another county',
+            ],
+          },
+        ],
+        [
+          'motherHadMediCalAccessProgram',
+          'boolean',
+          {label: 'Mother had the Medi-Cal Access Program at the birth'},
+        ],
+      ],
+      citation: 'California CHIP State Plan, SPA CA-24-0012',
+    }),
+  ],
   PHL_CITY_ID: [
     structuredSchema({
       programCode: 'PHL_CITY_ID',
