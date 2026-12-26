@@ -6,6 +6,10 @@ import {handle} from '../src/partner-reporting/routes.js';
 import {DEMO_PARTNERS} from '../src/partner-reporting/store.js';
 import {setBreachRangeLookup} from '../src/partner-reporting/staff-accounts.js';
 import {monthResult} from '../src/partner-reporting/monthly-results.js';
+import {
+  hearingRequest,
+  medicaidNoticeResponse,
+} from '../src/eligibility/notice-and-hearing-days.js';
 import {validateActivity} from '../src/partner-reporting/rules.js';
 import {signerFor, partnerCall, grantConsent} from './partner-request.js';
 import {
@@ -23,7 +27,7 @@ const env = {
 };
 let q;
 let owner;
-const call = (method, path, body = null, headers = owner) =>
+const call = (method, path, body = null, headers = owner, query = {}) =>
   handle(
     {
       method,
@@ -31,6 +35,7 @@ const call = (method, path, body = null, headers = owner) =>
       body,
       rawBody: '',
       headers,
+      query,
       ip: '10.20.0.1',
       agencyKey: env.AGENCY_KEY,
     },
@@ -176,11 +181,7 @@ test('SNAP: an exception is exempt; a removed one is never used', () => {
   );
 });
 
-test('Medicaid: months before 2027 are unknown; income at 80 times the federal minimum wage meets it', () => {
-  assert.equal(
-    monthResult('medicaid', '2026-12', {agency: [], partner: []}).status,
-    'unknown',
-  );
+test('Medicaid: income at 80 times the federal minimum wage meets it', () => {
   const income = amount => ({
     agency: [
       agencyRow({
@@ -197,6 +198,93 @@ test('Medicaid: months before 2027 are unknown; income at 80 times the federal m
     monthResult('medicaid', '2027-03', income(579.99)).status,
     'short',
   );
+});
+
+test('the Medicaid requirement starts on the shared date for each jurisdiction, and not a month before', () => {
+  const status = (jurisdictionCode, month) =>
+    monthResult('medicaid', month, {agency: [], partner: [], jurisdictionCode});
+  for (const [code, before, first, words] of [
+    ['US-NE', '2026-04', '2026-05', 'May 1, 2026 in Nebraska'],
+    ['US-MT', '2026-06', '2026-07', 'July 1, 2026 in Montana'],
+    ['US-AK', '2027-06', '2027-07', 'July 1, 2027 in Alaska'],
+    ['US-CA', '2026-12', '2027-01', 'January 1, 2027 in California'],
+    ['US-PA-PHL', '2026-12', '2027-01', 'January 1, 2027 in Pennsylvania'],
+    ['US', '2026-12', '2027-01', 'January 1, 2027'],
+  ]) {
+    const early = status(code, before);
+    assert.equal(early.status, 'unknown', `${code} ${before}`);
+    assert.equal(
+      early.reason,
+      `The Medicaid work requirement starts on ${words}.`,
+    );
+    assert.equal(status(code, first).status, 'short', `${code} ${first}`);
+  }
+  const territory = status('US-PR', '2028-01');
+  assert.equal(territory.status, 'unknown');
+  assert.equal(
+    territory.reason,
+    'The Medicaid work requirement does not apply in Puerto Rico.',
+  );
+});
+
+test('a jurisdiction that paused it says coverage is protected through June 30, 2027, and the hours still count', () => {
+  const result = (jurisdictionCode, month) =>
+    monthResult('medicaid', month, {agency: [], partner: [], jurisdictionCode});
+  for (const code of ['US-PA', 'US-VA', 'US-NM', 'US-DC']) {
+    for (const month of ['2027-01', '2027-06']) {
+      const paused = result(code, month);
+      assert.equal(paused.status, 'short');
+      assert.equal(paused.coverageProtection.startedOnOrBefore, '2027-06-30');
+      assert.match(
+        paused.reason,
+        /can't be denied or ended only for missing these hours when the application or renewal was started on or before June 30, 2027\.$/,
+      );
+    }
+    assert.equal(result(code, '2027-07').coverageProtection, undefined);
+    assert.doesNotMatch(result(code, '2027-07').reason, /denied/);
+  }
+  // California has not elected the pause, and a result that is met needs no protection.
+  assert.equal(result('US-CA', '2027-01').coverageProtection, undefined);
+  assert.equal(
+    monthResult('medicaid', '2027-01', {
+      agency: [
+        agencyRow({
+          month: '2027-01',
+          program: 'medicaid',
+          kind: 'hours',
+          hours: 80,
+        }),
+      ],
+      partner: [],
+      jurisdictionCode: 'US-PA',
+    }).coverageProtection,
+    undefined,
+  );
+});
+
+test('the days to answer a notice and to ask for a hearing come from the shared rules', () => {
+  // Taken to be received on day 5, then 30 days with the day of receipt as the first (42 CFR 435.558(a)(2), (c)(4)).
+  const federal = medicaidNoticeResponse();
+  assert.equal(federal.receivedAfterDays, 5);
+  assert.equal(federal.answerWithinDays, 30);
+  assert.equal(federal.lastDayAfterNotice, 34);
+  // The queue and the operations report use one number, so a release that differs by jurisdiction has to fail here.
+  for (const code of 'AK CA DC HI MI PA UT VA NE'.split(' '))
+    assert.deepEqual(
+      {...medicaidNoticeResponse(`US-${code}`), citation: federal.citation},
+      federal,
+      code,
+    );
+  // 42 CFR 431.221(d) lets a jurisdiction set fewer days for Medicaid. 7 CFR 273.15(g) does not for SNAP.
+  const medicaid = hearingRequest('medicaid');
+  const snap = hearingRequest('snap');
+  assert.deepEqual(
+    [medicaid.days, medicaid.jurisdictionMaySetFewer],
+    [90, true],
+  );
+  assert.deepEqual([snap.days, snap.jurisdictionMaySetFewer], [90, false]);
+  assert.match(medicaid.citation, /431\.221\(d\)/);
+  assert.match(snap.citation, /273\.15\(g\)/);
 });
 
 test('Medicaid: a partner exclusion is excluded, half-time school is met, and it holds only within its dates', () => {
@@ -393,6 +481,68 @@ test('agency records are added with checks, then the month result and the case r
     (await call('GET', '/v1/staff/cases/C-9100/months/2027-13/record')).status,
     422,
   );
+});
+
+test('a case is judged by its own jurisdiction, in the month list, case record, notice and operations report', async () => {
+  await q(
+    `insert into tracked_cases (case_id, jurisdiction) values
+       ('C-9201', 'US-NE'), ('C-9202', 'US-AK'), ('C-9203', 'US-VA')`,
+  );
+  // C-9204 has no tracked jurisdiction of its own, so its eligibility profile gives it.
+  await q(
+    "insert into tracked_cases (case_id, jurisdiction) values ('C-9204', 'Demo County')",
+  );
+  await call('PUT', '/v1/staff/cases/C-9204/eligibility-profile', {
+    jurisdictionCode: 'US-AK',
+  });
+  const medicaid = async (caseId, month) =>
+    (
+      await call('GET', `/v1/staff/cases/${caseId}/months/${month}/record`)
+    ).body.results.find(r => r.program === 'medicaid');
+  assert.equal((await medicaid('C-9201', '2026-04')).status, 'unknown');
+  assert.equal((await medicaid('C-9201', '2026-05')).status, 'short');
+  for (const caseId of ['C-9202', 'C-9204']) {
+    assert.equal((await medicaid(caseId, '2027-06')).status, 'unknown');
+    assert.equal((await medicaid(caseId, '2027-07')).status, 'short');
+  }
+  const protectedMonth = await medicaid('C-9203', '2027-06');
+  assert.equal(
+    protectedMonth.coverageProtection.startedOnOrBefore,
+    '2027-06-30',
+  );
+
+  const notice = async (caseId, month) =>
+    (
+      await call(
+        'GET',
+        `/v1/staff/cases/${caseId}/months/${month}/notice-preview`,
+        null,
+        owner,
+        {program: 'medicaid'},
+      )
+    ).body.notice;
+  assert.match(
+    (await notice('C-9203', '2027-06')).bodyText,
+    /Your coverage: Medicaid in Virginia can't be denied or ended only for missing these hours/,
+  );
+  assert.doesNotMatch(
+    (await notice('C-9203', '2027-07')).bodyText,
+    /Your coverage/,
+  );
+  assert.match(
+    (await notice('C-9202', '2027-06')).bodyText,
+    /starts on July 1, 2027 in Alaska/,
+  );
+
+  const counts = async month =>
+    (
+      await call('GET', '/v1/staff/reporting', null, owner, {month})
+    ).body.byProgram.find(p => p.program === 'medicaid').resolution;
+  const june = await counts('2027-06');
+  const july = await counts('2027-07');
+  assert.equal(june.unknown, 2);
+  assert.equal(july.unknown, 0);
+  assert.equal(july.actionNeeded, june.actionNeeded + 2);
 });
 
 test('staff see only their programs in results, records and agency records', async () => {

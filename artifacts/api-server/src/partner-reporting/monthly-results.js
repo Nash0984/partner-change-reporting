@@ -13,7 +13,6 @@ import {
   MONTHLY_HOURS_NEEDED,
   MEDICAID_MONTHLY_HOURS_NEEDED,
   MEDICAID_MINIMUM_MONTHLY_INCOME,
-  MEDICAID_REQUIREMENT_STARTS,
   programOf,
   isStorableText,
 } from './rules.js';
@@ -22,6 +21,10 @@ import {
   listAgencyEligibilityFacts,
   listCaseDeterminations,
 } from '../eligibility/ex-parte-engine.js';
+import {
+  jurisdictionsOfCases,
+  medicaidWorkRequirement,
+} from '../eligibility/medicaid-work-requirement.js';
 
 export const AGENCY_RECORD_KINDS = ['hours', 'income', 'exemption'];
 
@@ -37,6 +40,11 @@ export const AGENCY_RECORDS_SCHEMA = [
 const json = (status, body) => ({status, body});
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const monthOf = date => (typeof date === 'string' ? date.slice(0, 7) : null);
+const inWords = day =>
+  new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    dateStyle: 'long',
+  });
 const thisMonth = () => new Date().toISOString().slice(0, 7);
 
 function addMonths(month, n) {
@@ -89,8 +97,11 @@ async function loadCase(q, caseId) {
      where s.case_id = $1 order by s.id`,
     [caseId],
   );
-  return {agency, partner};
+  return {agency, partner, jurisdictionCode: await jurisdictionOf(q, caseId)};
 }
+
+export const jurisdictionOf = async (q, caseId) =>
+  (await jurisdictionsOfCases(q, [caseId])).get(caseId);
 
 // An exemption claim covers a month from appliesFrom through appliesThrough, or on from appliesFrom when
 // it has no end.
@@ -105,6 +116,7 @@ function exemptionCovers(body, month) {
 // both programs, so it bears on whichever one they review.
 export function visibleRecords(records, programs) {
   return {
+    jurisdictionCode: records.jurisdictionCode,
     agency: records.agency.filter(r =>
       r.program === null ? programs.length > 0 : programs.includes(r.program),
     ),
@@ -136,9 +148,11 @@ export async function getQueueMonthlyVerification(q, staff, submissions) {
     [caseIds, staff.programs],
   );
 
+  const jurisdictions = await jurisdictionsOfCases(q, caseIds);
   const byCase = new Map();
   for (const caseId of caseIds)
     byCase.set(caseId, {
+      jurisdictionCode: jurisdictions.get(caseId),
       agency: agency.filter(r => r.case_id === caseId),
       partner: partner.filter(r => r.case_id === caseId),
     });
@@ -154,13 +168,10 @@ export async function getQueueMonthlyVerification(q, staff, submissions) {
     if (!month) continue;
 
     const records = visibleRecords(byCase.get(submission.case_id), [program]);
-    const agencyOnly = monthResult(program, month, {
-      agency: records.agency,
-      partner: [],
-    });
+    const agencyOnly = monthResult(program, month, {...records, partner: []});
     const current = monthResult(program, month, records);
     const afterApproval = monthResult(program, month, {
-      agency: records.agency,
+      ...records,
       partner: records.partner.map(record =>
         record.id === submission.id ? {...record, status: 'approved'} : record,
       ),
@@ -187,17 +198,31 @@ export async function getQueueMonthlyVerification(q, staff, submissions) {
   return results;
 }
 
-// One month's result for one program, from the records already loaded.
-export function monthResult(program, month, {agency, partner}) {
+// One month's result for one program, from the records already loaded. The Medicaid requirement starts on a different
+// day in some jurisdictions, so a case's result needs its jurisdiction.
+export function monthResult(
+  program,
+  month,
+  {agency, partner, jurisdictionCode},
+) {
   const rule = RULES[program];
-  if (program === 'medicaid' && month < MEDICAID_REQUIREMENT_STARTS)
+  const requirement =
+    program === 'medicaid' ? medicaidWorkRequirement(jurisdictionCode) : null;
+  if (requirement && !(month >= requirement.startsOn?.slice(0, 7))) {
+    const {startsOn, jurisdictionName, citation} = requirement;
+    const where = jurisdictionName ? ` in ${jurisdictionName}` : '';
     return {
       month,
       program,
       status: 'unknown',
-      reason: `The Medicaid requirement applies from ${MEDICAID_REQUIREMENT_STARTS} (42 CFR 435.559(a)).`,
+      reason: startsOn
+        ? `The Medicaid work requirement starts on ${inWords(startsOn)}${where}.`
+        : `The Medicaid work requirement does not apply${where}.`,
+      requirementStartsOn: startsOn,
+      citation,
       sourcesChecked: [],
     };
+  }
   const forProgram = r => r.program === null || r.program === program;
   const agencyMonth = agency.filter(
     r => !r.superseded_at && r.month === month && forProgram(r),
@@ -329,12 +354,29 @@ export function monthResult(program, month, {agency, partner}) {
       hours: {agency: agencyHours, partners: hoursFromPartners, total},
       citation: rule.hoursCitation,
     };
+  // A pause covers applications and renewals by the day they were started. It does not change the requirement itself.
+  const pausedThrough =
+    month <= requirement?.pausedThrough?.slice(0, 7)
+      ? requirement.pausedThrough
+      : null;
+  const pauseReason = pausedThrough
+    ? `Medicaid in ${requirement.jurisdictionName} can't be denied or ended only for missing these hours when the application or renewal was started on or before ${inWords(pausedThrough)}.`
+    : null;
   return {
     ...base,
     status: 'short',
+    ...(pausedThrough
+      ? {
+          coverageProtection: {
+            startedOnOrBefore: pausedThrough,
+            reason: pauseReason,
+            citation: requirement.pauseCitation,
+          },
+        }
+      : {}),
     hours: {agency: agencyHours, partners: hoursFromPartners, total},
     citation: rule.hoursCitation,
-    reason: `${total} of ${rule.hoursRequired} hours found in the agency's records and approved partner records. Only after checking these may the agency ask the person (${rule.askCitation}).`,
+    reason: `${total} of ${rule.hoursRequired} hours found in the agency's records and approved partner records. Only after checking these may the agency ask the person (${rule.askCitation}).${pauseReason ? ` ${pauseReason}` : ''}`,
   };
 }
 

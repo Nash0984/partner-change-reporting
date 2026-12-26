@@ -40,6 +40,7 @@ import {
   addAgencyRecord,
   listAgencyRecords,
   getQueueMonthlyVerification,
+  jurisdictionOf,
   monthResult,
   visibleRecords,
 } from './monthly-results.js';
@@ -91,6 +92,7 @@ import {
   publicEligibilityRoutes,
   staffEligibilityRoutes,
 } from '../eligibility/routes.js';
+import {medicaidNoticeResponse} from '../eligibility/notice-and-hearing-days.js';
 import {staffPolicyRuleRoutes} from '../eligibility/policy-engine.js';
 
 // Request handling for the partner portal API. The database is passed in as q(text, params) => rows.
@@ -817,16 +819,15 @@ async function getCompliance(q, req, env, caseId) {
 }
 
 // Pending Medicaid reports with a case notice come first, nearest deadline first. Receipt is
-// 5 days after the notice date and the 30-day period starts on receipt day, so its last day is
-// 34 days after the notice date (42 CFR 435.558(a)(2), (c)(4)). Other pending reports go oldest
-// first. Then the 20 most recent decisions.
+// presumed some days after the notice date, and the shared rules hold both counts (42 CFR
+// 435.558(a)(2), (c)(4)). Other pending reports go oldest first. Then the 20 most recent decisions.
 // No score orders the queue.
 async function getQueue(q, staff) {
   const rows = await q(
     `select * from (
      (select s.*, p.name as partner_name, 0 as part,
         case when coalesce(s.body->>'program', 'snap') = 'medicaid'
-          then t.noncompliance_notice_date + 34 else null::date end as response_due
+          then t.noncompliance_notice_date + $2::int else null::date end as response_due
        from submissions s join partners p on p.id = s.partner_id left join tracked_cases t on t.case_id = s.case_id
        where s.status = 'pending' and coalesce(s.body->>'program', 'snap') = any($1))
      union all
@@ -835,7 +836,7 @@ async function getQueue(q, staff) {
        where s.status <> 'pending' and not (s.status = 'superseded' and s.reviewed_at is null) and coalesce(s.body->>'program', 'snap') = any($1) order by s.reviewed_at desc limit 20)) queue
      order by part, response_due nulls last,
        case when part = 0 then extract(epoch from created_at) else -extract(epoch from reviewed_at) end, id`,
-    [staff.programs],
+    [staff.programs, medicaidNoticeResponse().lastDayAfterNotice],
   );
   const monthlyVerification = await getQueueMonthlyVerification(q, staff, rows);
   return json(200, {
@@ -943,6 +944,7 @@ async function decide(q, req, env, staff, idText) {
   ).toLocaleString('en-US', {month: 'short', timeZone: 'UTC'});
 
   let statusBefore = null;
+  const jurisdictionCode = approve ? await jurisdictionOf(q, s.case_id) : null;
   if (approve && /^\d{4}-(0[1-9]|1[0-2])$/.test(coveredMonth)) {
     const agency = await q(
       'select * from agency_records where case_id = $1 order by month, id',
@@ -957,7 +959,7 @@ async function decide(q, req, env, staff, idText) {
     statusBefore = monthResult(
       program,
       coveredMonth,
-      visibleRecords({agency, partner}, [program]),
+      visibleRecords({agency, partner, jurisdictionCode}, [program]),
     ).status;
   }
 
@@ -1015,7 +1017,10 @@ async function decide(q, req, env, staff, idText) {
     const statusAfter = monthResult(
       program,
       coveredMonth,
-      visibleRecords({agency: agencyAfter, partner: partnerAfter}, [program]),
+      visibleRecords(
+        {agency: agencyAfter, partner: partnerAfter, jurisdictionCode},
+        [program],
+      ),
     ).status;
     if (['met', 'exempt', 'excluded'].includes(statusAfter)) {
       const prefRows = await q(

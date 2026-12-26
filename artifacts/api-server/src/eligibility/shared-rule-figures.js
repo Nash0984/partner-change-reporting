@@ -19,11 +19,30 @@ for (const {sha256, record} of pack.rules) {
 }
 
 const book = new RuleBook(pack.rules.map(rule => rule.record));
-const knownIds = new Set(pack.rules.map(rule => rule.record.id));
+const records = new Map(pack.rules.map(({record}) => [record.id, record]));
+const knownIds = new Set(records.keys());
 
 export const SHARED_RULES_RELEASE = Object.freeze({...pack.release});
 
 export class MissingSharedFigure extends Error {}
+
+export const activeVersions = id =>
+  records.get(id)?.versions.filter(v => v.status === 'active') ?? [];
+
+export const citationsOf = version =>
+  (version.legal_basis ?? []).map(basis => basis.citation).join('; ');
+
+/**
+ * The latest active version of the first of these rules the release has. For a start date or a count of days, which people
+ * ask about before the day the rule takes effect. Benefit amounts go through sharedFiguresOn, which reads them by day.
+ */
+export function latestSharedVersion(...ids) {
+  for (const id of ids) {
+    const version = activeVersions(id).at(-1);
+    if (version) return version;
+  }
+  throw new MissingSharedFigure(`The shared rules have no ${ids.at(-1)}.`);
+}
 
 const stateOf = jurisdictionCode =>
   String(jurisdictionCode || '').split('-')[1] || '';
