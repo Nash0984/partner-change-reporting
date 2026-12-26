@@ -1431,7 +1431,6 @@ async function solveJob(c, solver, solverVersion, job) {
         'monthly_income_limit_dollars',
         integer('annual_fpl_dollars', rules.annualFplDollars)
           .mul(rules.incomeLimitFplPercent)
-          .add(1199)
           .div(1200),
       );
       const customer = integer(
@@ -1440,7 +1439,15 @@ async function solveJob(c, solver, solverVersion, job) {
       );
       const atRisk = integer(
         'service_at_risk',
-        facts.hasTerminationNotice || facts.serviceTerminated ? 1 : 0,
+        facts.hasTerminationNotice ||
+          facts.serviceTerminated ||
+          facts.hasPaymentArrangementUnder2021Order
+          ? 1
+          : 0,
+      );
+      const otherTerms = integer(
+        'peco_agreed_to_other_terms',
+        facts.pecoAgreedToOtherTerms ? 1 : 0,
       );
       const recentGrant = integer(
         'grant_since_wait_began',
@@ -1452,7 +1459,7 @@ async function solveJob(c, solver, solverVersion, job) {
       );
       const otherPayments = integer(
         'other_payments_dollars',
-        facts.otherPaymentsDollars,
+        facts.customerPaymentDollars + facts.otherGrantsDollars,
       );
       const grantLimit = integer(
         'meaf_grant_limit_dollars',
@@ -1462,7 +1469,7 @@ async function solveJob(c, solver, solverVersion, job) {
         'still_owed_dollars',
         nonnegative(amountDue.sub(otherPayments)),
       );
-      // The grant is paid only when it clears what the termination notice asks for.
+      // The grant is paid only when it clears what the termination notice asks for, or PECO agreed to other terms.
       // 0 = eligible, 1 = service_not_at_risk, 2 = over_income, 3 = recent_grant, 4 = additional_info_needed,
       // 5 = out_of_jurisdiction, 6 = grant_would_not_clear_the_notice, 7 = not_a_peco_customer, 8 = nothing_owed
       const status = derived(
@@ -1488,7 +1495,11 @@ async function solveJob(c, solver, solverVersion, job) {
                     c.If(
                       stillOwed.eq(0),
                       8,
-                      c.If(stillOwed.gt(grantLimit), 6, 0),
+                      c.If(
+                        c.And(stillOwed.gt(grantLimit), otherTerms.eq(0)),
+                        6,
+                        0,
+                      ),
                     ),
                   ),
                 ),
@@ -1497,7 +1508,14 @@ async function solveJob(c, solver, solverVersion, job) {
           ),
         ),
       );
-      derived('benefit_amount_dollars', c.If(status.eq(0), stillOwed, zero));
+      derived(
+        'benefit_amount_dollars',
+        c.If(
+          status.eq(0),
+          c.If(stillOwed.gt(grantLimit), grantLimit, stillOwed),
+          zero,
+        ),
+      );
       outputs = [
         'outcome_code',
         'jurisdiction_matches',

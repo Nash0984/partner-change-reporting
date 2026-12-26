@@ -8,10 +8,7 @@ import {
   SHARED_RULES_RELEASE,
   sharedFiguresOn,
 } from '../src/eligibility/shared-rule-figures.js';
-import {
-  MEDICAID_PERCENTAGES_SINCE_CHANGED,
-  PHL_PROGRAM_RULES,
-} from '../src/eligibility/figures-missing-from-shared-rules.js';
+import {PHL_PROGRAM_RULES} from '../src/eligibility/figures-missing-from-shared-rules.js';
 import {philadelphiaRules} from '../src/eligibility/program-evaluators.js';
 import {PROGRAM_CATALOG} from '../src/eligibility/program-catalog.js';
 
@@ -223,18 +220,29 @@ test('children’s coverage limits match the CMS table', () => {
   assert.equal(chip, null);
 });
 
-test('a percentage changed since the CMS table applies from its own date', () => {
-  assert.equal(sharedFiguresOn('2023-12-31').medicaid('US-OR').chip, 300);
-  assert.equal(sharedFiguresOn('2024-01-01').medicaid('US-OR').chip, null);
-  // Delete the entry in MEDICAID_PERCENTAGES_SINCE_CHANGED when this fails: the shared rules have caught up.
-  for (const [state, {wrong}] of Object.entries(
-    MEDICAID_PERCENTAGES_SINCE_CHANGED,
-  )) {
-    const shared = today.value(`medicaid.magi-income-standards.${state}`);
-    for (const [name, percent] of Object.entries(wrong)) {
-      assert.equal(shared[name], percent, `${state} ${name}`);
-    }
-  }
+test('Oregon children moved from CHIP to Medicaid on January 1, 2024', () => {
+  const before = sharedFiguresOn('2023-12-31').medicaid('US-OR');
+  const after = sharedFiguresOn('2024-01-01').medicaid('US-OR');
+  assert.deepEqual(
+    [before.children, before.chip],
+    [{under1: 185, age1To5: 133, age6To18: 133}, 300],
+  );
+  assert.deepEqual(
+    [after.children, after.chip],
+    [{under1: 300, age1To5: 300, age6To18: 300}, null],
+  );
+});
+
+test('a poverty test written another way gives no percentage', () => {
+  const income =
+    'pa.peco-matching-energy-assistance-fund.income-at-or-below-limit';
+  assert.equal(today.percentOfPovertyTest(income), 200);
+  for (const [figures, id] of [
+    [sharedFiguresOn('2022-07-17'), income],
+    [today, 'pa.peco-matching-energy-assistance-fund.months-between-grants'],
+    [today, 'pa.peco-matching-energy-assistance-fund.eligible'],
+  ])
+    assert.throws(() => figures.percentOfPovertyTest(id), MissingSharedFigure);
 });
 
 test('Nevada pregnancy percentages change on their own dates', () => {
