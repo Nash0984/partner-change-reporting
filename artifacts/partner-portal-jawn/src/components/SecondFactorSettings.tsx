@@ -77,7 +77,7 @@ export function SecondFactorSettings({user}: {user: StaffUser}) {
 
   return (
     <>
-      <PageIntro eyebrow="Your account" title="Sign-in security">
+      <PageIntro title="Sign-in security">
         Your second sign-in step is{' '}
         {factor?.authenticatorEnrolled ? 'an authenticator app' : 'a passkey'}
         {factor && factor.passkeys > 0

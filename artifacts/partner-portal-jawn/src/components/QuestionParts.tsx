@@ -80,7 +80,12 @@ export function TextAnswer({
   testId: string;
 } & Pick<
   React.InputHTMLAttributes<HTMLInputElement>,
-  'autoCapitalize' | 'autoComplete' | 'maxLength' | 'spellCheck' | 'type'
+  | 'autoCapitalize'
+  | 'autoComplete'
+  | 'maxLength'
+  | 'required'
+  | 'spellCheck'
+  | 'type'
 >) {
   const described = [hint && `${id}-hint`, problem && `${id}-error`]
     .filter(Boolean)

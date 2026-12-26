@@ -1879,4 +1879,11 @@ export type QueueItem = {
   reviewNotes?: string | null;
   report?: Record<string, unknown>;
   responseDue: string | null;
+  /** What the month looks like now, and what approving this report would do to it. */
+  monthlyVerification?: {
+    month: string;
+    status: string;
+    statusIfApproved: string;
+    approvalEffect: string;
+  };
 };

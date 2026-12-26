@@ -456,7 +456,6 @@ export function EligibilityPage({user}: {user: StaffUser}) {
   return (
     <>
       <PageIntro
-        eyebrow="Neurosymbolic eligibility engine"
         title="Eligibility screening"
         actions={
           caseId ? (

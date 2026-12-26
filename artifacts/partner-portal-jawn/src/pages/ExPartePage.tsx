@@ -149,7 +149,6 @@ export function ExPartePage({user}: {user: StaffUser}) {
   return (
     <>
       <PageIntro
-        eyebrow="Agency-first renewal workflow"
         title="Ex parte renewals"
         actions={
           caseId ? (

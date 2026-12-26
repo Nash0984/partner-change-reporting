@@ -495,7 +495,6 @@ export function SecondFactorGate({
       data-testid="second-factor-gate"
     >
       <PageIntro
-        eyebrow="Second sign-in step"
         title={enrolled ? 'Enter your code' : 'Set up your second sign-in step'}
       >
         {enrolled

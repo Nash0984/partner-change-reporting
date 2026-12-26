@@ -3,16 +3,17 @@ import {useEffect, useState} from 'react';
 import {Link} from 'wouter';
 import {api, type StaffUser} from '../api';
 import {authClient} from '../auth-client';
-import {Field, Loading, Notice, PageIntro, Panel} from '../components';
+import {Notice, PageIntro} from '../components';
+import {TextAnswer} from '../components/QuestionParts';
 import {SecondFactorCodeForm} from '../components/SecondFactorGate';
-
-const SIGN_IN_MAX_WIDTH_PX = 600;
-const SIGN_IN_TOP_PADDING_PX = 26;
 
 export function SignInPage({
   onSuccess,
+  reason,
 }: {
   onSuccess: (user: StaffUser) => void;
+  /** Why the person is here, such as a session that ended. */
+  reason?: string;
 }) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -97,7 +98,7 @@ export function SignInPage({
     setNotice('');
     const email = identifier.trim().toLowerCase();
     if (!email.includes('@')) {
-      setError('Enter your agency email address first to use agency SSO.');
+      setError('Enter your agency email address first.');
       return;
     }
     setBusy(true);
@@ -109,14 +110,14 @@ export function SignInPage({
       if (result?.error) {
         setError(
           result.error.message ||
-            'No agency SSO provider is configured for that email domain.',
+            'No agency sign-in is set up for that email address.',
         );
       }
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Agency SSO sign-in could not be started.',
+          : 'Your agency’s sign-in could not be started.',
       );
     } finally {
       setBusy(false);
@@ -163,53 +164,27 @@ export function SignInPage({
   }
   if (codeStep)
     return (
-      <div
-        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-        style={{
-          maxWidth: SIGN_IN_MAX_WIDTH_PX,
-          paddingTop: SIGN_IN_TOP_PADDING_PX,
-        }}
-      >
-        <PageIntro eyebrow="Second sign-in step" title="Enter your code">
-          Your password was accepted. Enter the 6-digit code from your
-          authenticator app, or use a backup code.
+      <div className="apply">
+        <PageIntro title="Enter your code">
+          Your password is right. Now enter the 6 digit code from your
+          authenticator app, or a backup code.
         </PageIntro>
-        <Panel title="Check it is you">
-          <SecondFactorCodeForm onVerified={onSuccess} allowPasskey={false} />
-          <button
-            type="button"
-            className="usa-button usa-button--unstyled margin-top-2"
-            onClick={() => setCodeStep(false)}
-          >
-            Back to sign in
-          </button>
-        </Panel>
-      </div>
-    );
-  if (noOwnerYet === null)
-    return (
-      <div
-        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-        style={{
-          maxWidth: SIGN_IN_MAX_WIDTH_PX,
-          paddingTop: SIGN_IN_TOP_PADDING_PX,
-        }}
-      >
-        <Loading label="Checking portal setup" />
+        <SecondFactorCodeForm onVerified={onSuccess} allowPasskey={false} />
+        <button
+          type="button"
+          className="usa-button usa-button--unstyled margin-top-3"
+          onClick={() => setCodeStep(false)}
+        >
+          Back to sign in
+        </button>
       </div>
     );
   return (
-    <div
-      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      style={{
-        maxWidth: SIGN_IN_MAX_WIDTH_PX,
-        paddingTop: SIGN_IN_TOP_PADDING_PX,
-      }}
-    >
-      <PageIntro eyebrow="Staff access" title="Sign in">
-        Use your individual staff or platform account. If you need access, ask
-        an administrator.
+    <div className="apply">
+      <PageIntro title="Staff sign in">
+        Use your own account. If you need one, ask an administrator.
       </PageIntro>
+      {reason && <Notice testId="status-sign-in-reason">{reason}</Notice>}
       {/* The setup page is the only form that creates the first owner: it asks for the setup code the server requires. */}
       {noOwnerYet && (
         <Notice silent testId="status-no-owner-yet">
@@ -217,111 +192,100 @@ export function SignInPage({
           <Link href="/staff/owner-setup">set up the first account</Link>.
         </Notice>
       )}
-      <Panel title="Staff sign in">
-        <form
-          onSubmit={submit}
-          className="stack"
-          data-testid="form-staff-sign-in"
+      <form
+        onSubmit={event => void submit(event)}
+        data-testid="form-staff-sign-in"
+      >
+        <TextAnswer
+          id="staff-username"
+          label="Email or username"
+          value={identifier}
+          onChange={setIdentifier}
+          autoComplete="username"
+          autoCapitalize="none"
+          required
+          spellCheck={false}
+          testId="input-staff-username"
+        />
+        <TextAnswer
+          id="staff-sign-in-password"
+          label="Password"
+          type={showPassword ? 'text' : 'password'}
+          value={password}
+          onChange={setPassword}
+          autoComplete="current-password"
+          maxLength={200}
+          required
+          testId="input-staff-password"
+        />
+        <button
+          className="usa-button usa-button--unstyled apply-back"
+          type="button"
+          aria-pressed={showPassword}
+          onClick={() => setShowPassword(value => !value)}
         >
-          <Field label="Email or username">
-            <input
-              type="text"
-              value={identifier}
-              onChange={e => setIdentifier(e.target.value)}
-              autoComplete="username"
-              required
-              data-testid="input-staff-username"
-            />
-          </Field>
-          <div className="usa-form-group app-field">
-            <label className="usa-label" htmlFor="staff-sign-in-password">
-              Password
-            </label>
-            <div style={{display: 'grid', gap: 8}}>
-              <input
-                className="usa-input"
-                id="staff-sign-in-password"
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                autoComplete="current-password"
-                maxLength={200}
-                required
-                style={{width: '100%'}}
-                data-testid="input-staff-password"
-              />
-              <button
-                className="usa-button usa-button--outline"
-                type="button"
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword(value => !value)}
-                style={{
-                  minHeight: 44,
-                  margin: 0,
-                  justifySelf: 'start',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {showPassword ? 'Hide password' : 'Show password'}
-              </button>
-            </div>
-          </div>
-          {notice && (
-            <Notice tone="success" testId="status-staff-sign-in-notice">
-              {notice}
-            </Notice>
-          )}
-          {error && (
-            <Notice tone="error" testId="status-staff-sign-in-error">
-              {error}
-            </Notice>
-          )}
-          <div>
+          {showPassword ? 'Hide password' : 'Show password'}
+        </button>
+        {notice && (
+          <Notice tone="success" testId="status-staff-sign-in-notice">
+            {notice}
+          </Notice>
+        )}
+        {error && (
+          <Notice tone="error" testId="status-staff-sign-in-error">
+            {error}
+          </Notice>
+        )}
+        <div className="apply-actions">
+          <button
+            type="submit"
+            className="usa-button"
+            disabled={busy}
+            data-testid="button-staff-sign-in"
+          >
+            {busy ? 'Signing in…' : 'Sign in'}
+          </button>
+        </div>
+        <h2>Other ways to sign in</h2>
+        <ul className="case-links">
+          <li>
             <button
-              type="submit"
-              className="usa-button"
+              type="button"
+              className="usa-button usa-button--unstyled"
               disabled={busy}
-              data-testid="button-staff-sign-in"
+              onClick={() => void signInWithPasskey()}
+              data-testid="button-staff-passkey-sign-in"
             >
-              {busy ? 'Signing in…' : 'Sign in'}
+              Use a passkey
             </button>
-          </div>
-          <div className="border-top-1px border-base-lighter padding-top-2 stack">
-            <p className="margin-0 text-base-dark font-sans-3xs">
-              Other ways to sign in
-            </p>
-            <div style={{display: 'flex', flexWrap: 'wrap', gap: 8}}>
-              <button
-                type="button"
-                className="usa-button usa-button--outline margin-0"
-                disabled={busy}
-                onClick={() => void signInWithPasskey()}
-                data-testid="button-staff-passkey-sign-in"
-              >
-                Sign in with passkey
-              </button>
-              <button
-                type="button"
-                className="usa-button usa-button--outline margin-0"
-                disabled={busy}
-                onClick={() => void sendMagicLink()}
-                data-testid="button-staff-magic-link"
-              >
-                Email me a sign-in link
-              </button>
-              <button
-                type="button"
-                className="usa-button usa-button--outline margin-0"
-                disabled={busy}
-                onClick={() => void signInWithSso()}
-                data-testid="button-staff-sso-sign-in"
-              >
-                Sign in with agency SSO
-              </button>
-            </div>
-          </div>
-        </form>
-      </Panel>
+            <span>Your fingerprint, face or security key.</span>
+          </li>
+          <li>
+            <button
+              type="button"
+              className="usa-button usa-button--unstyled"
+              disabled={busy}
+              onClick={() => void sendMagicLink()}
+              data-testid="button-staff-magic-link"
+            >
+              Email me a link
+            </button>
+            <span>Enter your email address above first.</span>
+          </li>
+          <li>
+            <button
+              type="button"
+              className="usa-button usa-button--unstyled"
+              disabled={busy}
+              onClick={() => void signInWithSso()}
+              data-testid="button-staff-sso-sign-in"
+            >
+              Use your agency’s sign-in
+            </button>
+            <span>Enter your agency email address above first.</span>
+          </li>
+        </ul>
+      </form>
     </div>
   );
 }

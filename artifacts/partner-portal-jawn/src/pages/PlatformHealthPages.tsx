@@ -2071,7 +2071,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
   }
   return (
     <>
-      <PageIntro eyebrow="Central operations" title="Platform accounts">
+      <PageIntro title="Platform accounts">
         Invite and disable central platform identities. Account management is
         restricted to platform administrators. If someone loses their phone and
         their backup codes, the platform owner can reset their second factor: it
@@ -2500,7 +2500,7 @@ export function PlatformAuditPage() {
   const entries = remote.data?.entries || [];
   return (
     <>
-      <PageIntro eyebrow="Central operations" title="Platform audit trail">
+      <PageIntro title="Platform audit trail">
         Immutable platform actions returned by the platform audit service.
       </PageIntro>
       <HealthNav active="audit" canAdmin />
@@ -2591,10 +2591,7 @@ export function OwnerSetupPage({
       className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
       style={{maxWidth: 650, paddingTop: 28}}
     >
-      <PageIntro
-        eyebrow="Central platform · first access"
-        title="Establish the platform owner"
-      >
+      <PageIntro title="Establish the platform owner">
         Create the first administrator account. Once this account is created,
         open sign-up closes automatically, and you set up a second sign-in step
         (a code from an authenticator app) before the portal opens.

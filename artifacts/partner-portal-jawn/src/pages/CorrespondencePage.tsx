@@ -306,7 +306,7 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
 
   return (
     <>
-      <PageIntro eyebrow="Staff casework" title="Case correspondence">
+      <PageIntro title="Case correspondence">
         Search a case to review program status and email received for its
         record. Correspondence is unverified and does not change benefit or case
         data.

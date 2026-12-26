@@ -6,7 +6,7 @@ import {useRemote} from '../useRemote';
 import {api} from '../api';
 import {parseApiSpecification, type ParsedApiOperation} from '../api-directory';
 import {Check, Empty, ErrorState, Field, Loading} from '../components';
-import {usePageTitle} from '../components/PublicPage';
+import {usePageTitle} from '../catalog';
 
 function operationDetails(operation: Record<string, unknown>) {
   try {
@@ -204,7 +204,9 @@ export function ApiSpecificationPanel({
 
 const CONTENTS = [
   {id: 'how-it-works', title: 'How it works'},
-  {id: 'partner-onboarding', title: 'Send your first report'},
+  {id: 'join', title: 'Join'},
+  {id: 'no-system', title: 'If you do not have a computer system'},
+  {id: 'partner-onboarding', title: 'For the person who runs your system'},
   {id: 'refusals', title: 'If a report is refused'},
   {id: 'addresses', title: 'Addresses you can call'},
 ];
@@ -255,12 +257,40 @@ export function ApiPage() {
             </li>
           </ol>
         </section>
-        <section id="partner-onboarding">
-          <h2>Send your first report</h2>
+        <section id="join">
+          <h2>Join</h2>
           <p>
-            This part is for the person who runs your computer system. Start
-            with the agency before sending anything. Ask for:
+            Ask the agency to add your organization. It checks who you are,
+            signs a data-sharing agreement with you, and records what kind of
+            organization you are. That decides what you can report.
           </p>
+        </section>
+        <section id="no-system">
+          <h2>If you do not have a computer system</h2>
+          <p>
+            Reports go from one computer system to another. You cannot type a
+            report on this website. You can still help a person show their
+            hours:
+          </p>
+          <ol className="partner-steps">
+            <li>
+              Write a letter or a time sheet. Give the person’s name, the dates,
+              the hours, and what they did.
+            </li>
+            <li>Add your name, your job and a phone number. Sign it.</li>
+            <li>
+              Give it to the person. They send it to the agency before the last
+              day on their notice.
+            </li>
+          </ol>
+          <p>
+            The person can see that last day, and more ways to answer, on{' '}
+            <Link href="/consent">their own page</Link>.
+          </p>
+        </section>
+        <section id="partner-onboarding">
+          <h2>For the person who runs your computer system</h2>
+          <p>Start with the agency before sending anything. Ask for:</p>
           <ul>
             <li>
               the approved HTTPS staging origin, a test case and the report

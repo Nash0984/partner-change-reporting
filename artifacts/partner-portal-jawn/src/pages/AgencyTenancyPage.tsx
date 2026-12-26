@@ -520,7 +520,7 @@ export function AgencyTenancyPage() {
 
   return (
     <>
-      <PageIntro eyebrow="Central operations" title="Agency management">
+      <PageIntro title="Agency management">
         Provision isolated agencies in this shared portal. Each agency gets its
         own verified domain, jurisdiction, programs, staff accounts, case
         identifiers, and preset branding.

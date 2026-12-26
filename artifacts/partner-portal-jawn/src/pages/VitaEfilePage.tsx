@@ -155,7 +155,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
   if (!allowed) {
     return (
       <>
-        <PageIntro eyebrow="VITA e-file" title="VITA access required">
+        <PageIntro title="VITA access required">
           This workspace is limited to administrators and staff assigned to VITA
           tax preparation or review.
         </PageIntro>
@@ -246,10 +246,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
 
   return (
     <>
-      <PageIntro
-        eyebrow="VITA e-file"
-        title="VITA XML previews and transmission tracking"
-      >
+      <PageIntro title="VITA XML previews and transmission tracking">
         Generate Federal Form 1040 and Maryland Form 502 XML previews for queued
         VITA returns and track transmission acknowledgements. Preview output is
         not validated against authority schemas or business rules and is not

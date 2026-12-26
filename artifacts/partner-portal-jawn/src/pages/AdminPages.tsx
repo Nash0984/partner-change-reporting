@@ -45,7 +45,7 @@ export function AuditPage() {
     typeof check?.entriesChecked === 'number' ? check.entriesChecked : 0;
   return (
     <>
-      <PageIntro eyebrow="Administration" title="Audit log">
+      <PageIntro title="Audit log">
         Review recorded changes and the service's hash and checkpoint validation
         status.
       </PageIntro>
@@ -306,7 +306,7 @@ export function PartnersPage() {
   }
   return (
     <>
-      <PageIntro eyebrow="Administration" title="Partners and signing keys">
+      <PageIntro title="Partners and signing keys">
         Approve or suspend partners, set the partner type that limits which
         reports a partner may send, and manage Ed25519 public keys. Private keys
         must never be collected.
@@ -820,7 +820,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
   }
   return (
     <>
-      <PageIntro eyebrow="Administration" title="Staff accounts">
+      <PageIntro title="Staff accounts">
         Manage staff access, agency roles, and program scope across all{' '}
         {allCatalogPrograms.length || ''} catalog programs. Invited staff sign
         in through Better Auth using their email link, passkey, or agency SSO.

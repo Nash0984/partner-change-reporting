@@ -275,10 +275,7 @@ export function TaxRulesPage() {
 
   return (
     <>
-      <PageIntro
-        eyebrow="Policy governance"
-        title="Tax and benefit rule packages"
-      >
+      <PageIntro title="Tax and benefit rule packages">
         Author, source-verify, Z3-prove, approve, publish, and withdraw
         versioned policy packages. Automated decisions stay paused unless a
         verified, published package covers the program, jurisdiction, and

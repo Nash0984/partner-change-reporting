@@ -170,7 +170,7 @@ export function VitaCertificationsPage({user}: {user: StaffUser}) {
 
   return (
     <>
-      <PageIntro eyebrow="Volunteer tax assistance" title="IRS certifications">
+      <PageIntro title="IRS certifications">
         Review recorded Link &amp; Learn certification tiers and expiration
         dates. The VITA service checks the required tier and expiration for each
         protected action.
@@ -616,7 +616,6 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
   return (
     <>
       <PageIntro
-        eyebrow="Volunteer tax assistance"
         title="VITA tax returns"
         actions={
           <Link
