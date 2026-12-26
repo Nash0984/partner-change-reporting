@@ -6,7 +6,6 @@
 // date throws MissingSharedFigure, which sends the case to staff review.
 import {createHash} from 'node:crypto';
 import {RuleBook, RuleError} from './shared-rules/rule-book.js';
-import {MEDICAID_PERCENTAGES_SINCE_CHANGED} from './figures-missing-from-shared-rules.js';
 import pack from './shared-rules/release.json' with {type: 'json'};
 
 for (const {sha256, record} of pack.rules) {
@@ -137,6 +136,25 @@ export function sharedFiguresOn(day) {
     value,
     dollars,
     poverty,
+
+    // The percentage inside a shared "income is at or below N percent of poverty" test. A test written any other way is a
+    // missing figure, so a changed rule goes to staff and is never misread.
+    percentOfPovertyTest(id) {
+      const expression = has(id) && book.versionOn(id, day).logic?.expr;
+      const [income, limit] = expression?.args ?? [];
+      const percent = limit?.args?.[0];
+      if (
+        expression?.op !== 'le' ||
+        income?.op !== 'mul' ||
+        income.args[0] !== 100 ||
+        limit?.op !== 'mul' ||
+        !Number.isInteger(percent)
+      ) {
+        throw new MissingSharedFigure(`${id} gives no percentage on ${day}.`);
+      }
+      rulesRead.add(id);
+      return percent;
+    },
 
     // SNAP amounts in the form the solver reads. Alaska needs the household's area (7 CFR 272.7(c)).
     snap(jurisdictionCode, alaskaArea) {
@@ -279,15 +297,7 @@ export function sharedFiguresOn(day) {
     // MAGI percentages before the 5 point disregard in 42 CFR 435.603(d)(4).
     medicaid(jurisdictionCode) {
       const state = stateOf(jurisdictionCode).toLowerCase();
-      const shared = value(`medicaid.magi-income-standards.${state}`);
-      const change = MEDICAID_PERCENTAGES_SINCE_CHANGED[state];
-      const isOutOfDate =
-        change &&
-        day >= change.from &&
-        Object.entries(change.wrong).every(
-          ([name, percent]) => shared[name] === percent,
-        );
-      const standards = isOutOfDate ? {...shared, ...change.right} : shared;
+      const standards = value(`medicaid.magi-income-standards.${state}`);
       const children = {
         under1: standards.medicaid_infants_under_1,
         age1To5: standards.medicaid_children_1_to_5,

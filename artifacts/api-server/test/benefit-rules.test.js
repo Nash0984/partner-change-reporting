@@ -731,23 +731,98 @@ const uesf = (utilityCode, monthlyGrossHouseholdIncomeDollars) =>
     appliedForLiheap: false,
   });
 
-test('a MEAF case goes to staff until the shared rules have its figures', async () => {
-  const meaf = phlFact('pa_meaf_rule_facts', {
-    monthlyGrossHouseholdIncomeDollars: 100,
+const meaf = facts =>
+  phlFact('pa_meaf_rule_facts', {
+    monthlyGrossHouseholdIncomeDollars: 2660,
     isPecoResidentialCustomer: true,
+    countyOfResidence: 'Philadelphia',
     hasTerminationNotice: true,
     serviceTerminated: false,
+    hasPaymentArrangementUnder2021Order: false,
     terminationAmountDueDollars: 500,
-    otherPaymentsDollars: 0,
+    customerPaymentDollars: 0,
+    otherGrantsDollars: 0,
+    pecoAgreedToOtherTerms: false,
     meafGrantInLast12Months: false,
+    ...facts,
   });
-  await check('PA_MEAF', 'US-PA', [[meaf, REVIEW]]);
-  await check('PA_MEAF', 'US-PA-PHL', [[meaf, REVIEW]]);
-  // UESF is still decided without them. PECO bills: 150% of poverty, $1,995 for one person.
-  await check('PHL_UESF', 'US-PA-PHL', [
-    [uesf('PECO', 1995), YES],
-    [uesf('PECO', 1996), NO],
+
+test('MEAF pays a PECO bill up to 200 percent of poverty, once in 12 months, in every county PECO serves', async () => {
+  // PECO's page prints $2,660 a month for one person and $5,500 for four, for 2026.
+  const [philadelphia] = await check('PA_MEAF', 'US-PA-PHL', [
+    [meaf(), YES],
+    [meaf({monthlyGrossHouseholdIncomeDollars: 2661}), NO],
+    [
+      {householdSize: 4, ...meaf({monthlyGrossHouseholdIncomeDollars: 5500})},
+      YES,
+    ],
+    [
+      {householdSize: 4, ...meaf({monthlyGrossHouseholdIncomeDollars: 5501})},
+      NO,
+    ],
+    [meaf({meafGrantInLast12Months: true}), NO],
+    [meaf({isPecoResidentialCustomer: false}), NO],
+    [meaf({hasTerminationNotice: false}), NO],
+    [
+      meaf({
+        hasTerminationNotice: false,
+        hasPaymentArrangementUnder2021Order: true,
+      }),
+      YES,
+    ],
+    [meaf({terminationAmountDueDollars: 1250}), YES],
+    [meaf({terminationAmountDueDollars: 1251}), ASK],
+    [
+      meaf({
+        terminationAmountDueDollars: 1400,
+        customerPaymentDollars: 100,
+        otherGrantsDollars: 50,
+      }),
+      YES,
+    ],
+    [
+      meaf({terminationAmountDueDollars: 3000, pecoAgreedToOtherTerms: true}),
+      YES,
+    ],
+    // The record puts a Philadelphia case in another county.
+    [meaf({countyOfResidence: 'Bucks'}), ASK],
   ]);
+  assert.match(
+    philadelphia.summary,
+    /grant of \$500\.00 .* Apply at Utility Emergency Services Fund \(Philadelphia County\)/,
+  );
+  // A PECO customer outside Philadelphia applies at their own county's agency.
+  const [chester] = await check('PA_MEAF', 'US-PA', [
+    [meaf({countyOfResidence: 'Chester'}), YES],
+    [
+      meaf({
+        countyOfResidence: 'Chester',
+        monthlyGrossHouseholdIncomeDollars: 2661,
+      }),
+      NO,
+    ],
+  ]);
+  assert.match(chester.summary, /Apply at Human Services, Inc\. \(Chester/);
+  await check('PA_MEAF', 'US-VA', [[meaf(), NO]]);
+});
+
+test('a household over the UESF limit for a PECO bill is pointed to MEAF, up to the MEAF limit', async () => {
+  // 150% of poverty is $1,995 for one person and 200% is $2,660.
+  const [, within, atLimit, over, water] = await check(
+    'PHL_UESF',
+    'US-PA-PHL',
+    [
+      [uesf('PECO', 1995), YES],
+      [uesf('PECO', 1996), NO],
+      [uesf('PECO', 2660), NO],
+      [uesf('PECO', 2661), NO],
+      [uesf('PWD', 3991), NO],
+    ],
+  );
+  assert.match(within.summary, /150% FPL.*200% FPL.*run MEAF next/);
+  assert.match(atLimit.summary, /run MEAF next/);
+  assert.doesNotMatch(over.summary, /MEAF/);
+  assert.doesNotMatch(water.summary, /MEAF/);
 });
 
 test('LOOP keeps a home that is already enrolled', async () => {

@@ -22,7 +22,6 @@ import {
 import {
   MissingSharedFigure,
   SNAP_ALLOTMENT_AREAS,
-  monthlyIncomeLimit,
   sharedFiguresOn,
 } from './shared-rule-figures.js';
 import {decideStateEitc, decideTaxCredit} from './tax-credits.js';
@@ -499,25 +498,61 @@ function monthsStaffRecord(months) {
   return months;
 }
 
-// The shared rules' record for PECO's MEAF grant. A release without it sends every MEAF case to staff.
-const MEAF_RULE = 'pa.peco-matching-energy-assistance-fund.standards';
+const MEAF = 'pa.peco-matching-energy-assistance-fund.';
 
 function meafRules(figures) {
-  const standards = figures.value(MEAF_RULE);
-  if (standards.months_between_grants !== 12) {
+  const months = figures.value(`${MEAF}months-between-grants`);
+  const grant = figures.value(`${MEAF}largest-grant`);
+  if (months !== 12 || grant.counted_per !== 'account') {
     throw new MissingSharedFigure(
-      `This portal cannot check for a MEAF grant in the last ${standards.months_between_grants} months.`,
+      'The MEAF grant is counted in a way this portal does not record.',
     );
   }
   return {
     ...PHL_PROGRAM_RULES.meaf,
-    incomeLimitFplPercent: standards.income_limit_percent_of_poverty,
-    grantLimitDollars: standards.largest_grant_cents / 100,
+    incomeLimitFplPercent: figures.percentOfPovertyTest(
+      `${MEAF}income-at-or-below-limit`,
+    ),
+    grantLimitDollars: grant.largest_grant_cents / 100,
   };
 }
 
+// The shared rule compares income with poverty for the same length of time, so both are given for a year, in cents.
+const meafIncomeFacts = (monthlyIncomeDollars, annualFplDollars) => ({
+  gross_monthly_income: Math.round(monthlyIncomeDollars * 1200),
+  federal_poverty_level: annualFplDollars * 100,
+});
+
+// What the shared rules say about the same case, as a second check on the solver.
+const meafEligibleInSharedRules = (figures, facts, annualFplDollars) =>
+  figures.value(`${MEAF}eligible`, {
+    ...meafIncomeFacts(
+      facts.monthlyGrossHouseholdIncomeDollars,
+      annualFplDollars,
+    ),
+    utility_provider: facts.isPecoResidentialCustomer ? 'PECO' : 'OTHER',
+    has_shutoff_notice: facts.hasTerminationNotice,
+    utility_service_terminated: facts.serviceTerminated,
+    has_payment_arrangement_under_2021_puc_order:
+      facts.hasPaymentArrangementUnder2021Order,
+    has_received_meaf_grant: facts.meafGrantInLast12Months,
+    months_since_last_meaf_grant: 0,
+    // The result names the agency for the customer's own county.
+    applies_for_meaf_in_county_of_residence: true,
+    peco_agreed_to_other_meaf_terms: facts.pecoAgreedToOtherTerms,
+    utility_termination_notice_amount: Math.round(
+      facts.terminationAmountDueDollars * 100,
+    ),
+    customer_payment_toward_termination_notice: Math.round(
+      facts.customerPaymentDollars * 100,
+    ),
+    other_grants_toward_termination_notice: Math.round(
+      facts.otherGrantsDollars * 100,
+    ),
+  });
+
 const MEAF_SUMMARIES = {
-  1: 'MEAF is for a PECO customer whose service is shut off or about to be.',
+  1: 'MEAF is for a PECO customer whose service is shut off or about to be, or who has a payment arrangement under the 2021 order.',
   2: 'Income is over the MEAF limit.',
   3: 'A MEAF grant came in the last 12 months, so the household cannot get another yet.',
   7: 'MEAF is for people with a PECO home account.',
@@ -1112,6 +1147,18 @@ async function decideProgram({
       Number(source.value.monthlyGrossHouseholdIncomeDollars) ||
         totalMonthlyIncome,
     );
+    if (
+      prog.code === 'PA_MEAF' &&
+      source.complete &&
+      jurisdictionCode === 'US-PA-PHL' &&
+      source.value.countyOfResidence !== 'Philadelphia'
+    ) {
+      missingInformation.push({
+        item: factCode,
+        reason: 'conflicting',
+        detail: `The case is in Philadelphia and the record says ${source.value.countyOfResidence} County.`,
+      });
+    }
     const programRules = philadelphiaRules(prog.code, figures, source.value);
     const facts = {
       jurisdictionCode,
@@ -1158,6 +1205,19 @@ async function decideProgram({
     if (z3Result?.status !== 'sat' || z3Result?.uniqueness !== 'unsat') {
       outcome = 'manual_review_required';
       summary = `Z3 could not prove one result for ${prog.code}; routed to staff review.`;
+    } else if (
+      prog.code === 'PA_MEAF' &&
+      [0, 1, 2, 3, 6, 7].includes(code) &&
+      meafEligibleInSharedRules(
+        figures,
+        source.value,
+        rules.annualFplDollars,
+      ) !==
+        (code === 0)
+    ) {
+      outcome = 'manual_review_required';
+      summary =
+        'This portal and the shared rules give different MEAF answers for this case, so staff need to decide it.';
     } else if ((prog.code === 'PA_PACE' && code <= 1) || code === 0) {
       outcome = 'eligible';
       if (prog.code === 'PA_PACE') {
@@ -1178,6 +1238,15 @@ async function decideProgram({
         summary = `Philadelphia TAP rules eligible (Z3-proved): income tier ${z3Result.model.tap_tier}; monthly customer payment $${(z3Result.model.tap_monthly_customer_payment_cents / 100).toFixed(2)}; monthly bill relief $${(z3Result.model.tap_monthly_benefit_cents / 100).toFixed(2)}.`;
       } else if (prog.code === 'PHL_UESF') {
         summary = `UESF eligible (Z3-proved): UESF-funded grant $${z3Result.model.benefit_amount_dollars.toFixed(2)}; matching utility credit is not included.`;
+      } else if (prog.code === 'PA_MEAF') {
+        const county = source.value.countyOfResidence;
+        const agency = figures.value(`${MEAF}agency-by-county`)[county];
+        if (!agency) {
+          throw new MissingSharedFigure(
+            `The shared rules have no MEAF agency for ${county} County.`,
+          );
+        }
+        summary = `MEAF eligible (Z3-proved): a grant of $${z3Result.model.benefit_amount_dollars.toFixed(2)} toward the PECO bill. Apply at ${agency} (${county} County), which decides. Money in the fund can run out.`;
       } else {
         const benefitCents =
           z3Result.model.benefit_amount_cents ??
@@ -1244,12 +1313,14 @@ async function decideProgram({
       prog.code === 'PHL_UESF' &&
       code === 2 &&
       source.value.utilityCode === 'PECO' &&
-      figures.has(MEAF_RULE) &&
-      monthlyIncome <=
-        monthlyIncomeLimit(
+      figures.has(`${MEAF}income-at-or-below-limit`) &&
+      figures.value(
+        `${MEAF}income-at-or-below-limit`,
+        meafIncomeFacts(
+          source.value.monthlyGrossHouseholdIncomeDollars,
           rules.annualFplDollars,
-          meafRules(figures).incomeLimitFplPercent,
-        )
+        ),
+      )
     ) {
       outcome = 'ineligible';
       summary = `Income is over the UESF limit for a PECO bill (${programRules.pecoIncomeLimitFplPercent}% FPL) and within the limit for PECO's own MEAF grant (${meafRules(figures).incomeLimitFplPercent}% FPL), so run MEAF next.`;
