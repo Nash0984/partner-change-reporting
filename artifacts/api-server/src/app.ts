@@ -34,12 +34,21 @@ const defaultStaticDir = path.resolve(
   '../../partner-portal-jawn/dist/public',
 );
 
-// Render puts Cloudflare in front of every public service, and Cloudflare refuses a request that brings its own
-// CF-Connecting-IP. Anywhere else a caller can write that header, so it is read only on Render, which sets RENDER=true.
+// The visitor's address, read from the one header each host writes itself, because a caller can write any other.
+// Railway's edge sets X-Real-IP, and adds its own addresses to the end of X-Forwarded-For. Render puts Cloudflare in
+// front, which refuses a request that brings its own CF-Connecting-IP.
 export function resolveClientIp(
   req: Request,
-  env: {RENDER?: string} = process.env,
+  env: {RAILWAY_ENVIRONMENT_ID?: string; RENDER?: string} = process.env,
 ): string {
+  const realIp = req.headers['x-real-ip'];
+  if (
+    env.RAILWAY_ENVIRONMENT_ID &&
+    typeof realIp === 'string' &&
+    realIp.trim()
+  ) {
+    return realIp.trim();
+  }
   const cfIp = req.headers['cf-connecting-ip'];
   if (env.RENDER === 'true' && typeof cfIp === 'string' && cfIp.trim()) {
     return cfIp.trim();

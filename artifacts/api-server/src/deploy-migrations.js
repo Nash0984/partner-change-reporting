@@ -5,7 +5,8 @@ import {migrateSchema} from './partner-reporting/schema-migrations.js';
 // Any fixed number works, as long as every copy of this service uses the same one.
 const MIGRATION_LOCK_ID = 7202612250;
 
-// Railway migrates in its pre-deploy step. Render's free plan has no such step, so the server migrates itself there.
+// Production on Railway migrates in its pre-deploy step. The copy on Render's free plan has no such step, so the server
+// migrates itself there.
 export function shouldRunMigrationsAtStartup(env = process.env) {
   return env?.RUN_MIGRATIONS_AT_STARTUP === 'true';
 }

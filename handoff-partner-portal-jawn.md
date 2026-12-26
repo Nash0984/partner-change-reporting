@@ -2,7 +2,7 @@
 
 > Point-in-time handoff from one chat on 2026-12-19. It is background notes, not project policy; project rules live in `.agents/memory`. Resource IDs and account emails are withheld on purpose: find resources by name with the Railway, Neon and Cloudflare tools.
 
-> **Hosting update, December 25, 2026.** Production is moving from Railway to Render's free plan and a new, empty Neon database. Where this file says where the portal or its database runs, go by the Deploy section of `README.md` instead. The lines corrected below are marked with that date.
+> **Hosting update, December 26, 2026.** Production runs on Railway with its own Railway Postgres. A copy on Render's free plan, with an empty Neon database, stays up as the way back. Where this file says where the portal or its database runs, go by the Deploy section of `README.md` instead. Lines corrected below carry their own date.
 
 **Handoff #1** · 2026-12-19 · Lineage: #1 (2026-12-19): took the repo over from Replit, cleared Sonar findings, fixed Railway builds, migrated both databases, set auth secrets, moved production to verify.appliedpolicysystems.com, renamed packages and services, wrote the README.
 

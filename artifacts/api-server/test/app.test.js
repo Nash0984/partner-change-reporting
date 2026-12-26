@@ -364,6 +364,25 @@ test('the Cloudflare address header counts only on Render, where a caller cannot
   );
 });
 
+test('the visitor address on Railway is the one its edge sets, not one a caller or the edge adds to a list', () => {
+  const railway = {RAILWAY_ENVIRONMENT_ID: 'environment'};
+  const req = {
+    headers: {
+      'cf-connecting-ip': '203.0.113.9',
+      'x-forwarded-for': '198.51.100.7, 192.0.2.4',
+      'x-real-ip': ' 198.51.100.7 ',
+    },
+    socket: {remoteAddress: '10.0.0.1'},
+  };
+  assert.equal(resolveClientIp(req, railway), '198.51.100.7');
+  assert.equal(resolveClientIp(req, {}), '192.0.2.4');
+  assert.equal(resolveClientIp(req, {RENDER: 'true'}), '203.0.113.9');
+  assert.equal(
+    resolveClientIp({headers: {}, socket: req.socket}, railway),
+    '10.0.0.1',
+  );
+});
+
 test('production mode serves built static UI with anti-framing and content-type headers, and /openapi.json works without a database', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pcr-static-'));
   await fs.writeFile(

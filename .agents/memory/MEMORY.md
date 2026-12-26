@@ -1,7 +1,7 @@
 - [Neon demo dataset and key hygiene](neon-demo-data-and-keys.md) — linked Neon dataset has no PII (confirmed Dec 8, 2026); owner skipped rotating the seven sample partner keys on Dec 12, 2026; rotate before the first real partner.
 - [Expo preview license exception](expo-preview-license-exception.md) — retain create-launch for Replit-managed sign-in despite no published license; this is not a license grant.
 - [Neon recording compute policy](neon-recording-compute.md) — the Free plan uses its five-minute default when timeout is zero; scheduled API database jobs must stay off in recording mode.
-- [Hosting](hosting.md) — production is moving from Railway to Render's free plan and a new free Neon database (decided Dec 25, 2026); the Google Cloud SQL plan is cancelled.
+- [Hosting](hosting.md) — production runs on Railway with its own Postgres since Dec 26, 2026; the Render and Neon copy stays up as the way back; the Google Cloud SQL plan is cancelled.
 - [Product surface and jurisdiction decisions](product-surface-decisions.md) — includes cross-program verification/reporting, benefits enrollment, VITA connections, jurisdiction access, and per-program retention.
 - [SNAP source-date conflict](snap-source-date-conflict.md) — USDA's public ABAWD summary still shows the prior age range; verify current law and implementation notices before encoding rules.
 - [Project identity boundary](project-identity-boundary.md) — renamed to `partner-portal-jawn` on Dec 18, 2026 (repo, Railway, Neon, packages); production address moved from cpvp to verify.appliedpolicysystems.com; the audit-log signing prefix stays unchanged.

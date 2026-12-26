@@ -546,6 +546,25 @@ test('federal credits use the limits for the filing status', async () => {
   ]);
 });
 
+test('from tax year 2026 staff are told which Social Security numbers an education credit needs', async () => {
+  for (const [program, school] of [
+    ['AOTC', true],
+    ['TAX_AOC', true],
+    ['TAX_LLC', false],
+  ]) {
+    const [now, before] = await check(program, 'US-PA', [
+      [{earned: 1000}, ASK],
+      [{earned: 1000, effectiveDate: '2025-12-31'}, ASK],
+    ]);
+    assert.match(
+      now.summary,
+      /The 2026 return also has to show this: A Social Security number that is valid for work/,
+    );
+    assert.equal(/employer identification number/.test(now.summary), school);
+    assert.doesNotMatch(before.summary, /Social Security/);
+  }
+});
+
 const taxReturn = facts => ({
   agencyFacts: [
     {

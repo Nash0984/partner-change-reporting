@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import {
   MissingSharedFigure,
   SHARED_RULES_RELEASE,
+  figure,
   sharedFiguresOn,
 } from '../src/eligibility/shared-rule-figures.js';
-import {PHL_PROGRAM_RULES} from '../src/eligibility/figures-missing-from-shared-rules.js';
 import {philadelphiaRules} from '../src/eligibility/program-evaluators.js';
 import {PROGRAM_CATALOG} from '../src/eligibility/program-catalog.js';
 
@@ -103,45 +103,96 @@ test('LOOP has its limits for 2027, and none after', () => {
   );
 });
 
-test('figures typed here agree with the shared tests that hold them', () => {
-  const {seniorFreeze, uesf} = PHL_PROGRAM_RULES;
+test('limits inside shared yes or no tests are the ones those tests decide by', () => {
+  const uesf = philadelphiaRules('PHL_UESF', today);
+  const seniorFreeze = philadelphiaRules('PHL_SENIOR_FREEZE', today);
+  const cityId = philadelphiaRules('PHL_CITY_ID', today);
+  assert.deepEqual(
+    [
+      uesf.pecoIncomeLimitFplPercent,
+      uesf.pwdIncomeLimitFplPercent,
+      uesf.pwdArrearsMinimumDollars,
+      seniorFreeze.minimumAge,
+      seniorFreeze.singleIncomeLimitDollars,
+      seniorFreeze.marriedIncomeLimitDollars,
+      cityId.minAge,
+    ],
+    [150, 300, 75, 65, 33_500, 41_500, 13],
+  );
+  // Each limit is checked on both sides against the shared test it was read from.
+  const turnsAt = (id, facts, limit, below) => {
+    assert.equal(today.value(id, facts(limit)), true, id);
+    assert.equal(today.value(id, facts(limit + (below ? -1 : 1))), false, id);
+  };
   for (const [married, limit] of [
     [false, seniorFreeze.singleIncomeLimitDollars],
     [true, seniorFreeze.marriedIncomeLimitDollars],
   ]) {
-    const within = dollars =>
-      today.value('fr-phl-tax-freeze-income', {
-        gross_annual_income: dollars * 100,
-        married,
-      });
-    assert.equal(within(limit), true);
-    assert.equal(within(limit + 1), false);
+    turnsAt(
+      'fr-phl-tax-freeze-income',
+      dollars => ({gross_annual_income: dollars * 100, married}),
+      limit,
+    );
   }
-  const oldEnough = age => today.value('fr-phl-tax-freeze-age', {age});
-  assert.equal(oldEnough(seniorFreeze.minimumAge), true);
-  assert.equal(oldEnough(seniorFreeze.minimumAge - 1), false);
+  turnsAt(
+    'fr-phl-tax-freeze-age',
+    age => ({age}),
+    seniorFreeze.minimumAge,
+    true,
+  );
   for (const [provider, percent] of [
     ['PECO', uesf.pecoIncomeLimitFplPercent],
     ['PWD', uesf.pwdIncomeLimitFplPercent],
   ]) {
-    const within = income =>
-      today.value('fr-phl-uesf-income-175fpl', {
+    turnsAt(
+      'fr-phl-uesf-income-175fpl',
+      income => ({
         utility_provider: provider,
         federal_poverty_level: 10_000,
         gross_monthly_income: income,
-      });
-    assert.equal(within(percent * 100), true, provider);
-    assert.equal(within(percent * 100 + 1), false, provider);
+      }),
+      percent * 100,
+    );
   }
-  const owes = dollars =>
-    today.value('fr-phl-uesf-shutoff-emergency', {
+  turnsAt(
+    'fr-phl-uesf-shutoff-emergency',
+    dollars => ({
       utility_provider: 'PWD',
       has_shutoff_notice: false,
       utility_service_terminated: false,
       utility_arrearage_balance: dollars * 100,
+    }),
+    uesf.pwdArrearsMinimumDollars,
+    true,
+  );
+  // This one asks that everyone old enough can have the card, so it fails only at the minimum age and over.
+  const refused = age =>
+    today.value('ontology.phl-city-id-residency', {
+      is_phl_resident: true,
+      age,
+      identity_verified: true,
+      phl_city_id_eligible: false,
     });
-  assert.equal(owes(uesf.pwdArrearsMinimumDollars), true);
-  assert.equal(owes(uesf.pwdArrearsMinimumDollars - 1), false);
+  assert.deepEqual(
+    [refused(cityId.minAge), refused(cityId.minAge - 1)],
+    [false, true],
+  );
+});
+
+test('a shared test worded any other way gives no figure', () => {
+  const age = 'fr-phl-tax-freeze-age';
+  const expected = {op: 'ge', args: [{fact: 'age'}, figure('minimumAge')]};
+  assert.deepEqual(today.figuresInTest(age, expected), {minimumAge: 65});
+  for (const [id, wording] of [
+    [age, {...expected, op: 'gt'}],
+    [age, {op: 'ge', args: [figure('minimumAge'), {fact: 'age'}]}],
+    [age, {op: 'ge', args: [{fact: 'age'}]}],
+    [age, {op: 'ge', args: [{fact: 'age'}, 65, figure('minimumAge')]}],
+    ['fr-phl-tax-freeze-income', expected],
+    ['no-such-rule', expected],
+  ]) {
+    assert.throws(() => today.figuresInTest(id, wording), MissingSharedFigure);
+  }
 });
 
 test('Philadelphia and Pennsylvania figures come from the shared rules', () => {

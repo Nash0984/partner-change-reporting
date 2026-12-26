@@ -15,7 +15,7 @@
 - **Staff second factor**: All `/v1/staff` and platform routes require a verified second factor (TOTP, backup code, or passkey with user verification). The 8-character default password minimum depends on this control.
 - **Staff fact entry**: Rule schemas should drive labeled staff form fields; never ask staff to enter raw JSON.
 - **Database & migrations**: Treat hosted databases (Neon / Railway Postgres) as read-only unless the owner explicitly authorizes writes or migrations. On Railway, migrations run via `migrate-deploy.mjs` in the pre-deploy step. On Render's free plan, which has no pre-deploy step, the server applies them at startup (`RUN_MIGRATIONS_AT_STARTUP=true`). Restart the API service after migrating a database by hand so Better Auth reloads its schema state.
-- **Free database**: Production is moving to a free Neon database that must be able to sleep. Do not add timers, health checks or polling that query the database every few minutes.
+- **Database timers**: The free Neon database behind the Render copy must be able to sleep. Do not add timers, health checks or polling that query the database every few minutes.
 
 ## Development & Verification
 

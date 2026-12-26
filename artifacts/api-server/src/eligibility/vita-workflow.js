@@ -1,6 +1,6 @@
 // VITA tax preparation, calculation, IRS Link & Learn certification gate,
 // quality-review separation of duties, consent/signature, and e-file queue.
-// Ported from jawn_vita_efile_diy into this app's single Neon PostgreSQL database
+// Ported from jawn_vita_efile_diy into this app's single PostgreSQL database
 // with IRS Publication 1075 FTI redaction and filing-season data deletion.
 import crypto from 'node:crypto';
 import {audit} from '../partner-reporting/audit-log.js';

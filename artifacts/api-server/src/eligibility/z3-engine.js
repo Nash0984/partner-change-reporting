@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 const MAX_QUEUE = 32;
 const QUEUE_TIMEOUT_MS = 30_000;
 const JOB_TIMEOUT_MS = 15_000;
-// Generous, because Render's free plan gives a tenth of a CPU and loading the solver there can take over 10 seconds.
+// Generous, because a small host can take over 10 seconds to load the solver, as Render's free plan does.
 const STARTUP_TIMEOUT_MS = 60_000;
 
 function workerCountFromEnvironment() {

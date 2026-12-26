@@ -1,6 +1,7 @@
 // Program rules for partner-reported changes. Pure functions, no database.
 // Exemption bases follow section 6(o)(3) of the Food
 // and Nutrition Act (7 U.S.C. 2015(o)(3)) as amended by P.L. 119-21 sec. 10102(a).
+import {monthlyHoursNeeded} from './work-hours-needed.js';
 
 // What kind of organization a partner is. The type limits which reports the partner may send: a food pantry
 // can certify volunteer hours but cannot claim a medical exemption. The agency sets the type when it adds the
@@ -68,11 +69,12 @@ export const ACTIVITY_COMPONENTS = [
   },
 ];
 
-// Job search counts toward the 80-hour time-limit requirement only as a subsidiary activity
+// Job search counts toward the SNAP time-limit requirement only as a subsidiary activity
 // making up less than half of it (7 CFR 273.24(a)(3)(iii)).
 export function jobSearchNote(code, hours) {
-  if (code !== 'JSS' || hours < 40) return null;
-  return `Job search counts toward the 80-hour time-limit requirement only when it is under half the hours. ${hours} hours of job search alone will not meet it (7 CFR 273.24(a)(3)(iii)).`;
+  const needed = monthlyHoursNeeded('snap');
+  if (code !== 'JSS' || hours < needed / 2) return null;
+  return `Job search counts toward the ${needed}-hour time-limit requirement only when it is under half the hours. ${hours} hours of job search alone will not meet it (7 CFR 273.24(a)(3)(iii)).`;
 }
 
 export const EXEMPTION_BASES = [
@@ -149,10 +151,6 @@ export const EXEMPTION_BASES = [
 // unless it says program "medicaid". Facts the agency holds itself are not taken from partners: age, Medicare,
 // mandatory groups (435.553(a)), incarceration (435.553(b)), SNAP work status (435.554(c)(7)) and income (435.552(a)(6)-(7)).
 export const PROGRAMS = ['snap', 'medicaid'];
-export const MEDICAID_MONTHLY_HOURS_NEEDED = 80;
-// 42 CFR 435.552(a)(6): monthly income of at least the federal minimum wage, $7.25 an hour under
-// 29 U.S.C. 206(a)(1)(C), times 80 hours.
-export const MEDICAID_MINIMUM_MONTHLY_INCOME = 7.25 * 80;
 
 export const MEDICAID_ACTIVITIES = [
   {
@@ -286,7 +284,6 @@ export function programProblems(b) {
 }
 
 export const RATE_LIMIT_PER_MINUTE = 100;
-export const MONTHLY_HOURS_NEEDED = 80;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // Real calendar dates only: 2026-02-30 fails because it does not round-trip.

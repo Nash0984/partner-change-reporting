@@ -1,6 +1,6 @@
 # active-memory handoff: partner-portal-jawn owner-editable minimum password length
 
-> **Hosting update, December 25, 2026.** Production is moving from Railway to Render's free plan and a new, empty Neon database. Where this file says where the portal or its database runs, or how migrations are applied, go by the Deploy section of `README.md` instead.
+> **Hosting update, December 26, 2026.** Production runs on Railway with its own Railway Postgres. A copy on Render's free plan, with an empty Neon database, stays up as the way back. Where this file says where the portal or its database runs, or how migrations are applied, go by the Deploy section of `README.md` instead.
 
 **Handoff #1** · 2026-12-19 · Lineage: #1 (2026-12-19): built, merged and deployed the owner-editable minimum password length (PRs #48 and #49), applied migration 0025 to production and staging, restarted both services.
 
