@@ -34,9 +34,14 @@ const defaultStaticDir = path.resolve(
   '../../partner-portal-jawn/dist/public',
 );
 
-export function resolveClientIp(req: Request): string {
+// Render puts Cloudflare in front of every public service, and Cloudflare refuses a request that brings its own
+// CF-Connecting-IP. Anywhere else a caller can write that header, so it is read only on Render, which sets RENDER=true.
+export function resolveClientIp(
+  req: Request,
+  env: {RENDER?: string} = process.env,
+): string {
   const cfIp = req.headers['cf-connecting-ip'];
-  if (typeof cfIp === 'string' && cfIp.trim()) {
+  if (env.RENDER === 'true' && typeof cfIp === 'string' && cfIp.trim()) {
     return cfIp.trim();
   }
 
@@ -59,7 +64,19 @@ export function resolveClientIp(req: Request): string {
 
 export function createApp(options?: AppRuntimeOptions): Express {
   const app: Express = express();
-  app.use(helmet());
+  // Helmet's full page policy, with framing refused outright. Its request upgrade is off because the service is reached
+  // only over https and Helmet already tells browsers so.
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          'frame-ancestors': ["'none'"],
+          'upgrade-insecure-requests': null,
+        },
+      },
+      xFrameOptions: {action: 'deny'},
+    }),
+  );
   app.disable('x-powered-by');
 
   const isProduction =
@@ -103,10 +120,6 @@ export function createApp(options?: AppRuntimeOptions): Express {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    if (isProduction) {
-      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
-      res.setHeader('X-Frame-Options', 'DENY');
-    }
     next();
   });
 
@@ -136,7 +149,16 @@ export function createApp(options?: AppRuntimeOptions): Express {
     });
   });
 
-  app.use(createPartnerApiMiddleware(resolveClientIp, options));
+  app.use(
+    createPartnerApiMiddleware(
+      req =>
+        resolveClientIp(
+          req,
+          (options?.env ?? process.env) as {RENDER?: string},
+        ),
+      options,
+    ),
+  );
 
   if (isProduction && options?.staticDir !== false) {
     const resolvedStaticDir =
