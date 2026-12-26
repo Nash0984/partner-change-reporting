@@ -439,6 +439,39 @@ function isAgedBlindOrDisabled(profile, adminExclusions) {
   );
 }
 
+function tieredAssistanceRules(figures) {
+  const {tiers, least_monthly_bill_cents: leastBill} = figures.value(
+    'phl.tiered-assistance-program.bill-share-of-income',
+  );
+  const cutoffs = tiers.map(tier => tier.income_up_to_percent_of_poverty);
+  return {
+    ...PHL_PROGRAM_RULES.tap,
+    incomeLimitFplPercent: Math.max(...cutoffs),
+    tierCutoffsFplPercent: cutoffs,
+    tierBillShareBasisPoints: tiers.map(tier =>
+      Math.round(tier.bill_percent_of_income * 100),
+    ),
+    minimumMonthlyBillCents: leastBill,
+  };
+}
+
+function paceRules(figures) {
+  const standards = figures.value('pa.pace-and-pacenet.standards');
+  const dollars = name => standards[`${name}_cents`] / 100;
+  return {
+    ...PHL_PROGRAM_RULES.pace,
+    minimumAge: standards.least_age,
+    paceSingleIncomeLimitDollars: dollars('pace_income_limit_single'),
+    paceMarriedIncomeLimitDollars: dollars('pace_income_limit_married'),
+    pacenetSingleIncomeLimitDollars: dollars('pacenet_income_limit_single'),
+    pacenetMarriedIncomeLimitDollars: dollars('pacenet_income_limit_married'),
+    paceGenericCopayDollars: dollars('pace_copay_generic'),
+    paceBrandCopayDollars: dollars('pace_copay_brand'),
+    pacenetGenericCopayDollars: dollars('pacenet_copay_generic'),
+    pacenetBrandCopayDollars: dollars('pacenet_copay_brand'),
+  };
+}
+
 // The rules of one Philadelphia or Pennsylvania program: its tables from the shared rules, the rest typed here.
 export function philadelphiaRules(programCode, figures) {
   const sizes = count => Array.from({length: count}, (_, index) => index + 1);
@@ -466,6 +499,9 @@ export function philadelphiaRules(programCode, figures) {
           figures.value('register.phl-loop-spike-1yr-bps.default.phl') * 100,
         fiveYearAssessmentIncreaseBps:
           figures.value('register.phl-loop-spike-5yr-bps.default.phl') * 100,
+        annualIncomeLimit150Ami: figures.dollars(
+          'phl.longtime-owner-occupants-program.income-limit-enrolled-before-2023',
+        ),
         annualIncomeLimit120Ami: figures.bySize(
           size => `register.phl-loop-income-limit-cents.hh-size-${size}.phl`,
           sizes(10),
@@ -474,14 +510,24 @@ export function philadelphiaRules(programCode, figures) {
     case 'PHL_TAP':
     case 'PHL_SPLASH':
     case 'PHL_WRAP':
-      return PHL_PROGRAM_RULES.tap;
+      return tieredAssistanceRules(figures);
+    case 'PHL_UESF': {
+      const grant = figures.dollars(
+        'phl.utility-emergency-services-fund.largest-grant',
+      );
+      return {
+        ...PHL_PROGRAM_RULES.uesf,
+        pecoGrantLimitDollars: grant.peco_cents,
+        pwdGrantLimitDollars: grant.water_cents,
+      };
+    }
+    case 'PA_PACE':
+      return paceRules(figures);
     default:
       return {
-        PHL_UESF: PHL_PROGRAM_RULES.uesf,
         PHL_TAX_FREEZE: PHL_PROGRAM_RULES.taxFreeze,
         PHL_SENIOR_FREEZE: PHL_PROGRAM_RULES.seniorFreeze,
         PHL_WAGE_TAX_REFUND: PHL_PROGRAM_RULES.wageTaxRefund,
-        PA_PACE: PHL_PROGRAM_RULES.pace,
       }[programCode];
   }
 }
@@ -541,16 +587,27 @@ async function evaluateSsi({
   }
   const {outcome_code: code, countable_half_cents: half} = z3Result.model;
   const countable = centsToDollars(half / 2);
+  // Income equal to the rate leaves a payment of zero, and SSA stops benefits there (20 CFR 416.1323). A supplement the
+  // jurisdiction adds can still be payable above it (42 U.S.C. 1382e).
+  const overFederalRate = () => {
+    const noPayment = `Countable income ${countable} leaves no federal SSI payment: the ${year} rate is $${rules.individualRate} for one person.`;
+    const withSupplement = figures.ssiLimitWithSupplement(jurisdictionCode);
+    return withSupplement !== null &&
+      half / 200 < withSupplement &&
+      profile.countableResources <= rules.resourceLimitIndividual
+      ? [
+          'additional_info_needed',
+          `${noPayment} ${jurisdictionPkg.name} has a higher limit of its own, so staff need to check whether its supplement is payable.`,
+        ]
+      : ['ineligible', noPayment];
+  };
   const results = {
     0: [
       'eligible',
       `Within the federal SSI income limit: countable income ${countable} against the ${year} rate of $${rules.individualRate} a month. Estimated federal payment ${centsToDollars(z3Result.model.federal_payment_cents)}, before any supplement a jurisdiction adds.`,
     ],
     1: ['eligible', 'Agency records show this person already receives SSI.'],
-    2: [
-      'ineligible',
-      `Countable income ${countable} is over the ${year} federal SSI rate of $${rules.individualRate} for one person.`,
-    ],
+    2: overFederalRate(),
     3: [
       'ineligible',
       `Countable resources are over the SSI limit of $${rules.resourceLimitIndividual}.`,
@@ -759,6 +816,10 @@ async function decideProgram({
         },
         rules: {
           annualFplDollars: figures.poverty(
+            profile.householdSize,
+            jurisdictionCode,
+          ),
+          localPovertyMonthlyCents: figures.localPovertyMonthlyCents(
             profile.householdSize,
             jurisdictionCode,
           ),
@@ -1265,17 +1326,16 @@ async function decideProgram({
     }
   } else if (prog.ruleEngine === 'z3_phl_birt_exempt') {
     pathway = 'phl_birt_exempt';
-    const {lastTaxYear} = PHL_LOCAL_RULES_2026.birtExempt;
-    if (
-      jurisdictionMatches &&
-      Number(effectiveDate.slice(0, 4)) > lastTaxYear
-    ) {
+    const receiptsLeftOut = figures.dollars(
+      'phl.business-income-and-receipts-tax.receipts-left-out',
+    );
+    if (jurisdictionMatches && receiptsLeftOut === 0) {
       return {
         z3Result,
         pathway,
         outcome: 'ineligible',
         controllingAuthority: PHL_LOCAL_RULES_2026.birtExempt.citation,
-        summary: `Philadelphia ended the small business exemption after tax year ${lastTaxYear}. Every business with Philadelphia receipts now files a BIRT return.`,
+        summary: `Philadelphia has no small business exemption for tax year ${effectiveDate.slice(0, 4)}. Every business with Philadelphia receipts files a BIRT return.`,
       };
     }
     const receipts = resolveVerifiedNumericFact(
@@ -1329,7 +1389,7 @@ async function decideProgram({
         conflictingOrStale,
       },
       rules: {
-        grossReceiptsThresholdDollars: rules.grossReceiptsThresholdDollars,
+        grossReceiptsThresholdDollars: receiptsLeftOut,
       },
     });
 
@@ -1346,10 +1406,10 @@ async function decideProgram({
       summary = `${prog.fullName} applies only to jurisdiction ${prog.jurisdictionScope}; case jurisdiction is ${jurisdictionCode} (Z3-proved).`;
     } else if (code === 0) {
       outcome = 'eligible';
-      summary = `Philadelphia BIRT Small Business Exemption eligible (Z3-proved): annual gross receipts ($${receipts.value.toLocaleString('en-US')}) are within the $${rules.grossReceiptsThresholdDollars.toLocaleString('en-US')} exemption threshold ($${exemptDollars.toLocaleString('en-US')} exempt, $0 taxable).`;
+      summary = `Philadelphia BIRT Small Business Exemption eligible (Z3-proved): annual gross receipts ($${receipts.value.toLocaleString('en-US')}) are within the $${receiptsLeftOut.toLocaleString('en-US')} exemption threshold ($${exemptDollars.toLocaleString('en-US')} exempt, $0 taxable).`;
     } else if (code === 1) {
       outcome = 'ineligible';
-      summary = `Annual Philadelphia gross receipts ($${receipts.value.toLocaleString('en-US')}) exceed the $${rules.grossReceiptsThresholdDollars.toLocaleString('en-US')} BIRT full-exemption threshold ($${exemptDollars.toLocaleString('en-US')} exempt, $${taxableDollars.toLocaleString('en-US')} taxable above threshold).`;
+      summary = `Annual Philadelphia gross receipts ($${receipts.value.toLocaleString('en-US')}) exceed the $${receiptsLeftOut.toLocaleString('en-US')} BIRT full-exemption threshold ($${exemptDollars.toLocaleString('en-US')} exempt, $${taxableDollars.toLocaleString('en-US')} taxable above threshold).`;
     } else if (code === 2) {
       outcome = 'ineligible';
       summary =

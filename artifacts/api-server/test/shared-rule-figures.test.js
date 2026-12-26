@@ -53,7 +53,7 @@ test('a date the release does not cover has no figure, never an old one', () => 
     // Open-ended in the shared rules, but replaced every year.
     ['2027-04-01', figures => figures.poverty(1, 'US-PA')],
     ['2027-07-01', figures => figures.wicMonthlyLimit(1, 'US-PA')],
-    ['2026-12-25', figures => figures.medicaid('US-VI')],
+    ['2026-12-25', figures => figures.medicaid('US-AS')],
     ['2026-06-30', figures => figures.medicaidOlderOrDisabled('US-VA')],
   ]) {
     assert.throws(() => read(sharedFiguresOn(day)), MissingSharedFigure, day);
@@ -144,7 +144,70 @@ test('figures typed here agree with the shared tests that hold them', () => {
   assert.equal(owes(uesf.pwdArrearsMinimumDollars - 1), false);
 });
 
-test('figures still typed here agree with their official sources', () => {
-  assert.equal(PHL_PROGRAM_RULES.pace.pacenetSingleIncomeLimitDollars, 33_500);
+test('Philadelphia and Pennsylvania figures come from the shared rules', () => {
+  const picked = (program, names, day = '2026-12-25') => {
+    const rules = philadelphiaRules(program, sharedFiguresOn(day));
+    return names.map(name => rules[name]);
+  };
+  // PACE frequently asked questions: $14,500 and $17,700 for PACE, $33,500 and $41,500 for PACENET.
+  assert.deepEqual(
+    picked('PA_PACE', [
+      'minimumAge',
+      'paceSingleIncomeLimitDollars',
+      'paceMarriedIncomeLimitDollars',
+      'pacenetSingleIncomeLimitDollars',
+      'pacenetMarriedIncomeLimitDollars',
+      'paceGenericCopayDollars',
+      'paceBrandCopayDollars',
+      'pacenetGenericCopayDollars',
+      'pacenetBrandCopayDollars',
+    ]),
+    [65, 14_500, 17_700, 33_500, 41_500, 6, 9, 8, 15],
+  );
+  // Philadelphia Water Department: 2%, 2.5% or 3% of income, and never under $12.
+  assert.deepEqual(
+    picked('PHL_TAP', [
+      'incomeLimitFplPercent',
+      'tierCutoffsFplPercent',
+      'tierBillShareBasisPoints',
+      'minimumMonthlyBillCents',
+    ]),
+    [150, [50, 100, 150], [200, 250, 300], 1200],
+  );
+  assert.deepEqual(
+    picked('PHL_UESF', ['pecoGrantLimitDollars', 'pwdGrantLimitDollars']),
+    [1250, 3000],
+  );
+  // City of Philadelphia, 150% of area median income, for homes enrolled before 2023.
+  for (const [day, one, ten] of [
+    ['2026-06-29', 125_400, 265_100],
+    ['2026-06-30', 128_850, 272_400],
+    ['2027-12-31', 128_850, 272_400],
+  ]) {
+    const [limits] = picked('PHL_LOOP', ['annualIncomeLimit150Ami'], day);
+    assert.deepEqual([limits[1], limits[10]], [one, ten], day);
+  }
+});
+
+test('children’s coverage limits match the CMS table', () => {
   assert.equal(today.medicaid('US-CA').chip, 317);
+  // New Mexico: 300% before age 6 and 240% from age 6.
+  const {children, chip} = today.medicaid('US-NM');
+  assert.deepEqual(children, {under1: 300, age1To5: 300, age6To18: 240});
+  assert.equal(chip, null);
+});
+
+test('Guam and the Virgin Islands use a poverty level of their own', () => {
+  assert.equal(today.localPovertyMonthlyCents(1, 'US-PA'), null);
+  const {local_poverty_level_monthly_cents_by_household_size: guam} =
+    today.value('medicaid.magi-income-standards.gu');
+  assert.equal(today.localPovertyMonthlyCents(1, 'US-GU'), guam[1]);
+  assert.equal(
+    today.localPovertyMonthlyCents(17, 'US-GU'),
+    guam[15] + 2 * 40_600,
+  );
+  assert.throws(
+    () => today.localPovertyMonthlyCents(19, 'US-VI'),
+    MissingSharedFigure,
+  );
 });

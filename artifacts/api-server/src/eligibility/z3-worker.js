@@ -414,7 +414,10 @@ async function solveJob(c, solver, solverVersion, job) {
     );
     const incomeLimit = derived(
       'income_limit_dollars',
-      annualFpl.mul(effectivePct).add(1199).div(1200),
+      // Guam and the Virgin Islands set the limit from a poverty level of their own, in cents a month.
+      rules.localPovertyMonthlyCents
+        ? effectivePct.mul(rules.localPovertyMonthlyCents).div(10000)
+        : annualFpl.mul(effectivePct).add(1199).div(1200),
     );
     const excluded = integer('admin_excluded', facts.adminExcluded ? 1 : 0);
     const verified = integer(
@@ -470,7 +473,8 @@ async function solveJob(c, solver, solverVersion, job) {
     const countable = countableHalfCents();
     const resources = integer('countable_resource_cents', facts.resourceCents);
     const individualRate = rules.individualRateDollars * 200;
-    const incomeFits = countable.le(individualRate);
+    // Income equal to the rate leaves nothing to pay, and benefits stop there (20 CFR 416.1323).
+    const incomeFits = countable.lt(individualRate);
 
     // 0 = eligible, 1 = already_receives_ssi, 2 = over_income, 3 = over_resources, 4 = no_qualifying_category,
     // 5 = additional_info_needed, 6 = need_to_know_whose_income
@@ -923,7 +927,10 @@ async function solveJob(c, solver, solverVersion, job) {
         ),
       );
       const tenureOk = yearsOwned.ge(minYears);
-      const incomeOk = annualIncome.le(incomeLimit);
+      // A household enrolled before 2023 stays while its income is less than 150 percent of the area median.
+      const incomeOk = facts.enrolledBefore2023
+        ? annualIncome.lt(incomeLimit)
+        : annualIncome.le(incomeLimit);
       const categoricalPass = c.And(primaryResidence.eq(1), taxesCurrent.eq(1));
       const status = derived(
         'outcome_code',

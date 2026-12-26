@@ -21,10 +21,6 @@ export const PHL_LOCAL_RULES_2026 = {
     id: 'phl-birt-exempt-2026-z3',
     citation:
       'Phila. Code 19-2601; Phila. Code 19-2604; Phila. Rev. Reg. 301-15',
-    // The exemption ended with tax year 2024 (Philadelphia Department of Revenue).
-    lastTaxYear: 2024,
-    grossReceiptsThresholdDollars: 100000,
-    grossReceiptsThresholdCents: 10000000,
   },
 };
 
@@ -45,28 +41,12 @@ export const PHL_PROGRAM_RULES = {
     minOwnerOccupiedYearsWithPurchaseAssistance: 5,
     oneYearAssessmentCapBps: 15000,
     fiveYearAssessmentCapBps: 17500,
-    annualIncomeLimit150Ami: {
-      1: 128850,
-      2: 147250,
-      3: 165650,
-      4: 184050,
-      5: 198800,
-      6: 213500,
-      7: 228250,
-      8: 242950,
-      9: 257700,
-      10: 272400,
-    },
     legacyEnrollmentBeforeTaxYear: 2023,
   },
   tap: {
     id: 'phl-tap-2026-z3',
     citation:
       'Philadelphia Water Department 2026 TAP-R Formal Notice and 2026 Rates and Charges (Group V); Philadelphia Code § 19-1605',
-    incomeLimitFplPercent: 150,
-    tierCutoffsFplPercent: [50, 100, 150],
-    tierBillShareBasisPoints: [200, 250, 300],
-    minimumMonthlyBillCents: 1200,
   },
   uesf: {
     id: 'phl-uesf-2026-z3',
@@ -76,8 +56,6 @@ export const PHL_PROGRAM_RULES = {
     pecoIncomeLimitFplPercent: 150,
     pwdIncomeLimitFplPercent: 300,
     pwdArrearsMinimumDollars: 75,
-    pecoGrantLimitDollars: 1250,
-    pwdGrantLimitDollars: 3000,
     pecoRepeatGrantMonths: 24,
     pwdRepeatGrantMonths: 24,
   },
@@ -119,14 +97,5 @@ export const PHL_PROGRAM_RULES = {
     id: 'pa-pace-2026-z3',
     citation:
       'PA Act 169 of 1984; 62 P.S. §§ 2901-2918; PACE/PACENET frequently asked questions',
-    minimumAge: 65,
-    paceSingleIncomeLimitDollars: 14500,
-    paceMarriedIncomeLimitDollars: 17700,
-    pacenetSingleIncomeLimitDollars: 33500,
-    pacenetMarriedIncomeLimitDollars: 41500,
-    paceGenericCopayDollars: 6,
-    paceBrandCopayDollars: 9,
-    pacenetGenericCopayDollars: 8,
-    pacenetBrandCopayDollars: 15,
   },
 };
