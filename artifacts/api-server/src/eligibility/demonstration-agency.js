@@ -18,6 +18,7 @@ import {
   expeditedSnapService,
   farmWorkQuestionFigures,
 } from './expedited-snap.js';
+import {lookupTable} from './table-by-household-size.js';
 import {runZ3} from './z3-engine.js';
 
 const JURISDICTION_CODE = 'ALDER-VALLEY';
@@ -116,7 +117,7 @@ const EVALUATORS = {
     if (!onlySsi && home.resources > resourceLimit) {
       return {
         outcome: 'ineligible',
-        summary: `Countable resources of ${money(home.resources)} are over the ${money(resourceLimit)} limit.`,
+        summary: `Money and savings of ${money(home.resources)} are over the ${money(resourceLimit)} limit.`,
       };
     }
     const result = await solver({
@@ -136,21 +137,33 @@ const EVALUATORS = {
     });
     if (!proved(result)) return UNPROVED;
     const {outcome_code: code, benefit, net_income: net} = result.model;
+    const people = `a household of ${home.size}`;
+    const before = money(lookupTable(rules.grossMonthlyIncomeLimit, home.size));
+    const after = money(lookupTable(rules.netMonthlyIncomeLimit, home.size));
+    const counted = `After deductions, ${net ? money(net) : 'none'} of the ${money(home.income)} monthly income counts`;
     if (code === 0) {
+      // Someone who gets SSI has no income limit, and a household with an older or disabled member has only the limit
+      // after deductions (7 CFR 273.2(j)(2), 273.9(a)).
+      const why = onlySsi
+        ? `A person who gets SSI has no SNAP income limit. ${counted}.`
+        : home.olderOrDisabled
+          ? `${counted}. That is within the ${after} limit for ${people} with someone who is 60 or older or has a disability.`
+          : `Monthly income of ${money(home.income)} is within the ${before} limit for ${people}. ${counted}.`;
       return {
         outcome: 'eligible',
-        summary: `Estimated monthly benefit of ${money(benefit)}, based on net income of ${money(net)} after deductions.`,
+        summary: why,
         estimatedMonthlyAllotment: benefit,
         proved: true,
       };
     }
     const reasons = {
-      1: `Monthly income of ${money(home.income)} before deductions is over the gross income limit.`,
-      2: `Net income of ${money(net)} after deductions is over the net income limit.`,
+      1: `Monthly income of ${money(home.income)} is over the ${before} limit for ${people}.`,
+      2: `${counted}. That is over the ${after} limit for ${people}.`,
     };
     return {
       outcome: 'ineligible',
-      summary: reasons[code] || 'Net income leaves no monthly benefit.',
+      summary:
+        reasons[code] || `${counted}. At that income there is no benefit.`,
       proved: true,
     };
   },

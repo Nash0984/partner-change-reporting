@@ -109,7 +109,8 @@ export function ExpeditedSnapQuestions({
             About how much do you pay for those bills each month?
           </label>
           <div className="usa-hint" id="utilityCosts-hint">
-            Your best guess is fine.
+            Your best guess is fine. If you split bills with others, enter only
+            your household&rsquo;s part.
           </div>
           {problems.utilityCosts && (
             <span className="usa-error-message" id="utilityCosts-error">

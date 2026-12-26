@@ -19,6 +19,7 @@ import {
   questionsFor,
   sectionOf,
   sectionsFor,
+  whoToCount,
   type AnswerProblem,
   type ApplyAnswers,
   type ApplyContext,
@@ -46,7 +47,7 @@ const QUESTION_WORDS: Record<QuestionId, string> = {
   place: 'Where do you live?',
   people: 'How many people are in your household?',
   age: 'How old are you?',
-  children: 'Does a child under 18 live in your home?',
+  children: 'Is anyone in your household under 18?',
   'tax-children': 'How many children count on your taxes?',
   pregnant: 'Is anyone in your household pregnant?',
   health: 'Does anyone in your household have any of these?',
@@ -61,14 +62,13 @@ const QUESTION_WORDS: Record<QuestionId, string> = {
 };
 
 const HINTS: Partial<Record<QuestionId, string>> = {
-  people: 'Count yourself and everyone who lives with you.',
   'tax-children':
     'Count the children you can claim on a tax return. Enter 0 if you have none.',
   pay: 'Add up pay from every job before taxes are taken out, and money from self-employment. Your best guess is fine. If no one works, enter 0.',
   'other-money':
     'This is money that is not from work, such as Social Security, unemployment, child support or a pension. If there is none, enter 0.',
   savings: 'Count cash and money in bank accounts. If there is none, enter 0.',
-  rent: 'Include property tax and home insurance if you pay them. Leave out other bills, because we ask about those next. If you pay nothing, enter 0.',
+  rent: 'Include property tax and home insurance if you pay them. Leave out other bills, because we ask about those next. If you split the rent, enter only your household\u2019s part. If you pay nothing, enter 0.',
 };
 
 const HEALTH_CHOICES: {code: HealthAnswer; label: string}[] = [
@@ -280,6 +280,7 @@ function Application({program}: {program: EligibilityProgram | null}) {
     return (
       <Question
         key={question}
+        context={context}
         question={question}
         answers={answers}
         change={change}
@@ -609,6 +610,7 @@ function Start({
 }
 
 function Question({
+  context,
   question,
   answers,
   change,
@@ -616,6 +618,7 @@ function Question({
   backTo,
   onContinue,
 }: {
+  context: ApplyContext;
   question: QuestionId;
   answers: ApplyAnswers;
   change: (next: Partial<ApplyAnswers>) => void;
@@ -635,7 +638,9 @@ function Question({
   const hint =
     question === 'savings' && answers.jurisdictionCode === 'US-CA'
       ? `${HINTS.savings} For some Medi-Cal groups, California counts assets over $130,000 for one person or $195,000 for two.`
-      : HINTS[question];
+      : question === 'people'
+        ? whoToCount(context)
+        : HINTS[question];
 
   const text = (
     field: keyof ApplyAnswers & string,
