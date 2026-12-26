@@ -93,7 +93,7 @@ export function exampleCase() {
       months,
       overview: {
         answerDeadlines: answersNeeded(NOTICES, months, TODAY),
-        rules: personRules(),
+        rules: personRules('2027-07'),
         receivedItems: [
           received(
             'example-3',

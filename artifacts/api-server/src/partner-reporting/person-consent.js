@@ -19,6 +19,10 @@ import {hearingRights} from '../eligibility/notice-and-hearing-days.js';
 import {personAnswerDeadlines} from './answer-deadlines.js';
 import {audit} from './audit-log.js';
 import {
+  medicaidMonthlyIncomeNeeded,
+  monthlyHoursNeeded,
+} from './work-hours-needed.js';
+import {
   createBenefitsToVitaReferral,
   listCaseReferrals,
   updateReferralStatus,
@@ -29,14 +33,7 @@ import {
   formatMonthLabel,
   listCaseNotices,
 } from './notices.js';
-import {
-  isDate,
-  MEDICAID_MINIMUM_MONTHLY_INCOME,
-  MEDICAID_MONTHLY_HOURS_NEEDED,
-  MONTHLY_HOURS_NEEDED,
-  programOf,
-  PROGRAMS,
-} from './rules.js';
+import {isDate, programOf, PROGRAMS} from './rules.js';
 
 // Statements in one transaction (q.tx), returning each statement's rows.
 async function runAll(q, statements) {
@@ -501,12 +498,12 @@ export function personMonth(caseId, {month, results}) {
 }
 
 /** What the person has to show each month, from the same rules that decide the month. */
-export const personRules = () => ({
+export const personRules = month => ({
   hoursNeeded: {
-    snap: MONTHLY_HOURS_NEEDED,
-    medicaid: MEDICAID_MONTHLY_HOURS_NEEDED,
+    snap: monthlyHoursNeeded('snap', month),
+    medicaid: monthlyHoursNeeded('medicaid', month),
   },
-  medicaidMonthlyPay: MEDICAID_MINIMUM_MONTHLY_INCOME,
+  medicaidMonthlyPay: medicaidMonthlyIncomeNeeded(month),
   hearingRights: hearingRights(),
 });
 
