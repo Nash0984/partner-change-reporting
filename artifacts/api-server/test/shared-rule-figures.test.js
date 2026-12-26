@@ -224,8 +224,6 @@ test('children’s coverage limits match the CMS table', () => {
 });
 
 test('a percentage changed since the CMS table applies from its own date', () => {
-  assert.equal(sharedFiguresOn('2025-06-30').medicaid('US-NV').pregnant, 160);
-  assert.equal(sharedFiguresOn('2025-07-01').medicaid('US-NV').pregnant, 200);
   assert.equal(sharedFiguresOn('2023-12-31').medicaid('US-OR').chip, 300);
   assert.equal(sharedFiguresOn('2024-01-01').medicaid('US-OR').chip, null);
   // Delete the entry in MEDICAID_PERCENTAGES_SINCE_CHANGED when this fails: the shared rules have caught up.
@@ -237,6 +235,33 @@ test('a percentage changed since the CMS table applies from its own date', () =>
       assert.equal(shared[name], percent, `${state} ${name}`);
     }
   }
+});
+
+test('Nevada pregnancy percentages change on their own dates', () => {
+  for (const [day, percent] of [
+    ['2023-12-31', 160],
+    ['2024-01-01', 185],
+    ['2025-06-30', 185],
+    ['2025-07-01', 200],
+  ]) {
+    assert.equal(sharedFiguresOn(day).medicaid('US-NV').pregnant, percent, day);
+  }
+});
+
+test('both shared rules on CHIP for pregnancy give the same percentage', () => {
+  for (const state of 'CO KY MO NJ RI VA WV'.split(' ')) {
+    const program = today
+      .pregnancyPrograms(`US-${state}`)
+      .find(({kind}) => kind === 'chip_for_pregnant_people');
+    const {chipPregnant} = today.medicaid(`US-${state}`);
+    assert.equal(program.income_up_to_percent_of_poverty, chipPregnant, state);
+    assert.equal(
+      program.income_up_to_percent_with_disregard,
+      chipPregnant + 5,
+      state,
+    );
+  }
+  assert.equal(today.pregnancyPrograms('US-PA'), null);
 });
 
 test('both shared rules on SNAP limits give the same percentage', () => {

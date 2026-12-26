@@ -217,6 +217,28 @@ export function sharedFiguresOn(day) {
       return monthlyIncomeLimit(guideline, percent);
     },
 
+    // A pregnant person's Medicaid and CHIP family size counts each baby they expect (42 CFR 435.603(b)).
+    magiFamilySize: (householdSize, babiesExpected) =>
+      value('medicaid.magi.family-size', {
+        household_size: householdSize,
+        x_is_pregnant: babiesExpected > 0,
+        x_children_expected_to_deliver: babiesExpected,
+      }),
+
+    // The monthly Medicaid or CHIP limit at a percentage of poverty that already includes any disregard.
+    medicaidMonthlyLimit(familySize, jurisdictionCode, percent) {
+      const local = this.localPovertyMonthlyCents(familySize, jurisdictionCode);
+      return local
+        ? Math.floor((local * percent) / 10_000)
+        : monthlyIncomeLimit(poverty(familySize, jurisdictionCode), percent);
+    },
+
+    // Programs that cover a pregnancy Medicaid leaves out, or null where the shared rules have no record.
+    pregnancyPrograms(jurisdictionCode) {
+      const id = `pregnancy.coverage-beyond-medicaid.${stateOf(jurisdictionCode).toLowerCase()}`;
+      return knownIds.has(id) ? value(id).programs : null;
+    },
+
     // Guam and the Virgin Islands measure Medicaid income against a poverty level of their own. Null everywhere else.
     localPovertyMonthlyCents(householdSize, jurisdictionCode) {
       const state = stateOf(jurisdictionCode).toLowerCase();
@@ -337,14 +359,14 @@ export function sharedFiguresOn(day) {
       };
     },
 
-    wicMonthlyLimit: (householdSize, jurisdictionCode) =>
+    wicMonthlyLimit: (householdSize, jurisdictionCode, babiesExpected = 0) =>
       toDollars(
         value('wic.monthly-income-eligibility-guideline-for-family-size', {
           ...householdFacts(householdSize, jurisdictionCode),
-          x_is_pregnant: false,
+          x_is_pregnant: babiesExpected > 0,
           x_waives_family_size_increase: false,
           x_is_family_member_of_pregnant_woman_and_increase_used: false,
-          embryos_or_fetuses_in_utero_in_family: 0,
+          embryos_or_fetuses_in_utero_in_family: babiesExpected,
         }),
       ),
 

@@ -96,12 +96,13 @@ const NO_FIGURES = {
 };
 
 // One comparison, so plain code answers it. The solver takes about a second for each program on a small free host.
-function incomeOnly(home, percent, figures) {
-  const limit = monthlyIncomeLimit(figures.poverty(home.size), percent);
+function incomeOnly(home, percent, figures, babiesExpected = 0) {
+  const size = home.size + babiesExpected;
+  const limit = monthlyIncomeLimit(figures.poverty(size), percent);
   const within = home.income <= limit;
   return {
     outcome: within ? 'eligible' : 'ineligible',
-    summary: `Monthly income of ${money(home.income)} is ${within ? 'within' : 'over'} the ${money(limit)} limit for a household of ${home.size} (${percent}% of the federal poverty guideline).`,
+    summary: `Monthly income of ${money(home.income)} is ${within ? 'within' : 'over'} the ${money(limit)} limit for a household of ${size}${babiesExpected ? ', counting the expected baby' : ''} (${percent}% of the federal poverty guideline).`,
   };
 }
 
@@ -161,7 +162,8 @@ const EVALUATORS = {
           'Age 65 or older, a disability, SSI or Medicare uses different Medicaid rules, so staff would ask for more details.',
       };
     }
-    return incomeOnly(home, 138, figures);
+    // Medicaid and WIC count an expected baby (42 CFR 435.603(b); 7 CFR 246.7(d)(2)(vii)).
+    return incomeOnly(home, 138, figures, home.pregnant ? 1 : 0);
   },
   WIC(home, figures) {
     if (!home.pregnant && !home.minorChild) {
@@ -171,7 +173,7 @@ const EVALUATORS = {
           'WIC is for people who are pregnant or recently were, infants, and children under 5.',
       };
     }
-    const answer = incomeOnly(home, 185, figures);
+    const answer = incomeOnly(home, 185, figures, home.pregnant ? 1 : 0);
     if (answer.outcome !== 'eligible' || home.pregnant) return answer;
     return {
       ...answer,

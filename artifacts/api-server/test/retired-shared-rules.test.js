@@ -95,6 +95,8 @@ for (const [program, place, facts] of [
   ['MEDICAID', 'US-GU', over],
   ['SNAP', 'US-NM', over],
   ['CHIP', 'US-VA', {...over, isPregnant: true}],
+  ['CHIP', 'US-CA', {...over, isPregnant: true}],
+  ['MEDICAID', 'US-CA', {...over, isPregnant: true}],
   [
     'PHL_BIRT_EXEMPT',
     'US-PA-PHL',
