@@ -34,7 +34,7 @@ import {
   Menu,
   X,
 } from 'lucide-react';
-import {getDesignTheme} from '@workspace/design-tokens';
+import {useAgencyTheme} from './agencyTheme';
 import {api, formatStaffRole, type InstanceScope, type StaffUser} from './api';
 import {getWorkspaceNavItems, type NavIconId} from './navigation';
 import {formatDate, formatDateTime, safeText} from './useRemote';
@@ -128,54 +128,7 @@ export function Shell({
       active = false;
     };
   }, []);
-  useEffect(() => {
-    const root = document.documentElement;
-    if (!instanceScope?.themeId) {
-      delete root.dataset.agencyTheme;
-      return;
-    }
-    const theme = getDesignTheme(instanceScope.themeId);
-    const values: Record<string, string> = {
-      '--ink': theme.colors.ink,
-      '--muted': theme.colors.muted,
-      '--line': theme.colors.line,
-      '--paper': theme.colors.surface,
-      '--wash': theme.colors.bg,
-      '--navy': theme.colors.chrome,
-      '--chrome-text': theme.colors.chromeText,
-      '--chrome-subtle': theme.colors.chromeSubtle,
-      '--teal': theme.colors.accent,
-      '--teal-dark': theme.colors.accent,
-      '--accent-soft': theme.colors.accentSoft,
-      '--accent-ink': theme.colors.accentInk,
-      '--gold': theme.colors.warm,
-      '--warm-bg': theme.colors.warmBg,
-      '--warm-ink': theme.colors.warmInk,
-      '--error': theme.colors.urgent,
-      '--urgent-bg': theme.colors.urgentBg,
-      '--success': theme.colors.good,
-      '--good-bg': theme.colors.goodBg,
-      '--focus': theme.colors.focus,
-      '--focus-halo': `${theme.colors.focus}55`,
-      '--card-radius': `${theme.radii.card}px`,
-      '--button-radius': `${theme.radii.button}px`,
-      '--tag-radius': `${theme.radii.tag}px`,
-      '--input-radius': `${theme.radii.input}px`,
-      '--banner-border-width': `${theme.typography.bannerBorderWidth}px`,
-      '--card-border-top-width': `${theme.typography.cardBorderTopWidth}px`,
-      '--font-display':
-        theme.typography.headingStyle === 'serif'
-          ? 'Georgia, "Times New Roman", serif'
-          : 'system-ui, -apple-system, "Segoe UI", sans-serif',
-    };
-    for (const [name, value] of Object.entries(values))
-      root.style.setProperty(name, value);
-    root.dataset.agencyTheme = theme.id;
-    return () => {
-      delete root.dataset.agencyTheme;
-      for (const name of Object.keys(values)) root.style.removeProperty(name);
-    };
-  }, [instanceScope?.themeId]);
+  useAgencyTheme(instanceScope?.themeId);
   useEffect(() => {
     document.getElementById('main')?.focus();
     setNavOpen(false);
@@ -209,11 +162,7 @@ export function Shell({
         Skip to main content
       </a>
       <Masthead
-        homeHref={
-          user?.role === 'platform_admin' || user?.role === 'platform_operator'
-            ? '/staff/platform-health'
-            : '/staff/queue'
-        }
+        homeHref={user ? '/staff' : '/'}
         mark={(instanceScope?.agencyName || 'B').charAt(0).toUpperCase()}
         title={instanceScope?.agencyName || 'Community partner reporting'}
         subtitle={
@@ -523,15 +472,25 @@ function childrenWithId(children: ReactNode, id: string, describedBy?: string) {
 export function Check({
   children,
   type = 'checkbox',
+  tile = false,
+  id: ownId,
   ...input
-}: Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'className'> & {
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'className'> & {
   children: ReactNode;
+  /** A bordered box around the choice, which is easier to press on a phone. */
+  tile?: boolean;
 }) {
-  const id = useId();
+  const generated = useId();
+  const id = ownId ?? generated;
   const block = type === 'radio' ? 'usa-radio' : 'usa-checkbox';
   return (
     <div className={block}>
-      <input className={`${block}__input`} id={id} type={type} {...input} />
+      <input
+        className={`${block}__input${tile ? ` ${block}__input--tile` : ''}`}
+        id={id}
+        type={type}
+        {...input}
+      />
       <label className={`${block}__label`} htmlFor={id}>
         {children}
       </label>

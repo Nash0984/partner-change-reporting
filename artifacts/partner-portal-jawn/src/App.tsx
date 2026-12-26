@@ -1,374 +1,106 @@
-import {useEffect, useState, type ReactNode} from 'react';
+import {Suspense, lazy, useEffect, useState, type ReactNode} from 'react';
 import {Link, Redirect, Route, Switch, useLocation} from 'wouter';
 import {api, formatStaffRole, staffHasVitaAccess, type StaffUser} from './api';
-import {authClient} from './auth-client';
-import {Field, Loading, Notice, PageIntro, Panel, Shell} from './components';
-import {AccountsPage, AuditPage, PartnersPage} from './pages/AdminPages';
-import {ApiPage} from './pages/ApiPage';
+import {Loading, Notice, PageIntro, Panel, Shell} from './components';
+import {PublicPage, usePageTitle} from './components/PublicPage';
 import {ApplyPage} from './pages/ApplyPage';
-import {ConsentsPage} from './pages/ConsentsPage';
-import {EligibilityPage} from './pages/EligibilityPage';
-import {ExPartePage} from './pages/ExPartePage';
-import {CorrespondencePage} from './pages/CorrespondencePage';
-import {LedgerPage} from './pages/LedgerPage';
-import {MonthlyPage} from './pages/MonthlyPage';
-import {PersonPage} from './pages/PersonPage';
-import {QueuePage} from './pages/QueuePage';
-import {VitaCertificationsPage, VitaReturnsPage} from './pages/VitaPages';
-import {TaxRulesPage} from './pages/TaxRulesPage';
-import {VitaEfilePage} from './pages/VitaEfilePage';
-import {
-  OwnerSetupPage,
-  PlatformAccountsPage,
-  PlatformAuditPage,
-  PlatformHealthPage,
-} from './pages/PlatformHealthPages';
-import {AgencyTenancyPage} from './pages/AgencyTenancyPage';
-import {
-  SecondFactorCodeForm,
-  SecondFactorGate,
-} from './components/SecondFactorGate';
-import {SecondFactorSettings} from './components/SecondFactorSettings';
+import {HomePage} from './pages/HomePage';
 import {secondFactorPending} from './secondFactor';
 
-const SIGN_IN_MAX_WIDTH_PX = 600;
-const SIGN_IN_TOP_PADDING_PX = 26;
-
-function SignIn({onSuccess}: {onSuccess: (user: StaffUser) => void}) {
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [noOwnerYet, setNoOwnerYet] = useState<boolean | null>(null);
-  const [codeStep, setCodeStep] = useState(false);
-  useEffect(() => {
-    let active = true;
-    api
-      .ownerSetupStatus()
-      .then(status => {
-        if (active) setNoOwnerYet(!status.ownerExists);
-      })
-      .catch(() => {
-        if (active) setNoOwnerYet(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  async function signInWithPasskey() {
-    setError('');
-    setNotice('');
-    setBusy(true);
-    try {
-      const result = await authClient.signIn.passkey();
-      if (result?.error) {
-        setError(result.error.message || 'Passkey sign-in was not completed.');
-        return;
-      }
-      const session = await api.staffSession();
-      onSuccess(session.user);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Passkey sign-in was not completed.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function sendMagicLink() {
-    setError('');
-    setNotice('');
-    const email = identifier.trim().toLowerCase();
-    if (!email.includes('@')) {
-      setError('Enter your email address first to get a sign-in link.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await authClient.signIn.magicLink({
-        email,
-        callbackURL: '/staff/queue',
-      });
-      if (result?.error) {
-        setError(
-          result.error.message || 'Could not send a sign-in link right now.',
-        );
-        return;
-      }
-      setNotice(`Check ${email} for your one-time sign-in link.`);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Could not send a sign-in link right now.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function signInWithSso() {
-    setError('');
-    setNotice('');
-    const email = identifier.trim().toLowerCase();
-    if (!email.includes('@')) {
-      setError('Enter your agency email address first to use agency SSO.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await authClient.signIn.sso({
-        email,
-        callbackURL: '/staff/queue',
-      });
-      if (result?.error) {
-        setError(
-          result.error.message ||
-            'No agency SSO provider is configured for that email domain.',
-        );
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Agency SSO sign-in could not be started.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    setNotice('');
-    const trimmedIdentifier = identifier.trim().toLowerCase();
-    setBusy(true);
-    try {
-      const signed = await authClient.signIn.email({
-        email: trimmedIdentifier,
-        password,
-      });
-      if (signed.error) {
-        setError(
-          signed.error.message || 'Sign-in was not successful. Try again.',
-        );
-        return;
-      }
-      // A person with an authenticator gets no session yet. The code step below turns the password step into one.
-      if (
-        (signed.data as {twoFactorRedirect?: boolean} | null)?.twoFactorRedirect
-      ) {
-        setPassword('');
-        setCodeStep(true);
-        return;
-      }
-      const session = await api.staffSession();
-      setPassword('');
-      onSuccess(session.user);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Sign-in was not successful. Try again.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (codeStep)
-    return (
-      <div
-        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-        style={{
-          maxWidth: SIGN_IN_MAX_WIDTH_PX,
-          paddingTop: SIGN_IN_TOP_PADDING_PX,
-        }}
-      >
-        <PageIntro eyebrow="Second sign-in step" title="Enter your code">
-          Your password was accepted. Enter the 6-digit code from your
-          authenticator app, or use a backup code.
-        </PageIntro>
-        <Panel title="Check it is you">
-          <SecondFactorCodeForm onVerified={onSuccess} allowPasskey={false} />
-          <button
-            type="button"
-            className="usa-button usa-button--unstyled margin-top-2"
-            onClick={() => setCodeStep(false)}
-          >
-            Back to sign in
-          </button>
-        </Panel>
-      </div>
-    );
-  if (noOwnerYet === null)
-    return (
-      <div
-        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-        style={{
-          maxWidth: SIGN_IN_MAX_WIDTH_PX,
-          paddingTop: SIGN_IN_TOP_PADDING_PX,
-        }}
-      >
-        <Loading label="Checking portal setup" />
-      </div>
-    );
-  // The setup page is the only form that creates the first owner: it asks for the setup code the server requires.
-  if (noOwnerYet) return <Redirect to="/staff/owner-setup" />;
-  return (
-    <div
-      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      style={{
-        maxWidth: SIGN_IN_MAX_WIDTH_PX,
-        paddingTop: SIGN_IN_TOP_PADDING_PX,
-      }}
-    >
-      <PageIntro eyebrow="Staff access" title="Sign in">
-        Use your individual staff or platform account. If you need access, ask
-        an administrator.
-      </PageIntro>
-      <Panel title="Staff sign in">
-        <form
-          onSubmit={submit}
-          className="stack"
-          data-testid="form-staff-sign-in"
-        >
-          <Field label="Email or username">
-            <input
-              type="text"
-              value={identifier}
-              onChange={e => setIdentifier(e.target.value)}
-              autoComplete="username"
-              required
-              data-testid="input-staff-username"
-            />
-          </Field>
-          <div className="usa-form-group app-field">
-            <label className="usa-label" htmlFor="staff-sign-in-password">
-              Password
-            </label>
-            <div style={{display: 'grid', gap: 8}}>
-              <input
-                className="usa-input"
-                id="staff-sign-in-password"
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                autoComplete="current-password"
-                maxLength={200}
-                required
-                style={{width: '100%'}}
-                data-testid="input-staff-password"
-              />
-              <button
-                className="usa-button usa-button--outline"
-                type="button"
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword(value => !value)}
-                style={{
-                  minHeight: 44,
-                  margin: 0,
-                  justifySelf: 'start',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {showPassword ? 'Hide password' : 'Show password'}
-              </button>
-            </div>
-          </div>
-          {notice && (
-            <Notice tone="success" testId="status-staff-sign-in-notice">
-              {notice}
-            </Notice>
-          )}
-          {error && (
-            <Notice tone="error" testId="status-staff-sign-in-error">
-              {error}
-            </Notice>
-          )}
-          <div>
-            <button
-              type="submit"
-              className="usa-button"
-              disabled={busy}
-              data-testid="button-staff-sign-in"
-            >
-              {busy ? 'Signing in…' : 'Sign in'}
-            </button>
-          </div>
-          <div className="border-top-1px border-base-lighter padding-top-2 stack">
-            <p className="margin-0 text-base-dark font-sans-3xs">
-              Other ways to sign in
-            </p>
-            <div style={{display: 'flex', flexWrap: 'wrap', gap: 8}}>
-              <button
-                type="button"
-                className="usa-button usa-button--outline margin-0"
-                disabled={busy}
-                onClick={() => void signInWithPasskey()}
-                data-testid="button-staff-passkey-sign-in"
-              >
-                Sign in with passkey
-              </button>
-              <button
-                type="button"
-                className="usa-button usa-button--outline margin-0"
-                disabled={busy}
-                onClick={() => void sendMagicLink()}
-                data-testid="button-staff-magic-link"
-              >
-                Email me a sign-in link
-              </button>
-              <button
-                type="button"
-                className="usa-button usa-button--outline margin-0"
-                disabled={busy}
-                onClick={() => void signInWithSso()}
-                data-testid="button-staff-sso-sign-in"
-              >
-                Sign in with agency SSO
-              </button>
-            </div>
-          </div>
-        </form>
-      </Panel>
-      <Panel
-        title="Public services & integrations"
-        subtitle="Residents and partner developers can use these portals without a staff account."
-      >
-        <div style={{display: 'flex', flexWrap: 'wrap', gap: 10}}>
-          <Link
-            className="usa-button usa-button--outline margin-0"
-            href="/apply"
-            data-testid="link-signin-to-apply"
-          >
-            Start multi-benefit application
-          </Link>
-          <Link
-            className="usa-button usa-button--outline margin-0"
-            href="/consent"
-            data-testid="link-signin-to-consent"
-          >
-            Resident sharing &amp; status
-          </Link>
-          <Link
-            className="usa-button usa-button--outline margin-0"
-            href="/developer/api"
-            data-testid="link-signin-to-api"
-          >
-            API directory
-          </Link>
-        </div>
-      </Panel>
-    </div>
-  );
-}
+// Visitors download the front page and Apply. Every other page loads when it is opened, so a phone on a slow
+// connection does not wait for the staff tools.
+const QueuePage = lazy(() =>
+  import('./pages/QueuePage').then(page => ({default: page.QueuePage})),
+);
+const LedgerPage = lazy(() =>
+  import('./pages/LedgerPage').then(page => ({default: page.LedgerPage})),
+);
+const MonthlyPage = lazy(() =>
+  import('./pages/MonthlyPage').then(page => ({default: page.MonthlyPage})),
+);
+const CorrespondencePage = lazy(() =>
+  import('./pages/CorrespondencePage').then(page => ({
+    default: page.CorrespondencePage,
+  })),
+);
+const ConsentsPage = lazy(() =>
+  import('./pages/ConsentsPage').then(page => ({default: page.ConsentsPage})),
+);
+const EligibilityPage = lazy(() =>
+  import('./pages/EligibilityPage').then(page => ({
+    default: page.EligibilityPage,
+  })),
+);
+const ExPartePage = lazy(() =>
+  import('./pages/ExPartePage').then(page => ({default: page.ExPartePage})),
+);
+const TaxRulesPage = lazy(() =>
+  import('./pages/TaxRulesPage').then(page => ({default: page.TaxRulesPage})),
+);
+const VitaEfilePage = lazy(() =>
+  import('./pages/VitaEfilePage').then(page => ({default: page.VitaEfilePage})),
+);
+const AccountsPage = lazy(() =>
+  import('./pages/AdminPages').then(page => ({default: page.AccountsPage})),
+);
+const AuditPage = lazy(() =>
+  import('./pages/AdminPages').then(page => ({default: page.AuditPage})),
+);
+const PartnersPage = lazy(() =>
+  import('./pages/AdminPages').then(page => ({default: page.PartnersPage})),
+);
+const VitaCertificationsPage = lazy(() =>
+  import('./pages/VitaPages').then(page => ({
+    default: page.VitaCertificationsPage,
+  })),
+);
+const VitaReturnsPage = lazy(() =>
+  import('./pages/VitaPages').then(page => ({default: page.VitaReturnsPage})),
+);
+const OwnerSetupPage = lazy(() =>
+  import('./pages/PlatformHealthPages').then(page => ({
+    default: page.OwnerSetupPage,
+  })),
+);
+const PlatformAccountsPage = lazy(() =>
+  import('./pages/PlatformHealthPages').then(page => ({
+    default: page.PlatformAccountsPage,
+  })),
+);
+const PlatformAuditPage = lazy(() =>
+  import('./pages/PlatformHealthPages').then(page => ({
+    default: page.PlatformAuditPage,
+  })),
+);
+const PlatformHealthPage = lazy(() =>
+  import('./pages/PlatformHealthPages').then(page => ({
+    default: page.PlatformHealthPage,
+  })),
+);
+const AgencyTenancyPage = lazy(() =>
+  import('./pages/AgencyTenancyPage').then(page => ({
+    default: page.AgencyTenancyPage,
+  })),
+);
+const ApiPage = lazy(() =>
+  import('./pages/ApiPage').then(page => ({default: page.ApiPage})),
+);
+const PersonPage = lazy(() =>
+  import('./pages/PersonPage').then(page => ({default: page.PersonPage})),
+);
+const SignInPage = lazy(() =>
+  import('./pages/SignInPage').then(page => ({default: page.SignInPage})),
+);
+const SecondFactorGate = lazy(() =>
+  import('./components/SecondFactorGate').then(part => ({
+    default: part.SecondFactorGate,
+  })),
+);
+const SecondFactorSettings = lazy(() =>
+  import('./components/SecondFactorSettings').then(part => ({
+    default: part.SecondFactorSettings,
+  })),
+);
 
 function NotFound() {
   return (
@@ -396,7 +128,78 @@ function NotFound() {
 const isConsentPath = (pathname: string) =>
   pathname === '/consent.html' || pathname === '/consent';
 
+const AGENCY_ROLES = [
+  'caseworker',
+  'eligibility_supervisor',
+  'vita_preparer',
+  'vita_quality_reviewer',
+  'vita_site_coordinator',
+  'admin',
+] as const satisfies readonly StaffUser['role'][];
+
 export default function App() {
+  const [location] = useLocation();
+  const personRoute = isConsentPath(location);
+  if (personRoute)
+    return (
+      <Suspense fallback={null}>
+        <PersonPage />
+      </Suspense>
+    );
+  if (location === '/staff' || location.startsWith('/staff/'))
+    return <StaffApp />;
+  return (
+    <PublicPage>
+      <Suspense
+        fallback={
+          <div className="public-width public-section">
+            <Loading label="Loading the page" />
+          </div>
+        }
+      >
+        <Switch>
+          <Route path="/">
+            <HomePage />
+          </Route>
+          <Route path="/apply">{() => <ApplyPage />}</Route>
+          <Route path="/apply/:programCode">
+            {params => <ApplyPage initialProgramCode={params.programCode} />}
+          </Route>
+          <Route path="/developer/api">
+            <PartnerApi />
+          </Route>
+          <Route>
+            <PageNotFound />
+          </Route>
+        </Switch>
+      </Suspense>
+    </PublicPage>
+  );
+}
+
+function PartnerApi() {
+  usePageTitle('For partners');
+  return (
+    <div className="public-width public-section">
+      <ApiPage />
+    </div>
+  );
+}
+
+function PageNotFound() {
+  usePageTitle('Page not found');
+  return (
+    <div className="public-width public-section">
+      <h1 data-testid="heading-page">We could not find that page</h1>
+      <p>The address may be old, or the page may have moved.</p>
+      <Link className="usa-button" href="/">
+        Go to the front page
+      </Link>
+    </div>
+  );
+}
+
+function StaffApp() {
   const [location, setLocation] = useLocation();
   const [user, setUser] = useState<StaffUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -406,10 +209,6 @@ export default function App() {
   );
   const [healthDetail, setHealthDetail] = useState('');
   useEffect(() => {
-    if (isConsentPath(window.location.pathname)) {
-      setLoading(false);
-      return;
-    }
     let alive = true;
     api
       .health()
@@ -471,7 +270,6 @@ export default function App() {
       '/staff/partners': 'Partners and keys | Benefits agency',
       '/staff/accounts': 'Staff accounts | Benefits agency',
       '/staff/security': 'Sign-in security | Benefits agency',
-      '/developer/api': 'API directory | Benefits agency',
       '/staff/platform-health': 'Platform health | Partner Portal JAWN',
       '/staff/platform-health/accounts':
         'Platform accounts | Partner Portal JAWN',
@@ -480,15 +278,15 @@ export default function App() {
         'Agency management | Partner Portal JAWN',
       '/staff/owner-setup': 'First owner setup | Partner Portal JAWN',
     };
-    document.title = isConsentPath(location)
-      ? 'Your sharing choices | Benefits agency'
-      : location === '/apply' || location.startsWith('/apply/')
-        ? 'Apply for benefits | Benefits agency'
-        : titles[location] || 'Partner reporting | Benefits agency';
+    document.title = titles[location] || 'Staff | Benefits agency';
   }, [location]);
   async function signOut() {
     try {
-      await Promise.allSettled([authClient.signOut(), api.signOut()]);
+      // This session opens records, so end it first. Its answer decides what the person is told.
+      await api.signOut();
+      await import('./auth-client')
+        .then(({authClient}) => authClient.signOut())
+        .catch(() => undefined);
       setSessionError('');
     } catch (e) {
       const status = (e as {status?: number}).status;
@@ -502,8 +300,6 @@ export default function App() {
       setLocation('/staff/queue');
     }
   }
-  const personRoute = isConsentPath(location);
-  if (personRoute) return <PersonPage />;
   if (loading)
     return (
       <Shell user={null} onSignOut={() => undefined}>
@@ -548,24 +344,16 @@ export default function App() {
   if (user && secondFactorPending(user))
     return (
       <Shell user={user} onSignOut={() => void signOut()}>
-        <SecondFactorGate
-          user={user}
-          onVerified={verified => {
-            setUser(verified);
-            setSessionError('');
-          }}
-        />
+        <Suspense fallback={<Loading label="Loading the page" />}>
+          <SecondFactorGate
+            user={user}
+            onVerified={verified => {
+              setUser(verified);
+              setSessionError('');
+            }}
+          />
+        </Suspense>
       </Shell>
-    );
-  if (location === '/')
-    return (
-      <Redirect
-        to={
-          user?.role === 'platform_admin' || user?.role === 'platform_operator'
-            ? '/staff/platform-health'
-            : '/staff/queue'
-        }
-      />
     );
   const protectedPage = (
     children: (current: StaffUser) => ReactNode,
@@ -576,7 +364,7 @@ export default function App() {
       return (
         <div className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
           {sessionError && <Notice tone="error">{sessionError}</Notice>}
-          <SignIn
+          <SignInPage
             onSuccess={signedUser => {
               setUser(signedUser);
               setSessionError('');
@@ -673,171 +461,174 @@ export default function App() {
     );
   return (
     <Shell user={user} onSignOut={() => void signOut()}>
-      <Switch>
-        <Route path="/staff/owner-setup">
-          {() => (
-            <OwnerSetupPage
-              onComplete={owner => {
-                setUser(owner);
-                setSessionError('');
-                setLocation(
-                  owner.role === 'platform_admin'
-                    ? '/staff/platform-health'
-                    : '/staff/queue',
-                );
-              }}
-            />
-          )}
-        </Route>
-        <Route path="/staff/platform-health/accounts">
-          {protectedPage(
-            current => (
-              <PlatformAccountsPage user={current} />
-            ),
-            true,
-            ['admin', 'platform_admin'],
-          )}
-        </Route>
-        <Route path="/staff/platform-health/audit">
-          {protectedPage(
-            () => (
-              <PlatformAuditPage />
-            ),
-            true,
-            ['admin', 'platform_admin'],
-          )}
-        </Route>
-        <Route path="/staff/platform-health/agencies">
-          {protectedPage(
-            () => (
-              <AgencyTenancyPage />
-            ),
-            true,
-            ['admin', 'platform_admin'],
-          )}
-        </Route>
-        <Route path="/staff/platform-health">
-          {protectedPage(
-            current => (
-              <PlatformHealthPage user={current} />
-            ),
-            false,
-            ['admin', 'platform_admin', 'platform_operator'],
-          )}
-        </Route>
-        <Route path="/apply">{() => <ApplyPage />}</Route>
-        <Route path="/apply/:programCode">
-          {params => <ApplyPage initialProgramCode={params.programCode} />}
-        </Route>
-        <Route path="/staff/queue">
-          {protectedPage(current => (
-            <QueuePage key={current.username} user={current} />
-          ))}
-        </Route>
-        <Route path="/staff/ledger">
-          {protectedPage(current => (
-            <LedgerPage key={current.username} />
-          ))}
-        </Route>
-        <Route path="/staff/monthly-results">
-          {protectedPage(current => (
-            <MonthlyPage key={current.username} user={current} />
-          ))}
-        </Route>
-        <Route path="/staff/eligibility">
-          {protectedPage(current => (
-            <EligibilityPage key={current.username} user={current} />
-          ))}
-        </Route>
-        <Route path="/staff/ex-parte">
-          {protectedPage(current => (
-            <ExPartePage key={current.username} user={current} />
-          ))}
-        </Route>
-        <Route path="/staff/tax-rules">
-          {protectedPage(
-            current => (
-              <TaxRulesPage key={current.username} />
-            ),
-            false,
-            ['admin', 'vita_site_coordinator'],
-          )}
-        </Route>
-        <Route path="/staff/consents">
-          {protectedPage(current => (
-            <ConsentsPage key={current.username} />
-          ))}
-        </Route>
-        <Route path="/staff/vita/returns">
-          {vitaProtectedPage(current => (
-            <VitaReturnsPage key={current.username} user={current} />
-          ))}
-        </Route>
-        <Route path="/staff/vita/certifications">
-          {vitaProtectedPage(current => (
-            <VitaCertificationsPage key={current.username} user={current} />
-          ))}
-        </Route>
-        <Route path="/staff/vita-efile">
-          {vitaProtectedPage(current => (
-            <VitaEfilePage key={current.username} user={current} />
-          ))}
-        </Route>
-        <Route path="/staff/audit">
-          {protectedPage(
-            current => (
-              <AuditPage key={current.username} />
-            ),
-            true,
-          )}
-        </Route>
-        <Route path="/staff/partners">
-          {protectedPage(
-            current => (
-              <PartnersPage key={current.username} />
-            ),
-            true,
-          )}
-        </Route>
-        <Route path="/staff/accounts">
-          {protectedPage(
-            current => (
-              <AccountsPage
-                key={current.username}
-                currentUsername={current.username}
+      <Suspense fallback={<Loading label="Loading the page" />}>
+        <Switch>
+          <Route path="/staff/owner-setup">
+            {() => (
+              <OwnerSetupPage
+                onComplete={owner => {
+                  setUser(owner);
+                  setSessionError('');
+                  setLocation(
+                    owner.role === 'platform_admin'
+                      ? '/staff/platform-health'
+                      : '/staff/queue',
+                  );
+                }}
               />
-            ),
-            true,
-          )}
-        </Route>
-        <Route path="/staff/security">
-          {protectedPage(
-            current => (
-              <SecondFactorSettings key={current.username} user={current} />
-            ),
-            false,
-            [
-              'caseworker',
-              'eligibility_supervisor',
-              'vita_preparer',
-              'vita_quality_reviewer',
-              'vita_site_coordinator',
-              'admin',
-              'platform_admin',
-              'platform_operator',
-            ],
-          )}
-        </Route>
-        <Route path="/staff/correspondence">
-          {protectedPage(current => (
-            <CorrespondencePage key={current.username} user={current} />
-          ))}
-        </Route>
-        <Route path="/developer/api">
-          <ApiPage />
-        </Route>
-        <Route component={NotFound} />
-      </Switch>
+            )}
+          </Route>
+          <Route path="/staff/platform-health/accounts">
+            {protectedPage(
+              current => (
+                <PlatformAccountsPage user={current} />
+              ),
+              true,
+              ['admin', 'platform_admin'],
+            )}
+          </Route>
+          <Route path="/staff/platform-health/audit">
+            {protectedPage(
+              () => (
+                <PlatformAuditPage />
+              ),
+              true,
+              ['admin', 'platform_admin'],
+            )}
+          </Route>
+          <Route path="/staff/platform-health/agencies">
+            {protectedPage(
+              () => (
+                <AgencyTenancyPage />
+              ),
+              true,
+              ['admin', 'platform_admin'],
+            )}
+          </Route>
+          <Route path="/staff/platform-health">
+            {protectedPage(
+              current => (
+                <PlatformHealthPage user={current} />
+              ),
+              false,
+              ['admin', 'platform_admin', 'platform_operator'],
+            )}
+          </Route>
+          <Route path="/staff">
+            {protectedPage(
+              current => (
+                <Redirect
+                  replace
+                  to={
+                    current.role === 'platform_admin' ||
+                    current.role === 'platform_operator'
+                      ? '/staff/platform-health'
+                      : '/staff/queue'
+                  }
+                />
+              ),
+              false,
+              ['platform_admin', 'platform_operator', ...AGENCY_ROLES],
+            )}
+          </Route>
+          <Route path="/staff/queue">
+            {protectedPage(current => (
+              <QueuePage key={current.username} user={current} />
+            ))}
+          </Route>
+          <Route path="/staff/ledger">
+            {protectedPage(current => (
+              <LedgerPage key={current.username} />
+            ))}
+          </Route>
+          <Route path="/staff/monthly-results">
+            {protectedPage(current => (
+              <MonthlyPage key={current.username} user={current} />
+            ))}
+          </Route>
+          <Route path="/staff/eligibility">
+            {protectedPage(current => (
+              <EligibilityPage key={current.username} user={current} />
+            ))}
+          </Route>
+          <Route path="/staff/ex-parte">
+            {protectedPage(current => (
+              <ExPartePage key={current.username} user={current} />
+            ))}
+          </Route>
+          <Route path="/staff/tax-rules">
+            {protectedPage(
+              current => (
+                <TaxRulesPage key={current.username} />
+              ),
+              false,
+              ['admin', 'vita_site_coordinator'],
+            )}
+          </Route>
+          <Route path="/staff/consents">
+            {protectedPage(current => (
+              <ConsentsPage key={current.username} />
+            ))}
+          </Route>
+          <Route path="/staff/vita/returns">
+            {vitaProtectedPage(current => (
+              <VitaReturnsPage key={current.username} user={current} />
+            ))}
+          </Route>
+          <Route path="/staff/vita/certifications">
+            {vitaProtectedPage(current => (
+              <VitaCertificationsPage key={current.username} user={current} />
+            ))}
+          </Route>
+          <Route path="/staff/vita-efile">
+            {vitaProtectedPage(current => (
+              <VitaEfilePage key={current.username} user={current} />
+            ))}
+          </Route>
+          <Route path="/staff/audit">
+            {protectedPage(
+              current => (
+                <AuditPage key={current.username} />
+              ),
+              true,
+            )}
+          </Route>
+          <Route path="/staff/partners">
+            {protectedPage(
+              current => (
+                <PartnersPage key={current.username} />
+              ),
+              true,
+            )}
+          </Route>
+          <Route path="/staff/accounts">
+            {protectedPage(
+              current => (
+                <AccountsPage
+                  key={current.username}
+                  currentUsername={current.username}
+                />
+              ),
+              true,
+            )}
+          </Route>
+          <Route path="/staff/security">
+            {protectedPage(
+              current => (
+                <SecondFactorSettings key={current.username} user={current} />
+              ),
+              false,
+              ['platform_admin', 'platform_operator', ...AGENCY_ROLES],
+            )}
+          </Route>
+          <Route path="/staff/correspondence">
+            {protectedPage(current => (
+              <CorrespondencePage key={current.username} user={current} />
+            ))}
+          </Route>
+          <Route component={NotFound} />
+        </Switch>
+      </Suspense>
     </Shell>
   );
 }
