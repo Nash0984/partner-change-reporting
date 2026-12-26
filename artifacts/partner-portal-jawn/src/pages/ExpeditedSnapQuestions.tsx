@@ -1,48 +1,39 @@
 // The two questions that decide whether SNAP is due within 7 days: utility bills (7 CFR 273.9(d)(6)) and farm work
 // (7 CFR 273.10(e)(3)).
+import type {ReactNode} from 'react';
 import type {FarmWork, FarmWorkQuestion, UtilityBill} from '../api';
-import {Check, Field} from '../components';
+import {BILL_WORDS} from '../applyQuestions';
+import {Check} from '../components';
 
-const BILLS: {code: UtilityBill; label: string}[] = [
-  {code: 'heating', label: 'Heating'},
-  {code: 'cooling', label: 'Air conditioning'},
-  {code: 'electricity', label: 'Electricity for lights and appliances'},
-  {code: 'gas', label: 'Cooking gas or other fuel'},
-  {code: 'water', label: 'Water'},
-  {code: 'sewer', label: 'Sewer'},
-  {code: 'trash', label: 'Trash pickup'},
-  {code: 'phone', label: 'Phone'},
-];
+const BILLS = Object.keys(BILL_WORDS) as UtilityBill[];
 
 export type ExpeditedSnapAnswers = {
   /** Null until the applicant checks something. An empty list means none of them. */
   utilityBills: UtilityBill[] | null;
+  billsNotSure?: boolean;
   utilityCosts: string;
   farmWork: FarmWork | null;
-};
-
-export const NO_EXPEDITED_SNAP_ANSWERS: ExpeditedSnapAnswers = {
-  utilityBills: null,
-  utilityCosts: '0',
-  farmWork: null,
+  farmWorkNotSure?: boolean;
 };
 
 const paysBills = (bills: UtilityBill[] | null) =>
   Boolean(bills?.some(bill => bill !== 'energy_assistance'));
 
-/** What the applicant pays for utilities. An amount typed before the bills were unchecked does not count. */
-export function utilityCostsOf(answers: ExpeditedSnapAnswers): string {
-  return paysBills(answers.utilityBills) ? answers.utilityCosts : '0';
-}
-
 export function ExpeditedSnapQuestions({
   answers,
   farmWorkQuestion,
   onChange,
+  show = 'both',
+  problems = {},
+  headingRef,
 }: {
   answers: ExpeditedSnapAnswers;
   farmWorkQuestion: FarmWorkQuestion | null;
   onChange: (change: Partial<ExpeditedSnapAnswers>) => void;
+  show?: 'both' | 'bills' | 'farm-work';
+  /** What is wrong with an answer, by field name. */
+  problems?: Record<string, string>;
+  headingRef?: React.Ref<HTMLHeadingElement>;
 }) {
   const {utilityBills, utilityCosts, farmWork} = answers;
   const toggle = (bill: UtilityBill) => {
@@ -50,7 +41,7 @@ export function ExpeditedSnapQuestions({
     const next = bills.includes(bill)
       ? bills.filter(other => other !== bill)
       : [...bills, bill];
-    onChange({utilityBills: next.length ? next : null});
+    onChange({utilityBills: next.length ? next : null, billsNotSure: false});
   };
   const farmWorkOptions: {code: FarmWork; label: string}[] = [
     {code: 'no', label: 'No'},
@@ -64,86 +55,167 @@ export function ExpeditedSnapQuestions({
   ];
   return (
     <>
-      <fieldset
-        className="usa-fieldset app-field wide"
-        data-testid="fieldset-public-utility-bills"
-      >
-        <legend className="usa-legend">
-          Which of these bills does your household pay?
-        </legend>
-        <div className="usa-hint">
-          Leave out bills that are included in your rent. Your answer can help
-          you get SNAP faster.
-        </div>
-        <div className="form-grid" style={{marginTop: 6}}>
-          {BILLS.map(({code, label}) => (
+      {show !== 'farm-work' && (
+        <Group
+          field="utilityBills"
+          heading="Which of these bills does your household pay?"
+          hint="Leave out bills that are part of your rent. Your answer can help you get SNAP faster."
+          problem={problems.utilityBills}
+          headingRef={headingRef}
+          testId="fieldset-public-utility-bills"
+        >
+          {BILLS.map((code, index) => (
             <Check
               key={code}
+              tile
+              id={index === 0 ? 'utilityBills' : undefined}
               checked={Boolean(utilityBills?.includes(code))}
               onChange={() => toggle(code)}
               data-testid={`checkbox-public-bill-${code}`}
             >
-              {label}
+              {BILL_WORDS[code]}
             </Check>
           ))}
           <Check
-            checked={Boolean(utilityBills?.includes('energy_assistance'))}
-            onChange={() => toggle('energy_assistance')}
-            data-testid="checkbox-public-bill-energy_assistance"
-          >
-            We got help with energy bills in the last 12 months, such as LIHEAP
-          </Check>
-          <Check
+            tile
             checked={utilityBills?.length === 0}
             onChange={e =>
-              onChange({utilityBills: e.target.checked ? [] : null})
+              onChange({
+                utilityBills: e.target.checked ? [] : null,
+                billsNotSure: false,
+              })
             }
             data-testid="checkbox-public-bill-none"
           >
             None of these
           </Check>
-        </div>
-      </fieldset>
-      {paysBills(utilityBills) && (
-        <Field
-          label="Total you pay for those bills each month ($)"
-          hint="Your best guess is fine."
-        >
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={utilityCosts}
-            onChange={e => onChange({utilityCosts: e.target.value})}
-            required
-            data-testid="input-public-utility-costs"
-          />
-        </Field>
-      )}
-      <fieldset
-        className="usa-fieldset app-field wide"
-        data-testid="fieldset-public-farm-work"
-      >
-        <legend className="usa-legend">
-          Does anyone in your household do migrant or seasonal farm work?
-        </legend>
-        <div className="usa-hint">
-          Migrant means moving to do farm work. Seasonal means farm work for
-          part of the year.
-        </div>
-        {farmWorkOptions.map(({code, label}) => (
           <Check
-            key={code}
+            tile
+            checked={Boolean(answers.billsNotSure)}
+            onChange={e =>
+              onChange({utilityBills: null, billsNotSure: e.target.checked})
+            }
+            data-testid="checkbox-public-bills-not-sure"
+          >
+            I am not sure
+          </Check>
+        </Group>
+      )}
+      {show !== 'farm-work' && paysBills(utilityBills) && (
+        <div
+          className={`usa-form-group${problems.utilityCosts ? ' usa-form-group--error' : ''}`}
+        >
+          <label className="usa-label" htmlFor="utilityCosts">
+            About how much do you pay for those bills each month?
+          </label>
+          <div className="usa-hint" id="utilityCosts-hint">
+            Your best guess is fine.
+          </div>
+          {problems.utilityCosts && (
+            <span className="usa-error-message" id="utilityCosts-error">
+              {problems.utilityCosts}
+            </span>
+          )}
+          <div className="apply-money">
+            <span aria-hidden="true">$</span>
+            <input
+              className="usa-input"
+              id="utilityCosts"
+              inputMode="decimal"
+              autoComplete="off"
+              value={utilityCosts}
+              onChange={e => onChange({utilityCosts: e.target.value})}
+              aria-invalid={problems.utilityCosts ? true : undefined}
+              aria-describedby={`utilityCosts-hint${problems.utilityCosts ? ' utilityCosts-error' : ''}`}
+              data-testid="input-public-utility-costs"
+            />
+          </div>
+        </div>
+      )}
+      {show !== 'bills' && (
+        <Group
+          field="farmWork"
+          heading="Does anyone in your household do migrant or seasonal farm work?"
+          hint="Migrant means moving to do farm work. Seasonal means farm work for part of the year."
+          problem={problems.farmWork}
+          headingRef={headingRef}
+          testId="fieldset-public-farm-work"
+        >
+          {farmWorkOptions.map(({code, label}, index) => (
+            <Check
+              key={code}
+              tile
+              type="radio"
+              name="farm-work"
+              id={index === 0 ? 'farmWork' : undefined}
+              checked={farmWork === code}
+              onChange={() =>
+                onChange({farmWork: code, farmWorkNotSure: false})
+              }
+              data-testid={`radio-public-farm-work-${code}`}
+            >
+              {label}
+            </Check>
+          ))}
+          <Check
+            tile
             type="radio"
             name="farm-work"
-            checked={farmWork === code}
-            onChange={() => onChange({farmWork: code})}
-            data-testid={`radio-public-farm-work-${code}`}
+            checked={Boolean(answers.farmWorkNotSure)}
+            onChange={() => onChange({farmWork: null, farmWorkNotSure: true})}
+            data-testid="radio-public-farmwork-not-sure"
           >
-            {label}
+            I am not sure
           </Check>
-        ))}
-      </fieldset>
+        </Group>
+      )}
     </>
+  );
+}
+
+/** A question with several choices: the question is the page heading and names the group for screen readers. */
+export function Group({
+  field,
+  heading,
+  hint,
+  problem,
+  headingRef,
+  testId,
+  children,
+}: {
+  field: string;
+  heading: string;
+  hint?: string;
+  problem?: string;
+  headingRef?: React.Ref<HTMLHeadingElement>;
+  testId?: string;
+  children: ReactNode;
+}) {
+  const described = [hint && `${field}-hint`, problem && `${field}-error`]
+    .filter(Boolean)
+    .join(' ');
+  return (
+    <fieldset
+      className={`usa-fieldset${problem ? ' usa-form-group usa-form-group--error' : ''}`}
+      aria-describedby={described || undefined}
+      data-testid={testId}
+    >
+      <legend>
+        <h1 ref={headingRef} tabIndex={-1} data-testid="heading-page">
+          {heading}
+        </h1>
+      </legend>
+      {hint && (
+        <div className="usa-hint" id={`${field}-hint`}>
+          {hint}
+        </div>
+      )}
+      {problem && (
+        <span className="usa-error-message" id={`${field}-error`}>
+          {problem}
+        </span>
+      )}
+      {children}
+    </fieldset>
   );
 }

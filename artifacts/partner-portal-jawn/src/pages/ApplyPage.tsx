@@ -1,1323 +1,1586 @@
-import {useEffect, useMemo, useState} from 'react';
-import {Link} from 'wouter';
+// Apply for benefits, one question at a time: start, questions, check your answers, results, and, at a real agency,
+// the steps that send the application. The page address holds the step, so the browser's Back button works. Answers
+// stay in this page's memory only: closing or reloading the page clears them.
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
+import {Link, useLocation, useSearch} from 'wouter';
 import {
   api,
-  type ApplicationProfile,
-  type EligibilityPathway,
-  type MedicaidCategory,
+  type EligibilityProgram,
   type PublicScreenResponse,
+  type PublicScreenResult,
   type SubmittedBenefitApplication,
 } from '../api';
 import {
-  DateText,
-  Empty,
-  ErrorState,
-  Field,
-  Loading,
-  Notice,
-  PageIntro,
-  Panel,
-  Check,
-  tagClass,
-  Card,
-} from '../components';
-import {responseError, useRemote} from '../useRemote';
-import {formatOutcomeLabel, outcomeBadgeClass} from './EligibilityShared';
+  NO_ANSWERS,
+  answerInWords,
+  firstUnanswered,
+  problemsWith,
+  profileFrom,
+  questionsFor,
+  sectionOf,
+  sectionsFor,
+  type AnswerProblem,
+  type ApplyAnswers,
+  type ApplyContext,
+  type HealthAnswer,
+  type QuestionId,
+  type SectionId,
+  type YesNo,
+} from '../applyQuestions';
+import {Check, DateText, ErrorState, Loading, Notice} from '../components';
+import {useCatalog, usePageTitle} from '../components/PublicPage';
+import {programWords} from '../programWords';
+import {responseError} from '../useRemote';
 import {ExpeditedSnapNote, ExpeditedSnapNotice} from './ExpeditedSnap';
-import {
-  ExpeditedSnapQuestions,
-  NO_EXPEDITED_SNAP_ANSWERS,
-  utilityCostsOf,
-  type ExpeditedSnapAnswers,
-} from './ExpeditedSnapQuestions';
+import {ExpeditedSnapQuestions, Group} from './ExpeditedSnapQuestions';
 
-type TriState = 'unset' | 'yes' | 'no';
+const SECTION_WORDS: Record<SectionId, string> = {
+  household: 'Your household',
+  money: 'Money',
+  home: 'Home and bills',
+  local: 'Philadelphia programs',
+  check: 'Check your answers',
+};
 
-type ScreeningAnswers = {
-  jurisdictionCode: string;
-  pathway: EligibilityPathway;
-  medicaidCategory: MedicaidCategory;
-  householdSize: string;
-  applicantAge: string;
-  qualifyingChildren: string;
-  monthlyEarnedIncome: string;
-  monthlyUnearnedIncome: string;
-  countableResources: string;
-  dependentCareExpenses: string;
-  medicalExpenses: string;
-  rentOrMortgage: string;
-  investmentIncomeAnnual: string;
-  hasMinorChild: boolean;
-  isPregnant: boolean;
-  hasDisability: boolean;
-  medicareEnrolled: boolean;
-  ssiRecipient: boolean;
-  categoricallyEligible: boolean;
-  ssnVerified: boolean;
-  guardianConsentPresent: boolean;
-  isPhiladelphiaResident: TriState;
-  isOwnerOccupied: TriState;
-  isPhiladelphiaBusiness: TriState;
-  businessGrossReceiptsAnnual: string;
-} & ExpeditedSnapAnswers;
+const QUESTION_WORDS: Record<QuestionId, string> = {
+  place: 'Where do you live?',
+  people: 'How many people are in your household?',
+  age: 'How old are you?',
+  children: 'Does a child under 18 live in your home?',
+  'tax-children': 'How many children count on your taxes?',
+  pregnant: 'Is anyone in your household pregnant?',
+  health: 'Does anyone in your household have any of these?',
+  pay: 'How much does your household get paid each month?',
+  'other-money': 'How much other money does your household get each month?',
+  savings: 'How much money does your household have now?',
+  rent: 'How much is your rent or mortgage each month?',
+  bills: 'Which of these bills does your household pay?',
+  'farm-work':
+    'Does anyone in your household do migrant or seasonal farm work?',
+  philadelphia: 'A few questions for Philadelphia programs',
+};
 
-function defaultAnswers(): ScreeningAnswers {
-  return {
-    jurisdictionCode: 'US',
-    pathway: 'magi',
-    medicaidCategory: 'adult_expansion',
-    householdSize: '1',
-    applicantAge: '30',
-    qualifyingChildren: '0',
-    monthlyEarnedIncome: '0',
-    monthlyUnearnedIncome: '0',
-    countableResources: '0',
-    dependentCareExpenses: '0',
-    medicalExpenses: '0',
-    rentOrMortgage: '0',
-    investmentIncomeAnnual: '0',
-    hasMinorChild: false,
-    isPregnant: false,
-    hasDisability: false,
-    medicareEnrolled: false,
-    ssiRecipient: false,
-    categoricallyEligible: false,
-    ssnVerified: true,
-    guardianConsentPresent: false,
-    isPhiladelphiaResident: 'unset',
-    isOwnerOccupied: 'unset',
-    isPhiladelphiaBusiness: 'unset',
-    businessGrossReceiptsAnnual: '',
-    ...NO_EXPEDITED_SNAP_ANSWERS,
-  };
-}
+const HINTS: Partial<Record<QuestionId, string>> = {
+  people: 'Count yourself and everyone who lives with you.',
+  'tax-children':
+    'Count the children you can claim on a tax return. Enter 0 if you have none.',
+  pay: 'Add up pay from every job before taxes are taken out, and money from self-employment. Your best guess is fine. If no one works, enter 0.',
+  'other-money':
+    'This is money that is not from work, such as Social Security, unemployment, child support or a pension. If there is none, enter 0.',
+  savings: 'Count cash and money in bank accounts. If there is none, enter 0.',
+  rent: 'Include property tax and home insurance if you pay them. Leave out other bills, because we ask about those next. If you pay nothing, enter 0.',
+};
 
-function fromTriState(val: TriState): boolean | null {
-  if (val === 'yes') return true;
-  if (val === 'no') return false;
-  return null;
-}
+const HEALTH_CHOICES: {code: HealthAnswer; label: string}[] = [
+  {code: 'disability', label: 'A disability'},
+  {code: 'medicare', label: 'Medicare'},
+  {code: 'ssi', label: 'Supplemental Security Income (SSI)'},
+];
 
-function jurisdictionMatchesScope(
-  jurisdictionCode: string,
-  programScope: string,
-): boolean {
+function matchesPlace(place: string, programScope: string): boolean {
   if (!programScope || programScope === 'US') return true;
-  return (
-    jurisdictionCode === programScope ||
-    jurisdictionCode.startsWith(`${programScope}-`)
-  );
+  return place === programScope || place.startsWith(`${programScope}-`);
 }
+
+type ContactMethod = 'email' | 'phone' | 'mail' | 'none';
+const CONTACT_WORDS: Record<
+  Exclude<ContactMethod, 'none'>,
+  {label: string; autoComplete: string; type: string}
+> = {
+  email: {label: 'Email address', autoComplete: 'email', type: 'email'},
+  phone: {label: 'Phone number', autoComplete: 'tel', type: 'tel'},
+  mail: {
+    label: 'Mailing address',
+    autoComplete: 'street-address',
+    type: 'text',
+  },
+};
 
 export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
-  const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
-  const programs = useMemo(
-    () => catalog.data?.programs ?? [],
-    [catalog.data?.programs],
-  );
-  const jurisdictions = useMemo(
-    () => catalog.data?.jurisdictions ?? [],
-    [catalog.data?.jurisdictions],
-  );
-  const instanceScope = catalog.data?.instanceScope || null;
-  const agencyUnconfigured = Boolean(catalog.data && !instanceScope?.agencyKey);
-  const demonstration = Boolean(instanceScope?.demonstration);
-  useEffect(() => {
-    if (demonstration)
-      document.title = 'Try applying for benefits | Demonstration';
-  }, [demonstration]);
-  const applicationReady =
-    !catalog.loading && !catalog.error && !agencyUnconfigured;
-
-  const activeSingleProgram = useMemo(() => {
-    if (!initialProgramCode) return null;
-    const upper = decodeURIComponent(initialProgramCode).trim().toUpperCase();
+  const catalog = useCatalog();
+  const code = initialProgramCode
+    ? decodeURIComponent(initialProgramCode).trim().toUpperCase()
+    : null;
+  const programs = catalog.data?.programs ?? [];
+  const program = code
+    ? (programs.find(p => p.code === code || p.key.toUpperCase() === code) ??
+      null)
+    : null;
+  if (catalog.loading)
     return (
-      programs.find(p => p.code === upper || p.key.toUpperCase() === upper) ||
-      null
+      <Screen title="Apply for benefits">
+        <Loading label="Loading the programs you can check here" />
+      </Screen>
     );
-  }, [initialProgramCode, programs]);
+  if (catalog.error)
+    return (
+      <Screen title="Apply for benefits" heading="We could not load this page">
+        <ErrorState message={catalog.error} retry={catalog.reload} />
+      </Screen>
+    );
+  if (!catalog.data?.instanceScope?.agencyKey)
+    return (
+      <Screen
+        title="Apply for benefits"
+        heading="You cannot apply here yet"
+        testId="status-public-apply-unavailable"
+      >
+        <p>
+          No benefits agency uses this site yet, so it does not ask for or save
+          your information. To find help now, go to{' '}
+          <a href="https://www.usa.gov/benefits">USA.gov benefits</a>.
+        </p>
+      </Screen>
+    );
+  if (code && !program)
+    return (
+      <Screen
+        title="Program not found"
+        heading="We could not find that program"
+        testId="status-unknown-program"
+      >
+        <p>The link may be old, or this agency may not offer the program.</p>
+        <Link className="usa-button" href="/apply">
+          See the programs you can check
+        </Link>
+      </Screen>
+    );
+  // A new key for each program clears the answers when a visitor moves from one program to another.
+  return <Application key={program?.code ?? 'all'} program={program} />;
+}
 
-  const isSingleMode = Boolean(initialProgramCode);
-  const [answers, setAnswers] = useState<ScreeningAnswers>(defaultAnswers);
-  const [step, setStep] = useState<'screen' | 'apply' | 'submitted'>('screen');
-  const [screeningBusy, setScreeningBusy] = useState(false);
-  const [screenData, setScreenData] = useState<PublicScreenResponse | null>(
-    null,
+function Screen({
+  title,
+  heading,
+  testId,
+  children,
+}: {
+  title: string;
+  heading?: string;
+  testId?: string;
+  children: ReactNode;
+}) {
+  usePageTitle(title);
+  return (
+    <div className="apply" data-testid={testId}>
+      <h1 data-testid="heading-page">{heading ?? title}</h1>
+      {children}
+    </div>
   );
-  const [selectedPrograms, setSelectedPrograms] = useState<string[]>([]);
-  const [applicantName, setApplicantName] = useState('');
-  const [contactMethod, setContactMethod] = useState<
-    'email' | 'phone' | 'mail' | 'none'
-  >('email');
-  const [contactValue, setContactValue] = useState('');
-  const [attestationAccepted, setAttestationAccepted] = useState(false);
-  const [attestationSignedBy, setAttestationSignedBy] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+}
+
+function Application({program}: {program: EligibilityProgram | null}) {
+  const {data} = useCatalog();
+  const scope = data?.instanceScope ?? null;
+  const demonstration = Boolean(scope?.demonstration);
+  const jurisdictions = useMemo(
+    () => data?.jurisdictions ?? [],
+    [data?.jurisdictions],
+  );
+  const asksPlace = !(scope?.locked && jurisdictions.length <= 1);
+  const [answers, setAnswers] = useState<ApplyAnswers>(() => ({
+    ...NO_ANSWERS,
+    jurisdictionCode: !asksPlace
+      ? (scope?.jurisdictionCode ?? '')
+      : program && program.jurisdictionScope !== 'US'
+        ? program.jurisdictionScope
+        : '',
+  }));
+  const offered = useMemo(
+    () =>
+      (data?.programs ?? []).filter(
+        p =>
+          !answers.jurisdictionCode ||
+          matchesPlace(answers.jurisdictionCode, p.jurisdictionScope),
+      ),
+    [data?.programs, answers.jurisdictionCode],
+  );
+  const context: ApplyContext = {
+    programs: program ? [program] : offered,
+    oneProgram: Boolean(program),
+    demonstration,
+    asksPlace,
+  };
+  const base = program
+    ? `/apply/${encodeURIComponent(program.code)}`
+    : '/apply';
+  const [, setLocation] = useLocation();
+  const search = new URLSearchParams(useSearch());
+  const step = search.get('step') ?? 'start';
+  const changing = search.has('change');
+  const to = (next: string, extra = '') =>
+    next === 'start' ? base : `${base}?step=${next}${extra}`;
+  const [results, setResults] = useState<PublicScreenResponse | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
   const [submitted, setSubmitted] =
     useState<SubmittedBenefitApplication | null>(null);
-  const [programSearch, setProgramSearch] = useState('');
-  const [error, setError] = useState('');
 
-  // Align jurisdiction to a locked white-label instance or jurisdiction-specific single program.
+  const questions = questionsFor(context, answers);
+  const missing = firstUnanswered(context, answers);
+  const question = questions.find(id => id === step) ?? null;
+  // A link to a later step, or a reload, can arrive without the answers that step needs.
+  const allowed =
+    step === 'start' ||
+    (question !== null &&
+      (missing === null ||
+        questions.indexOf(question) <= questions.indexOf(missing))) ||
+    (step === 'check' && missing === null) ||
+    (step === 'results' && results !== null) ||
+    (!demonstration &&
+      results !== null &&
+      (step === 'programs' ||
+        ((step === 'contact' || step === 'sign') && selected.length > 0))) ||
+    (step === 'sent' && submitted !== null);
   useEffect(() => {
-    if (instanceScope?.locked && instanceScope.jurisdictionCode) {
-      setAnswers(prev =>
-        jurisdictions.some(j => j.code === prev.jurisdictionCode)
-          ? prev
-          : {...prev, jurisdictionCode: instanceScope.jurisdictionCode!},
-      );
-    }
-  }, [instanceScope?.locked, instanceScope?.jurisdictionCode, jurisdictions]);
+    if (!allowed) setLocation(base, {replace: true});
+  }, [allowed, base, setLocation]);
+  if (!allowed) return null;
 
-  useEffect(() => {
-    if (activeSingleProgram) {
-      if (
-        !instanceScope?.locked &&
-        activeSingleProgram.jurisdictionScope &&
-        activeSingleProgram.jurisdictionScope !== 'US'
-      ) {
-        setAnswers(prev =>
-          prev.jurisdictionCode === 'US'
-            ? {...prev, jurisdictionCode: activeSingleProgram.jurisdictionScope}
-            : prev,
-        );
-      }
-      setSelectedPrograms([activeSingleProgram.code]);
-    }
-    setStep('screen');
-    setScreenData(null);
+  function change(next: Partial<ApplyAnswers>) {
+    setAnswers(before => ({...before, ...next}));
+    setResults(null);
+  }
+  function startOver() {
+    setAnswers(before => ({
+      ...NO_ANSWERS,
+      jurisdictionCode: asksPlace ? '' : before.jurisdictionCode,
+    }));
+    setResults(null);
+    setSelected([]);
     setSubmitted(null);
-    setError('');
-  }, [activeSingleProgram, initialProgramCode, instanceScope?.locked]);
-
-  function buildProfilePayload(): ApplicationProfile | null {
-    const num = (
-      raw: string,
-      label: string,
-      integer = false,
-    ): number | null => {
-      const n = Number(raw);
-      if (!Number.isFinite(n) || n < 0 || (integer && !Number.isInteger(n))) {
-        setError(
-          `${label} must be a valid non-negative ${integer ? 'whole number' : 'amount'}.`,
-        );
-        return null;
-      }
-      return n;
-    };
-    const householdSize = num(answers.householdSize, 'Household size', true);
-    const applicantAge = num(answers.applicantAge, 'Applicant age', true);
-    const qualifyingChildren = num(
-      answers.qualifyingChildren,
-      'Qualifying children',
-      true,
-    );
-    const monthlyEarnedIncome = num(
-      answers.monthlyEarnedIncome,
-      'Monthly earned income',
-    );
-    const monthlyUnearnedIncome = num(
-      answers.monthlyUnearnedIncome,
-      'Monthly unearned income',
-    );
-    const countableResources = num(
-      answers.countableResources,
-      'Countable resources',
-    );
-    const dependentCareExpenses = num(
-      answers.dependentCareExpenses,
-      'Dependent care expenses',
-    );
-    const medicalExpenses = num(answers.medicalExpenses, 'Medical expenses');
-    const rentOrMortgage = num(answers.rentOrMortgage, 'Rent or mortgage');
-    const utilityCosts = num(utilityCostsOf(answers), 'Utility bills');
-    const investmentIncomeAnnual = num(
-      answers.investmentIncomeAnnual,
-      'Annual investment income',
-    );
-    if (
-      householdSize === null ||
-      applicantAge === null ||
-      qualifyingChildren === null ||
-      monthlyEarnedIncome === null ||
-      monthlyUnearnedIncome === null ||
-      countableResources === null ||
-      dependentCareExpenses === null ||
-      medicalExpenses === null ||
-      rentOrMortgage === null ||
-      utilityCosts === null ||
-      investmentIncomeAnnual === null
-    ) {
-      return null;
-    }
-    if (householdSize < 1 || householdSize > 20) {
-      setError('Household size must be between 1 and 20.');
-      return null;
-    }
-    let businessGrossReceiptsAnnual: number | null = null;
-    if (answers.businessGrossReceiptsAnnual.trim() !== '') {
-      const parsed = num(
-        answers.businessGrossReceiptsAnnual,
-        'Annual business gross receipts',
-      );
-      if (parsed === null) return null;
-      businessGrossReceiptsAnnual = parsed;
-    }
-    return {
-      jurisdictionCode: answers.jurisdictionCode,
-      pathway: answers.pathway,
-      medicaidCategory: answers.medicaidCategory,
-      householdSize,
-      applicantAge,
-      qualifyingChildren,
-      monthlyEarnedIncome,
-      monthlyUnearnedIncome,
-      countableResources,
-      dependentCareExpenses,
-      medicalExpenses,
-      shelterCosts: rentOrMortgage + utilityCosts,
-      utilityCosts,
-      utilityBills: answers.utilityBills,
-      farmWork: answers.farmWork,
-      investmentIncomeAnnual,
-      hasMinorChild: answers.hasMinorChild,
-      isPregnant: answers.isPregnant,
-      hasDisability: answers.hasDisability,
-      medicareEnrolled: answers.medicareEnrolled,
-      ssiRecipient: answers.ssiRecipient,
-      categoricallyEligible: answers.categoricallyEligible,
-      ssnVerified: answers.ssnVerified,
-      guardianConsentPresent: answers.guardianConsentPresent,
-      isPhiladelphiaResident: fromTriState(answers.isPhiladelphiaResident),
-      isOwnerOccupied: fromTriState(answers.isOwnerOccupied),
-      isPhiladelphiaBusiness: fromTriState(answers.isPhiladelphiaBusiness),
-      businessGrossReceiptsAnnual,
-    };
+    setLocation(base);
   }
 
-  async function runBriefScreening(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    const profile = buildProfilePayload();
-    if (!profile) return;
-
-    setScreeningBusy(true);
-    try {
-      const programCodes = activeSingleProgram
-        ? [activeSingleProgram.code]
-        : undefined;
-      const result = await api.publicEligibilityScreen({profile, programCodes});
-      setScreenData(result);
-      if (activeSingleProgram) {
-        setSelectedPrograms([activeSingleProgram.code]);
-      } else {
-        const eligibleCodes = result.results
-          .filter(
-            r =>
-              r.outcome === 'eligible' ||
-              r.outcome === 'additional_info_needed',
-          )
-          .map(r => r.programCode);
-        setSelectedPrograms(
-          eligibleCodes.length > 0
-            ? eligibleCodes
-            : result.results.slice(0, 1).map(r => r.programCode),
-        );
-      }
-      setStep('apply');
-    } catch (err) {
-      setError(responseError(err));
-    } finally {
-      setScreeningBusy(false);
-    }
-  }
-
-  function toggleProgram(code: string) {
-    setSelectedPrograms(prev =>
-      prev.includes(code)
-        ? prev.filter(item => item !== code)
-        : [...prev, code],
+  if (question) {
+    const index = questions.indexOf(question);
+    return (
+      <Question
+        key={question}
+        question={question}
+        answers={answers}
+        change={change}
+        progress={
+          <Progress
+            sections={sectionsFor(context, answers.jurisdictionCode)}
+            current={sectionOf(question)}
+          />
+        }
+        backTo={changing ? to('check') : to(questions[index - 1] ?? 'start')}
+        onContinue={() => {
+          // An answer can add or remove later questions, so work out the next one from the answers as they are now.
+          const now = questionsFor(context, answers);
+          const next = changing
+            ? firstUnanswered(context, answers)
+            : now[now.indexOf(question) + 1];
+          setLocation(to(next ?? 'check', changing && next ? '&change=1' : ''));
+        }}
+      />
     );
   }
-
-  async function submitApplication(e: React.FormEvent) {
-    e.preventDefault();
-    setError('');
-    const profile = buildProfilePayload();
-    if (!profile) return;
-    if (selectedPrograms.length === 0) {
-      setError('Select at least one program to include in your application.');
-      return;
-    }
-    if (demonstration) {
-      // The last step stays in the browser, so nothing is sent or saved.
-      setSubmitted({
-        id: 'Demonstration',
-        caseId: 'Not saved',
-        applicationKind:
-          selectedPrograms.length === 1 ? 'single_program' : 'multi_benefit',
-        selectedPrograms,
-        jurisdictionCode: answers.jurisdictionCode,
-        preferredContactMethod: 'none',
-        status: 'demonstration',
-        screeningResults: (screenData?.results ?? []).filter(r =>
-          selectedPrograms.includes(r.programCode),
-        ),
-        submittedAt: new Date().toISOString(),
-      });
-      setStep('submitted');
-      return;
-    }
-    if (!applicantName.trim()) {
-      setError('Enter your full name.');
-      return;
-    }
-    if (contactMethod !== 'none' && !contactValue.trim()) {
-      setError(
-        'Enter your contact information for the selected contact method.',
-      );
-      return;
-    }
-    if (!attestationAccepted) {
-      setError('Confirm the attestation before submitting your application.');
-      return;
-    }
-    if (!attestationSignedBy.trim()) {
-      setError('Type your full name to sign the application.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await api.submitPublicApplication({
-        applicationKind:
-          isSingleMode && selectedPrograms.length === 1
-            ? 'single_program'
-            : 'multi_benefit',
-        selectedPrograms,
-        profile,
-        applicantName: applicantName.trim(),
-        preferredContactMethod: contactMethod,
-        ...(contactMethod !== 'none'
-          ? {contactValue: contactValue.trim()}
-          : {}),
-        attestationAccepted: true,
-        attestationSignedBy: attestationSignedBy.trim(),
-      });
-      setSubmitted(res.application);
-      setStep('submitted');
-    } catch (err) {
-      setError(responseError(err));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  const jurisdictionPrograms = useMemo(
-    () =>
-      programs.filter(p =>
-        jurisdictionMatchesScope(answers.jurisdictionCode, p.jurisdictionScope),
-      ),
-    [programs, answers.jurisdictionCode],
-  );
-
-  const filteredDirectory = useMemo(() => {
-    const q = programSearch.trim().toLowerCase();
-    if (!q) return jurisdictionPrograms;
-    return jurisdictionPrograms.filter(
-      p =>
-        p.code.toLowerCase().includes(q) ||
-        p.label.toLowerCase().includes(q) ||
-        p.fullName.toLowerCase().includes(q) ||
-        p.agency.toLowerCase().includes(q) ||
-        p.jurisdictionScope.toLowerCase().includes(q),
+  if (step === 'check')
+    return (
+      <CheckAnswers
+        context={context}
+        answers={answers}
+        changeLink={id => to(id, '&change=1')}
+        backTo={to(questions[questions.length - 1] ?? 'start')}
+        onResults={found => {
+          setResults(found);
+          const likely = found.results
+            .filter(
+              r =>
+                r.outcome === 'eligible' ||
+                r.outcome === 'additional_info_needed',
+            )
+            .map(r => r.programCode);
+          setSelected(
+            program || !likely.length
+              ? found.results.slice(0, 1).map(r => r.programCode)
+              : likely,
+          );
+          setLocation(to('results'));
+        }}
+      />
     );
-  }, [jurisdictionPrograms, programSearch]);
-
-  const singleEngine = activeSingleProgram?.ruleEngine || null;
-  const noIncomeTestSingle =
-    singleEngine === 'z3_phl_city_id' || singleEngine === 'z3_phl_homestead';
-  const businessOnlySingle = singleEngine === 'z3_phl_birt_exempt';
-  const showIncomeFields = !noIncomeTestSingle && !businessOnlySingle;
-  const showResourceField =
-    !noIncomeTestSingle &&
-    !businessOnlySingle &&
-    (!activeSingleProgram ||
-      singleEngine === 'z3_medicaid' ||
-      singleEngine === 'z3_ssi' ||
-      singleEngine === 'z3_snap');
-  const showShelterField = !activeSingleProgram
-    ? jurisdictionPrograms.some(p => p.ruleEngine === 'z3_snap')
-    : singleEngine === 'z3_snap';
-  const showHouseholdCircumstances = !noIncomeTestSingle && !businessOnlySingle;
-  const hasPhlProgramInScope = jurisdictionPrograms.some(
-    p => p.jurisdictionScope === 'US-PA-PHL',
-  );
-  const showPhiladelphiaFields =
-    answers.jurisdictionCode === 'US-PA-PHL' &&
-    hasPhlProgramInScope &&
-    (!activeSingleProgram ||
-      activeSingleProgram.jurisdictionScope === 'US-PA-PHL');
-  const jurisdictionLockedToSingle = Boolean(
-    instanceScope?.locked && jurisdictions.length <= 1,
-  );
-
+  if (step === 'results' && results)
+    return (
+      <Results
+        response={results}
+        demonstration={demonstration}
+        changeTo={to('check')}
+        applyTo={to('programs')}
+        onStartOver={startOver}
+      />
+    );
+  if (step === 'programs' && results)
+    return (
+      <ChoosePrograms
+        results={results.results}
+        selected={selected}
+        onChange={setSelected}
+        backTo={to('results')}
+        onContinue={() => setLocation(to('contact'))}
+      />
+    );
+  if (step === 'contact' || step === 'sign')
+    return (
+      <ContactAndSign
+        step={step}
+        contactTo={to('contact')}
+        programsTo={to('programs')}
+        onContact={() => setLocation(to('sign'))}
+        send={async person => {
+          const {application} = await api.submitPublicApplication({
+            applicationKind:
+              program && selected.length === 1
+                ? 'single_program'
+                : 'multi_benefit',
+            selectedPrograms: selected,
+            profile: profileFrom(context, answers),
+            ...person,
+            attestationAccepted: true,
+          });
+          setSubmitted(application);
+          setLocation(to('sent'), {replace: true});
+        }}
+      />
+    );
+  if (step === 'sent' && submitted)
+    return <Sent submitted={submitted} onStartOver={startOver} />;
   return (
-    <>
-      <PageIntro
-        eyebrow={
-          catalog.loading
-            ? 'No sign-in required'
-            : agencyUnconfigured
-              ? 'Agency setup required'
-              : demonstration
-                ? 'Demonstration · made-up agency'
-                : isSingleMode
-                  ? 'Individual program application · no sign-in required'
-                  : 'Multi-benefit application · no sign-in required'
-        }
-        title={
-          agencyUnconfigured
-            ? 'Applications unavailable'
-            : demonstration
-              ? activeSingleProgram
-                ? `Try applying for ${activeSingleProgram.label}`
-                : 'Try applying for benefits'
-              : activeSingleProgram
-                ? `Apply for ${activeSingleProgram.label}`
-                : 'Apply for benefits'
-        }
-        actions={
-          isSingleMode && !catalog.loading ? (
-            <Link
-              className="usa-button usa-button--outline"
-              href="/apply"
-              data-testid="link-switch-multi-benefit"
-            >
-              {demonstration
-                ? 'Try several programs instead'
-                : 'Apply for multiple programs instead'}
-            </Link>
-          ) : undefined
-        }
-      >
-        {catalog.loading
-          ? 'Loading the programs you can check here.'
-          : agencyUnconfigured
-            ? 'This portal is not connected to a benefits agency yet. It will not collect or save household information until an agency completes setup.'
-            : demonstration
-              ? `See how a resident would apply to the ${instanceScope?.agencyName}. Answer a few household questions once and check several programs together.`
-              : activeSingleProgram
-                ? `${activeSingleProgram.fullName} (${activeSingleProgram.authority}). Answer a few household questions once to verify eligibility with our live rules engine and submit your application directly on this site.`
-                : 'Start with a brief household screening that carries every answer straight into your multi-benefit application — no re-typing, and you can submit directly on this site across all applicable programs.'}
-      </PageIntro>
+    <Start
+      program={program}
+      programs={offered}
+      demonstration={demonstration}
+      agencyName={scope?.agencyName ?? 'the agency'}
+      jurisdictionName={scope?.jurisdictionName ?? 'This place'}
+      firstTo={to(questions[0] ?? 'check')}
+      asksAboutBills={questions.includes('bills')}
+      asksAboutSavings={questions.includes('savings')}
+    />
+  );
+}
 
+/** Moves the reader to the top of the new screen and reads its heading aloud. */
+function useScreenHeading() {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    heading.current?.focus({preventScroll: true});
+  }, []);
+  return heading;
+}
+
+function Progress({
+  sections,
+  current,
+}: {
+  sections: SectionId[];
+  current: SectionId;
+}) {
+  const at = sections.indexOf(current);
+  return (
+    <div className="apply-progress" data-testid="progress-apply">
+      <p>
+        Step {at + 1} of {sections.length}:{' '}
+        <strong>{SECTION_WORDS[current]}</strong>
+      </p>
+      <ol aria-hidden="true">
+        {sections.map((section, index) => (
+          <li
+            key={section}
+            className={
+              index < at ? 'done' : index === at ? 'current' : undefined
+            }
+          />
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function BackLink({to}: {to: string}) {
+  return (
+    <Link className="apply-back" href={to} data-testid="link-apply-back">
+      Back
+    </Link>
+  );
+}
+
+/** What went wrong, at the top of the screen, with a link to each field. */
+function ErrorSummary({problems}: {problems: AnswerProblem[]}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (problems.length) box.current?.focus();
+  }, [problems]);
+  if (!problems.length) return null;
+  return (
+    <div
+      className="usa-alert usa-alert--error apply-errors margin-bottom-3"
+      role="alert"
+      tabIndex={-1}
+      ref={box}
+      data-testid="status-public-apply-error"
+    >
+      <div className="usa-alert__body">
+        <h2 className="usa-alert__heading margin-top-0">
+          Check your answer to continue
+        </h2>
+        <ul className="usa-list margin-0">
+          {problems.map(({field, message}) => (
+            <li key={field}>
+              <a
+                href={`#${field}`}
+                onClick={event => {
+                  event.preventDefault();
+                  document.getElementById(field)?.focus();
+                }}
+              >
+                {message}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function Start({
+  program,
+  programs,
+  demonstration,
+  agencyName,
+  jurisdictionName,
+  firstTo,
+  asksAboutBills,
+  asksAboutSavings,
+}: {
+  program: EligibilityProgram | null;
+  programs: EligibilityProgram[];
+  demonstration: boolean;
+  agencyName: string;
+  jurisdictionName: string;
+  firstTo: string;
+  asksAboutBills: boolean;
+  asksAboutSavings: boolean;
+}) {
+  const heading = useScreenHeading();
+  const [filter, setFilter] = useState('');
+  const what = program ? programWords(program).name : 'benefits';
+  const title = demonstration
+    ? `Try applying for ${what}`
+    : `Apply for ${what}`;
+  usePageTitle(title);
+  const wanted = filter.trim().toLowerCase();
+  const shown = programs.filter(item => {
+    const words = programWords(item);
+    return `${item.code} ${item.fullName} ${words.name} ${words.helps}`
+      .toLowerCase()
+      .includes(wanted);
+  });
+  return (
+    <div className="apply">
+      <h1 ref={heading} tabIndex={-1} data-testid="heading-page">
+        {title}
+      </h1>
+      <p className="usa-intro">
+        {program
+          ? `${programWords(program).helps}. Answer a few questions to see if your household may qualify, and why.`
+          : 'Answer each question once. We check every program at the same time and show you the reason for each result.'}
+      </p>
       {demonstration && (
-        <Notice tone="warning" testId="status-public-apply-demonstration">
+        <Notice
+          tone="warning"
+          silent
+          testId="status-public-apply-demonstration"
+        >
           <strong>
             This is a demonstration, so you cannot apply for benefits here.
           </strong>{' '}
-          {instanceScope?.jurisdictionName} and its agency are made up. Use
-          made-up answers. Nothing you enter is saved or sent to an agency. To
-          apply for real, visit{' '}
-          <a href="https://www.usa.gov/benefits">USA.gov benefits</a>.
+          {jurisdictionName} and its agency are made up. Use made-up answers.
+          Nothing you enter is saved or sent to an agency. To apply for real, go
+          to <a href="https://www.usa.gov/benefits">USA.gov benefits</a>.
         </Notice>
       )}
-
-      {error && (
-        <Notice tone="error" testId="status-public-apply-error">
-          {error}
-        </Notice>
-      )}
-
-      {isSingleMode && !catalog.loading && !activeSingleProgram && (
-        <Notice tone="error" testId="status-unknown-program">
-          We could not find program {initialProgramCode}. Choose a program from
-          the list below or start a multi-benefit application.
-        </Notice>
-      )}
-
-      {agencyUnconfigured && (
-        <Notice tone="warning" testId="status-public-apply-unavailable">
-          This service cannot accept or save applications until an agency is
-          configured. No household information will be collected here.
-        </Notice>
-      )}
-
-      {applicationReady && step === 'screen' && (
-        <Panel
-          title={
-            activeSingleProgram
-              ? `Step 1 of 2 · Household details for ${activeSingleProgram.label}`
-              : 'Step 1 of 2 · Brief screening (entered once)'
-          }
-          subtitle={
-            demonstration
-              ? 'The rules engine checks these answers and carries them to the next step. It uses federal figures in effect on October 1, 2026.'
-              : 'Your answers here check eligibility with the live Z3 rules engine and carry straight into your application with no duplicate entry.'
-          }
-          testId="panel-public-screening"
+      <h2>Before you start</h2>
+      <ul className="apply-list">
+        <li>You do not need an account or any papers.</li>
+        <li>
+          Have a rough idea of your monthly pay
+          {asksAboutSavings ? ', the money you have in the bank' : ''}
+          {asksAboutBills ? ', and what you pay for housing and bills' : ''}.
+          Your best guess is fine.
+        </li>
+        <li>
+          We use your answers to check the rules, and we do not keep them
+          {demonstration
+            ? ''
+            : ` unless you sign and send them to the ${agencyName.replace(/^the /i, '')}`}
+          . If you close or reload the page, you start again.
+        </li>
+      </ul>
+      <div className="apply-actions">
+        <Link
+          className="usa-button usa-button--big"
+          href={firstTo}
+          data-testid="button-apply-start"
         >
-          <form
-            onSubmit={runBriefScreening}
-            className="form-grid"
-            data-testid="form-public-screening"
-          >
-            {jurisdictionLockedToSingle ? (
-              <Field
-                label="Agency jurisdiction"
-                hint="This site is configured exclusively for this jurisdiction."
-              >
-                <input
-                  value={`${instanceScope?.jurisdictionName || answers.jurisdictionCode} (${answers.jurisdictionCode})`}
-                  readOnly
-                  aria-readonly="true"
-                  data-testid="input-public-jurisdiction-locked"
-                />
-              </Field>
-            ) : (
-              <Field
-                label="Where you live (jurisdiction)"
-                hint={
-                  instanceScope?.locked
-                    ? `Scoped to ${instanceScope.jurisdictionName || instanceScope.jurisdictionCode} and its local units.`
-                    : 'Includes federal baseline, states, districts, and municipalities.'
-                }
-              >
-                <select
-                  value={answers.jurisdictionCode}
-                  onChange={e =>
-                    setAnswers(a => ({...a, jurisdictionCode: e.target.value}))
-                  }
-                  data-testid="select-public-jurisdiction"
-                >
-                  {jurisdictions.length > 0 ? (
-                    jurisdictions.map(j => (
-                      <option key={j.code} value={j.code}>
-                        {j.name} ({j.code})
-                      </option>
-                    ))
-                  ) : (
-                    <option value="US">United States (Federal Baseline)</option>
-                  )}
-                </select>
-              </Field>
-            )}
-
-            {!businessOnlySingle && (
-              <Field
-                label="Household size"
-                hint="Include yourself and household members (1 to 20)."
-              >
-                <input
-                  type="number"
-                  min="1"
-                  max="20"
-                  step="1"
-                  value={answers.householdSize}
-                  onChange={e =>
-                    setAnswers(a => ({...a, householdSize: e.target.value}))
-                  }
-                  required
-                  data-testid="input-public-household-size"
-                />
-              </Field>
-            )}
-
-            {!businessOnlySingle && (
-              <Field label="Your age" hint="Whole number from 0 to 130.">
-                <input
-                  type="number"
-                  min="0"
-                  max="130"
-                  step="1"
-                  value={answers.applicantAge}
-                  onChange={e =>
-                    setAnswers(a => ({...a, applicantAge: e.target.value}))
-                  }
-                  required
-                  data-testid="input-public-age"
-                />
-              </Field>
-            )}
-
-            {showIncomeFields && (
-              <>
-                <Field
-                  label="Qualifying children in household"
-                  hint="Whole number from 0 to 20."
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    max="20"
-                    step="1"
-                    value={answers.qualifyingChildren}
-                    onChange={e =>
-                      setAnswers(a => ({
-                        ...a,
-                        qualifyingChildren: e.target.value,
-                      }))
-                    }
-                    required
-                    data-testid="input-public-children"
-                  />
-                </Field>
-
-                <Field
-                  label="Monthly earned income ($)"
-                  hint="Wages or self-employment before taxes."
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={answers.monthlyEarnedIncome}
-                    onChange={e =>
-                      setAnswers(a => ({
-                        ...a,
-                        monthlyEarnedIncome: e.target.value,
-                      }))
-                    }
-                    required
-                    data-testid="input-public-earned-income"
-                  />
-                </Field>
-
-                <Field
-                  label="Monthly unearned income ($)"
-                  hint="Social Security, unemployment, child support, etc."
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={answers.monthlyUnearnedIncome}
-                    onChange={e =>
-                      setAnswers(a => ({
-                        ...a,
-                        monthlyUnearnedIncome: e.target.value,
-                      }))
-                    }
-                    required
-                    data-testid="input-public-unearned-income"
-                  />
-                </Field>
-              </>
-            )}
-
-            {showResourceField && (
-              <Field
-                label="Countable resources ($)"
-                hint={
-                  answers.jurisdictionCode === 'US-CA'
-                    ? 'California counts assets again for Non-MAGI Medicaid as of January 1, 2026: up to $130,000 for one person or $195,000 for two.'
-                    : 'Cash, checking, or savings (used for Non-MAGI & SNAP where applicable).'
-                }
-              >
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={answers.countableResources}
-                  onChange={e =>
-                    setAnswers(a => ({
-                      ...a,
-                      countableResources: e.target.value,
-                    }))
-                  }
-                  required
-                  data-testid="input-public-resources"
-                />
-              </Field>
-            )}
-
-            {showShelterField && (
-              <Field
-                label="Monthly rent or mortgage ($)"
-                hint="Include property tax and home insurance. Leave out utility bills."
-              >
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={answers.rentOrMortgage}
-                  onChange={e =>
-                    setAnswers(a => ({...a, rentOrMortgage: e.target.value}))
-                  }
-                  required
-                  data-testid="input-public-shelter"
-                />
-              </Field>
-            )}
-
-            {showShelterField && (
-              <ExpeditedSnapQuestions
-                answers={answers}
-                farmWorkQuestion={catalog.data?.farmWorkQuestion ?? null}
-                onChange={change => setAnswers(a => ({...a, ...change}))}
+          Start
+        </Link>
+        {program && (
+          <Link href="/apply" data-testid="link-switch-multi-benefit">
+            Check every program at once
+          </Link>
+        )}
+      </div>
+      {!program && (
+        <section data-testid="panel-individual-program-workflows">
+          <h2>Or check one program</h2>
+          {programs.length > 9 && (
+            <div className="usa-form-group">
+              <label className="usa-label" htmlFor="public-program-search">
+                Find a program
+              </label>
+              <input
+                className="usa-input"
+                id="public-program-search"
+                value={filter}
+                onChange={e => setFilter(e.target.value)}
+                autoComplete="off"
+                data-testid="input-public-program-search"
               />
-            )}
-
-            {showHouseholdCircumstances && (
-              <fieldset className="usa-fieldset app-field wide">
-                <legend className="usa-legend">Household circumstances</legend>
-                <div className="form-grid" style={{marginTop: 6}}>
-                  <Check
-                    checked={answers.hasMinorChild}
-                    onChange={e =>
-                      setAnswers(a => ({
-                        ...a,
-                        hasMinorChild: e.target.checked,
-                      }))
-                    }
-                    data-testid="checkbox-public-minor-child"
-                  >
-                    Minor child lives in the home
-                  </Check>
-                  <Check
-                    checked={answers.isPregnant}
-                    onChange={e =>
-                      setAnswers(a => ({...a, isPregnant: e.target.checked}))
-                    }
-                    data-testid="checkbox-public-pregnant"
-                  >
-                    Someone in the household is pregnant
-                  </Check>
-                  <Check
-                    checked={answers.hasDisability}
-                    onChange={e =>
-                      setAnswers(a => ({
-                        ...a,
-                        hasDisability: e.target.checked,
-                      }))
-                    }
-                    data-testid="checkbox-public-disability"
-                  >
-                    Disability
-                  </Check>
-                  <Check
-                    checked={answers.medicareEnrolled}
-                    onChange={e =>
-                      setAnswers(a => ({
-                        ...a,
-                        medicareEnrolled: e.target.checked,
-                      }))
-                    }
-                    data-testid="checkbox-public-medicare"
-                  >
-                    Enrolled in Medicare
-                  </Check>
-                  <Check
-                    checked={answers.ssiRecipient}
-                    onChange={e =>
-                      setAnswers(a => ({
-                        ...a,
-                        ssiRecipient: e.target.checked,
-                      }))
-                    }
-                    data-testid="checkbox-public-ssi"
-                  >
-                    Receives SSI
-                  </Check>
-                </div>
-              </fieldset>
-            )}
-
-            {showPhiladelphiaFields && (
-              <div className="wide report-detail">
-                <h3>Philadelphia local program details</h3>
-                <div className="form-grid" style={{marginTop: 10}}>
-                  <Field label="Philadelphia resident">
-                    <select
-                      value={answers.isPhiladelphiaResident}
-                      onChange={e =>
-                        setAnswers(a => ({
-                          ...a,
-                          isPhiladelphiaResident: e.target.value as TriState,
-                        }))
-                      }
-                      data-testid="select-public-phl-resident"
-                    >
-                      <option value="unset">Not specified</option>
-                      <option value="yes">Yes</option>
-                      <option value="no">No</option>
-                    </select>
-                  </Field>
-                  <Field label="Own and occupy your home (Homestead)">
-                    <select
-                      value={answers.isOwnerOccupied}
-                      onChange={e =>
-                        setAnswers(a => ({
-                          ...a,
-                          isOwnerOccupied: e.target.value as TriState,
-                        }))
-                      }
-                      data-testid="select-public-owner-occupied"
-                    >
-                      <option value="unset">Not specified</option>
-                      <option value="yes">Yes</option>
-                      <option value="no">No</option>
-                    </select>
-                  </Field>
-                  <Field label="Operate a Philadelphia business (BIRT)">
-                    <select
-                      value={answers.isPhiladelphiaBusiness}
-                      onChange={e =>
-                        setAnswers(a => ({
-                          ...a,
-                          isPhiladelphiaBusiness: e.target.value as TriState,
-                        }))
-                      }
-                      data-testid="select-public-phl-business"
-                    >
-                      <option value="unset">Not specified</option>
-                      <option value="yes">Yes</option>
-                      <option value="no">No</option>
-                    </select>
-                  </Field>
-                  <Field label="Annual business gross receipts ($)">
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={answers.businessGrossReceiptsAnnual}
-                      onChange={e =>
-                        setAnswers(a => ({
-                          ...a,
-                          businessGrossReceiptsAnnual: e.target.value,
-                        }))
-                      }
-                      data-testid="input-public-business-receipts"
-                    />
-                  </Field>
-                </div>
-              </div>
-            )}
-
-            <div className="wide">
-              <button
-                type="submit"
-                className="usa-button"
-                disabled={screeningBusy}
-                data-testid="button-public-screen-continue"
-              >
-                {screeningBusy
-                  ? 'Checking eligibility…'
-                  : 'Check eligibility & continue to application'}
-              </button>
+              <p className="usa-hint" role="status">
+                {shown.length} {shown.length === 1 ? 'program' : 'programs'}
+              </p>
             </div>
-          </form>
-        </Panel>
-      )}
-
-      {applicationReady && step === 'apply' && screenData && (
-        <div className="stack">
-          <Panel
-            title="Your carried-over household details"
-            subtitle="Already captured from Step 1 — you do not need to re-enter any of these fields."
-            action={
-              <button
-                type="button"
-                className="usa-button usa-button--outline"
-                onClick={() => setStep('screen')}
-                data-testid="button-edit-screening-answers"
-              >
-                Edit answers
-              </button>
-            }
-          >
-            <div className="report-meta" data-testid="summary-carried-answers">
-              <span>
-                Jurisdiction: <strong>{screenData.jurisdictionCode}</strong>
-              </span>
-              <span>
-                Household size: <strong>{answers.householdSize}</strong>
-              </span>
-              <span>
-                Age: <strong>{answers.applicantAge}</strong>
-              </span>
-              <span>
-                Monthly earned: <strong>${answers.monthlyEarnedIncome}</strong>
-              </span>
-              <span>
-                Monthly unearned:{' '}
-                <strong>${answers.monthlyUnearnedIncome}</strong>
-              </span>
-              <span>
-                Resources: <strong>${answers.countableResources}</strong>
-              </span>
-              <span>
-                Rule package:{' '}
-                <span className="mono">{screenData.rulePackageVersion}</span>
-              </span>
-            </div>
-          </Panel>
-
-          <Panel
-            title={
-              demonstration
-                ? `Step 2 of 2 · See the results (${screenData.eligibleCount} likely eligible of ${screenData.evaluatedCount} checked)`
-                : isSingleMode && activeSingleProgram
-                  ? `Step 2 of 2 · Complete your ${activeSingleProgram.label} application`
-                  : `Step 2 of 2 · Select programs and submit (${screenData.eligibleCount} likely eligible of ${screenData.evaluatedCount} checked)`
-            }
-            subtitle={
-              demonstration
-                ? 'Choose the programs to include. The likely ones are already selected.'
-                : 'Every program checked below is included in your single direct submission. Eligible programs are pre-selected for you.'
-            }
-            testId="panel-public-application-step"
-          >
-            <form
-              onSubmit={submitApplication}
-              className="stack"
-              data-testid="form-public-application"
-            >
-              <div
-                className="list-cards"
-                data-testid="list-public-screen-results"
-              >
-                {screenData.results.map(res => {
-                  const checked = selectedPrograms.includes(res.programCode);
-                  return (
-                    <Card
-                      key={res.programCode}
-                      data-testid={`card-public-program-${res.programCode}`}
-                    >
-                      <div className="report-top">
-                        <Check
-                          checked={checked}
-                          onChange={() => toggleProgram(res.programCode)}
-                          data-testid={`checkbox-apply-${res.programCode}`}
-                        >
-                          <strong>
-                            {res.label} — {res.fullName}
-                          </strong>
-                        </Check>
-                        <span
-                          className={tagClass(outcomeBadgeClass(res.outcome))}
-                        >
-                          {formatOutcomeLabel(res.outcome)}
-                        </span>
-                      </div>
-                      <p style={{marginTop: 8, marginBottom: 6}}>
-                        {res.summary}
-                      </p>
-                      <ExpeditedSnapNote result={res} />
-                      <div className="report-meta">
-                        <span>{res.agency}</span>
-                        <span>{res.authority}</span>
-                        <span>
-                          {res.z3Verified
-                            ? 'Z3 proof verified'
-                            : demonstration
-                              ? 'Income and household check'
-                              : 'Agency review'}
-                        </span>
-                        {!isSingleMode && (
-                          <Link
-                            href={`/apply/${encodeURIComponent(res.programCode)}`}
-                          >
-                            {demonstration ? 'Try' : 'Apply for'} {res.label}{' '}
-                            only
-                          </Link>
-                        )}
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-
-              <div className="form-grid" style={{marginTop: 12}}>
-                {demonstration ? (
-                  <p className="wide" data-testid="text-demonstration-identity">
-                    A real application would now ask for a name, contact details
-                    and a signature. This demonstration skips them.
-                  </p>
-                ) : (
-                  <>
-                    <Field label="Applicant full name" wide>
-                      <input
-                        value={applicantName}
-                        onChange={e => setApplicantName(e.target.value)}
-                        maxLength={120}
-                        required
-                        data-testid="input-applicant-name"
-                      />
-                    </Field>
-
-                    <Field label="Preferred contact method">
-                      <select
-                        value={contactMethod}
-                        onChange={e =>
-                          setContactMethod(
-                            e.target.value as typeof contactMethod,
-                          )
-                        }
-                        data-testid="select-contact-method"
-                      >
-                        <option value="email">Email</option>
-                        <option value="phone">Phone / SMS</option>
-                        <option value="mail">Postal mail</option>
-                        <option value="none">No follow-up contact</option>
-                      </select>
-                    </Field>
-
-                    {contactMethod !== 'none' && (
-                      <Field
-                        label={
-                          contactMethod === 'email'
-                            ? 'Email address'
-                            : contactMethod === 'phone'
-                              ? 'Phone number'
-                              : 'Mailing address'
-                        }
-                      >
-                        <input
-                          value={contactValue}
-                          onChange={e => setContactValue(e.target.value)}
-                          maxLength={200}
-                          required
-                          data-testid="input-contact-value"
-                        />
-                      </Field>
-                    )}
-
-                    <div className="wide">
-                      <Check
-                        checked={attestationAccepted}
-                        onChange={e => setAttestationAccepted(e.target.checked)}
-                        data-testid="checkbox-attestation"
-                      >
-                        I declare that the information provided in this
-                        application is true and complete to the best of my
-                        knowledge, and I authorize the agency to check
-                        agency-held records first to verify eligibility.
-                      </Check>
-                    </div>
-
-                    <Field
-                      label="Electronic signature (type your full name)"
-                      wide
-                    >
-                      <input
-                        value={attestationSignedBy}
-                        onChange={e => setAttestationSignedBy(e.target.value)}
-                        maxLength={120}
-                        required
-                        data-testid="input-attestation-signature"
-                      />
-                    </Field>
-                  </>
-                )}
-
-                <div className="wide">
-                  <button
-                    type="submit"
-                    className="usa-button"
-                    disabled={submitting || selectedPrograms.length === 0}
-                    data-testid="button-submit-public-application"
-                  >
-                    {submitting
-                      ? 'Submitting application…'
-                      : `${demonstration ? 'Finish the demonstration' : 'Submit application'} (${selectedPrograms.length} ${selectedPrograms.length === 1 ? 'program' : 'programs'})`}
-                  </button>
-                </div>
-              </div>
-            </form>
-          </Panel>
-        </div>
-      )}
-
-      {applicationReady && step === 'submitted' && submitted && (
-        <Panel
-          title={
-            demonstration
-              ? 'Demonstration finished'
-              : `Application submitted · ${submitted.id}`
-          }
-          subtitle={
-            demonstration
-              ? 'At a real agency, staff would now see these answers and results.'
-              : 'Your household details and Z3 eligibility findings have been filed directly with the agency for review.'
-          }
-          testId="panel-public-application-receipt"
-        >
-          {demonstration ? (
-            <Notice tone="success" testId="status-demonstration-finished">
-              You did not apply for benefits, and nothing was saved.
-            </Notice>
-          ) : (
-            <>
-              <Notice
-                tone="success"
-                testId="status-public-application-submitted"
-              >
-                Application {submitted.id} was received on{' '}
-                <DateText value={submitted.submittedAt} /> under case number{' '}
-                <strong className="mono">{submitted.caseId}</strong>.
-              </Notice>
-
-              <div className="integrity-grid" style={{marginTop: 16}}>
-                <div className="integrity-card">
-                  <span>Case number</span>
-                  <strong className="mono" data-testid="text-submitted-case-id">
-                    {submitted.caseId}
-                  </strong>
-                  <p>
-                    Keep this number for agency follow-up and consent sharing.
-                  </p>
-                </div>
-                <div className="integrity-card">
-                  <span>Programs filed</span>
-                  <strong>{submitted.selectedPrograms.length}</strong>
-                  <p>{submitted.selectedPrograms.join(', ')}</p>
-                </div>
-              </div>
-            </>
           )}
-
-          <ExpeditedSnapNotice
-            application={submitted}
-            demonstration={demonstration}
-          />
-
-          <div className="list-cards" style={{marginTop: 16}}>
-            {submitted.screeningResults.map(res => (
-              <Card key={res.programCode}>
-                <div className="report-top">
-                  <h3>
-                    {res.label} — {res.fullName}
-                  </h3>
-                  <span className={tagClass(outcomeBadgeClass(res.outcome))}>
-                    {formatOutcomeLabel(res.outcome)}
-                  </span>
-                </div>
-                <p>{res.summary}</p>
-                <p className="text-base-dark font-sans-3xs">
-                  {res.agency} · {res.authority}
-                </p>
-              </Card>
-            ))}
-          </div>
-
-          <div className="decision-actions">
-            <button
-              type="button"
-              className="usa-button usa-button--outline"
-              onClick={() => {
-                setStep('screen');
-                setSubmitted(null);
-                setScreenData(null);
-                setApplicantName('');
-                setContactValue('');
-                setAttestationAccepted(false);
-                setAttestationSignedBy('');
-              }}
-              data-testid="button-start-another-application"
-            >
-              {demonstration
-                ? 'Try different answers'
-                : 'Start another application'}
-            </button>
-          </div>
-        </Panel>
+          <ul
+            className="program-tiles"
+            data-testid="table-public-program-workflows"
+          >
+            {shown.map(item => {
+              const words = programWords(item);
+              return (
+                <li key={item.code}>
+                  <Link
+                    href={`/apply/${encodeURIComponent(item.code)}`}
+                    data-testid={`link-apply-program-${item.code}`}
+                  >
+                    <strong>{words.name}</strong>
+                    <span>{words.helps}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
+    </div>
+  );
+}
 
-      <Panel
-        title={
-          catalog.loading || agencyUnconfigured
-            ? 'Available programs'
-            : demonstration
-              ? 'Try one program'
-              : 'Apply for an individual program'
-        }
-        subtitle={
-          catalog.loading
-            ? 'Loading programs.'
-            : agencyUnconfigured
-              ? `Showing ${jurisdictionPrograms.length} programs for ${answers.jurisdictionCode}. Application workflows require agency setup.`
-              : demonstration
-                ? `${jurisdictionPrograms.length} programs in this demonstration.`
-                : `Showing ${jurisdictionPrograms.length} programs offered for ${answers.jurisdictionCode} — out-of-jurisdiction programs are hidden automatically.`
-        }
-        testId="panel-individual-program-workflows"
+function Question({
+  question,
+  answers,
+  change,
+  progress,
+  backTo,
+  onContinue,
+}: {
+  question: QuestionId;
+  answers: ApplyAnswers;
+  change: (next: Partial<ApplyAnswers>) => void;
+  progress: ReactNode;
+  backTo: string;
+  onContinue: () => void;
+}) {
+  const heading = useScreenHeading();
+  const {data} = useCatalog();
+  const [problems, setProblems] = useState<AnswerProblem[]>([]);
+  const words = QUESTION_WORDS[question];
+  usePageTitle(problems.length ? `Error: ${words}` : words);
+  const problem = Object.fromEntries(
+    problems.map(({field, message}) => [field, message]),
+  );
+  // California counts assets again for some Medicaid groups, so people there need to know the limits (Jan 1, 2026).
+  const hint =
+    question === 'savings' && answers.jurisdictionCode === 'US-CA'
+      ? `${HINTS.savings} For some Medi-Cal groups, California counts assets over $130,000 for one person or $195,000 for two.`
+      : HINTS[question];
+
+  const text = (
+    field: keyof ApplyAnswers & string,
+    testId: string,
+    options: {money?: boolean; heading?: boolean; label?: string} = {},
+  ) => (
+    <TextQuestion
+      field={field}
+      label={options.label ?? words}
+      hint={options.label ? undefined : hint}
+      money={options.money}
+      headingRef={options.label ? undefined : heading}
+      problem={problem[field]}
+      value={String(answers[field] ?? '')}
+      onChange={value => change({[field]: value})}
+      testId={testId}
+    />
+  );
+  const yesOrNo = (
+    field:
+      | 'children'
+      | 'pregnant'
+      | 'philadelphiaResident'
+      | 'ownerOccupied'
+      | 'philadelphiaBusiness',
+    testId: string,
+  ) =>
+    (['yes', 'no'] as YesNo[]).map((value, index) => (
+      <Check
+        key={value}
+        tile
+        type="radio"
+        name={field}
+        id={index === 0 ? field : undefined}
+        checked={answers[field] === value}
+        onChange={() => change({[field]: value})}
+        data-testid={`${testId}-${value}`}
       >
-        <div className="toolbar">
-          <Field label="Find a program">
-            <input
-              id="public-program-search"
-              value={programSearch}
-              onChange={e => setProgramSearch(e.target.value)}
-              placeholder="Medicaid, SNAP, CHIP, VITA, Homestead…"
-              data-testid="input-public-program-search"
-            />
-          </Field>
-          <span className="text-base-dark font-sans-3xs">
-            {filteredDirectory.length}{' '}
-            {filteredDirectory.length === 1 ? 'program' : 'programs'} available
-          </span>
-        </div>
+        {value === 'yes' ? 'Yes' : 'No'}
+      </Check>
+    ));
 
-        {catalog.loading ? (
-          <Loading label="Loading programs" />
-        ) : catalog.error ? (
-          <ErrorState message={catalog.error} retry={catalog.reload} />
-        ) : filteredDirectory.length === 0 ? (
-          <Empty title="No matching programs" />
-        ) : (
-          <div className="usa-table-container--scrollable" tabIndex={0}>
-            <table
-              className="usa-table usa-table--borderless"
-              data-testid="table-public-program-workflows"
+  return (
+    <div className="apply">
+      <BackLink to={backTo} />
+      {progress}
+      <ErrorSummary problems={problems} />
+      <form
+        className="apply-question"
+        noValidate
+        onSubmit={event => {
+          event.preventDefault();
+          const found = problemsWith(question, answers);
+          setProblems(found);
+          if (!found.length) onContinue();
+        }}
+        data-testid={`form-apply-${question}`}
+      >
+        {question === 'place' && (
+          <div
+            className={`usa-form-group margin-top-0${problem.jurisdictionCode ? ' usa-form-group--error' : ''}`}
+          >
+            <h1 ref={heading} tabIndex={-1} data-testid="heading-page">
+              <label htmlFor="jurisdictionCode">{words}</label>
+            </h1>
+            {problem.jurisdictionCode && (
+              <span className="usa-error-message" id="jurisdictionCode-error">
+                {problem.jurisdictionCode}
+              </span>
+            )}
+            <select
+              className="usa-select"
+              id="jurisdictionCode"
+              value={answers.jurisdictionCode}
+              onChange={e => change({jurisdictionCode: e.target.value})}
+              aria-invalid={problem.jurisdictionCode ? true : undefined}
+              aria-describedby={
+                problem.jurisdictionCode ? 'jurisdictionCode-error' : undefined
+              }
+              data-testid="select-public-jurisdiction"
             >
-              <thead>
-                <tr>
-                  <th>Program</th>
-                  <th>Agency</th>
-                  <th>Jurisdiction</th>
-                  <th>Authority</th>
-                  <th>
-                    {agencyUnconfigured ? 'Availability' : 'Direct workflow'}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredDirectory.map(p => (
-                  <tr key={p.code} data-testid={`row-public-program-${p.code}`}>
-                    <td>
-                      <strong>{p.label}</strong>
-                      <div className="text-base-dark font-sans-3xs">
-                        {p.fullName}
-                      </div>
-                    </td>
-                    <td>{p.agency}</td>
-                    <td className="mono">{p.jurisdictionScope}</td>
-                    <td>{p.authority}</td>
-                    <td>
-                      {agencyUnconfigured ? (
-                        'Requires agency setup'
-                      ) : (
-                        <Link
-                          className="usa-button usa-button--outline"
-                          href={`/apply/${encodeURIComponent(p.code)}`}
-                          data-testid={`link-apply-program-${p.code}`}
-                        >
-                          {demonstration
-                            ? 'Try this program'
-                            : 'Apply directly'}
-                        </Link>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              <option value="">Choose a place</option>
+              {(data?.jurisdictions ?? []).map(place => (
+                <option key={place.code} value={place.code}>
+                  {place.name}
+                </option>
+              ))}
+            </select>
           </div>
         )}
-      </Panel>
-    </>
+        {question === 'people' &&
+          text('householdSize', 'input-public-household-size')}
+        {question === 'age' && text('applicantAge', 'input-public-age')}
+        {question === 'tax-children' &&
+          text('taxChildren', 'input-public-children')}
+        {question === 'pay' &&
+          text('monthlyEarnedIncome', 'input-public-earned-income', {
+            money: true,
+          })}
+        {question === 'other-money' &&
+          text('monthlyUnearnedIncome', 'input-public-unearned-income', {
+            money: true,
+          })}
+        {question === 'savings' &&
+          text('countableResources', 'input-public-resources', {money: true})}
+        {question === 'rent' &&
+          text('rentOrMortgage', 'input-public-shelter', {money: true})}
+        {(question === 'children' || question === 'pregnant') && (
+          <Group
+            field={question}
+            heading={words}
+            problem={problem[question]}
+            headingRef={heading}
+          >
+            {yesOrNo(question, `radio-public-${question}`)}
+          </Group>
+        )}
+        {question === 'health' && (
+          <Group
+            field="health"
+            heading={words}
+            hint="Choose all that apply."
+            problem={problem.health}
+            headingRef={heading}
+          >
+            {HEALTH_CHOICES.map(({code, label}, index) => (
+              <Check
+                key={code}
+                tile
+                id={index === 0 ? 'health' : undefined}
+                checked={Boolean(answers.health?.includes(code))}
+                onChange={() => {
+                  const now = answers.health ?? [];
+                  const next = now.includes(code)
+                    ? now.filter(item => item !== code)
+                    : [...now, code];
+                  change({health: next.length ? next : null});
+                }}
+                data-testid={`checkbox-public-${code}`}
+              >
+                {label}
+              </Check>
+            ))}
+            <Check
+              tile
+              checked={answers.health?.length === 0}
+              onChange={e => change({health: e.target.checked ? [] : null})}
+              data-testid="checkbox-public-health-none"
+            >
+              None of these
+            </Check>
+          </Group>
+        )}
+        {(question === 'bills' || question === 'farm-work') && (
+          <ExpeditedSnapQuestions
+            answers={answers}
+            farmWorkQuestion={data?.farmWorkQuestion ?? null}
+            onChange={change}
+            show={question}
+            problems={problem}
+            headingRef={heading}
+          />
+        )}
+        {question === 'philadelphia' && (
+          <>
+            <h1 ref={heading} tabIndex={-1} data-testid="heading-page">
+              {words}
+            </h1>
+            <p className="usa-hint">
+              You can skip any of these. Staff may ask you later.
+            </p>
+            {(
+              [
+                [
+                  'philadelphiaResident',
+                  'Do you live in Philadelphia?',
+                  'radio-public-phl-resident',
+                ],
+                [
+                  'ownerOccupied',
+                  'Do you own the home you live in?',
+                  'radio-public-owner-occupied',
+                ],
+                [
+                  'philadelphiaBusiness',
+                  'Do you run a business in Philadelphia?',
+                  'radio-public-phl-business',
+                ],
+              ] as const
+            ).map(([field, label, testId]) => (
+              <fieldset className="usa-fieldset margin-top-3" key={field}>
+                <legend className="usa-legend text-bold">{label}</legend>
+                {yesOrNo(field, testId)}
+              </fieldset>
+            ))}
+            {text(
+              'businessGrossReceiptsAnnual',
+              'input-public-business-receipts',
+              {
+                money: true,
+                label:
+                  'If you run a business, how much did it take in last year before costs?',
+              },
+            )}
+          </>
+        )}
+        <div className="apply-actions">
+          <button
+            type="submit"
+            className="usa-button"
+            data-testid="button-apply-continue"
+          >
+            Continue
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** One typed answer. When it is the only question on the screen, its label is the page heading. */
+function TextQuestion({
+  field,
+  label,
+  hint,
+  money = false,
+  headingRef,
+  problem,
+  value,
+  onChange,
+  testId,
+}: {
+  field: string;
+  label: string;
+  hint?: string;
+  money?: boolean;
+  headingRef?: React.Ref<HTMLHeadingElement>;
+  problem?: string;
+  value: string;
+  onChange: (value: string) => void;
+  testId: string;
+}) {
+  const described = [hint && `${field}-hint`, problem && `${field}-error`]
+    .filter(Boolean)
+    .join(' ');
+  const input = (
+    <input
+      className={`usa-input${money ? '' : ' usa-input--short'}`}
+      id={field}
+      name={field}
+      inputMode={money ? 'decimal' : 'numeric'}
+      autoComplete="off"
+      value={value}
+      onChange={e => onChange(e.target.value)}
+      aria-invalid={problem ? true : undefined}
+      aria-describedby={described || undefined}
+      data-testid={testId}
+    />
+  );
+  return (
+    <div
+      className={`usa-form-group${headingRef ? ' margin-top-0' : ''}${problem ? ' usa-form-group--error' : ''}`}
+    >
+      {headingRef ? (
+        <h1 ref={headingRef} tabIndex={-1} data-testid="heading-page">
+          <label htmlFor={field}>{label}</label>
+        </h1>
+      ) : (
+        <label className="usa-label text-bold" htmlFor={field}>
+          {label}
+        </label>
+      )}
+      {hint && (
+        <div className="usa-hint" id={`${field}-hint`}>
+          {hint}
+        </div>
+      )}
+      {problem && (
+        <span className="usa-error-message" id={`${field}-error`}>
+          {problem}
+        </span>
+      )}
+      {money ? (
+        <div className="apply-money">
+          <span aria-hidden="true">$</span>
+          {input}
+        </div>
+      ) : (
+        input
+      )}
+    </div>
+  );
+}
+
+function CheckAnswers({
+  context,
+  answers,
+  changeLink,
+  backTo,
+  onResults,
+}: {
+  context: ApplyContext;
+  answers: ApplyAnswers;
+  changeLink: (question: QuestionId) => string;
+  backTo: string;
+  onResults: (response: PublicScreenResponse) => void;
+}) {
+  const heading = useScreenHeading();
+  const {data} = useCatalog();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  usePageTitle('Check your answers');
+  const place =
+    data?.jurisdictions.find(item => item.code === answers.jurisdictionCode)
+      ?.name ?? '';
+  async function check() {
+    setError('');
+    setBusy(true);
+    try {
+      const response = await api.publicEligibilityScreen({
+        profile: profileFrom(context, answers),
+        programCodes: context.oneProgram
+          ? context.programs.map(item => item.code)
+          : undefined,
+      });
+      onResults(response);
+    } catch (err) {
+      setError(responseError(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="apply">
+      <BackLink to={backTo} />
+      <Progress
+        sections={sectionsFor(context, answers.jurisdictionCode)}
+        current="check"
+      />
+      <h1 ref={heading} tabIndex={-1} data-testid="heading-page">
+        Check your answers
+      </h1>
+      <dl className="answer-list" data-testid="summary-carried-answers">
+        {questionsFor(context, answers).map(id => (
+          <div key={id}>
+            <dt>{QUESTION_WORDS[id]}</dt>
+            <dd>{answerInWords(id, answers, place)}</dd>
+            <dd className="answer-list__change">
+              <Link href={changeLink(id)} data-testid={`link-change-${id}`}>
+                Change
+                <span className="usa-sr-only">: {QUESTION_WORDS[id]}</span>
+              </Link>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div aria-live="assertive">
+        {error && (
+          <div className="margin-top-3">
+            <Notice tone="error" silent testId="status-public-apply-error">
+              {error}
+            </Notice>
+          </div>
+        )}
+      </div>
+      <div className="apply-actions">
+        <button
+          type="button"
+          className="usa-button"
+          onClick={() => {
+            if (!busy) void check();
+          }}
+          aria-disabled={busy}
+          data-testid="button-public-screen-continue"
+        >
+          {busy ? 'Checking the rules…' : 'See my results'}
+        </button>
+        <span role="status" className="usa-sr-only">
+          {busy ? 'Checking the rules for each program' : ''}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const OUTCOMES = {
+  likely: {
+    heading: 'Your household may qualify',
+    tag: 'May qualify',
+    next: 'Apply for this program. The agency checks your answers and decides.',
+    demonstration:
+      'At a real agency, you would apply next. Staff check your answers and decide.',
+  },
+  more: {
+    heading: 'Staff need to know more',
+    tag: 'More information needed',
+    next: 'You can still apply. Staff will ask you about what is missing.',
+    demonstration:
+      'At a real agency, you could still apply. Staff would ask about what is missing.',
+  },
+  unlikely: {
+    heading: 'Your household may not qualify now',
+    tag: 'May not qualify',
+    next: 'You can still apply, and you have the right to a decision in writing. If your income, household or bills change, check again.',
+    demonstration:
+      'At a real agency, you could still apply and get a decision in writing. If your income, household or bills change, check again.',
+  },
+} as const;
+type OutcomeGroup = keyof typeof OUTCOMES;
+
+function outcomeGroup(outcome: string): OutcomeGroup {
+  if (outcome === 'eligible') return 'likely';
+  return outcome === 'ineligible' ? 'unlikely' : 'more';
+}
+
+function Results({
+  response,
+  demonstration,
+  changeTo,
+  applyTo,
+  onStartOver,
+}: {
+  response: PublicScreenResponse;
+  demonstration: boolean;
+  changeTo: string;
+  applyTo: string;
+  onStartOver: () => void;
+}) {
+  const heading = useScreenHeading();
+  usePageTitle('Your results');
+  const groups = (Object.keys(OUTCOMES) as OutcomeGroup[])
+    .map(group => ({
+      group,
+      results: response.results.filter(
+        res => outcomeGroup(res.outcome) === group,
+      ),
+    }))
+    .filter(({results}) => results.length > 0);
+  const likely = response.eligibleCount;
+  // What the staff side would hold, so the page can show the day SNAP would be due.
+  const asSubmitted: SubmittedBenefitApplication = {
+    id: 'Demonstration',
+    caseId: 'Not saved',
+    applicationKind: 'multi_benefit',
+    selectedPrograms: response.results.map(res => res.programCode),
+    jurisdictionCode: response.jurisdictionCode,
+    preferredContactMethod: 'none',
+    status: 'demonstration',
+    screeningResults: response.results,
+    submittedAt: new Date().toISOString(),
+  };
+  return (
+    <div className="apply" data-testid="list-public-screen-results">
+      <h1 ref={heading} tabIndex={-1} data-testid="heading-page">
+        {likely
+          ? `Your household may qualify for ${
+              response.evaluatedCount === 1
+                ? programWords({
+                    ...response.results[0],
+                    code: response.results[0].programCode,
+                  }).name
+                : `${likely} of the ${response.evaluatedCount} programs we checked`
+            }`
+          : 'Your results'}
+      </h1>
+      <p>
+        These results use the answers you gave. They are not a decision. Only
+        the agency can decide.
+      </p>
+      {groups.map(({group, results}) => (
+        <section key={group}>
+          <h2>{OUTCOMES[group].heading}</h2>
+          <ul className="result-group">
+            {results.map(res => {
+              const words = programWords({...res, code: res.programCode});
+              return (
+                <li
+                  key={res.programCode}
+                  className={`result result--${group}`}
+                  data-testid={`card-public-program-${res.programCode}`}
+                >
+                  <h3>
+                    {words.name}
+                    <span className="usa-sr-only">: {OUTCOMES[group].tag}</span>
+                  </h3>
+                  <p>{words.helps}</p>
+                  {res.estimatedMonthlyAllotment !== undefined && (
+                    <p className="result__amount">
+                      About $
+                      {res.estimatedMonthlyAllotment.toLocaleString('en-US')} a
+                      month
+                    </p>
+                  )}
+                  <p>
+                    <strong>Why:</strong> {res.summary}
+                  </p>
+                  <ExpeditedSnapNote result={res} />
+                  <p>
+                    <strong>What to do:</strong>{' '}
+                    {OUTCOMES[group][demonstration ? 'demonstration' : 'next']}
+                  </p>
+                  <details>
+                    <summary>Rules used</summary>
+                    <p>
+                      {res.fullName}. {res.authority}. Run by {res.agency}.
+                    </p>
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+
+      {demonstration ? (
+        <p data-testid="text-demonstration-identity">
+          A real application would now ask for a name, contact details and a
+          signature. This demonstration skips them.
+        </p>
+      ) : (
+        <div className="apply-actions">
+          <Link
+            className="usa-button"
+            href={applyTo}
+            data-testid="button-continue-to-apply"
+          >
+            Continue to apply
+          </Link>
+        </div>
+      )}
+      {demonstration && (
+        <section>
+          <h2>What would happen next at a real agency</h2>
+          <ol className="apply-list">
+            <li>Staff get these answers, so you do not repeat them.</li>
+            <li>
+              Staff check the records the agency already has, then ask only for
+              what is missing.
+            </li>
+            <li>
+              You get a decision in writing. If you do not agree, you can ask
+              for a hearing.
+            </li>
+          </ol>
+          <ExpeditedSnapNotice application={asSubmitted} demonstration />
+          <p
+            className="margin-top-2"
+            data-testid="status-demonstration-finished"
+          >
+            You did not apply for benefits, and nothing was saved.
+          </p>
+        </section>
+      )}
+      <div className="apply-actions">
+        <Link
+          className={
+            demonstration ? 'usa-button usa-button--outline' : undefined
+          }
+          href={changeTo}
+          data-testid="button-edit-screening-answers"
+        >
+          Change my answers
+        </Link>
+        <button
+          type="button"
+          className="usa-button usa-button--unstyled"
+          onClick={() => window.print()}
+        >
+          Print or save
+        </button>
+        <button
+          type="button"
+          className="usa-button usa-button--unstyled"
+          onClick={onStartOver}
+          data-testid="button-start-another-application"
+        >
+          Start over
+        </button>
+      </div>
+      <p className="usa-hint margin-top-3">
+        Rules version {response.rulePackageVersion}
+      </p>
+    </div>
+  );
+}
+
+function ChoosePrograms({
+  results,
+  selected,
+  onChange,
+  backTo,
+  onContinue,
+}: {
+  results: PublicScreenResult[];
+  selected: string[];
+  onChange: (codes: string[]) => void;
+  backTo: string;
+  onContinue: () => void;
+}) {
+  const heading = useScreenHeading();
+  const [problems, setProblems] = useState<AnswerProblem[]>([]);
+  usePageTitle('Choose programs');
+  return (
+    <div className="apply">
+      <BackLink to={backTo} />
+      <ErrorSummary problems={problems} />
+      <form
+        className="apply-question"
+        onSubmit={event => {
+          event.preventDefault();
+          if (selected.length) onContinue();
+          else
+            setProblems([
+              {field: 'programs', message: 'Choose at least one program.'},
+            ]);
+        }}
+      >
+        <Group
+          field="programs"
+          heading="Which programs do you want to apply for?"
+          hint="You can apply for any program, even if you may not qualify. We chose the likely ones for you."
+          problem={problems[0]?.message}
+          headingRef={heading}
+        >
+          {results.map((res, index) => (
+            <Check
+              key={res.programCode}
+              tile
+              id={index === 0 ? 'programs' : undefined}
+              checked={selected.includes(res.programCode)}
+              onChange={() =>
+                onChange(
+                  selected.includes(res.programCode)
+                    ? selected.filter(code => code !== res.programCode)
+                    : [...selected, res.programCode],
+                )
+              }
+              data-testid={`checkbox-apply-${res.programCode}`}
+            >
+              {programWords({...res, code: res.programCode}).name}:{' '}
+              {OUTCOMES[outcomeGroup(res.outcome)].tag.toLowerCase()}
+            </Check>
+          ))}
+        </Group>
+        <div className="apply-actions">
+          <button type="submit" className="usa-button">
+            Continue
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ContactAndSign({
+  step,
+  contactTo,
+  programsTo,
+  onContact,
+  send,
+}: {
+  step: 'contact' | 'sign';
+  contactTo: string;
+  programsTo: string;
+  onContact: () => void;
+  send: (person: {
+    applicantName: string;
+    preferredContactMethod: ContactMethod;
+    contactValue?: string;
+    attestationSignedBy: string;
+  }) => Promise<void>;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [name, setName] = useState('');
+  const [method, setMethod] = useState<ContactMethod>('email');
+  const [contact, setContact] = useState('');
+  const [agreed, setAgreed] = useState(false);
+  const [signature, setSignature] = useState('');
+  const [problems, setProblems] = useState<AnswerProblem[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const title =
+    step === 'contact' ? 'How can the agency reach you?' : 'Sign and send';
+  usePageTitle(problems.length ? `Error: ${title}` : title);
+  const [, setLocation] = useLocation();
+  const nameMissing = step === 'sign' && !name.trim();
+  useEffect(() => {
+    if (nameMissing) setLocation(contactTo, {replace: true});
+  }, [nameMissing, contactTo, setLocation]);
+  useEffect(() => {
+    setProblems([]);
+    window.scrollTo(0, 0);
+    heading.current?.focus({preventScroll: true});
+  }, [step]);
+  const problem = Object.fromEntries(
+    problems.map(({field, message}) => [field, message]),
+  );
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setError('');
+    const found: AnswerProblem[] = [];
+    if (step === 'contact') {
+      if (!name.trim())
+        found.push({field: 'applicantName', message: 'Enter your full name.'});
+      if (method !== 'none' && !contact.trim())
+        found.push({
+          field: 'contactValue',
+          message: `Enter your ${CONTACT_WORDS[method].label.toLowerCase()}.`,
+        });
+      setProblems(found);
+      if (!found.length) onContact();
+      return;
+    }
+    if (!agreed)
+      found.push({
+        field: 'agreed',
+        message: 'Check the box to say your answers are true.',
+      });
+    if (!signature.trim())
+      found.push({field: 'signature', message: 'Type your full name to sign.'});
+    setProblems(found);
+    if (found.length || busy) return;
+    setBusy(true);
+    try {
+      await send({
+        applicantName: name.trim(),
+        preferredContactMethod: method,
+        ...(method !== 'none' ? {contactValue: contact.trim()} : {}),
+        attestationSignedBy: signature.trim(),
+      });
+    } catch (err) {
+      setError(responseError(err));
+      setBusy(false);
+    }
+  }
+
+  const field = (
+    id: string,
+    label: string,
+    value: string,
+    set: (value: string) => void,
+    options: {
+      autoComplete: string;
+      type?: string;
+      max: number;
+      testId: string;
+    },
+  ) => (
+    <div
+      className={`usa-form-group${problem[id] ? ' usa-form-group--error' : ''}`}
+    >
+      <label className="usa-label text-bold" htmlFor={id}>
+        {label}
+      </label>
+      {problem[id] && (
+        <span className="usa-error-message" id={`${id}-error`}>
+          {problem[id]}
+        </span>
+      )}
+      <input
+        className="usa-input"
+        id={id}
+        type={options.type ?? 'text'}
+        autoComplete={options.autoComplete}
+        maxLength={options.max}
+        value={value}
+        onChange={e => set(e.target.value)}
+        aria-invalid={problem[id] ? true : undefined}
+        aria-describedby={problem[id] ? `${id}-error` : undefined}
+        data-testid={options.testId}
+      />
+    </div>
+  );
+
+  return (
+    <div className="apply">
+      <BackLink to={step === 'contact' ? programsTo : contactTo} />
+      <ErrorSummary problems={problems} />
+      <form
+        className="apply-question"
+        noValidate
+        onSubmit={event => void submit(event)}
+        data-testid="form-public-application"
+      >
+        <h1 ref={heading} tabIndex={-1} data-testid="heading-page">
+          {title}
+        </h1>
+        {step === 'contact' ? (
+          <>
+            {field('applicantName', 'Your full name', name, setName, {
+              autoComplete: 'name',
+              max: 120,
+              testId: 'input-applicant-name',
+            })}
+            <fieldset className="usa-fieldset margin-top-3">
+              <legend className="usa-legend text-bold">
+                What is the best way to contact you?
+              </legend>
+              {(
+                [
+                  ['email', 'Email'],
+                  ['phone', 'Phone or text'],
+                  ['mail', 'Mail'],
+                  ['none', 'Do not contact me'],
+                ] as const
+              ).map(([value, label]) => (
+                <Check
+                  key={value}
+                  tile
+                  type="radio"
+                  name="contact-method"
+                  checked={method === value}
+                  onChange={() => {
+                    setMethod(value);
+                    setContact('');
+                  }}
+                  data-testid={`radio-contact-${value}`}
+                >
+                  {label}
+                </Check>
+              ))}
+            </fieldset>
+            {method !== 'none' &&
+              field(
+                'contactValue',
+                CONTACT_WORDS[method].label,
+                contact,
+                setContact,
+                {
+                  autoComplete: CONTACT_WORDS[method].autoComplete,
+                  type: CONTACT_WORDS[method].type,
+                  max: 200,
+                  testId: 'input-contact-value',
+                },
+              )}
+          </>
+        ) : (
+          <>
+            <p>
+              The day you send this is the day your application counts from. The
+              agency checks its own records first, and asks you only for what is
+              missing.
+            </p>
+            <div
+              className={
+                problem.agreed
+                  ? 'usa-form-group usa-form-group--error'
+                  : undefined
+              }
+            >
+              {problem.agreed && (
+                <span className="usa-error-message" id="agreed-error">
+                  {problem.agreed}
+                </span>
+              )}
+              <Check
+                tile
+                id="agreed"
+                checked={agreed}
+                onChange={e => setAgreed(e.target.checked)}
+                aria-describedby={problem.agreed ? 'agreed-error' : undefined}
+                data-testid="checkbox-attestation"
+              >
+                I declare that the information provided in this application is
+                true and complete to the best of my knowledge, and I authorize
+                the agency to check agency-held records first to verify
+                eligibility.
+              </Check>
+            </div>
+            {field(
+              'signature',
+              'Type your full name to sign',
+              signature,
+              setSignature,
+              {
+                autoComplete: 'name',
+                max: 120,
+                testId: 'input-attestation-signature',
+              },
+            )}
+          </>
+        )}
+        <div aria-live="assertive">
+          {error && (
+            <div className="margin-top-3">
+              <Notice
+                tone="error"
+                silent
+                testId="status-public-apply-send-error"
+              >
+                {error}
+              </Notice>
+            </div>
+          )}
+        </div>
+        <div className="apply-actions">
+          <button
+            type="submit"
+            className="usa-button"
+            aria-disabled={busy}
+            data-testid="button-submit-public-application"
+          >
+            {step === 'contact'
+              ? 'Continue'
+              : busy
+                ? 'Sending…'
+                : 'Sign and send'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Sent({
+  submitted,
+  onStartOver,
+}: {
+  submitted: SubmittedBenefitApplication;
+  onStartOver: () => void;
+}) {
+  const heading = useScreenHeading();
+  usePageTitle('Application sent');
+  return (
+    <div className="apply" data-testid="panel-public-application-receipt">
+      <h1 ref={heading} tabIndex={-1} data-testid="heading-page">
+        Your application was sent
+      </h1>
+      <Notice
+        tone="success"
+        silent
+        testId="status-public-application-submitted"
+      >
+        The agency got it on <DateText value={submitted.submittedAt} />. Your
+        case number is{' '}
+        <strong data-testid="text-submitted-case-id">{submitted.caseId}</strong>
+        . Keep this number.
+      </Notice>
+      <ExpeditedSnapNotice application={submitted} demonstration={false} />
+      <h2>What happens next</h2>
+      <ol className="apply-list">
+        <li>Staff check the records the agency already has.</li>
+        <li>If something is missing, they contact you and tell you what.</li>
+        <li>
+          You get a decision in writing. If you do not agree, you can ask for a
+          hearing.
+        </li>
+      </ol>
+      <h2>Programs you applied for</h2>
+      <ul className="apply-list">
+        {submitted.screeningResults.map(res => (
+          <li key={res.programCode}>
+            {programWords({...res, code: res.programCode}).name}
+          </li>
+        ))}
+      </ul>
+      <div className="apply-actions">
+        <button
+          type="button"
+          className="usa-button usa-button--outline"
+          onClick={() => window.print()}
+        >
+          Print or save
+        </button>
+        <button
+          type="button"
+          className="usa-button usa-button--unstyled"
+          onClick={onStartOver}
+          data-testid="button-start-another-application"
+        >
+          Start another application
+        </button>
+      </div>
+    </div>
   );
 }
