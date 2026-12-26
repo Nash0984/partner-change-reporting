@@ -5,7 +5,9 @@
 import crypto from 'node:crypto';
 import {audit} from '../partner-reporting/audit-log.js';
 import {isStorableText} from '../partner-reporting/rules.js';
+import {APPLICANT_ACTOR} from './applicant-answers.js';
 import {
+  PROGRAM_CATALOG,
   RULE_PACKAGE_VERSION,
   findProgram,
   normalizeJurisdictionCode,
@@ -286,7 +288,7 @@ export function validatePublicApplicationInput(body) {
   if (
     !Array.isArray(body.selectedPrograms) ||
     body.selectedPrograms.length === 0 ||
-    body.selectedPrograms.length > 41
+    body.selectedPrograms.length > PROGRAM_CATALOG.length
   ) {
     problems.push('Choose at least one program to apply for.');
   } else {
@@ -428,7 +430,7 @@ export async function submitPublicApplication(
        medicare_enrolled, ssi_recipient, mandatory_group, categorically_eligible, ssn_verified,
        investment_income_annual, qualifying_children, is_philadelphia_resident, guardian_consent_present,
        is_owner_occupied, is_philadelphia_business, business_gross_receipts_annual, updated_at, updated_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,now(),'applicant:public')
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,now(),$28)
       on conflict (agency_key, case_id) do nothing`,
     [
       caseId,
@@ -458,13 +460,14 @@ export async function submitPublicApplication(
       profile.isOwnerOccupied,
       profile.isPhiladelphiaBusiness,
       profile.businessGrossReceiptsAnnual,
+      APPLICANT_ACTOR,
     ],
   );
 
   const row = appRows[0];
   await audit(
     q,
-    'applicant:public',
+    APPLICANT_ACTOR,
     'PUBLIC_APPLICATION_SUBMITTED',
     redactAuditDetail({
       id: 'BA-' + row.id,

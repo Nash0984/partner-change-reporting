@@ -1437,6 +1437,85 @@ async function solveJob(c, solver, solverVersion, job) {
         'refund_petition_deadline_yyyymmdd',
         'refund_petition_timely',
       ];
+    } else if (programCode === 'PA_MEAF') {
+      const incomeLimit = derived(
+        'monthly_income_limit_dollars',
+        integer('annual_fpl_dollars', rules.annualFplDollars)
+          .mul(rules.incomeLimitFplPercent)
+          .add(1199)
+          .div(1200),
+      );
+      const customer = integer(
+        'peco_residential_customer',
+        facts.isPecoResidentialCustomer ? 1 : 0,
+      );
+      const atRisk = integer(
+        'service_at_risk',
+        facts.hasTerminationNotice || facts.serviceTerminated ? 1 : 0,
+      );
+      const recentGrant = integer(
+        'grant_since_wait_began',
+        facts.meafGrantInLast12Months ? 1 : 0,
+      );
+      const amountDue = integer(
+        'termination_amount_due_dollars',
+        facts.terminationAmountDueDollars,
+      );
+      const otherPayments = integer(
+        'other_payments_dollars',
+        facts.otherPaymentsDollars,
+      );
+      const grantLimit = integer(
+        'meaf_grant_limit_dollars',
+        rules.grantLimitDollars,
+      );
+      const stillOwed = derived(
+        'still_owed_dollars',
+        nonnegative(amountDue.sub(otherPayments)),
+      );
+      // The grant is paid only when it clears what the termination notice asks for.
+      // 0 = eligible, 1 = service_not_at_risk, 2 = over_income, 3 = recent_grant, 4 = additional_info_needed,
+      // 5 = out_of_jurisdiction, 6 = grant_would_not_clear_the_notice, 7 = not_a_peco_customer, 8 = nothing_owed
+      const status = derived(
+        'outcome_code',
+        c.If(
+          jurisdictionMatches.eq(0),
+          5,
+          c.If(
+            c.Or(verified.eq(0), conflicting.eq(1)),
+            4,
+            c.If(
+              customer.eq(0),
+              7,
+              c.If(
+                monthlyIncome.gt(incomeLimit),
+                2,
+                c.If(
+                  recentGrant.eq(1),
+                  3,
+                  c.If(
+                    atRisk.eq(0),
+                    1,
+                    c.If(
+                      stillOwed.eq(0),
+                      8,
+                      c.If(stillOwed.gt(grantLimit), 6, 0),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      derived('benefit_amount_dollars', c.If(status.eq(0), stillOwed, zero));
+      outputs = [
+        'outcome_code',
+        'jurisdiction_matches',
+        'monthly_income_limit_dollars',
+        'still_owed_dollars',
+        'benefit_amount_dollars',
+      ];
     } else if (programCode === 'PA_PACE') {
       const pennsylvaniaResident = integer(
         'pennsylvania_resident',

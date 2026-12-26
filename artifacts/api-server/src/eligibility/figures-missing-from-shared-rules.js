@@ -109,4 +109,9 @@ export const PHL_PROGRAM_RULES = {
     citation:
       'PA Act 169 of 1984; 62 P.S. §§ 2901-2918; PACE/PACENET frequently asked questions',
   },
+  meaf: {
+    id: 'pa-peco-meaf-2026-z3',
+    citation:
+      'PECO Universal Service and Energy Conservation Plan 2019 to 2028, section III.3; Pennsylvania Public Utility Commission Docket M-2018-3005795',
+  },
 };

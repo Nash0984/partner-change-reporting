@@ -22,6 +22,7 @@ import {
 import {
   MissingSharedFigure,
   SNAP_ALLOTMENT_AREAS,
+  monthlyIncomeLimit,
   sharedFiguresOn,
 } from './shared-rule-figures.js';
 import {decideStateEitc, decideTaxCredit} from './tax-credits.js';
@@ -498,6 +499,30 @@ function monthsStaffRecord(months) {
   return months;
 }
 
+// The shared rules' record for PECO's MEAF grant. A release without it sends every MEAF case to staff.
+const MEAF_RULE = 'pa.peco-matching-energy-assistance-fund.standards';
+
+function meafRules(figures) {
+  const standards = figures.value(MEAF_RULE);
+  if (standards.months_between_grants !== 12) {
+    throw new MissingSharedFigure(
+      `This portal cannot check for a MEAF grant in the last ${standards.months_between_grants} months.`,
+    );
+  }
+  return {
+    ...PHL_PROGRAM_RULES.meaf,
+    incomeLimitFplPercent: standards.income_limit_percent_of_poverty,
+    grantLimitDollars: standards.largest_grant_cents / 100,
+  };
+}
+
+const MEAF_SUMMARIES = {
+  1: 'MEAF is for a PECO customer whose service is shut off or about to be.',
+  2: 'Income is over the MEAF limit.',
+  3: 'A MEAF grant came in the last 12 months, so the household cannot get another yet.',
+  7: 'MEAF is for people with a PECO home account.',
+};
+
 // The rules of one Philadelphia or Pennsylvania program: its tables from the shared rules, the rest typed here.
 export function philadelphiaRules(programCode, figures, {taxYear} = {}) {
   const sizes = count => Array.from({length: count}, (_, index) => index + 1);
@@ -555,6 +580,8 @@ export function philadelphiaRules(programCode, figures, {taxYear} = {}) {
     }
     case 'PA_PACE':
       return paceRules(figures);
+    case 'PA_MEAF':
+      return meafRules(figures);
     case 'PHL_TAX_FREEZE': {
       const standards = figures.value('phl.low-income-tax-freeze.standards');
       return {
@@ -1114,7 +1141,9 @@ async function decideProgram({
       ...programRules,
       programCode: prog.code,
       jurisdictionScope: prog.jurisdictionScope,
-      ...(['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP', 'PHL_UESF'].includes(prog.code)
+      ...(['PHL_TAP', 'PHL_SPLASH', 'PHL_WRAP', 'PHL_UESF', 'PA_MEAF'].includes(
+        prog.code,
+      )
         ? {
             annualFplDollars: figures.poverty(
               profile.householdSize,
@@ -1171,6 +1200,7 @@ async function decideProgram({
         PHL_SENIOR_FREEZE: 5,
         PHL_WAGE_TAX_REFUND: 5,
         PA_PACE: 6,
+        PA_MEAF: 5,
       }[prog.code]
     ) {
       outcome = 'ineligible';
@@ -1188,6 +1218,7 @@ async function decideProgram({
         PHL_SENIOR_FREEZE: 4,
         PHL_WAGE_TAX_REFUND: 4,
         PA_PACE: 5,
+        PA_MEAF: 4,
       }[prog.code]
     ) {
       outcome = 'additional_info_needed';
@@ -1209,6 +1240,29 @@ async function decideProgram({
       outcome = 'ineligible';
       summary =
         'UESF requires a LIHEAP application first while LIHEAP season is open for PECO customers (Z3-proved).';
+    } else if (
+      prog.code === 'PHL_UESF' &&
+      code === 2 &&
+      source.value.utilityCode === 'PECO' &&
+      figures.has(MEAF_RULE) &&
+      monthlyIncome <=
+        monthlyIncomeLimit(
+          rules.annualFplDollars,
+          meafRules(figures).incomeLimitFplPercent,
+        )
+    ) {
+      outcome = 'ineligible';
+      summary = `Income is over the UESF limit for a PECO bill (${programRules.pecoIncomeLimitFplPercent}% FPL) and within the limit for PECO's own MEAF grant (${meafRules(figures).incomeLimitFplPercent}% FPL), so run MEAF next.`;
+    } else if (prog.code === 'PA_MEAF' && code === 6) {
+      outcome = 'additional_info_needed';
+      summary = `The termination notice still asks for $${z3Result.model.still_owed_dollars}, more than the largest MEAF grant of $${programRules.grantLimitDollars}. The customer has to pay or find other grants for the rest before MEAF pays, unless PECO agrees otherwise.`;
+    } else if (prog.code === 'PA_MEAF' && code === 8) {
+      outcome = 'additional_info_needed';
+      summary =
+        'Other payments already cover the termination notice, so there is nothing left for MEAF to pay. Staff need to check the amount due.';
+    } else if (prog.code === 'PA_MEAF' && MEAF_SUMMARIES[code]) {
+      outcome = 'ineligible';
+      summary = MEAF_SUMMARIES[code];
     } else if (prog.code === 'PHL_WAGE_TAX_REFUND' && code === 7) {
       outcome = 'manual_review_required';
       summary =

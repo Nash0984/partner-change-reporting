@@ -3,6 +3,8 @@
 // Aggregates monthly work-requirement verification outcomes for the staff member's assigned programs.
 // Strictly separate from eligibility worker benefit determinations.
 import {monthResult, visibleRecords} from './monthly-results.js';
+import {jurisdictionsOfCases} from '../eligibility/medicaid-work-requirement.js';
+import {medicaidNoticeResponse} from '../eligibility/notice-and-hearing-days.js';
 import {programOf} from './rules.js';
 
 const json = (status, body) => ({status, body});
@@ -40,9 +42,10 @@ export async function getOperationsReport(q, staff, requestedMonth) {
   const trackedCases = await q(
     `select case_id, jurisdiction, noncompliance_notice_date,
             case when noncompliance_notice_date is not null
-              then noncompliance_notice_date + 34 else null::date end as response_due
+              then noncompliance_notice_date + $1::int else null::date end as response_due
      from tracked_cases
      order by case_id`,
+    [medicaidNoticeResponse().lastDayAfterNotice],
   );
   const caseIds = trackedCases.map(c => c.case_id);
 
@@ -64,9 +67,11 @@ export async function getOperationsReport(q, staff, requestedMonth) {
         )
       : [];
 
+  const jurisdictions = await jurisdictionsOfCases(q, caseIds);
   const byCase = new Map();
   for (const c of trackedCases) {
     byCase.set(c.case_id, {
+      jurisdictionCode: jurisdictions.get(c.case_id),
       agency: agencyRows.filter(r => r.case_id === c.case_id),
       partner: partnerRows.filter(r => r.case_id === c.case_id),
     });
@@ -102,7 +107,7 @@ export async function getOperationsReport(q, staff, requestedMonth) {
     for (const c of trackedCases) {
       const records = visibleRecords(byCase.get(c.case_id), [program]);
       const agencyOnly = monthResult(program, month, {
-        agency: records.agency,
+        ...records,
         partner: [],
       });
       const current = monthResult(program, month, records);
@@ -135,12 +140,12 @@ export async function getOperationsReport(q, staff, requestedMonth) {
         if (!subMonth) continue;
         pendingReviewImpact.pendingReports += 1;
         const subAgencyOnly = monthResult(program, subMonth, {
-          agency: records.agency,
+          ...records,
           partner: [],
         });
         const subCurrent = monthResult(program, subMonth, records);
         const subAfter = monthResult(program, subMonth, {
-          agency: records.agency,
+          ...records,
           partner: records.partner.map(r =>
             r.id === submission.id ? {...r, status: 'approved'} : r,
           ),

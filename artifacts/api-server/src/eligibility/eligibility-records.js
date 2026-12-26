@@ -10,6 +10,7 @@ import {
   findAgencyFactSchema,
   validateStructuredFactValue,
 } from './agency-fact-schemas.js';
+import {APPLICANT_ACTOR} from './applicant-answers.js';
 import {expeditedSnapAnswerProblems} from './expedited-snap.js';
 import {
   AGENCY_ADMIN_EXCLUSIONS,
@@ -395,6 +396,8 @@ export function formatProfileRow(row) {
         : Number(row.business_gross_receipts_annual),
     updatedAt: row.updated_at,
     updatedBy: row.updated_by,
+    // The applicant's own statement until staff check it and save the profile.
+    selfReported: row.updated_by === APPLICANT_ACTOR,
   };
 }
 
@@ -500,6 +503,45 @@ async function writeActiveProfileRow(q, caseId, merged, actor) {
     ],
   );
   return formatProfileRow(rows[0]);
+}
+
+// Staff saved the applicant's answers without changing them, which makes them the agency's record. The version keeps who
+// first gave them and who checked them. One statement, so the profile, version and audit entry are saved together.
+async function confirmApplicantAnswers(q, caseId, existing, actor) {
+  const rows = await q(
+    `with confirmed as (
+       update case_eligibility_profiles set updated_by = $2, updated_at = now()
+       where case_id = $1 and updated_by = $3
+       returning *),
+     reviewed as (
+       update case_eligibility_profile_versions
+       set reviewed_by = $2, reviewed_at = now(), review_reason = $5
+       where case_id = $1 and status = 'active' and exists (select 1 from confirmed)
+       returning id),
+     recorded as (
+       insert into case_eligibility_profile_versions
+         (case_id, profile_data, status, recorded_by, recorded_at, reviewed_by, reviewed_at, review_reason)
+       select $1, $4::jsonb, 'active', $3, $6, $2, now(), $5
+       from confirmed
+       where not exists (
+         select 1 from case_eligibility_profile_versions where case_id = $1)
+       returning id),
+     audited as (
+       insert into audit_log (actor, action, detail)
+       select $2, 'APPLICANT_ANSWERS_CONFIRMED', jsonb_build_object('caseId', $1::text)
+       from confirmed
+       returning id)
+     select * from confirmed`,
+    [
+      caseId,
+      actor,
+      APPLICANT_ACTOR,
+      JSON.stringify(profileSnapshot(existing)),
+      "Staff checked the applicant's answers and saved them unchanged.",
+      existing.updatedAt,
+    ],
+  );
+  return rows[0] ? formatProfileRow(rows[0]) : getEligibilityProfile(q, caseId);
 }
 
 export async function upsertEligibilityProfile(q, caseId, body, actor) {
@@ -660,7 +702,9 @@ export async function upsertEligibilityProfile(q, caseId, body, actor) {
   }
 
   if (profilesEqual(existing, merged)) {
-    return existing;
+    return existing.selfReported && actor !== APPLICANT_ACTOR
+      ? confirmApplicantAnswers(q, caseId, existing, actor)
+      : existing;
   }
 
   // Edited profiles wait for staff review before becoming controlling so prior values are preserved.

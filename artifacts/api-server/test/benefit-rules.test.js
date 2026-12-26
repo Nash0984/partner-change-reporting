@@ -717,6 +717,39 @@ test('PACE is for people 65 or older, and PACENET goes to $33,500 or $41,500', a
   ]);
 });
 
+const uesf = (utilityCode, monthlyGrossHouseholdIncomeDollars) =>
+  phlFact('phl_uesf_rule_facts', {
+    monthlyGrossHouseholdIncomeDollars,
+    utilityCode,
+    hasTerminationNotice: true,
+    serviceTerminated: false,
+    utilityArrearsDollars: 500,
+    grantInLast12Months: false,
+    grantInLast24Months: false,
+    approvedGrantLimitDollars: 0,
+    liheapSeasonOpen: false,
+    appliedForLiheap: false,
+  });
+
+test('a MEAF case goes to staff until the shared rules have its figures', async () => {
+  const meaf = phlFact('pa_meaf_rule_facts', {
+    monthlyGrossHouseholdIncomeDollars: 100,
+    isPecoResidentialCustomer: true,
+    hasTerminationNotice: true,
+    serviceTerminated: false,
+    terminationAmountDueDollars: 500,
+    otherPaymentsDollars: 0,
+    meafGrantInLast12Months: false,
+  });
+  await check('PA_MEAF', 'US-PA', [[meaf, REVIEW]]);
+  await check('PA_MEAF', 'US-PA-PHL', [[meaf, REVIEW]]);
+  // UESF is still decided without them. PECO bills: 150% of poverty, $1,995 for one person.
+  await check('PHL_UESF', 'US-PA-PHL', [
+    [uesf('PECO', 1995), YES],
+    [uesf('PECO', 1996), NO],
+  ]);
+});
+
 test('LOOP keeps a home that is already enrolled', async () => {
   const loop = alreadyEnrolled =>
     phlFact('phl_loop_rule_facts', {
