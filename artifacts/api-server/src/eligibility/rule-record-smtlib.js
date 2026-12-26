@@ -177,6 +177,8 @@ class RuleRecordCompiler {
     this.rules = new Map([[record.id, record]]);
     this.activeRules = new Set();
     this.compiledRules = new Map();
+    // What has to be true for the expression compiled so far to have an answer, such as a key being in its table.
+    this.requirements = [];
     this.counter = 0;
     this.expressionCount = 0;
     this.expressionDepth = 0;
@@ -211,6 +213,28 @@ class RuleRecordCompiler {
   assertion(expression, label) {
     this.assertions.push(expression);
     this.assertionLabels.push(label);
+  }
+
+  // Compiles part of a rule and hands back what that part requires, so the caller can require it only where the part is
+  // reached. The shared rules engine reads branches, "and" and "or" the same way, left to right.
+  withRequirements(compile) {
+    const outer = this.requirements;
+    this.requirements = [];
+    try {
+      const term = compile();
+      return {term, requirements: this.requirements};
+    } finally {
+      this.requirements = outer;
+    }
+  }
+
+  requireWhen(conditions, requirements) {
+    for (const requirement of requirements)
+      this.requirements.push(
+        conditions.length
+          ? `(=> (and true ${conditions.join(' ')}) ${requirement})`
+          : requirement,
+      );
   }
 
   stringCode(value) {
@@ -593,13 +617,21 @@ class RuleRecordCompiler {
   }
 
   booleanJoin(node) {
-    const terms = this.args(node, null, node.op);
+    const parts = (Array.isArray(node.args) ? node.args : []).map(item =>
+      this.withRequirements(() => this.expression(item)),
+    );
+    const terms = parts.map(part => part.term);
     if (terms.length < 2 || terms.some(term => term.sort !== 'Bool')) {
       throw new RuleRecordCompileError(
         'RULE_EXPRESSION_TYPE_INVALID',
         `${node.op} requires at least two boolean operands.`,
       );
     }
+    const readsOn = term =>
+      node.op === 'and' ? term.term : `(not ${term.term})`;
+    parts.forEach((part, index) =>
+      this.requireWhen(terms.slice(0, index).map(readsOn), part.requirements),
+    );
     return {
       sort: 'Bool',
       smtSort: 'Bool',
@@ -651,13 +683,26 @@ class RuleRecordCompiler {
   }
 
   conditional(node) {
-    const [condition, whenTrue, whenFalse] = this.args(node, 3, node.op);
+    if (!Array.isArray(node.args) || node.args.length !== 3) {
+      throw new RuleRecordCompileError(
+        'RULE_EXPRESSION_INVALID',
+        'Operation "if" has an invalid number of arguments.',
+      );
+    }
+    const condition = this.expression(node.args[0]);
+    const [yes, no] = node.args
+      .slice(1)
+      .map(item => this.withRequirements(() => this.expression(item)));
+    const whenTrue = yes.term;
+    const whenFalse = no.term;
     if (condition.sort !== 'Bool' || whenTrue.sort !== whenFalse.sort) {
       throw new RuleRecordCompileError(
         'RULE_EXPRESSION_TYPE_INVALID',
         'if requires a boolean condition and matching branch types.',
       );
     }
+    this.requireWhen([condition.term], yes.requirements);
+    this.requireWhen([`(not ${condition.term})`], no.requirements);
     return {
       sort: whenTrue.sort,
       smtSort: whenTrue.smtSort,
@@ -738,6 +783,10 @@ class RuleRecordCompiler {
       }
       lookupKey = `(ite (<= ${lookupKey} ${node.clamp}) ${lookupKey} ${node.clamp})`;
     }
+    // A key the table does not have has no answer, so the case goes to staff.
+    this.requirements.push(
+      `(or false ${entries.map(([entryKey]) => `(= ${lookupKey} ${integerLiteral(entryKey)})`).join(' ')})`,
+    );
     const cases = entries.map(([entryKey, value]) => [
       entryKey,
       this.numberTerm(value),
@@ -754,7 +803,7 @@ class RuleRecordCompiler {
               'lookup',
             );
       sort = pair.sort;
-      term = `(ite (= ${lookupKey} ${cases[index][0]}) ${pair.left} ${pair.right})`;
+      term = `(ite (= ${lookupKey} ${integerLiteral(cases[index][0])}) ${pair.left} ${pair.right})`;
     }
     return {sort, smtSort: sort, term};
   }
@@ -781,7 +830,10 @@ class RuleRecordCompiler {
         'lookupAddl requires integer keys and increments.',
       );
     }
-    const below = this.lookupTerm(node.table, {key: node.key});
+    const {term: below, requirements} = this.withRequirements(() =>
+      this.lookupTerm(node.table, {key: node.key}),
+    );
+    this.requireWhen([`(<= ${key.term} ${node.from})`], requirements);
     return {
       sort: 'Int',
       smtSort: 'Int',
@@ -802,7 +854,11 @@ class RuleRecordCompiler {
         `Rule reference cycle includes "${id}".`,
       );
     }
-    if (this.compiledRules.has(id)) return this.compiledRules.get(id);
+    if (this.compiledRules.has(id)) {
+      const {term, requirements} = this.compiledRules.get(id);
+      this.requirements.push(...requirements);
+      return term;
+    }
     const record = this.getRule(id);
     const selected = selectActiveRuleVersion(record, this.effectiveOn);
     if (selected.status !== 'ready') {
@@ -821,7 +877,9 @@ class RuleRecordCompiler {
 
     this.activeRules.add(id);
     try {
-      const value = this.versionTerm(record, selected.version);
+      const {term: value, requirements} = this.withRequirements(() =>
+        this.versionTerm(record, selected.version),
+      );
       if (value.sort === 'Table') {
         throw new RuleRecordCompileError(
           'RULE_REFERENCE_TABLE',
@@ -833,7 +891,8 @@ class RuleRecordCompiler {
         `(define-fun ${symbol} () ${value.smtSort} ${value.term})`,
       );
       const term = {...value, term: symbol};
-      this.compiledRules.set(id, term);
+      this.compiledRules.set(id, {term, requirements});
+      this.requirements.push(...requirements);
       return term;
     } finally {
       this.activeRules.delete(id);
@@ -870,16 +929,38 @@ class RuleRecordCompiler {
       );
     }
     const compiled = cases.map(item => {
-      const when = this.expression(item.when);
-      const outcome = this.expression(item.then);
+      const {term: when, requirements: whenRequirements} =
+        this.withRequirements(() => this.expression(item.when));
+      const {term: outcome, requirements} = this.withRequirements(() =>
+        this.expression(item.then),
+      );
       if (when.sort !== 'Bool')
         throw new RuleRecordCompileError(
           'RULE_CASE_INVALID',
           'Rule case conditions must be boolean.',
         );
-      return {priority: item.priority, when, outcome};
+      return {
+        priority: item.priority,
+        when,
+        outcome,
+        requirements,
+        whenRequirements,
+      };
     });
-    const fallback = this.expression(logic.default);
+    // The highest priority case that applies decides, so a case is read only when none above it applies.
+    compiled.forEach((item, index) => {
+      const noneAbove = compiled
+        .slice(index + 1)
+        .map(above => `(not ${above.when.term})`);
+      this.requireWhen(noneAbove, item.whenRequirements);
+      this.requireWhen([...noneAbove, item.when.term], item.requirements);
+    });
+    const {term: fallback, requirements: fallbackRequirements} =
+      this.withRequirements(() => this.expression(logic.default));
+    this.requireWhen(
+      compiled.map(item => `(not ${item.when.term})`),
+      fallbackRequirements,
+    );
     if (
       compiled.some(
         item =>
@@ -972,6 +1053,12 @@ export function compileRuleRecordToSmtLib(
   if (result.sort === 'Table') {
     return {status: 'unresolved', reasonCode: 'RULE_TABLE_NOT_A_RESULT'};
   }
+  compiler.requirements.forEach((requirement, index) =>
+    compiler.assertion(
+      `(assert ${requirement})`,
+      identifier('requirement', index),
+    ),
+  );
   const symbol = 'rule_result';
   compiler.declarations.push(`(declare-const ${symbol} ${result.smtSort})`);
   compiler.assertion(
