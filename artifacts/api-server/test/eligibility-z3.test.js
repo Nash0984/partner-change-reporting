@@ -1233,8 +1233,16 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
     }
   }
 
-  for (const utilityCode of [1, 2]) {
-    const recentAward = await prove(
+  // A PECO grant can come again after 12 months and a water grant after 24 (UESF Utility Grant Program page).
+  for (const [utilityCode, grantInLast12Months, grantInLast24Months, code] of [
+    [1, true, true, 3],
+    [1, false, true, 0],
+    [2, true, true, 3],
+    [2, false, true, 3],
+    [2, true, false, 3],
+    [2, false, false, 0],
+  ]) {
+    const again = await prove(
       'PHL_UESF',
       {
         ...phl,
@@ -1243,12 +1251,13 @@ test('all Philadelphia and Pennsylvania local rules prove boundary results and u
         hasTerminationNotice: true,
         serviceTerminated: false,
         utilityArrearsDollars: 300,
-        grantInLast24Months: true,
+        grantInLast12Months,
+        grantInLast24Months,
       },
       {...rulesFor('PHL_UESF'), annualFplDollars: phl.annualFplDollars},
-      3,
+      code,
     );
-    assert.equal(recentAward.outcome_code, 3);
+    assert.equal(again.outcome_code, code);
   }
 
   const taxFreeze = await prove(

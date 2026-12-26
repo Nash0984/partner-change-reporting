@@ -1,6 +1,33 @@
 // Figures this portal still types itself, because the shared rules release it carries does not hold them as a figure.
 // Every other figure comes from shared-rule-figures.js. Move a figure there, and delete it here, once a release has it.
 
+// Medicaid and CHIP percentages the shared rules copy from a CMS table of December 2023, changed since then. Each `right`
+// is used from its date, and only while the shared rules still hold `wrong`, so a corrected release takes over by itself.
+export const MEDICAID_PERCENTAGES_SINCE_CHANGED = {
+  // Nevada SPA 25-0006, approved May 2, 2025.
+  nv: {
+    from: '2025-07-01',
+    wrong: {medicaid_pregnant_women: 160},
+    right: {medicaid_pregnant_women: 200},
+  },
+  // Oregon SPA 24-0006 and CHIP SPA 24-0140, approved December 5, 2025: children in separate CHIP moved to Medicaid.
+  or: {
+    from: '2024-01-01',
+    wrong: {
+      medicaid_infants_under_1: 185,
+      medicaid_children_1_to_5: 133,
+      medicaid_children_6_to_18: 133,
+      chip_children: 300,
+    },
+    right: {
+      medicaid_infants_under_1: 300,
+      medicaid_children_1_to_5: 300,
+      medicaid_children_6_to_18: 300,
+      chip_children: null,
+    },
+  },
+};
+
 export const PHL_LOCAL_RULES_2026 = {
   cityId: {
     id: 'phl-city-id-2026-z3',
@@ -31,8 +58,6 @@ export const PHL_PROGRAM_RULES = {
     id: 'phl-bsrp-2026-z3',
     citation:
       'Philadelphia DHCD Income Guidelines (100% AMI); PHDC Basic Systems Repair Program eligibility',
-    // PHDC's table stops at 8 people. Sizes 1 to 8 come from the shared rules.
-    annualIncomeLimitPerAdditionalPerson: 9800,
   },
   loop: {
     id: 'phl-loop-2027-z3',
@@ -51,20 +76,16 @@ export const PHL_PROGRAM_RULES = {
   uesf: {
     id: 'phl-uesf-2026-z3',
     citation:
-      'UESF Utility Grant Program administrator page; reported benefit is the UESF-funded share only per owner direction; 24-month repeat interval for both utilities is owner-directed and differs from the published 12-month PECO interval',
+      'UESF Utility Grant Program administrator page; reported benefit is the UESF-funded share only',
     // The shared rules hold the income limits and the $75 only inside yes or no tests.
     pecoIncomeLimitFplPercent: 150,
     pwdIncomeLimitFplPercent: 300,
     pwdArrearsMinimumDollars: 75,
-    pecoRepeatGrantMonths: 24,
-    pwdRepeatGrantMonths: 24,
   },
   taxFreeze: {
     id: 'phl-low-income-tax-freeze-2026-z3',
     citation:
       'Philadelphia Low-Income Real Estate Tax Freeze (LITX), 2026 application and eligibility page; Philadelphia Code Chapter 19-4600, §§ 19-4602–19-4608 (Bill No. 240059; application and reduced-tax provisions amended by Bill No. 250174)',
-    singleIncomeLimitDollars: 33500,
-    marriedIncomeLimitDollars: 41500,
     eligibility:
       'Age-independent; applicant must own and live in the property as their only primary residence.',
     calculation:
@@ -86,10 +107,6 @@ export const PHL_PROGRAM_RULES = {
       'Philadelphia Code §§ 19-1508 (amended by Bill No. 200016, law March 12, 2020), 19-1703(1)(d), 19-2803(1)(a); Philadelphia Income Tax Regulations §§ 408, 601',
     supportedTaxYearFrom: 2021,
     supportedTaxYearThrough: 2026,
-    // The shared rules have the 1.5 percent rate from 2025 only, and this refund goes back to 2021.
-    residentCityRateBps: 0,
-    residentPicaRateBps: 150,
-    nonresidentRateBps: 150,
     taxRateDenominator: 10000,
     halfCentRoundingOffset: 5000,
   },

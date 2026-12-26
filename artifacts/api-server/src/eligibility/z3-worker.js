@@ -566,13 +566,18 @@ async function solveJob(c, solver, solverVersion, job) {
       facts.householdSize,
     );
     // A categorically eligible household has no income or resource test (7 CFR 273.2(j)(2)). A jurisdiction can make
-    // every household under its own gross limit categorically eligible. A household with an older or disabled member
-    // that is over that limit still has the regular net income and resource tests.
+    // every household under its own gross limit categorically eligible, and can keep the net income test for it. A
+    // household with an older or disabled member that is over that limit still has the regular net income and
+    // resource tests.
     const categorical = facts.categoricallyEligible
       ? c.Bool.val(true)
       : Number.isFinite(rules.broadBasedGrossLimit)
         ? gross.le(rules.broadBasedGrossLimit)
         : c.Bool.val(false);
+    const netTestApplies =
+      rules.broadBasedKeepsNetTest && !facts.categoricallyEligible
+        ? c.Bool.val(true)
+        : c.Not(categorical);
     const grossFails = facts.hasElderlyOrDisabledMember
       ? c.Bool.val(false)
       : gross.gt(grossLimit);
@@ -592,7 +597,7 @@ async function solveJob(c, solver, solverVersion, job) {
         c.And(c.Not(categorical), grossFails),
         1,
         c.If(
-          c.And(c.Not(categorical), net.gt(netLimit)),
+          c.And(netTestApplies, net.gt(netLimit)),
           2,
           c.If(
             c.And(c.Not(categorical), resourcesFail),
@@ -1119,9 +1124,17 @@ async function solveJob(c, solver, solverVersion, job) {
           c.Or(shutoffNotice.eq(1), arrears.ge(rules.pwdArrearsMinimumDollars)),
         ),
       );
+      const grantInLast12 = integer(
+        'grant_in_last_12_months',
+        facts.grantInLast12Months ? 1 : 0,
+      );
+      const noGrantInLast = months =>
+        months === 12
+          ? grantInLast12.eq(0)
+          : c.And(grantInLast12.eq(0), grantInLast24.eq(0));
       const repeatOk = c.Or(
-        c.And(isPeco, grantInLast24.eq(0)),
-        c.And(isPwd, grantInLast24.eq(0)),
+        c.And(isPeco, noGrantInLast(rules.pecoMonthsBetweenGrants)),
+        c.And(isPwd, noGrantInLast(rules.pwdMonthsBetweenGrants)),
       );
       const liheapSeasonOpen = integer(
         'liheap_season_open',
@@ -1276,10 +1289,6 @@ async function solveJob(c, solver, solverVersion, job) {
         'petition_filed_date_yyyymmdd',
         facts.petitionFiledDateKey,
       );
-      const resident = integer(
-        'philadelphia_resident',
-        facts.isPhiladelphiaResident ? 1 : 0,
-      );
       const wageTaxableWages = integer(
         'philadelphia_wage_taxable_wages_cents',
         facts.philadelphiaWageTaxableWagesCents,
@@ -1355,17 +1364,12 @@ async function solveJob(c, solver, solverVersion, job) {
         'refund_petition_timely',
         c.If(petitionFiledDate.le(refundPetitionDeadline), 1, 0),
       );
-      const reducedRateBps = c.If(
-        resident.eq(1),
-        rules.residentCityRateBps + rules.residentPicaRateBps,
-        rules.nonresidentRateBps,
-      );
       const taxDue = derived(
         'income_based_tax_due_cents',
         c.If(
           taxYearSupported,
           wageTaxableWages
-            .mul(reducedRateBps)
+            .mul(rules.lowIncomeRateBps)
             .add(rules.halfCentRoundingOffset)
             .div(rules.taxRateDenominator),
           0,

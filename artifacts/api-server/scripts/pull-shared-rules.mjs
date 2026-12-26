@@ -15,6 +15,9 @@ const OUTPUT = new URL('../src/eligibility/shared-rules/', import.meta.url);
 
 const PERCENTAGE_EITC = 'dc in mi nm pa va'.split(' ');
 
+// The jurisdictions with a SNAP limit of their own that this portal decides cases for.
+const SNAP_LIMITS = 'ak ca dc gu hi md mi nm ny pa va'.split(' ');
+
 const PREFIXES = [
   'medicaid.magi-income-standards.',
   'medicaid.aged-blind-disabled-standards.',
@@ -61,10 +64,17 @@ const ROOTS = [
     `workbook.national-state-eitc.pct-of-federal.${code}`,
     `workbook.national-state-eitc.refundable.${code}`,
   ]),
+  ...SNAP_LIMITS.map(code => `snap.categorical-eligibility-limits.${code}`),
   'workbook.yaml.phl-homestead-exemption-amount-cents.phl',
   'phl.longtime-owner-occupants-program.income-limit-enrolled-before-2023',
   'phl.tiered-assistance-program.bill-share-of-income',
   'phl.utility-emergency-services-fund.largest-grant',
+  'phl.utility-emergency-services-fund.months-between-grants',
+  'phl.basic-systems-repair-program.income-limit-each-person-above-8',
+  'phl.low-income-tax-freeze.standards',
+  'register.phl-wage-tax-reduced-rate-bps.default.phl',
+  'workbook.chip-income-limit.fpl-pct.ca',
+  'state-eitc.credit-without-a-qualifying-child.dc',
   'phl.business-income-and-receipts-tax.receipts-left-out',
   'pa.pace-and-pacenet.standards',
   'register.phl-loop-min-tenure-years.default.phl',

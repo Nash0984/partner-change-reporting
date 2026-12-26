@@ -258,11 +258,19 @@ export async function decideStateEitc({
     if (prog.code === 'DC_EITC' && children === 0) {
       const limit = figures.dollars('dc.eitc.childless-income-limit');
       if (source.value.annualAgiCents <= limit * 100) {
+        const ownCredit = 'state-eitc.credit-without-a-qualifying-child.dc';
+        const amount = figures.has(ownCredit)
+          ? figures.value(ownCredit, {
+              earned_income: source.value.annualEarnedIncomeCents,
+              federal_adjusted_gross_income: source.value.annualAgiCents,
+            })
+          : null;
+        figures.rulesRead.forEach(rule => rulesRead.add(rule));
         return {
           z3Result: null,
           controllingAuthority,
           outcome: 'manual_review_required',
-          summary: `The district works out this credit for workers without children on its own worksheet, up to ${money(limit)} of income. Staff need to use the ${taxYear} D-40 booklet.`,
+          summary: `The district works out this credit for workers without children on its own worksheet, up to ${money(limit)} of income. Staff need to use the ${taxYear} D-40 booklet.${amount === null ? '' : ` The worksheet comes to about $${(amount / 100).toFixed(2)} for a worker aged 25 to 64.`}`,
         };
       }
       rules.incomeLimitDollars = limit;

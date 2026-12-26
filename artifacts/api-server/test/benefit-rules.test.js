@@ -183,10 +183,20 @@ test('SNAP keeps the net income and resource tests for an older member over the 
   ]);
 });
 
-test('SNAP goes to staff before the shared rules have a broad-based limit for the place', async () => {
+test('SNAP uses the broad-based limit in effect on the day of the case', async () => {
   await check('SNAP', 'US-DC', [
-    [{unearned: 2000, effectiveDate: '2026-11-17'}, REVIEW],
-    [{unearned: 2000, effectiveDate: '2026-11-18'}, YES],
+    [{unearned: 2660, effectiveDate: '2026-10-01'}, YES],
+    [{unearned: 2661, effectiveDate: '2026-10-01'}, NO],
+    [{unearned: 2660, effectiveDate: '2027-09-30'}, YES],
+    [{unearned: 2661, effectiveDate: '2027-09-30'}, NO],
+    [{unearned: 2660, effectiveDate: '2027-10-01'}, REVIEW],
+  ]);
+  // The Virgin Islands went from 175% ($2,328) to 200% ($2,660) on November 12, 2026.
+  await check('SNAP', 'US-VI', [
+    [{unearned: 2328, effectiveDate: '2026-11-11'}, YES],
+    [{unearned: 2329, effectiveDate: '2026-11-11'}, NO],
+    [{unearned: 2660, effectiveDate: '2026-11-12'}, YES],
+    [{unearned: 2661, effectiveDate: '2026-11-12'}, NO],
   ]);
 });
 
@@ -237,13 +247,27 @@ test('one SSI recipient does not make a larger SNAP household categorically elig
   ]);
 });
 
-test('New York SNAP cases its own rules leave open go to staff', async () => {
+test('New York SNAP has no net income or resource test under its gross limits', async () => {
+  // OTDA SNAP Source Book, section 5: 130% for a household with no earnings, care costs or older or disabled member.
   await check('SNAP', 'US-NY', [
     [{unearned: 1547}, YES],
-    [{unearned: 1600}, REVIEW],
+    [{unearned: 1729, countableResources: 9000}, YES],
+    [{unearned: 1730}, NO],
     [{applicantAge: 70, unearned: 2660}, YES],
     [{applicantAge: 70, unearned: 2661}, NO],
   ]);
+});
+
+test('New Mexico SNAP keeps the net income test under its 200% gross limit', async () => {
+  // 8.139.520 NMAC. One person, unearned income: $1,330 net is the limit, after the $217 standard deduction.
+  const [, over] = await check('SNAP', 'US-NM', [
+    [{unearned: 1547, countableResources: 9000}, YES],
+    [{unearned: 1548}, NO],
+    [{applicantAge: 70, unearned: 1548}, NO],
+    [{unearned: 1548, categoricallyEligible: true}, YES],
+  ]);
+  assert.match(over.summary, /net income limit/);
+  await check('SNAP', 'US-PA', [[{unearned: 1548}, YES]]);
 });
 
 test('a case outside the dates of the shared rules goes to staff', async () => {
@@ -340,6 +364,98 @@ test('CHIP is for a child under 19 whose income is over children’s Medicaid', 
     [{applicantAge: 5, unearned: 4058}, NO],
     [{applicantAge: 6, unearned: 3259}, REVIEW],
     [{applicantAge: 6, unearned: 3260}, NO],
+  ]);
+});
+
+test('recorded California facts settle CHIP', async () => {
+  const facts = (applicantAge, unearned, californiaCounty, mother = false) => ({
+    applicantAge,
+    unearned,
+    agencyFacts: [
+      {
+        id: 'F-1',
+        factCode: 'california_chip_coverage',
+        verificationStatus: 'verified',
+        reliable: true,
+        factValue: {
+          californiaCounty,
+          motherHadMediCalAccessProgram: mother,
+        },
+      },
+    ],
+  });
+  for (const county of ['San Francisco', 'San Mateo', 'Santa Clara']) {
+    await check('CHIP', 'US-CA', [
+      [facts(18, 3538, county), REVIEW],
+      [facts(18, 3539, county), YES],
+      [facts(18, 4283, county), YES],
+      [facts(18, 4284, county), NO],
+    ]);
+  }
+  await check('CHIP', 'US-CA', [
+    [facts(18, 3538, 'Another county'), REVIEW],
+    [facts(18, 3539, 'Another county'), NO],
+    // The mother's coverage counts before age 2 only.
+    [facts(1, 4283, 'Another county', true), YES],
+    [facts(1, 4284, 'Another county', true), NO],
+    [facts(1, 3539, 'Another county'), NO],
+    [facts(2, 3539, 'Another county', true), NO],
+  ]);
+});
+
+test('CHIP covers pregnancy where the jurisdiction has it', async () => {
+  // Virginia, one person: Medicaid to 148% ($1,969), CHIP to 205% ($2,727).
+  await check('CHIP', 'US-VA', [
+    [{isPregnant: true, unearned: 1969}, REVIEW],
+    [{isPregnant: true, unearned: 1970}, YES],
+    [{isPregnant: true, unearned: 2727}, YES],
+    [{isPregnant: true, unearned: 2728}, NO],
+    [{unearned: 1970}, NO],
+  ]);
+  await check('CHIP', 'US-PA', [[{isPregnant: true, unearned: 1970}, REVIEW]]);
+});
+
+test('Medicaid uses the percentages Nevada and Oregon changed since the CMS table', async () => {
+  // Nevada, pregnancy, one person: 165% ($2,195) to June 2025, 205% ($2,727) after.
+  await check('MEDICAID', 'US-NV', [
+    [{isPregnant: true, unearned: 2727}, RENEWED],
+    [{isPregnant: true, unearned: 2728}, NO],
+    [{unearned: 2196}, NO],
+  ]);
+  // Oregon children: 305% ($4,057) in Medicaid at every age, and no separate CHIP.
+  for (const applicantAge of [0, 5, 18]) {
+    await check('MEDICAID', 'US-OR', [
+      [{applicantAge, unearned: 4057}, RENEWED],
+      [{applicantAge, unearned: 4058}, NO],
+    ]);
+    await check('CHIP', 'US-OR', [
+      [{applicantAge, unearned: 4057}, REVIEW],
+      [{applicantAge, unearned: 4058}, NO],
+    ]);
+  }
+});
+
+test('cash and child care help go to staff everywhere, on any date', async () => {
+  const child = {householdSize: 2, hasMinorChild: true};
+  for (const place of ['US-PA', 'US-IA', 'US-NV', 'US-VI']) {
+    await check('TANF', place, [[{...child, earned: 900}, REVIEW]]);
+  }
+  for (const effectiveDate of ['2027-01-31', '2027-02-01', '2027-03-01']) {
+    await check('CCDF', 'US-OK', [[{...child, effectiveDate}, REVIEW]]);
+  }
+});
+
+test('Texas Medicaid is still decided after February 2027', async () => {
+  // A child of 8, one person: 138%, $1,836. The adult group is not covered, so adults go to staff.
+  for (const effectiveDate of ['2027-02-28', '2027-03-01', '2027-03-31']) {
+    await check('MEDICAID', 'US-TX', [
+      [{applicantAge: 8, unearned: 1836, effectiveDate}, RENEWED],
+      [{applicantAge: 8, unearned: 1837, effectiveDate}, NO],
+      [{unearned: 100, effectiveDate}, REVIEW],
+    ]);
+  }
+  await check('MEDICAID', 'US-TX', [
+    [{applicantAge: 8, unearned: 1836, effectiveDate: '2027-04-01'}, REVIEW],
   ]);
 });
 
@@ -451,10 +567,19 @@ test('credits with rules of their own go to staff or ask', async () => {
     qualifyingChildren: 0,
     annualEarnedIncomeCents: 1_000_000,
   };
-  await check('DC_EITC', 'US-DC', [
+  const [atLimit, full, later] = await check('DC_EITC', 'US-DC', [
     [taxReturn({...noChildren, annualAgiCents: 3_094_100}), REVIEW],
+    [taxReturn({...noChildren, annualAgiCents: 1_000_000}), REVIEW],
+    [
+      taxReturn({...noChildren, annualAgiCents: 1_000_000, taxYear: 2026}),
+      REVIEW,
+    ],
     [taxReturn({...noChildren, annualAgiCents: 3_094_200}), NO],
   ]);
+  // 2025 worksheet: 7.65% of $8,484, less 8.48% of income over $23,288. No amount is published for 2026.
+  assert.match(atLimit.summary, /about \$0\.0\d /);
+  assert.match(full.summary, /about \$649\.03 /);
+  assert.doesNotMatch(later.summary, /about/);
   await check('NM_EITC', 'US-NM', [
     [
       taxReturn({

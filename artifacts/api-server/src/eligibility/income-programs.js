@@ -16,8 +16,41 @@ const NEEDS_A_CHILD = {
   NSLP: 'School meals are for children in school.',
 };
 
-function chip({profile, figures, jurisdictionCode, percentLimit}) {
+const CALIFORNIA_CHIP_COUNTIES = {
+  'San Francisco': '06075',
+  'San Mateo': '06081',
+  'Santa Clara': '06085',
+};
+
+// CHIP for an adult who is pregnant. Only some jurisdictions have it, and then only over their Medicaid limit.
+function chipForPregnancy({figures, jurisdictionCode, percentLimit}) {
+  const {pregnant, chipPregnant} = figures.medicaid(jurisdictionCode);
+  if (chipPregnant === null) {
+    return {
+      answer: review(
+        `The rules on file have no CHIP for pregnant adults in ${jurisdictionCode}. Some jurisdictions cover a pregnancy through CHIP from conception (42 CFR 457.10), so staff need to check.`,
+      ),
+    };
+  }
+  const percent = chipPregnant + CHIP_DISREGARD_PERCENT;
+  return {
+    limit: percentLimit(percent),
+    basis: `${percent}% FPL in ${jurisdictionCode}, pregnancy`,
+    medicaidLimit: percentLimit(pregnant + CHIP_DISREGARD_PERCENT),
+    medicaidGroup: 'Medicaid during pregnancy, so this person',
+  };
+}
+
+function chip(request) {
+  const {
+    profile,
+    figures,
+    jurisdictionCode,
+    percentLimit,
+    californiaChipFacts,
+  } = request;
   if (profile.applicantAge >= 19) {
+    if (profile.isPregnant) return chipForPregnancy(request);
     return profile.hasMinorChild || profile.qualifyingChildren > 0
       ? {
           answer: ask(
@@ -32,32 +65,45 @@ function chip({profile, figures, jurisdictionCode, percentLimit}) {
     chipUnderAge,
   } = figures.medicaid(jurisdictionCode);
   const age = profile.applicantAge;
-  const medicaid =
-    age < 1 ? children.under1 : age < 6 ? children.age1To5 : children.age6To18;
-  // California's separate CHIP is for some children: under 2 when it covered the pregnancy, and under 19 in three
-  // counties (CMS eligibility levels, note 6). The case does not hold either fact.
-  const onlySomeChildren =
-    separate !== null && jurisdictionCode.startsWith('US-CA');
-  const hasSeparate =
-    separate !== null && (age < chipUnderAge || onlySomeChildren);
-  const percent = (hasSeparate ? separate : medicaid) + CHIP_DISREGARD_PERCENT;
+  const medicaidPercent =
+    (age < 1
+      ? children.under1
+      : age < 6
+        ? children.age1To5
+        : children.age6To18) + CHIP_DISREGARD_PERCENT;
+  let percent =
+    separate !== null && age < chipUnderAge
+      ? separate + CHIP_DISREGARD_PERCENT
+      : medicaidPercent;
   let within = null;
+  if (jurisdictionCode.startsWith('US-CA') && separate !== null) {
+    if (californiaChipFacts) {
+      percent = figures.value('workbook.chip-income-limit.fpl-pct.ca', {
+        age,
+        county_fips:
+          CALIFORNIA_CHIP_COUNTIES[californiaChipFacts.californiaCounty] || '',
+        born_to_a_mother_in_the_medi_cal_access_program:
+          californiaChipFacts.motherHadMediCalAccessProgram,
+      });
+    } else {
+      percent = separate + CHIP_DISREGARD_PERCENT;
+      within = ask(
+        'Income is over California’s Medicaid limit for children and within its CHIP limit. That CHIP covers a child under 2 whose mother had the Medi-Cal Access Program, and a child under 19 in San Francisco, San Mateo or Santa Clara County. Record both facts under California CHIP coverage, then run this again.',
+      );
+    }
+  }
+  const hasSeparate = percent > medicaidPercent;
   if (!hasSeparate) {
     within = review(
-      `${jurisdictionCode} covers this child through Medicaid, with no separate CHIP at this age. Income is within its limit, so run Medicaid instead.`,
-    );
-  } else if (onlySomeChildren) {
-    within = ask(
-      'Income is over California’s Medicaid limit for children and within its CHIP limit. That CHIP covers a child under 2 whose mother had the Medi-Cal Access Program, and a child under 19 in San Francisco, San Mateo or Santa Clara County. Staff need to check for either one.',
+      `${jurisdictionCode} covers this child through Medicaid, with no separate CHIP that fits. Income is within its limit, so run Medicaid instead.`,
     );
   }
   return {
     limit: percentLimit(percent),
     basis: `${percent}% FPL in ${jurisdictionCode}`,
     // A child whose income fits children's Medicaid gets Medicaid, not separate CHIP (42 CFR 457.310(b)(2)).
-    medicaidLimit: hasSeparate
-      ? percentLimit(medicaid + CHIP_DISREGARD_PERCENT)
-      : null,
+    medicaidLimit: hasSeparate ? percentLimit(medicaidPercent) : null,
+    medicaidGroup: 'children’s Medicaid, so this child',
     within,
   };
 }
@@ -232,7 +278,7 @@ export async function decideByIncome(request) {
     return {
       z3Result,
       ...review(
-        `Monthly income of $${totalMonthlyIncome} is within the $${rules.medicaidLimit} limit for children’s Medicaid, so this child belongs in Medicaid instead of CHIP.`,
+        `Monthly income of $${totalMonthlyIncome} is within the $${rules.medicaidLimit} limit for ${rules.medicaidGroup} belongs in Medicaid instead of CHIP.`,
       ),
     };
   }

@@ -412,6 +412,16 @@ function findAlaskaSnapArea(relevantAgencyFacts) {
     : null;
 }
 
+function findCaliforniaChipFacts(relevantAgencyFacts) {
+  const schema = findAgencyFactSchema('CHIP', 'california_chip_coverage');
+  const source = findVerifiedStructuredFact(
+    relevantAgencyFacts,
+    schema.factCode,
+    schema.fields,
+  );
+  return source.complete && !source.conflicting ? source.value : null;
+}
+
 function receivesSsi(profile, adminExclusions) {
   return (
     profile.ssiRecipient ||
@@ -472,8 +482,18 @@ function paceRules(figures) {
   };
 }
 
+// Staff record whether a UESF grant came in the last 12 and in the last 24 months, and nothing in between.
+function monthsStaffRecord(months) {
+  if (months !== 12 && months !== 24) {
+    throw new MissingSharedFigure(
+      `This portal cannot check for a UESF grant in the last ${months} months.`,
+    );
+  }
+  return months;
+}
+
 // The rules of one Philadelphia or Pennsylvania program: its tables from the shared rules, the rest typed here.
-export function philadelphiaRules(programCode, figures) {
+export function philadelphiaRules(programCode, figures, {taxYear} = {}) {
   const sizes = count => Array.from({length: count}, (_, index) => index + 1);
   switch (programCode) {
     case 'PHL_BSRP':
@@ -485,8 +505,9 @@ export function philadelphiaRules(programCode, figures) {
               `workbook.phl-bsrp-ami-80pct.${size}.annual-income-limit.phl`,
             sizes(8),
           ),
-          perAdditional:
-            PHL_PROGRAM_RULES.bsrp.annualIncomeLimitPerAdditionalPerson,
+          perAdditional: figures.dollars(
+            'phl.basic-systems-repair-program.income-limit-each-person-above-8',
+          ),
         },
       };
     case 'PHL_LOOP':
@@ -515,20 +536,46 @@ export function philadelphiaRules(programCode, figures) {
       const grant = figures.dollars(
         'phl.utility-emergency-services-fund.largest-grant',
       );
+      const between = figures.value(
+        'phl.utility-emergency-services-fund.months-between-grants',
+      );
       return {
         ...PHL_PROGRAM_RULES.uesf,
         pecoGrantLimitDollars: grant.peco_cents,
         pwdGrantLimitDollars: grant.water_cents,
+        pecoMonthsBetweenGrants: monthsStaffRecord(between.peco_months),
+        pwdMonthsBetweenGrants: monthsStaffRecord(between.water_months),
       };
     }
     case 'PA_PACE':
       return paceRules(figures);
-    default:
+    case 'PHL_TAX_FREEZE': {
+      const standards = figures.value('phl.low-income-tax-freeze.standards');
       return {
-        PHL_TAX_FREEZE: PHL_PROGRAM_RULES.taxFreeze,
-        PHL_SENIOR_FREEZE: PHL_PROGRAM_RULES.seniorFreeze,
-        PHL_WAGE_TAX_REFUND: PHL_PROGRAM_RULES.wageTaxRefund,
-      }[programCode];
+        ...PHL_PROGRAM_RULES.taxFreeze,
+        singleIncomeLimitDollars: standards.income_limit_single_cents / 100,
+        marriedIncomeLimitDollars: standards.income_limit_married_cents / 100,
+      };
+    }
+    case 'PHL_WAGE_TAX_REFUND': {
+      const refund = PHL_PROGRAM_RULES.wageTaxRefund;
+      // The solver sends any other claim year to staff, so the rate it is given does not matter there.
+      const covered =
+        taxYear >= refund.supportedTaxYearFrom &&
+        taxYear <= refund.supportedTaxYearThrough;
+      return {
+        ...refund,
+        lowIncomeRateBps: Math.round(
+          figures.lowIncomeWageTaxPercent(
+            covered ? taxYear : refund.supportedTaxYearThrough,
+          ) * 100,
+        ),
+      };
+    }
+    case 'PHL_SENIOR_FREEZE':
+      return PHL_PROGRAM_RULES.seniorFreeze;
+    default:
+      return undefined;
   }
 }
 
@@ -922,6 +969,8 @@ async function decideProgram({
         rules: {
           ...snapRules,
           broadBasedGrossLimit: broadBasedLimit,
+          broadBasedKeepsNetTest:
+            figures.snapBroadBasedKeepsNetTest(jurisdictionCode),
           resourceLimit,
         },
       });
@@ -938,14 +987,6 @@ async function decideProgram({
       } else if (code === 1) {
         outcome = 'ineligible';
         summary = `SNAP gross monthly income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} gross income limit (${broadBasedPercent ?? 130}% FPL).`;
-      } else if (
-        [2, 5].includes(code) &&
-        jurisdictionCode.startsWith('US-NY') &&
-        !hasElderlyOrDisabledMember
-      ) {
-        // OTDA 16-ADM-06 is not clear on whether New York still applies these two tests to this household.
-        outcome = 'manual_review_required';
-        summary = `This household passes New York's 130% gross income test but not the federal ${code === 2 ? 'net income' : 'resource'} test. Staff need to check whether New York applies it here.`;
       } else if (code === 2) {
         outcome = 'ineligible';
         summary = `SNAP net monthly income ($${net}) exceeds the 100% FPL net income limit.`;
@@ -1011,7 +1052,7 @@ async function decideProgram({
       Number(source.value.monthlyGrossHouseholdIncomeDollars) ||
         totalMonthlyIncome,
     );
-    const programRules = philadelphiaRules(prog.code, figures);
+    const programRules = philadelphiaRules(prog.code, figures, source.value);
     const facts = {
       jurisdictionCode,
       agencyFactsVerified:
@@ -1427,6 +1468,7 @@ async function decideProgram({
       jurisdictionCode,
       totalMonthlyIncome,
       figures,
+      californiaChipFacts: findCaliforniaChipFacts(relevantAgencyFacts),
       agencyFactsVerified:
         missingInformation.length === 0 && !conflictingOrStale,
       solver,
