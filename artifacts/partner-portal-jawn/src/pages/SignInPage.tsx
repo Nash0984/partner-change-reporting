@@ -160,9 +160,7 @@ export function SignInPage({
   }
   if (codeStep)
     return (
-      <div
-        className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      >
+      <div className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
         <PageIntro eyebrow="Second sign-in step" title="Enter your code">
           Your password was accepted. Enter the 6-digit code from your
           authenticator app, or use a backup code.
@@ -181,16 +179,12 @@ export function SignInPage({
     );
   if (noOwnerYet === null)
     return (
-      <div
-        className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      >
+      <div className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
         <Loading label="Checking portal setup" />
       </div>
     );
   return (
-    <div
-      className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-    >
+    <div className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
       <PageIntro eyebrow="Staff access" title="Sign in">
         Use your individual staff or platform account. If you need access, ask
         an administrator.

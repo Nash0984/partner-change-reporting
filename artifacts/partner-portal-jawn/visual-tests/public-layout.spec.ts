@@ -65,7 +65,11 @@ async function preparePage(page: Page) {
   });
 }
 
-async function capture(page: Page, path: string, ready: () => Promise<unknown>) {
+async function capture(
+  page: Page,
+  path: string,
+  ready: () => Promise<unknown>,
+) {
   await preparePage(page);
   await page.goto(path);
   await ready();
@@ -98,6 +102,8 @@ test('staff sign-in layout', async ({page}) => {
 
 test('first-owner setup layout', async ({page}) => {
   await capture(page, '/staff/owner-setup', () =>
-    expect(page.getByRole('button', {name: 'Create platform owner'})).toBeVisible(),
+    expect(
+      page.getByRole('button', {name: 'Create platform owner'}),
+    ).toBeVisible(),
   );
 });

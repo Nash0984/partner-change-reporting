@@ -58,6 +58,30 @@ export function HomePage() {
         </div>
       </section>
 
+      <section
+        className="public-section public-section--wash"
+        aria-labelledby="community-partner-heading"
+      >
+        <div className="public-width">
+          <h2 id="community-partner-heading">Community partner reporting</h2>
+          <p>
+            Agency-approved organizations send signed work-activity
+            certifications and exemption claims from their own system. The
+            person must give consent, and agency staff review each report.
+          </p>
+          <p>
+            Partner account holders sign in and check report status in the
+            Partner tab of the Benefits Companion mobile app. Reports are sent
+            from the organization’s system, not through a form on this site.
+          </p>
+          <p>
+            <Link href="/developer/api">
+              Read the community partner reporting guide
+            </Link>
+          </p>
+        </div>
+      </section>
+
       {catalog.error ? (
         <section className="public-width public-section">
           <h2>Program information is unavailable</h2>
@@ -93,7 +117,7 @@ export function HomePage() {
 
       <section className="public-section public-section--wash">
         <div className="public-width">
-          <h2>More you can do here</h2>
+          <h2>For residents and agency staff</h2>
           <ul className="public-doors">
             <li>
               <h3>
@@ -103,15 +127,6 @@ export function HomePage() {
                 If you get SNAP or Medicaid, see what the agency needs from you
                 and the last day to answer. You also choose who can share about
                 you.
-              </p>
-            </li>
-            <li>
-              <h3>
-                <Link href="/developer/api">Report for people you help</Link>
-              </h3>
-              <p>
-                Community partners can send signed reports of work, training and
-                volunteer hours. People then have less paperwork to send in.
               </p>
             </li>
             <li>
