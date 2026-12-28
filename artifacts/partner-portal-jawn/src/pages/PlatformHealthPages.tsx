@@ -2587,9 +2587,7 @@ export function OwnerSetupPage({
     }
   }
   return (
-    <div
-      className="staff-access staff-access--owner maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-    >
+    <div className="staff-access staff-access--owner maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
       <PageIntro
         eyebrow="Central platform · first access"
         title="Establish the platform owner"

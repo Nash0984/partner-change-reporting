@@ -40,7 +40,7 @@ export function usePageTitle(title: string) {
 const LINKS = [
   {href: '/apply', label: 'Apply'},
   {href: '/consent', label: 'Your case'},
-  {href: '/developer/api', label: 'Partners'},
+  {href: '/developer/api', label: 'Community partners'},
   {href: '/staff', label: 'Staff sign in'},
 ];
 
