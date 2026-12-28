@@ -129,6 +129,97 @@ pre { max-width: 100%; padding: 0.75rem; border: 1px solid var(--line); backgrou
 .app-skeleton.wide { width: 100%; }
 .app-skeleton.short { width: 48%; }
 @keyframes softPulse { 50% { opacity: 0.55; } }
+
+/* A shared visual frame for staff access and the first-owner entry point. */
+.staff-access {
+  position: relative;
+  max-width: 40rem;
+  padding-top: clamp(1.5rem, 4vw, 3rem);
+  padding-bottom: clamp(2.5rem, 6vw, 4.5rem);
+}
+.staff-access::before {
+  display: block;
+  width: 3rem;
+  height: 0.25rem;
+  margin-bottom: 1.35rem;
+  background: var(--gold);
+  content: "";
+}
+.staff-access .page-intro {
+  display: block;
+  margin-bottom: 1.5rem;
+}
+.staff-access .app-eyebrow {
+  color: var(--teal-dark);
+  font-size: 0.75rem;
+}
+.staff-access .page-intro h1 {
+  max-width: 17ch;
+  margin-bottom: 0.75rem;
+  font-size: clamp(2rem, 4vw, 2.8rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+}
+.staff-access .page-intro > div > p:last-child {
+  max-width: 58ch;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.staff-access .app-panel {
+  margin-top: 1.5rem;
+}
+.staff-access .app-panel .usa-card__container {
+  overflow: hidden;
+  border-top: 0.3rem solid var(--teal);
+  box-shadow: 0 0.4rem 1.4rem color-mix(in srgb, var(--navy) 9%, transparent);
+}
+.staff-access .app-panel .usa-card__header {
+  padding: 1.125rem 1.5rem 0.5rem;
+}
+.staff-access .app-panel .usa-card__body {
+  padding: 1rem 1.5rem 1.5rem;
+}
+.staff-access .app-panel .usa-card__heading {
+  font-size: 1.3rem;
+}
+.staff-access .app-field .usa-input {
+  min-height: 3rem;
+}
+.staff-access .usa-button:not(.usa-button--unstyled) {
+  min-height: 2.9rem;
+}
+.staff-access .usa-alert {
+  margin-block: 1rem;
+}
+.staff-access .stack > .border-top-1px {
+  border-color: var(--line);
+}
+.staff-access .stack > .border-top-1px > p {
+  margin-bottom: 0.125rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.staff-access .stack > .border-top-1px button {
+  min-height: 2.75rem;
+}
+.staff-access .usa-button--unstyled {
+  min-height: 2.75rem;
+}
+@media (max-width: 40em) {
+  .staff-access {
+    padding-inline: 1rem;
+  }
+  .staff-access .app-panel .usa-card__header {
+    padding-inline: 1rem;
+  }
+  .staff-access .app-panel .usa-card__body {
+    padding: 1rem;
+  }
+  .staff-access .app-panel .stack button,
+  .staff-access .app-panel .stack > div:last-child > button {
+    width: 100%;
+  }
+}
 @media (max-width: 40em) {
   .page-intro { display: block; margin-bottom: 1.25rem; }
   .page-intro .page-actions { margin-top: 0.875rem; }

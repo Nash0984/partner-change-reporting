@@ -6,9 +6,6 @@ import {authClient} from '../auth-client';
 import {Field, Loading, Notice, PageIntro, Panel} from '../components';
 import {SecondFactorCodeForm} from '../components/SecondFactorGate';
 
-const SIGN_IN_MAX_WIDTH_PX = 600;
-const SIGN_IN_TOP_PADDING_PX = 26;
-
 export function SignInPage({
   onSuccess,
 }: {
@@ -164,11 +161,7 @@ export function SignInPage({
   if (codeStep)
     return (
       <div
-        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-        style={{
-          maxWidth: SIGN_IN_MAX_WIDTH_PX,
-          paddingTop: SIGN_IN_TOP_PADDING_PX,
-        }}
+        className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
       >
         <PageIntro eyebrow="Second sign-in step" title="Enter your code">
           Your password was accepted. Enter the 6-digit code from your
@@ -189,22 +182,14 @@ export function SignInPage({
   if (noOwnerYet === null)
     return (
       <div
-        className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-        style={{
-          maxWidth: SIGN_IN_MAX_WIDTH_PX,
-          paddingTop: SIGN_IN_TOP_PADDING_PX,
-        }}
+        className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
       >
         <Loading label="Checking portal setup" />
       </div>
     );
   return (
     <div
-      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      style={{
-        maxWidth: SIGN_IN_MAX_WIDTH_PX,
-        paddingTop: SIGN_IN_TOP_PADDING_PX,
-      }}
+      className="staff-access maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
     >
       <PageIntro eyebrow="Staff access" title="Sign in">
         Use your individual staff or platform account. If you need access, ask

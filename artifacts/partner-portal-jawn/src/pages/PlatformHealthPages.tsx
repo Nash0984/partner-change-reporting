@@ -2588,8 +2588,7 @@ export function OwnerSetupPage({
   }
   return (
     <div
-      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      style={{maxWidth: 650, paddingTop: 28}}
+      className="staff-access staff-access--owner maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
     >
       <PageIntro
         eyebrow="Central platform · first access"
