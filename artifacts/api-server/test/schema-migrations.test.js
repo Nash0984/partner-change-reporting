@@ -490,6 +490,15 @@ test('rejects changed migration checksums and unknown migrations before upgradin
       "select checksum from schema_migrations where migration_id like '0015_%'",
     );
     await q(
+      "update schema_migrations set checksum = $1 where migration_id like '0015_%'",
+      ['08d610e8a5bc9715bcd9d1034022a6cd32cdaa447a49356767bf4fe2b74c45f0'],
+    );
+    assert.deepEqual(
+      (await migrateSchema(q)).applied,
+      [],
+      'the first text of migration 0015 is accepted',
+    );
+    await q(
       "update schema_migrations set checksum = repeat('0', 64) where migration_id like '0015_%'",
     );
     await assert.rejects(
