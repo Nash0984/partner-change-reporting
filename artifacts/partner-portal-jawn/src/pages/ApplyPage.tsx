@@ -11,6 +11,7 @@ import {
   type PublicScreenResult,
   type SubmittedBenefitApplication,
 } from '../api';
+import {PUBLIC_BENEFITS_URL} from '../brand';
 import {
   NO_ANSWERS,
   answerInWords,
@@ -150,7 +151,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         <p>
           No benefits agency uses this site yet, so it does not ask for or save
           your information. To find help now, go to{' '}
-          <a href="https://www.usa.gov/benefits">USA.gov benefits</a>.
+          <a href={PUBLIC_BENEFITS_URL}>USA.gov benefits</a>.
         </p>
       </Screen>
     );

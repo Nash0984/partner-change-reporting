@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {Link, useLocation} from 'wouter';
 import {api, type EligibilityCatalogResponse} from '../api';
+import {DEFAULT_PRODUCT_NAME} from '../brand';
 import {useAgencyTheme} from '../agencyTheme';
 import {useRemote} from '../useRemote';
 
@@ -30,7 +31,7 @@ export function useCatalog(): Catalog {
 /** Sets the browser title: the page first, then who runs the service. */
 export function usePageTitle(title: string) {
   const {data} = useCatalog();
-  const agency = data?.instanceScope?.agencyName || 'Benefits portal';
+  const agency = data?.instanceScope?.agencyName || DEFAULT_PRODUCT_NAME;
   useEffect(() => {
     document.title = `${title} | ${agency}`;
   }, [title, agency]);
@@ -56,8 +57,7 @@ export function PublicPage({children}: {children: ReactNode}) {
     window.scrollTo(0, 0);
     document.getElementById('main')?.focus({preventScroll: true});
   }, [location]);
-  const name =
-    scope?.agencyName || (catalog.loading ? null : 'Benefits portal');
+  const name = scope?.agencyName || DEFAULT_PRODUCT_NAME;
   return (
     <CatalogContext.Provider value={catalog}>
       <div className="public-frame">

@@ -35,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import {useAgencyTheme} from './agencyTheme';
+import {DEFAULT_PRODUCT_NAME} from './brand';
 import {api, formatStaffRole, type InstanceScope, type StaffUser} from './api';
 import {getWorkspaceNavItems, type NavIconId} from './navigation';
 import {formatDate, formatDateTime, safeText} from './useRemote';
@@ -129,6 +130,7 @@ export function Shell({
     };
   }, []);
   useAgencyTheme(instanceScope?.themeId);
+  const brandName = instanceScope?.agencyName || DEFAULT_PRODUCT_NAME;
   useEffect(() => {
     document.getElementById('main')?.focus();
     setNavOpen(false);
@@ -163,14 +165,14 @@ export function Shell({
       </a>
       <Masthead
         homeHref={user ? '/staff' : '/'}
-        mark={(instanceScope?.agencyName || 'B').charAt(0).toUpperCase()}
-        title={instanceScope?.agencyName || 'Community partner reporting'}
+        mark={brandName.charAt(0).toUpperCase()}
+        title={brandName}
         subtitle={
           instanceScope?.demonstration
             ? 'Demonstration · made-up agency'
             : instanceScope?.locked && instanceScope.jurisdictionName
               ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
-              : 'Benefits agency · secure service'
+              : 'Staff workspace · secure service'
         }
       >
         <span
