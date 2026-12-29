@@ -1,0 +1,5 @@
+modules = ["nodejs-26"]
+
+[[ports]]
+localPort = 4179
+externalPort = 3000
