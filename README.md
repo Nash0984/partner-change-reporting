@@ -22,7 +22,7 @@ The product has no live customers yet. Every case in the application is sample d
 
 | Path | Contents |
 | --- | --- |
-| `artifacts/api-server` | Express API, partner signature checks, rules engines, migrations and 34 test files |
+| `artifacts/api-server` | Express API, partner signature checks, rules engines, migrations and API tests |
 | `artifacts/partner-portal-jawn` | React and Vite web app (USWDS) for staff, people and developers |
 | `artifacts/mobile` | Expo app for residents, partners and staff |
 | `lib/design-tokens` | Shared themes |
@@ -40,6 +40,28 @@ pnpm start
 pnpm test
 pnpm run lint
 ```
+
+## Mobile preview outside Replit
+
+The Expo app can run with the standard Expo CLI and does not need Replit's
+preview login. Set `EXPO_PUBLIC_API_BASE_URL` in `artifacts/mobile/.env` to the
+HTTP or HTTPS API origin your device can reach. This value is included in the
+app bundle, so do not put credentials or secrets in it. Then run this command
+from the repository root:
+
+```
+pnpm --filter @workspace/mobile run dev:portable
+```
+
+Expo Go can scan the development QR code. A physical phone and the API must be
+reachable on the network; the default `localhost:8080` address is for local
+simulators. To make a portable static Expo build, set both
+`MOBILE_DEPLOYMENT_URL` (the origin serving the built app) and
+`EXPO_PUBLIC_API_BASE_URL` (the API origin), then run
+`pnpm --filter @workspace/mobile run build`. Serve the result with
+`pnpm --filter @workspace/mobile run serve`. The static build reads both values
+from the build process environment; the API origin is public client
+configuration and must not contain credentials.
 
 Better Auth is cached per process, so restart the API service after migrating a database while the service is running.
 

@@ -18,3 +18,4 @@
 - [Existing project materials first](existing-project-materials-first.md) — use compiled project materials untruncated before starting a new search approach.
 - [Staff fact-entry controls](staff-fact-entry-controls.md) — rule schemas should drive labeled staff fields; never ask staff to type JSON.
 - [Staff second factor required](staff-second-factor.md) — staff sessions need an authenticator code, backup code or passkey before any staff or platform route answers; the 8 character password minimum depends on it.
+- [Replit dependency boundary](replit-dependency-boundary.md) — do not add Replit-specific package dependencies to this project.
