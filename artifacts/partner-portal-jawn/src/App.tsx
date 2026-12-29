@@ -6,6 +6,7 @@ import {PublicPage, usePageTitle} from './components/PublicPage';
 import {ApplyPage} from './pages/ApplyPage';
 import {HomePage} from './pages/HomePage';
 import {secondFactorPending} from './secondFactor';
+import {ProductBrandingProvider} from './ProductBrandingContext';
 
 // Visitors download the front page and Apply. Every other page loads when it is opened, so a phone on a slow
 // connection does not wait for the staff tools.
@@ -138,6 +139,14 @@ const AGENCY_ROLES = [
 ] as const satisfies readonly StaffUser['role'][];
 
 export default function App() {
+  return (
+    <ProductBrandingProvider>
+      <AppContent />
+    </ProductBrandingProvider>
+  );
+}
+
+function AppContent() {
   const [location] = useLocation();
   const personRoute = isConsentPath(location);
   if (location === '/staff' || location.startsWith('/staff/'))

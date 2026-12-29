@@ -39,6 +39,7 @@ import {DEFAULT_PRODUCT_NAME} from './brand';
 import {api, formatStaffRole, type InstanceScope, type StaffUser} from './api';
 import {getWorkspaceNavItems, type NavIconId} from './navigation';
 import {formatDate, formatDateTime, safeText} from './useRemote';
+import {JawnWordmark} from './JawnWordmark';
 
 /** The USWDS basic header: brand on the left, the children (status, sign-out, menu button) on the right. */
 export function Masthead({
@@ -54,15 +55,10 @@ export function Masthead({
   subtitle: string;
   children?: ReactNode;
 }) {
-  const brand = (
+  const brandText = (
     <>
-      <span className="app-brand__mark" aria-hidden="true">
-        {mark}
-      </span>
-      <span className="app-brand__text">
-        <span className="app-brand__title">{title}</span>
-        <span className="app-brand__subtitle">{subtitle}</span>
-      </span>
+      <span className="app-brand__title">{title}</span>
+      <span className="app-brand__subtitle">{subtitle}</span>
     </>
   );
   return (
@@ -70,17 +66,23 @@ export function Masthead({
       <div className="usa-nav-container app-header__inner">
         <div className="usa-navbar app-navbar">
           <div className="usa-logo app-logo">
-            {homeHref ? (
-              <Link
-                href={homeHref}
-                className="app-brand"
-                data-testid="link-home"
-              >
-                {brand}
-              </Link>
-            ) : (
-              <div className="app-brand">{brand}</div>
-            )}
+            <div className="app-brand">
+              <span className="app-brand__mark" aria-hidden="true">
+                {mark}
+              </span>
+              {homeHref ? (
+                <Link
+                  href={homeHref}
+                  className="app-brand__text"
+                  data-testid="link-home"
+                >
+                  {brandText}
+                </Link>
+              ) : (
+                <div className="app-brand__text">{brandText}</div>
+              )}
+              <JawnWordmark productName="Partner" />
+            </div>
           </div>
         </div>
         <div className="app-header__actions">{children}</div>

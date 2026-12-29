@@ -26,6 +26,55 @@ export function useHeadingFont(): string {
   return 'Inter_700Bold';
 }
 
+function ProductWordmark({productName}: {productName: string}) {
+  const {theme, jawnWordmarkEnabled} = useTheme();
+  const [expanded, setExpanded] = React.useState(false);
+  if (jawnWordmarkEnabled !== true) return null;
+
+  return (
+    <View style={styles.productWordmark}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${productName} JAWN product mark`}
+        accessibilityHint="Shows what JAWN means."
+        accessibilityState={{expanded}}
+        onPress={() => setExpanded(value => !value)}
+        onHoverIn={() => setExpanded(true)}
+        onHoverOut={() => setExpanded(false)}
+        onFocus={() => setExpanded(true)}
+        onBlur={() => setExpanded(false)}
+        style={[
+          styles.productWordmarkButton,
+          {borderBottomColor: theme.colors.chromeSubtle},
+        ]}
+      >
+        <Text
+          style={[styles.productWordmarkName, {color: theme.colors.chromeText}]}
+        >
+          {productName.toUpperCase()}{' '}
+          <Text
+            style={[styles.productWordmarkJawn, {color: theme.colors.warm}]}
+          >
+            JAWN
+          </Text>
+        </Text>
+      </Pressable>
+      {expanded ? (
+        <Text
+          accessibilityRole="text"
+          style={[
+            styles.productWordmarkNote,
+            {color: theme.colors.chromeSubtle},
+          ]}
+        >
+          Jawn is Philadelphia slang for “thing.” {productName} Jawn is one of
+          the JAWN family of benefit and tax products.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 export function ScreenHeader({
   kicker,
   title,
@@ -57,6 +106,7 @@ export function ScreenHeader({
     >
       <View style={styles.headerRow}>
         <View style={styles.headerTextCol}>
+          <ProductWordmark productName="Benefits" />
           {kicker ? (
             <Text style={[styles.kicker, {color: theme.colors.chromeSubtle}]}>
               {kicker.toUpperCase()}
@@ -547,6 +597,31 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontFamily: 'Inter_400Regular',
     marginTop: 2,
+  },
+  productWordmark: {
+    alignSelf: 'flex-start',
+    marginBottom: 3,
+  },
+  productWordmarkButton: {
+    alignSelf: 'flex-start',
+    borderBottomWidth: 1,
+    borderStyle: 'dotted',
+    paddingBottom: 2,
+  },
+  productWordmarkName: {
+    fontSize: 10,
+    fontFamily: 'Inter_700Bold',
+    letterSpacing: 0.8,
+  },
+  productWordmarkJawn: {
+    fontSize: 8,
+    letterSpacing: 1.2,
+  },
+  productWordmarkNote: {
+    maxWidth: 280,
+    fontSize: 10,
+    lineHeight: 14,
+    marginTop: 4,
   },
   card: {
     borderWidth: 1,

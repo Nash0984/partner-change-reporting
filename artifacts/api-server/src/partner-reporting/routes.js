@@ -92,6 +92,7 @@ import {
 } from '@workspace/design-tokens';
 import {PARTNER_ERROR_CODES} from './error-codes.js';
 import {getAgencyBranding} from '../eligibility/agency-isolation.js';
+import {getJawnWordmarkEnabled} from '../platform-health/product-branding.js';
 
 import {
   publicEligibilityRoutes,
@@ -1177,10 +1178,14 @@ export async function handle(req, q, env) {
       method === 'GET' &&
       (path === '/v1/design-theme' || path === '/v1/agency/branding')
     ) {
+      const productBranding = await getJawnWordmarkEnabled(
+        env.PLATFORM_QUERY || q,
+      );
       if (!env.AGENCY_KEY && path === '/v1/design-theme') {
         return json(200, {
           success: true,
           themeId: DEFAULT_THEME_ID,
+          ...productBranding,
           updatedAt: null,
           themes: THEME_OPTIONS,
         });
@@ -1200,6 +1205,7 @@ export async function handle(req, q, env) {
         themeId: isValidThemeId(branding.themeId)
           ? branding.themeId
           : DEFAULT_THEME_ID,
+        ...productBranding,
         updatedAt: null,
         themes: THEME_OPTIONS,
       });

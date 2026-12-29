@@ -11,6 +11,7 @@ import {api, type EligibilityCatalogResponse} from '../api';
 import {DEFAULT_PRODUCT_NAME} from '../brand';
 import {useAgencyTheme} from '../agencyTheme';
 import {useRemote} from '../useRemote';
+import {JawnWordmark} from '../JawnWordmark';
 
 type Catalog = {
   data: EligibilityCatalogResponse | null;
@@ -75,13 +76,16 @@ export function PublicPage({children}: {children: ReactNode}) {
             </p>
           )}
           <div className="public-width public-header__inner">
-            <Link
-              href="/"
-              className="public-header__name"
-              data-testid="link-home"
-            >
-              {name ?? <span className="usa-sr-only">Home</span>}
-            </Link>
+            <div className="public-header__brand">
+              <Link
+                href="/"
+                className="public-header__name"
+                data-testid="link-home"
+              >
+                {name ?? <span className="usa-sr-only">Home</span>}
+              </Link>
+              <JawnWordmark productName="Partner" />
+            </div>
             <nav aria-label="Main">
               <ul className="public-nav">
                 {LINKS.map(({href, label}) => {

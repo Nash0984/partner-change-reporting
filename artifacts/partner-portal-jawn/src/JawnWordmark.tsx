@@ -1,0 +1,62 @@
+import {useEffect, useId, useRef, useState} from 'react';
+import {useProductBranding} from './ProductBrandingContext';
+
+export function JawnWordmark({productName}: {productName: string}) {
+  const {jawnWordmarkEnabled} = useProductBranding();
+  const [expanded, setExpanded] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const noteId = useId();
+
+  useEffect(() => {
+    if (!expanded) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target))
+        setExpanded(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setExpanded(false);
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [expanded]);
+
+  if (jawnWordmarkEnabled !== true) return null;
+
+  return (
+    <span
+      ref={root}
+      className="jawn-wordmark"
+      onMouseEnter={() => setExpanded(true)}
+      onMouseLeave={() => {
+        if (!root.current?.contains(document.activeElement)) setExpanded(false);
+      }}
+    >
+      <button
+        className="jawn-wordmark__trigger"
+        type="button"
+        aria-label={`${productName} JAWN`}
+        aria-expanded={expanded}
+        aria-describedby={expanded ? noteId : undefined}
+        onClick={() => setExpanded(value => !value)}
+        onFocus={() => setExpanded(true)}
+        onBlur={event => {
+          if (!root.current?.contains(event.relatedTarget as Node | null))
+            setExpanded(false);
+        }}
+      >
+        <span>{productName}</span>
+        <span className="jawn-wordmark__jawn">JAWN</span>
+      </button>
+      {expanded && (
+        <span className="jawn-wordmark__note" id={noteId} role="tooltip">
+          Jawn is Philadelphia slang for “thing.” {productName} Jawn is one of
+          the JAWN family of benefit and tax products.
+        </span>
+      )}
+    </span>
+  );
+}

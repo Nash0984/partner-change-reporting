@@ -26,6 +26,9 @@ const [
   {Router},
   {memoryLocation},
   {getDesignTheme},
+  {ProductBrandingProvider},
+  {ProductBrandingSettings},
+  {JawnWordmark},
 ] = await Promise.all([
   import('react'),
   import('@testing-library/react'),
@@ -33,13 +36,18 @@ const [
   import('wouter'),
   import('wouter/memory-location'),
   import('@workspace/design-tokens'),
+  import('./ProductBrandingContext'),
+  import('./ProductBrandingSettings'),
+  import('./JawnWordmark'),
 ]);
 const {agencyBrandingFixture} = await import('./agency-branding.fixture');
 
 let catalog = agencyBrandingFixture();
+let jawnWordmarkEnabled = true;
+let productBrandingReady = true;
 const originalFetch = globalThis.fetch;
 
-globalThis.fetch = (async (input: RequestInfo | URL) => {
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url =
     typeof input === 'string'
       ? input
@@ -56,6 +64,26 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
       break;
     case '/v1/health':
       payload = {success: true, database: 'connected'};
+      break;
+    case '/v1/design-theme':
+      payload = {
+        success: true,
+        jawnWordmarkEnabled,
+        productBrandingReady,
+      };
+      break;
+    case '/v1/platform-health/product-branding':
+      if (init?.method !== 'PUT') {
+        status = 405;
+        payload = {error: 'Method not allowed.'};
+        break;
+      }
+      jawnWordmarkEnabled = JSON.parse(String(init.body)).jawnWordmarkEnabled;
+      payload = {
+        success: true,
+        jawnWordmarkEnabled,
+        productBrandingReady: true,
+      };
       break;
     case '/v1/staff/session':
       status = 401;
@@ -88,6 +116,8 @@ function renderApp(initialPath: string) {
 afterEach(() => {
   cleanup();
   catalog = agencyBrandingFixture();
+  jawnWordmarkEnabled = true;
+  productBrandingReady = true;
   document.documentElement.removeAttribute('data-agency-theme');
   document.documentElement.removeAttribute('style');
   document.title = '';
@@ -119,6 +149,14 @@ void describe('agency branding and demonstration paths', () => {
       screen.getByTestId('link-start-apply').textContent || '',
       /Try it with made-up answers/,
     );
+    const wordmark = await screen.findByRole('button', {name: 'Partner JAWN'});
+    fireEvent.click(wordmark);
+    assert.match(
+      (await screen.findByRole('tooltip')).textContent || '',
+      /Jawn is Philadelphia slang for “thing.”/,
+    );
+    fireEvent.keyDown(document, {key: 'Escape'});
+    await waitFor(() => assert.equal(screen.queryByRole('tooltip'), null));
     await waitFor(() => {
       assert.equal(document.documentElement.dataset.agencyTheme, 'cfa');
       assert.equal(
@@ -138,6 +176,51 @@ void describe('agency branding and demonstration paths', () => {
       notice.textContent || '',
       /Nothing you enter is saved or sent/,
     );
+  });
+
+  void it('lets platform administrators switch the shared mark off in both app headers', async () => {
+    render(
+      React.createElement(ProductBrandingProvider, {
+        children: React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(JawnWordmark, {productName: 'Partner'}),
+          React.createElement(ProductBrandingSettings, {canAdmin: true}),
+        ),
+      }),
+    );
+
+    const toggle = (await screen.findByRole('checkbox', {
+      name: /Display the JAWN mark across both apps/,
+    })) as HTMLInputElement;
+    assert.equal(toggle.checked, true);
+    assert.ok(screen.getByRole('button', {name: 'Partner JAWN'}));
+
+    fireEvent.click(toggle);
+    await waitFor(() => assert.equal(toggle.checked, false));
+    assert.equal(jawnWordmarkEnabled, false);
+    assert.equal(screen.queryByRole('button', {name: 'Partner JAWN'}), null);
+  });
+
+  void it('keeps the default mark visible but blocks edits before the database update runs', async () => {
+    productBrandingReady = false;
+    render(
+      React.createElement(ProductBrandingProvider, {
+        children: React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(JawnWordmark, {productName: 'Partner'}),
+          React.createElement(ProductBrandingSettings, {canAdmin: true}),
+        ),
+      }),
+    );
+
+    assert.ok(await screen.findByRole('button', {name: 'Partner JAWN'}));
+    assert.match(
+      (await screen.findByText(/database update must run/)).textContent || '',
+      /database update must run/,
+    );
+    assert.equal(screen.queryByRole('checkbox'), null);
   });
 
   void it('keeps application entry available when a real agency theme is selected', async () => {

@@ -609,6 +609,12 @@ test('operator accounts can read cross-agency health but cannot change settings'
     body: {errorRatePercent: 10, errorWindowMinutes: 10, staleAfterMinutes: 20},
   });
   assert.equal(settings.status, 403);
+  const branding = await request('/v1/platform-health/product-branding', {
+    method: 'PUT',
+    cookie: operatorCookie,
+    body: {jawnWordmarkEnabled: false},
+  });
+  assert.equal(branding.status, 403);
 
   // Background maintenance runs once a day, so opening the alerts page has to find a service that went quiet.
   await query(
@@ -624,6 +630,57 @@ test('operator accounts can read cross-agency health but cannot change settings'
       alert => alert.alert_type === 'data_stale' && alert.status === 'open',
     ),
   );
+});
+
+test('platform administrators can toggle the shared JAWN wordmark setting', async () => {
+  const anonymous = await request('/v1/platform-health/product-branding', {
+    method: 'PUT',
+    body: {jawnWordmarkEnabled: false},
+  });
+  assert.equal(anonymous.status, 401);
+
+  const initial = await request('/v1/design-theme');
+  assert.equal(initial.status, 200);
+  assert.equal((await initial.json()).jawnWordmarkEnabled, true);
+
+  const invalid = await request('/v1/platform-health/product-branding', {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {jawnWordmarkEnabled: 'false'},
+  });
+  assert.equal(invalid.status, 422);
+
+  const disabled = await request('/v1/platform-health/product-branding', {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {jawnWordmarkEnabled: false},
+  });
+  assert.equal(disabled.status, 200);
+  assert.equal((await disabled.json()).jawnWordmarkEnabled, false);
+  const publicDisabled = await request('/v1/design-theme');
+  assert.equal((await publicDisabled.json()).jawnWordmarkEnabled, false);
+
+  const auditEntry = (
+    await query(
+      `select detail from audit_log
+       where action = 'PLATFORM_JAWN_WORDMARK_CHANGED'
+       order by id desc limit 1`,
+    )
+  )[0];
+  assert.equal(auditEntry.detail.oldValue, true);
+  assert.equal(auditEntry.detail.newValue, false);
+  assert.ok(Number.isInteger(auditEntry.detail.changedByUserId));
+  assert.equal(auditEntry.detail.changedByUsername, 'platform.owner');
+
+  const enabled = await request('/v1/platform-health/product-branding', {
+    method: 'PUT',
+    cookie: adminCookie,
+    body: {jawnWordmarkEnabled: true},
+  });
+  assert.equal(enabled.status, 200);
+  assert.equal((await enabled.json()).jawnWordmarkEnabled, true);
+  const publicEnabled = await request('/v1/design-theme');
+  assert.equal((await publicEnabled.json()).jawnWordmarkEnabled, true);
 });
 
 test("retention expiry uses each deployment's configured clock and duration", () => {
