@@ -36,6 +36,15 @@ export default defineConfig({
         hasTouch: true,
       },
     },
+    {
+      name: 'tablet',
+      use: {
+        viewport: {width: 768, height: 1024},
+        deviceScaleFactor: 1,
+        isMobile: false,
+        hasTouch: true,
+      },
+    },
   ],
   webServer: {
     command:

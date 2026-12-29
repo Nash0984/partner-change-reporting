@@ -177,3 +177,121 @@
   .partner-page > header { grid-column: 1 / -1; }
   .partner-contents { position: sticky; top: 1rem; align-self: start; }
 }
+
+/* Resident-facing pages share the same civic palette, with a quieter editorial rhythm. */
+.public-frame {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Public Sans", "Segoe UI", sans-serif;
+  line-height: 1.6;
+}
+.public-frame h1, .public-frame h2, .public-frame h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
+.public-frame h1, .public-frame h2 { color: var(--navy); }
+.public-header {
+  border-bottom: 3px solid var(--gold);
+  background: color-mix(in srgb, var(--paper) 93%, var(--accent-soft));
+}
+.public-header__inner { min-height: 4.4rem; }
+.public-header__name { color: var(--navy); font-family: var(--font-display); font-size: 1.35rem; }
+.public-nav { gap: 0 .55rem; }
+.public-nav a { padding-inline: .65rem; font-weight: 600; border-radius: 2px; }
+.public-nav a:hover { background: var(--accent-soft); }
+.public-nav a[aria-current] { box-shadow: inset 0 -3px 0 var(--gold); }
+.public-hero {
+  padding-block: clamp(3.5rem, 8vw, 7rem);
+  background:
+    radial-gradient(ellipse at 84% 42%, color-mix(in srgb, var(--teal) 28%, transparent), transparent 23rem),
+    var(--navy);
+  border-bottom: 5px solid var(--gold);
+}
+.public-hero::after {
+  right: max(4rem, calc((100vw - 64rem) / 2));
+  bottom: -5.25rem; width: 18rem; height: 18rem;
+  border-color: color-mix(in srgb, var(--chrome-text) 24%, transparent);
+  box-shadow: 0 0 0 2.25rem color-mix(in srgb, var(--chrome-text) 7%, transparent),
+    0 0 0 4.5rem color-mix(in srgb, var(--chrome-text) 4%, transparent);
+}
+.public-hero h1 {
+  max-width: 16ch; margin-bottom: 1.3rem; color: var(--chrome-text);
+  font-size: clamp(2.6rem, 2rem + 4.2vw, 4.5rem); line-height: 1.02;
+}
+.public-hero p { max-width: 39rem; color: var(--chrome-subtle); line-height: 1.65; }
+.public-frame .public-hero__start {
+  min-height: 3.35rem; padding-inline: 1.5rem; border-radius: 2px;
+  background: var(--gold); color: #251d12; box-shadow: 0 4px 0 color-mix(in srgb, var(--gold) 64%, var(--navy));
+}
+.public-frame .public-hero__start:hover { background: #d99a54; color: #251d12; transform: translateY(-1px); }
+.public-frame .public-hero__start:focus-visible { outline-color: #f7d69d; }
+.public-hero .public-hero__note { color: var(--chrome-subtle); }
+.public-section { padding-block: clamp(2.5rem, 5vw, 4rem); }
+.public-section--wash { background: var(--wash); border-color: var(--line); }
+.public-section h2 { margin-bottom: 1rem; font-size: clamp(1.7rem, 2.5vw, 2.25rem); }
+.public-section--partner-reporting {
+  position: relative; isolation: isolate; overflow: hidden;
+  background: color-mix(in srgb, var(--accent-soft) 63%, var(--paper));
+  border-block: 1px solid var(--line);
+}
+.public-section--partner-reporting::after {
+  position: absolute; z-index: -1; content: ""; right: max(1rem, calc((100vw - 64rem) / 2));
+  top: 2rem; width: 4rem; height: 4rem; border: 1px solid var(--teal);
+  transform: rotate(45deg); opacity: .22;
+}
+.public-section--partner-reporting h2 {
+  padding-left: 1rem; border-left: 4px solid var(--gold);
+}
+.public-section--partner-reporting p { max-width: 66ch; }
+.public-section--partner-reporting p:last-child { margin-top: 1.25rem; }
+.public-section--partner-reporting p:last-child a {
+  display: inline-flex; align-items: center; min-height: 2.9rem;
+  padding: .4rem 1rem; border: 1px solid var(--teal); background: var(--paper);
+  color: var(--teal-dark); font-weight: 700; text-decoration: none;
+}
+.public-section--partner-reporting p:last-child a:hover {
+  background: var(--teal); color: var(--accent-ink);
+}
+.program-tiles { gap: 0 2.5rem; border-color: var(--line); }
+.program-tiles li { border-color: var(--line); }
+.program-tiles a { min-height: 5rem; padding-inline: 1rem; }
+.program-tiles a:hover { background: var(--accent-soft); }
+.program-tiles strong { color: var(--teal-dark); }
+.public-doors { gap: 1.5rem 3rem; }
+.public-doors li { padding: 1rem 0 0; border-top: 3px solid var(--teal); }
+.public-doors h3 a { color: var(--teal-dark); }
+.public-footer { background: var(--wash); border-color: var(--line); }
+.apply { padding-top: clamp(1.5rem, 4vw, 3.25rem); }
+.apply h1 { font-family: var(--font-display); color: var(--navy); font-size: clamp(2rem, 3vw, 2.75rem); }
+.apply h2 { margin-top: 2.25rem; padding-top: .85rem; border-top-color: var(--line); }
+.apply .usa-intro { color: var(--muted); }
+.apply-progress { border-color: var(--line); background: var(--wash); }
+.apply-progress li.done { background: var(--teal-dark); }
+.apply-progress li.current { background: var(--gold); }
+.to-do li { background: var(--paper); border-color: var(--line); border-top-color: var(--teal); box-shadow: 0 3px 12px color-mix(in srgb, var(--navy) 5%, transparent); }
+.answer-by { border-left-color: var(--teal); background: var(--accent-soft); }
+.answer-by--soon { border-left-color: var(--error); background: var(--urgent-bg); }
+.partner-page { padding-block: 2rem 4rem; }
+.partner-page > header { padding-bottom: 1.35rem; border-bottom: 1px solid var(--line); }
+.partner-page h1 { max-width: 18ch; color: var(--navy); font-size: clamp(2.25rem, 4vw, 3.25rem); }
+.partner-page > header .usa-intro { max-width: 68ch; color: var(--muted); font-size: 1.2rem; }
+.partner-contents { border-left: 3px solid var(--gold); background: var(--wash); }
+.partner-contents h2 { color: var(--navy); }
+.partner-contents a { font-weight: 600; }
+.partner-body > section { padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.partner-body > section h2 { padding-top: .25rem; font-size: 1.8rem; }
+.partner-steps li::marker { color: var(--teal); font-weight: 700; }
+.partner-page .api-path { border-color: var(--line); }
+.partner-page .api-path h3 { color: var(--navy); }
+.partner-page pre { border-color: var(--line); background: var(--wash); }
+.partner-refusal summary h3 { color: var(--teal-dark); }
+@media (max-width: 40em) {
+  .public-header__inner { padding-block: .65rem; }
+  .public-nav { gap: 0 .15rem; }
+  .public-nav a { padding-inline: .45rem; }
+  .public-hero { padding-block: 3.25rem; }
+  .public-hero h1 { max-width: 14ch; }
+  .public-section--partner-reporting::after { right: -1rem; top: 1.5rem; }
+  .partner-page { padding-top: 1.25rem; }
+}
