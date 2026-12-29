@@ -100,6 +100,8 @@ export interface DesignThemeResponse {
   success: boolean;
   themeId: DesignThemeId;
   updatedAt: string | null;
+  jawnWordmarkEnabled?: boolean;
+  productBrandingReady?: boolean;
   themes?: DesignThemeOption[];
 }
 

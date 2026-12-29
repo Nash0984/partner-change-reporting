@@ -47,6 +47,7 @@ before(async () => {
       return out;
     });
   ({agencyQuery} = await provisionTestAgency(q));
+  env.PLATFORM_QUERY = q;
   await provisionAgencyAdmin(q, {
     agencyKey: env.AGENCY_KEY,
     username: 'mobile.owner',
@@ -59,6 +60,8 @@ test('GET /v1/design-theme returns agency branding and POST /v1/design-theme is 
   const initial = await call('GET', '/v1/design-theme');
   assert.equal(initial.status, 200);
   assert.equal(initial.body.themeId, 'uswds');
+  assert.equal(initial.body.jawnWordmarkEnabled, true);
+  assert.equal(initial.body.productBrandingReady, true);
   assert.equal(initial.body.displayName, DEFAULT_TEST_AGENCY.displayName);
   assert.equal(initial.body.themes.length, 6);
 

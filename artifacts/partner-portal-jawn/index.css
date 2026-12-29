@@ -549,3 +549,46 @@ button, input, select, textarea { font: inherit; }
   .app-panel__head .usa-button { align-self: flex-start; }
   .page-intro h1 { font-size: 2rem; }
 }
+
+/* Small, optional JAWN family mark shared by the portal and companion app. */
+.app-brand__text, .app-brand__text:hover { color: var(--chrome-text); text-decoration: none; }
+.public-header__brand { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .55rem; }
+.jawn-wordmark { position: relative; display: inline-flex; align-items: center; flex: none; }
+.jawn-wordmark__trigger {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .28rem;
+  min-height: 2rem;
+  padding: .2rem .15rem;
+  border: 0;
+  background: transparent;
+  color: var(--chrome-text);
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.public-header .jawn-wordmark__trigger { color: var(--navy); }
+.jawn-wordmark__trigger:focus-visible { outline: .2rem solid var(--focus); outline-offset: .1rem; }
+.jawn-wordmark__jawn { border-bottom: 1px dotted currentColor; font-size: .68em; letter-spacing: .1em; }
+.jawn-wordmark__note {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + .25rem);
+  left: 0;
+  width: min(18rem, calc(100vw - 2rem));
+  padding: .65rem .75rem;
+  border: 1px solid var(--line);
+  border-left: .2rem solid var(--gold);
+  background: var(--paper);
+  box-shadow: 0 .25rem .75rem color-mix(in srgb, var(--navy) 18%, transparent);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+@media (max-width: 40em) {
+  .public-header__brand { gap: .25rem .35rem; }
+  .jawn-wordmark__trigger { font-size: .68rem; }
+  .app-brand { gap: .55rem; }
+}

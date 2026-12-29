@@ -23,6 +23,7 @@ import {VITA_RETENTION_SCHEMA} from '../eligibility/vita-retention.js';
 import {PASSWORD_MINIMUM_LENGTH_SCHEMA} from './password-policy.js';
 import {STAFF_SECOND_FACTOR_SCHEMA} from './staff-second-factor.js';
 import {ANSWER_DEADLINES_SCHEMA} from './answer-deadlines.js';
+import {PRODUCT_BRANDING_SCHEMA} from '../platform-health/product-branding.js';
 
 import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
@@ -229,6 +230,10 @@ const MIGRATIONS = [
   {
     id: '0027_answer_deadlines',
     statements: ANSWER_DEADLINES_SCHEMA,
+  },
+  {
+    id: '0028_product_branding',
+    statements: PRODUCT_BRANDING_SCHEMA,
   },
 ];
 

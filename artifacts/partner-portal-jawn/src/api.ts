@@ -819,6 +819,10 @@ export type PasswordPolicy = {
   ceiling: number;
   default: number;
 };
+export type ProductBranding = {
+  jawnWordmarkEnabled: boolean;
+  productBrandingReady: boolean;
+};
 export type PlatformHealthSettings = {
   errorRatePercent: number;
   errorWindowMinutes: number;
@@ -887,6 +891,19 @@ export const api = {
       database?: string;
       ownerConfigured?: boolean;
     }>('/v1/health'),
+  productBranding: (signal?: AbortSignal) =>
+    request<{success: true} & ProductBranding>(
+      '/v1/design-theme',
+      'GET',
+      undefined,
+      signal,
+    ),
+  saveJawnWordmarkEnabled: (jawnWordmarkEnabled: boolean) =>
+    request<{success: true} & ProductBranding>(
+      '/v1/platform-health/product-branding',
+      'PUT',
+      {jawnWordmarkEnabled},
+    ),
   staffSession: async () => {
     const session = await request<{
       success: true;
