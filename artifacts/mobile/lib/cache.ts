@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const CACHE_PREFIX = 'benefits_companion_cache:';
+export const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const cacheRevisions = new Map<string, number>();
 let cacheOperationQueue: Promise<void> = Promise.resolve();
 
@@ -30,7 +31,7 @@ export function isCacheRequestCurrent(key: string, revision: number): boolean {
   return beginCacheRequest(key) === revision;
 }
 
-export async function readCache<T>(
+async function readCacheStorage<T>(
   key: string,
 ): Promise<CachedPayload<T> | null> {
   try {
@@ -42,6 +43,13 @@ export async function readCache<T>(
       typeof parsed.savedAt !== 'string' ||
       parsed.data === undefined
     ) {
+      await AsyncStorage.multiRemove([cacheStorageKey(key)]).catch(() => {});
+      return null;
+    }
+    const savedAt = Date.parse(parsed.savedAt);
+    const age = Date.now() - savedAt;
+    if (!Number.isFinite(savedAt) || age < 0 || age > CACHE_MAX_AGE_MS) {
+      await AsyncStorage.multiRemove([cacheStorageKey(key)]).catch(() => {});
       return null;
     }
     return parsed;
@@ -50,13 +58,56 @@ export async function readCache<T>(
   }
 }
 
+export function readCache<T>(key: string): Promise<CachedPayload<T> | null> {
+  return serializeCacheOperation(() => readCacheStorage<T>(key));
+}
+
+export async function clearExpiredCaches(now = Date.now()): Promise<void> {
+  await serializeCacheOperation(async () => {
+    const allKeys = await AsyncStorage.getAllKeys().catch(() => []);
+    const cacheKeys = allKeys.filter(key => key.startsWith(CACHE_PREFIX));
+    const expiredKeys: string[] = [];
+
+    for (const storageKey of cacheKeys) {
+      try {
+        const raw = await AsyncStorage.getItem(storageKey);
+        const parsed = raw ? (JSON.parse(raw) as CachedPayload<unknown>) : null;
+        const savedAt =
+          parsed && typeof parsed.savedAt === 'string'
+            ? Date.parse(parsed.savedAt)
+            : Number.NaN;
+        const age = now - savedAt;
+        if (
+          !parsed ||
+          parsed.data === undefined ||
+          !Number.isFinite(savedAt) ||
+          age < 0 ||
+          age > CACHE_MAX_AGE_MS
+        ) {
+          expiredKeys.push(storageKey);
+        }
+      } catch {
+        expiredKeys.push(storageKey);
+      }
+    }
+
+    if (expiredKeys.length > 0) {
+      await AsyncStorage.multiRemove(expiredKeys).catch(() => {});
+      for (const storageKey of expiredKeys) {
+        const logicalKey = storageKey.slice(CACHE_PREFIX.length);
+        cacheRevisions.set(logicalKey, beginCacheRequest(logicalKey) + 1);
+      }
+    }
+  });
+}
+
 export async function readCacheForRequest<T>(
   key: string,
   revision: number,
 ): Promise<CachedPayload<T> | null> {
   return serializeCacheOperation(async () => {
     if (!isCacheRequestCurrent(key, revision)) return null;
-    const cached = await readCache<T>(key);
+    const cached = await readCacheStorage<T>(key);
     return isCacheRequestCurrent(key, revision) ? cached : null;
   });
 }

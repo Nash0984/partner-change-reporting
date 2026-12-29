@@ -22,7 +22,7 @@ The product has no live customers yet. Every case in the application is sample d
 
 | Path | Contents |
 | --- | --- |
-| `artifacts/api-server` | Express API, partner signature checks, rules engines, migrations and 34 test files |
+| `artifacts/api-server` | Express API, partner signature checks, rules engines, migrations and API tests |
 | `artifacts/partner-portal-jawn` | React and Vite web app (USWDS) for staff, people and developers |
 | `artifacts/mobile` | Expo app for residents, partners and staff |
 | `lib/design-tokens` | Shared themes |

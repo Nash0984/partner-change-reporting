@@ -1,5 +1,5 @@
 import {useMemo, useState} from 'react';
-import {Alert, Platform, StyleSheet, Text, TextInput, View} from 'react-native';
+import {Alert, StyleSheet, Text, TextInput, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useTheme} from '@/contexts/ThemeContext';
 import {useAuth} from '@/contexts/AuthContext';
@@ -142,10 +142,6 @@ export default function CaseLookupScreen() {
   };
 
   const confirmStaffRevoke = (partnerId: number, partnerName: string) => {
-    if (Platform.OS === 'web') {
-      void performRevoke(partnerId, partnerName);
-      return;
-    }
     Alert.alert(
       'Stop sharing on resident request?',
       `Stop ${partnerName} from sending reports for Case ${loadedCaseId}?`,
