@@ -59,7 +59,7 @@ export function HomePage() {
       </section>
 
       <section
-        className="public-section public-section--wash"
+        className="public-section public-section--wash public-section--partner-reporting"
         aria-labelledby="community-partner-heading"
       >
         <div className="public-width">
