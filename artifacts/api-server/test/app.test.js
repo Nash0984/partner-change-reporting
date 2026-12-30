@@ -393,6 +393,11 @@ test('production mode serves built static UI with anti-framing and content-type 
     path.join(tmpDir, 'consent.html'),
     '<!doctype html><title>Consent</title>',
   );
+  await fs.mkdir(path.join(tmpDir, 'assets'));
+  await fs.writeFile(
+    path.join(tmpDir, 'assets', 'main-abc123.js'),
+    'const page = 1;\n'.repeat(500),
+  );
 
   const prodApp = createApp({serveStatic: true, staticDir: tmpDir, env: {}});
   const prodServer = prodApp.listen(0, '127.0.0.1');
@@ -430,6 +435,16 @@ test('production mode serves built static UI with anti-framing and content-type 
     assert.equal(spaRouteRes.status, 200);
     assert.match(await spaRouteRes.text(), /<title>Console<\/title>/);
     assert.equal(spaRouteRes.headers.get('x-frame-options'), 'DENY');
+
+    const assetRes = await fetch(`${prodBase}/assets/main-abc123.js`, {
+      headers: {'Accept-Encoding': 'br'},
+    });
+    assert.equal(assetRes.headers.get('content-encoding'), 'br');
+    assert.equal(
+      assetRes.headers.get('cache-control'),
+      'public, max-age=31536000, immutable',
+    );
+    assert.equal(rootRes.headers.get('cache-control'), 'public, max-age=0');
 
     const missingAssetRes = await fetch(`${prodBase}/assets/does-not-exist.js`);
     assert.equal(missingAssetRes.status, 404);

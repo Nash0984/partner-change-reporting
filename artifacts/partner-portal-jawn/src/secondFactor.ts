@@ -1,6 +1,4 @@
-// Helpers for the second factor screens: reading the secret from the otpauth link, drawing the QR code in the
-// browser (no outside service sees the secret), and cleaning what a person types.
-import qrcode from 'qrcode-generator';
+// Helpers for the second factor screens: reading the secret from the otpauth link, and cleaning what a person types.
 import type {StaffUser} from './api.ts';
 
 // The secret key an authenticator app needs, from the otpauth link Better Auth returns.
@@ -26,26 +24,6 @@ const GROUP_BEFORE_MORE = new RegExp(`(.{${SECRET_GROUP_SIZE}})(?=.)`, 'g');
 // "JBSWY3DPEHPK3PXP" becomes "JBSW Y3DP EHPK 3PXP", which is easier to read and type.
 export function groupSecret(secret: string): string {
   return secret.replace(WHITESPACE, '').replace(GROUP_BEFORE_MORE, '$1 ');
-}
-
-const QUIET_ZONE = 4;
-
-// The QR code for `text` as one SVG path: a 1x1 square for each dark module, inside a 4 module quiet zone.
-// Error correction level M, the version chosen to fit the text.
-export function qrPath(text: string): {size: number; path: string} {
-  const code = qrcode(0, 'M');
-  code.addData(text);
-  code.make();
-  const count = code.getModuleCount();
-  const indexes = Array.from({length: count}, (_, index) => index);
-  const path = indexes
-    .flatMap(row =>
-      indexes
-        .filter(column => code.isDark(row, column))
-        .map(column => `M${column + QUIET_ZONE} ${row + QUIET_ZONE}h1v1h-1z`),
-    )
-    .join('');
-  return {size: count + QUIET_ZONE + QUIET_ZONE, path};
 }
 
 // Matches spaces and dashes, which people add when they type or paste a code: "123 456" and "123-456".

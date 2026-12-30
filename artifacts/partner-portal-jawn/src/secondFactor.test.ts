@@ -6,10 +6,10 @@ import {
   cleanAuthenticatorCode,
   groupSecret,
   isSixDigitCode,
-  qrPath,
   secondFactorPending,
   totpSecretFromUri,
 } from './secondFactor.ts';
+import {qrPath} from './qrPath.ts';
 
 const URI =
   'otpauth://totp/Partner%20Portal%20JAWN:owner%40example.gov?secret=JBSWY3DPEHPK3PXP&issuer=Partner%20Portal%20JAWN&digits=6&period=30';
