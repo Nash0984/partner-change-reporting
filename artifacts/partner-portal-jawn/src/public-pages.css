@@ -295,3 +295,88 @@
   .public-section--partner-reporting::after { right: -1rem; top: 1.5rem; }
   .partner-page { padding-top: 1.25rem; }
 }
+
+/* Consistent USWDS public-service presentation and a direct path for partner
+   organizations, without implying that reports or accounts are handled here. */
+.public-frame {
+  font-family: "Public Sans", "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+.public-frame :is(h1, h2, h3) {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.public-header {
+  background: var(--paper);
+  border-bottom-width: 3px;
+}
+.public-hero {
+  background: var(--navy);
+  border-bottom-width: 4px;
+}
+.public-hero::after { content: none; }
+.public-hero h1 { max-width: 19ch; line-height: 1.1; }
+.public-frame .public-hero__start {
+  background: var(--teal);
+  color: var(--accent-ink);
+  box-shadow: none;
+}
+.public-frame .public-hero__start:hover {
+  background: var(--teal-dark);
+  color: var(--accent-ink);
+  transform: none;
+}
+.public-hero__partner-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-top: .75rem;
+  margin-inline-start: 1rem;
+  color: var(--chrome-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.public-hero__partner-link:hover { color: var(--chrome-text); }
+.public-hero__demo-label {
+  display: inline-block;
+  margin-bottom: .8rem;
+  padding: .25rem .55rem;
+  background: var(--warm-bg);
+  color: var(--warm-ink);
+  font-size: .875rem;
+  font-weight: 700;
+}
+.public-section--partner-reporting {
+  background: color-mix(in srgb, var(--accent-soft) 48%, var(--paper));
+  border-block: 1px solid var(--line);
+}
+.public-section--partner-reporting::after { content: none; }
+.public-section--partner-reporting h2 {
+  max-width: 30ch;
+  padding-left: .875rem;
+  border-left: 4px solid var(--gold);
+}
+.public-section--partner-reporting p:last-child { margin-top: 1rem; }
+.public-section--partner-reporting p:last-child a {
+  border-color: var(--teal);
+  background: var(--paper);
+  box-shadow: none;
+}
+.public-section--partner-reporting p:last-child a:hover {
+  background: var(--teal);
+  color: var(--accent-ink);
+}
+.program-tiles a { transition: none; }
+.program-tiles a:hover { transform: none; }
+.public-doors li { border-top-width: 3px; }
+@media (max-width: 40em) {
+  .public-header__inner { align-items: flex-start; }
+  .public-nav { width: 100%; gap: 0 .25rem; }
+  .public-nav a { padding-inline: .5rem; }
+  .public-hero { padding-block: 2.5rem; }
+  .public-hero h1 { max-width: 18ch; }
+  .public-section--partner-reporting { padding-block: 1.75rem; }
+  .public-hero__partner-link { margin-top: .5rem; margin-inline-start: 0; }
+}

@@ -28,6 +28,9 @@ export function HomePage() {
           <h1 data-testid="heading-page">
             Find help with food, health care and bills
           </h1>
+          {demonstration && (
+            <p className="public-hero__demo-label">Demonstration</p>
+          )}
           <p>
             {applicationAvailable
               ? 'Answer a few questions once. See which programs may help your household, and why.'
@@ -55,6 +58,9 @@ export function HomePage() {
               You do not need an account to start.
             </p>
           )}
+          <Link className="public-hero__partner-link" href="/developer/api">
+            Community organizations: reporting guide
+          </Link>
         </div>
       </section>
 

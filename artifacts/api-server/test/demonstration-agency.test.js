@@ -84,11 +84,11 @@ test('the catalog names a made-up agency and jurisdiction with several programs'
   assert.equal(body.instanceScope.demonstration, true);
   assert.equal(
     body.instanceScope.agencyName,
-    'Alder Valley Department of Human Services',
+    'Alder Valley Demonstration Benefits Agency',
   );
   assert.deepEqual(
     body.jurisdictions.map(j => j.name),
-    ['Alder Valley'],
+    ['Alder Valley Demonstration Area'],
   );
   assert.deepEqual(
     body.programs.map(p => p.code),

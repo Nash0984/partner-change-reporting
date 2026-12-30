@@ -21,10 +21,23 @@ const unavailableCatalog = {
   vitaCertificationTiers: [],
 };
 
+const productBranding = {
+  success: true,
+  themeId: 'uswds',
+  jawnWordmarkEnabled: true,
+  productBrandingReady: true,
+  updatedAt: null,
+  themes: [],
+};
+
 async function preparePage(page: Page) {
   await page.route('**/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
 
+    if (path === '/v1/design-theme') {
+      await route.fulfill({json: productBranding});
+      return;
+    }
     if (path === '/v1/eligibility/programs') {
       await route.fulfill({json: unavailableCatalog});
       return;
@@ -94,6 +107,10 @@ async function prepareStaffPage(
   await page.route('**/v1/**', async route => {
     const path = new URL(route.request().url()).pathname;
 
+    if (path === '/v1/design-theme') {
+      await route.fulfill({json: productBranding});
+      return;
+    }
     if (path === '/v1/eligibility/programs') {
       await route.fulfill({json: unavailableCatalog});
       return;
@@ -229,12 +246,18 @@ test('public home layout', async ({page}) => {
   await capture(page, '/', () =>
     expect(page.getByTestId('heading-page')).toBeVisible(),
   );
+  await expect(page.getByRole('link', {name: 'Partner Portal'})).toBeVisible();
   await expect(
     page.getByRole('heading', {name: 'Community partner reporting'}),
   ).toBeVisible();
   await expect(
     page.getByRole('link', {
       name: 'Read the community partner reporting guide',
+    }),
+  ).toHaveAttribute('href', '/developer/api');
+  await expect(
+    page.getByRole('link', {
+      name: 'Community organizations: reporting guide',
     }),
   ).toHaveAttribute('href', '/developer/api');
   await expect(
@@ -294,6 +317,9 @@ test('agency report queue layout', async ({page}) => {
     () => expect(page.getByText('No reports to show')).toBeVisible(),
     page => prepareStaffPage(page, 'caseworker'),
   );
+  await expect(
+    page.getByTestId('link-home').locator('.app-brand__title'),
+  ).toHaveCSS('color', 'rgb(255, 255, 255)');
 });
 
 test('platform health dashboard layout', async ({page}) => {
