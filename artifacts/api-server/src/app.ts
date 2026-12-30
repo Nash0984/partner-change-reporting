@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import compression from 'compression';
 import express, {type Express, type Request} from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -173,10 +174,30 @@ export function createApp(options?: AppRuntimeOptions): Express {
     const resolvedStaticDir =
       options?.staticDir || process.env['STATIC_DIR'] || defaultStaticDir;
     if (fs.existsSync(path.join(resolvedStaticDir, 'index.html'))) {
+      // Only page files are compressed. API answers, which can hold secrets, have been sent by now or pass by
+      // unchanged, so compression cannot be used to guess them (BREACH).
+      const assetsDir = path.join(resolvedStaticDir, 'assets') + path.sep;
+      const compressPage = compression();
+      app.use((req, res, next) =>
+        req.path === '/api' ||
+        req.path.startsWith('/api/') ||
+        req.path === '/v1' ||
+        req.path.startsWith('/v1/')
+          ? next()
+          : compressPage(req, res, next),
+      );
       app.use(
         express.static(resolvedStaticDir, {
           index: 'index.html',
           extensions: ['html'],
+          // Vite puts a content hash in every name under assets/, so a browser can keep those files for a year.
+          setHeaders: (res, filePath) => {
+            if (filePath.startsWith(assetsDir))
+              res.setHeader(
+                'Cache-Control',
+                'public, max-age=31536000, immutable',
+              );
+          },
         }),
       );
       app.use((req, res, next) => {

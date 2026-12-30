@@ -11,9 +11,9 @@ import {
   cleanBackupCode,
   groupSecret,
   isSixDigitCode,
-  qrPath,
   totpSecretFromUri,
 } from '../secondFactor';
+import {qrPath} from '../qrPath';
 
 const QR_SIZE_PX = 220;
 const GATE_MAX_WIDTH_PX = 650;
