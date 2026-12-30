@@ -150,6 +150,12 @@ void describe('agency branding and demonstration paths', () => {
       /Try it with made-up answers/,
     );
     const wordmark = await screen.findByRole('button', {name: 'Partner JAWN'});
+    fireEvent.focus(wordmark);
+    assert.ok(await screen.findByRole('tooltip'));
+    fireEvent.click(wordmark);
+    assert.ok(screen.getByRole('tooltip'));
+    fireEvent.click(wordmark);
+    await waitFor(() => assert.equal(screen.queryByRole('tooltip'), null));
     fireEvent.click(wordmark);
     assert.match(
       (await screen.findByRole('tooltip')).textContent || '',

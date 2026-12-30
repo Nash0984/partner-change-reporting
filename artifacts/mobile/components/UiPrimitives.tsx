@@ -29,7 +29,25 @@ export function useHeadingFont(): string {
 function ProductWordmark({productName}: {productName: string}) {
   const {theme, jawnWordmarkEnabled} = useTheme();
   const [expanded, setExpanded] = React.useState(false);
+  const activatedByPress = React.useRef(false);
   if (jawnWordmarkEnabled !== true) return null;
+
+  const showNote = () => {
+    activatedByPress.current = false;
+    setExpanded(true);
+  };
+  const hideNote = () => {
+    activatedByPress.current = false;
+    setExpanded(false);
+  };
+  const handlePress = () => {
+    if (expanded && activatedByPress.current) {
+      hideNote();
+      return;
+    }
+    activatedByPress.current = true;
+    setExpanded(true);
+  };
 
   return (
     <View style={styles.productWordmark}>
@@ -38,11 +56,11 @@ function ProductWordmark({productName}: {productName: string}) {
         accessibilityLabel={`${productName} JAWN product mark`}
         accessibilityHint="Shows what JAWN means."
         accessibilityState={{expanded}}
-        onPress={() => setExpanded(value => !value)}
-        onHoverIn={() => setExpanded(true)}
-        onHoverOut={() => setExpanded(false)}
-        onFocus={() => setExpanded(true)}
-        onBlur={() => setExpanded(false)}
+        onPress={handlePress}
+        onHoverIn={showNote}
+        onHoverOut={hideNote}
+        onFocus={showNote}
+        onBlur={hideNote}
         style={[
           styles.productWordmarkButton,
           {borderBottomColor: theme.colors.chromeSubtle},

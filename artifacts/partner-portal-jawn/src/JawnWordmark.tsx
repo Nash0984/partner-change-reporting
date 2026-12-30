@@ -5,16 +5,25 @@ export function JawnWordmark({productName}: {productName: string}) {
   const {jawnWordmarkEnabled} = useProductBranding();
   const [expanded, setExpanded] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
+  const activatedByClick = useRef(false);
   const noteId = useId();
 
   useEffect(() => {
     if (!expanded) return;
     const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target))
+      if (
+        event.target instanceof Node &&
+        !root.current?.contains(event.target)
+      ) {
+        activatedByClick.current = false;
         setExpanded(false);
+      }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setExpanded(false);
+      if (event.key === 'Escape') {
+        activatedByClick.current = false;
+        setExpanded(false);
+      }
     };
     document.addEventListener('pointerdown', closeOutside);
     document.addEventListener('keydown', closeOnEscape);
@@ -30,9 +39,15 @@ export function JawnWordmark({productName}: {productName: string}) {
     <span
       ref={root}
       className="jawn-wordmark"
-      onMouseEnter={() => setExpanded(true)}
+      onMouseEnter={() => {
+        activatedByClick.current = false;
+        setExpanded(true);
+      }}
       onMouseLeave={() => {
-        if (!root.current?.contains(document.activeElement)) setExpanded(false);
+        if (!root.current?.contains(document.activeElement)) {
+          activatedByClick.current = false;
+          setExpanded(false);
+        }
       }}
     >
       <button
@@ -41,11 +56,24 @@ export function JawnWordmark({productName}: {productName: string}) {
         aria-label={`${productName} JAWN`}
         aria-expanded={expanded}
         aria-describedby={expanded ? noteId : undefined}
-        onClick={() => setExpanded(value => !value)}
-        onFocus={() => setExpanded(true)}
-        onBlur={event => {
-          if (!root.current?.contains(event.relatedTarget as Node | null))
+        onClick={() => {
+          if (expanded && activatedByClick.current) {
+            activatedByClick.current = false;
             setExpanded(false);
+            return;
+          }
+          activatedByClick.current = true;
+          setExpanded(true);
+        }}
+        onFocus={() => {
+          activatedByClick.current = false;
+          setExpanded(true);
+        }}
+        onBlur={event => {
+          if (!root.current?.contains(event.relatedTarget as Node | null)) {
+            activatedByClick.current = false;
+            setExpanded(false);
+          }
         }}
       >
         <span>{productName}</span>
