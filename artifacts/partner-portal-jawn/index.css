@@ -9,33 +9,33 @@
  * 6. Page-specific visuals with no USWDS component.
  */
 :root {
-  --ink: #19353b;
-  --muted: #51696b;
-  --line: #c7d4d1;
-  --paper: #fdfcf7;
-  --wash: #edf3ef;
-  --navy: #173b43;
-  --teal: #17685f;
-  --teal-dark: #104d49;
-  --gold: #bd7935;
-  --focus: #bc5a16;
-  --error: #a33c32;
-  --success: #286347;
-  --chrome-text: #f5f3e8;
-  --chrome-subtle: #c6d8ce;
-  --accent-soft: #dcebe4;
-  --accent-ink: #fdfcf7;
-  --warm-bg: #f7ecd6;
-  --warm-ink: #68441c;
-  --urgent-bg: #f6e4df;
-  --good-bg: #e4efe7;
-  --card-radius: 3px;
-  --button-radius: 3px;
+  --ink: #1b1b1b;
+  --muted: #565c65;
+  --line: #c9c9c9;
+  --paper: #ffffff;
+  --wash: #f0f0f0;
+  --navy: #162e51;
+  --teal: #005ea2;
+  --teal-dark: #1a4480;
+  --gold: #936200;
+  --focus: #2491ff;
+  --error: #b50909;
+  --success: #007a14;
+  --chrome-text: #ffffff;
+  --chrome-subtle: #a9d1f7;
+  --accent-soft: #e7f6f8;
+  --accent-ink: #ffffff;
+  --warm-bg: #faf3d1;
+  --warm-ink: #5c4809;
+  --urgent-bg: #f4e3db;
+  --good-bg: #ecf3ec;
+  --card-radius: 4px;
+  --button-radius: 4px;
   --tag-radius: 2px;
-  --input-radius: 2px;
+  --input-radius: 4px;
   --banner-border-width: 4px;
   --card-border-top-width: 1px;
-  --font-display: Georgia, 'Times New Roman', serif;
+  --font-display: "Public Sans", "Segoe UI", sans-serif;
   --font-mono: 'Roboto Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
 }
 
@@ -591,4 +591,55 @@ button, input, select, textarea { font: inherit; }
   .public-header__brand { gap: .25rem .35rem; }
   .jawn-wordmark__trigger { font-size: .68rem; }
   .app-brand { gap: .55rem; }
+}
+
+/* USWDS-aligned finishing pass: dependable, low-decoration surfaces and a consistent
+   Public Sans hierarchy across public, agency, and platform workspaces. */
+:root {
+  --font-display: "Public Sans", "Segoe UI", sans-serif;
+  --font-mono: "Roboto Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+html { scroll-behavior: smooth; }
+body {
+  background: var(--wash);
+  font-family: "Public Sans", "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: 0; }
+.app-header.usa-header { box-shadow: none; }
+.app-sidebar { background: var(--wash); }
+.app-sidebar .usa-sidenav a { transition: none; }
+.app-sidebar .usa-sidenav a.usa-current { box-shadow: inset 3px 0 0 var(--gold); }
+.page-intro::before { height: 3px; }
+.app-panel .usa-card__container,
+.app-card .usa-card__container,
+.period-card,
+.agency-card,
+.platform-hero { box-shadow: none; }
+.app-panel .usa-card__container { border-top-width: 1px; }
+.app-panel .usa-card__header { padding: 1rem 1.25rem .35rem; }
+.app-panel .usa-card__body { padding: .75rem 1.25rem 1.25rem; }
+.usa-button { transition: none; }
+.usa-button:not(:disabled):hover { transform: none; }
+.usa-input, .usa-select, .usa-textarea { box-shadow: none; }
+.usa-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--wash) 55%, var(--paper)); }
+.app-skeleton {
+  background: color-mix(in srgb, var(--line) 70%, var(--paper));
+  background-size: auto;
+}
+.platform-hero { border-bottom-width: 3px; }
+.platform-metric strong,
+.coverage-key strong { font-family: "Public Sans", "Segoe UI", sans-serif; }
+.public-demonstration {
+  background: #ffbe2e;
+  color: #1b1b1b;
+  font-weight: 600;
+}
+@media (max-width: 40em) {
+  .app-header__inner { align-items: flex-start; }
+  .app-header__actions { flex-wrap: wrap; justify-content: flex-end; }
+  .app-header .app-brand__subtitle { max-width: 15rem; line-height: 1.35; }
+  .app-main { padding-inline: 1rem; }
+  .app-panel .usa-card__header { padding: .9rem 1rem .3rem; }
+  .app-panel .usa-card__body { padding: .75rem 1rem 1rem; }
 }
