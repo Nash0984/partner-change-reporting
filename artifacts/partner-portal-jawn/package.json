@@ -14,18 +14,18 @@
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0"
   },
   "dependencies": {
-    "@better-auth/passkey": "1.7.30",
-    "@better-auth/sso": "1.7.30",
+    "@better-auth/passkey": "1.7.32",
+    "@better-auth/sso": "1.7.32",
     "@uswds/uswds": "3.14.0",
     "@workspace/design-tokens": "workspace:*",
-    "better-auth": "^1.7.30",
+    "better-auth": "^1.7.32",
     "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/jsdom": "^30.0.0",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
