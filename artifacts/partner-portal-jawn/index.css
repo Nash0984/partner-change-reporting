@@ -552,6 +552,7 @@ button, input, select, textarea { font: inherit; }
 
 /* Small, optional JAWN family mark shared by the portal and companion app. */
 .app-brand__text, .app-brand__text:hover { color: var(--chrome-text); text-decoration: none; }
+.app-header .app-brand__text, .app-header .app-brand__text:hover { color: var(--chrome-text); }
 .public-header__brand { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .55rem; }
 .jawn-wordmark { position: relative; display: inline-flex; align-items: center; flex: none; }
 .jawn-wordmark__trigger {

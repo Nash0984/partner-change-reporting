@@ -254,30 +254,28 @@ function StaffApp() {
   }, []);
   useEffect(() => {
     const titles: Record<string, string> = {
-      '/staff/queue': 'Review reports | Benefits agency',
-      '/staff/ledger': 'Case ledger | Benefits agency',
-      '/staff/monthly-results': 'Monthly results | Benefits agency',
-      '/staff/eligibility': 'Eligibility screening | Benefits agency',
-      '/staff/ex-parte': 'Ex parte renewals | Benefits agency',
-      '/staff/tax-rules': 'Tax and policy rules | Benefits agency',
-      '/staff/consents': 'Consents and codes | Benefits agency',
-      '/staff/correspondence': 'Case correspondence | Benefits agency',
-      '/staff/vita/returns': 'VITA tax returns | Benefits agency',
-      '/staff/vita/certifications': 'IRS certifications | Benefits agency',
-      '/staff/vita-efile': 'VITA e-file | Benefits agency',
-      '/staff/audit': 'Audit log | Benefits agency',
-      '/staff/partners': 'Partners and keys | Benefits agency',
-      '/staff/accounts': 'Staff accounts | Benefits agency',
-      '/staff/security': 'Sign-in security | Benefits agency',
-      '/staff/platform-health': 'Platform health | Partner Portal JAWN',
-      '/staff/platform-health/accounts':
-        'Platform accounts | Partner Portal JAWN',
-      '/staff/platform-health/audit': 'Platform audit | Partner Portal JAWN',
-      '/staff/platform-health/agencies':
-        'Agency management | Partner Portal JAWN',
-      '/staff/owner-setup': 'First owner setup | Partner Portal JAWN',
+      '/staff/queue': 'Review reports | Partner Portal',
+      '/staff/ledger': 'Case ledger | Partner Portal',
+      '/staff/monthly-results': 'Monthly results | Partner Portal',
+      '/staff/eligibility': 'Eligibility screening | Partner Portal',
+      '/staff/ex-parte': 'Ex parte renewals | Partner Portal',
+      '/staff/tax-rules': 'Tax and policy rules | Partner Portal',
+      '/staff/consents': 'Consents and codes | Partner Portal',
+      '/staff/correspondence': 'Case correspondence | Partner Portal',
+      '/staff/vita/returns': 'VITA tax returns | Partner Portal',
+      '/staff/vita/certifications': 'IRS certifications | Partner Portal',
+      '/staff/vita-efile': 'VITA e-file | Partner Portal',
+      '/staff/audit': 'Audit log | Partner Portal',
+      '/staff/partners': 'Partners and keys | Partner Portal',
+      '/staff/accounts': 'Staff accounts | Partner Portal',
+      '/staff/security': 'Sign-in security | Partner Portal',
+      '/staff/platform-health': 'Platform health | Partner Portal',
+      '/staff/platform-health/accounts': 'Platform accounts | Partner Portal',
+      '/staff/platform-health/audit': 'Platform audit | Partner Portal',
+      '/staff/platform-health/agencies': 'Agency management | Partner Portal',
+      '/staff/owner-setup': 'First owner setup | Partner Portal',
     };
-    document.title = titles[location] || 'Staff | Benefits agency';
+    document.title = titles[location] || 'Staff | Partner Portal';
   }, [location]);
   async function signOut() {
     try {
