@@ -71,6 +71,9 @@ overrides:
   # GHSA-rwwr-mcmf-whxp)
   "css-what@>=2.0.0 <8.1.0": ">=8.1.0"
   "minimatch@>=7.0.0 <11.0.25": ">=11.0.25"
+  # ws: Dependabot alerts 11 to 14.
+  "ws@>=7.0.0 <7.5.15": "^7.5.15"
+  "ws@>=8.0.0 <8.23.2": "^8.23.2"
   "tmp@<0.2.6": ">=0.2.6"
   "@peculiar/utils@2": "4.1.1"
   "plist@<5.0.1": ">=5.2.2"
