@@ -2,6 +2,10 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
+    # Matches minimumReleaseAge in pnpm-workspace.yaml. The 3-day default
+    # rejects lockfile versions that pnpm already accepted.
+    cooldown:
+      default-days: 1
     schedule:
       interval: "weekly"
       day: "monday"
