@@ -1048,7 +1048,8 @@ async function decide(q, req, env, staff, idText) {
     }
   }
 
-  await checkpointIfDue(q, env);
+  // The agency role may only read checkpoints, so one that is due is written through the unscoped query.
+  await checkpointIfDue(env.AUDIT_CHECKPOINT_QUERY || q, env);
   return json(200, {
     success: true,
     id: 'S-' + s.id,

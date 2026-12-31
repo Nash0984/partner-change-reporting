@@ -173,14 +173,13 @@ void describe('agency branding and demonstration paths', () => {
     });
 
     fireEvent.click(screen.getByTestId('link-start-apply'));
-    const notice = await screen.findByTestId(
-      'status-public-apply-demonstration',
-    );
-    assert.match(notice.textContent || '', /cannot apply for benefits here/);
-    assert.match(notice.textContent || '', /Use made-up answers/);
-    assert.match(
-      notice.textContent || '',
-      /Nothing you enter is saved or sent/,
+    // One notice, the strip above every public page, says this is a demonstration.
+    const strip = await screen.findByTestId('strip-demonstration');
+    assert.match(strip.textContent || '', /This agency is made up/);
+    assert.match(strip.textContent || '', /Nothing\s+you enter is saved/);
+    assert.equal(
+      screen.queryByTestId('status-public-apply-demonstration'),
+      null,
     );
   });
 
@@ -263,10 +262,7 @@ void describe('agency branding and demonstration paths', () => {
         'Apply for benefits',
       ),
     );
-    assert.equal(
-      screen.queryByTestId('status-public-apply-demonstration'),
-      null,
-    );
+    assert.equal(screen.queryByTestId('strip-demonstration'), null);
     assert.ok(await screen.findByTestId('button-apply-start'));
   });
 
