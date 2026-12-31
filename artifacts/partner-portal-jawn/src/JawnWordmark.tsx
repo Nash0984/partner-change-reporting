@@ -82,7 +82,8 @@ export function JawnWordmark({productName}: {productName: string}) {
       {expanded && (
         <span className="jawn-wordmark__note" id={noteId} role="tooltip">
           Jawn is Philadelphia slang for “thing.” {productName} Jawn is one of
-          the JAWN (Joint Access Welfare Network) family of benefit and tax products.
+          the JAWN (Joint Access Welfare Network) family of benefit and tax
+          products.
         </span>
       )}
     </span>

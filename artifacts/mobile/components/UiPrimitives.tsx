@@ -86,7 +86,8 @@ function ProductWordmark({productName}: {productName: string}) {
           ]}
         >
           Jawn is Philadelphia slang for “thing.” {productName} Jawn is one of
-          the JAWN (Joint Access Welfare Network) family of benefit and tax products.
+          the JAWN (Joint Access Welfare Network) family of benefit and tax
+          products.
         </Text>
       ) : null}
     </View>
