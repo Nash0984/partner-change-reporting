@@ -700,7 +700,11 @@ export function staffHasVitaAccess(user: StaffUser): boolean {
     staffHasProgramAccess(user, 'vita')
   );
 }
-export type ApiError = Error & {status?: number; code?: string};
+export type ApiError = Error & {
+  status?: number;
+  code?: string;
+  details?: string[];
+};
 type JsonRecord = Record<string, unknown>;
 
 export type SharedRuleCatalogRecord = {
@@ -868,6 +872,9 @@ export async function request<T = JsonRecord>(
     ) as ApiError;
     error.status = response.status;
     error.code = typeof data.code === 'string' ? data.code : undefined;
+    error.details = Array.isArray(data.details)
+      ? data.details.filter(one => typeof one === 'string')
+      : undefined;
     const establishesOrEndsSession = [
       '/v1/staff/session',
       '/v1/staff/sign-out',
