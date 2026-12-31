@@ -53,7 +53,6 @@ export function JawnWordmark({productName}: {productName: string}) {
       <button
         className="jawn-wordmark__trigger"
         type="button"
-        aria-label={`${productName} JAWN`}
         aria-expanded={expanded}
         aria-describedby={expanded ? noteId : undefined}
         onClick={() => {
@@ -76,7 +75,7 @@ export function JawnWordmark({productName}: {productName: string}) {
           }
         }}
       >
-        <span>{productName}</span>
+        <span>{productName}</span>{' '}
         <span className="jawn-wordmark__jawn">JAWN</span>
       </button>
       {expanded && (
