@@ -564,14 +564,14 @@ button, input, select, textarea { font: inherit; }
   border: 0;
   background: transparent;
   color: var(--chrome-text);
-  font-size: .72rem;
+  font-size: 1rem;
   font-weight: 700;
   line-height: 1.2;
   cursor: pointer;
 }
 .public-header .jawn-wordmark__trigger { color: var(--navy); }
 .jawn-wordmark__trigger:focus-visible { outline: .2rem solid var(--focus); outline-offset: .1rem; }
-.jawn-wordmark__jawn { border-bottom: 1px dotted currentColor; font-size: .68em; letter-spacing: .1em; }
+.jawn-wordmark__jawn { border-bottom: 1px dotted currentColor; font-size: max(.72em, .8rem); letter-spacing: .06em; }
 .jawn-wordmark__note {
   position: absolute;
   z-index: 20;
@@ -590,7 +590,6 @@ button, input, select, textarea { font: inherit; }
 }
 @media (max-width: 40em) {
   .public-header__brand { gap: .25rem .35rem; }
-  .jawn-wordmark__trigger { font-size: .68rem; }
   .app-brand { gap: .55rem; }
 }
 
