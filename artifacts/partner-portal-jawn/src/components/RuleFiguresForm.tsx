@@ -1,4 +1,10 @@
-import {Fragment, useState, type FormEvent, type ReactNode} from 'react';
+import {
+  Fragment,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import {Field, Notice} from '../components';
 import {
   formatAmount,
@@ -39,8 +45,18 @@ const unitWords = (unit: string, min?: number) =>
       ? 'a whole number'
       : `a whole number of ${min} or more`;
 
-const moneyHint = (field: RuleField) =>
-  field.unit === 'USD_CENTS' ? 'In dollars.' : undefined;
+/** What a bare number means. Counts, choices and yes/no need no unit. */
+const unitName = (unit: string) =>
+  ({USD_CENTS: 'dollars', COUNT: '', BOOLEAN: '', ENUM: ''})[unit] ??
+  {
+    USD_DOLLARS: 'whole dollars',
+    BASIS_POINTS: 'basis points (300 means 3%)',
+    YEAR: 'year',
+  }[unit] ??
+  unit.toLowerCase().split('_').join(' ');
+
+const unitHint = (field: RuleField) =>
+  unitName(field.unit) ? `In ${unitName(field.unit)}.` : undefined;
 
 /** Every number in every formula, keyed by where it sits. */
 function numbers(definition: Definition) {
@@ -67,12 +83,17 @@ export function RuleFiguresForm({
   takenVersions,
   busy,
   submitLabel,
+  precedenceNote,
+  onDirty,
   onSave,
 }: {
   initial: Definition;
   takenVersions: string[];
   busy: boolean;
   submitLabel: string;
+  precedenceNote?: string;
+  /** Says whether the screen differs from what was last saved. */
+  onDirty?: (dirty: boolean) => void;
   /** Returns what the server refused. An empty list means it saved. */
   onSave: (definition: Definition) => Promise<string[]>;
 }) {
@@ -104,6 +125,12 @@ export function RuleFiguresForm({
     })),
   );
   const [problems, setProblems] = useState<string[]>([]);
+  const typed = JSON.stringify([head, amounts, cases]);
+  const [saved, setSaved] = useState(typed);
+  useEffect(() => {
+    onDirty?.(typed !== saved);
+    return () => onDirty?.(false);
+  }, [typed, saved, onDirty]);
 
   const editCase = (id: number, change: (old: Case) => Case) =>
     setCases(all => all.map(one => (one.id === id ? change(one) : one)));
@@ -177,9 +204,20 @@ export function RuleFiguresForm({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // A half-typed date reads as blank, which would mean "no end".
+    const dates = [
+      ...(event.currentTarget as HTMLFormElement).querySelectorAll('input'),
+    ].filter(input => input.type === 'date');
+    const partial = ['Start date', 'End date'].filter(
+      (_, index) => dates[index]?.validity.badInput,
+    );
     const {definition, errors} = build();
+    errors.unshift(...partial.map(label => `${label} is incomplete.`));
     setProblems(errors);
-    if (!errors.length) setProblems(await onSave(definition));
+    if (errors.length) return;
+    const refused = await onSave(definition);
+    setProblems(refused);
+    if (!refused.length) setSaved(typed);
   }
 
   const control = (
@@ -260,7 +298,7 @@ export function RuleFiguresForm({
         'Precedence',
         'precedence',
         'text',
-        'When two published rules cover the same date, the higher number wins.',
+        `When two published rules cover the same date, the higher number wins.${precedenceNote ? ` ${precedenceNote}` : ''}`,
       )}
 
       {formulas.map(({output, parts}) => (
@@ -282,6 +320,9 @@ export function RuleFiguresForm({
                       setAmounts({...amounts, [part.key]: event.target.value})
                     }
                   />
+                  {part.unit !== 'USD_CENTS' && unitName(part.unit) && (
+                    <span> {unitName(part.unit)}</span>
+                  )}
                 </Fragment>
               ) : (
                 <span key={index}>{'text' in part && part.text}</span>
@@ -307,7 +348,7 @@ export function RuleFiguresForm({
             <Field
               key={field.name}
               label={field.description || field.name}
-              hint={moneyHint(field)}
+              hint={unitHint(field)}
             >
               {control(field, one.facts[field.name] ?? '', next =>
                 editCase(one.id, old => ({
@@ -321,7 +362,7 @@ export function RuleFiguresForm({
             <Field
               key={field.name}
               label={`Expected: ${field.description || field.name}`}
-              hint={moneyHint(field)}
+              hint={unitHint(field)}
             >
               {control(field, one.expected[field.name] ?? '', next =>
                 editCase(one.id, old => ({

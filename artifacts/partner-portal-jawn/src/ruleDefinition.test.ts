@@ -59,7 +59,7 @@ void describe('rule definition figures', () => {
     assert.equal(words({op: 'not', value: flag}), 'not (Elderly member)');
     assert.equal(
       words({op: 'scale', value: fact, numerator: 13, denominator: 10}),
-      'Monthly income × [13] ÷ [10]',
+      'Monthly income × [13] ÷ [10], rounded down',
     );
     assert.equal(
       words({op: 'floor_div', value: fact, divisor: 12}),

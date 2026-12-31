@@ -46,6 +46,8 @@ export function TaxRulesPage() {
   const [newDefJson, setNewDefJson] = useState('');
   // The published package being copied into a new draft
   const [copyOf, setCopyOf] = useState<string | null>(null);
+  // The form holds changes that are not saved. Reloading would drop them.
+  const [unsaved, setUnsaved] = useState(false);
   // Source attachment form
   const [sourceUrl, setSourceUrl] = useState('');
   const [issuer, setIssuer] = useState('');
@@ -428,13 +430,16 @@ export function TaxRulesPage() {
                 </span>
               </div>
 
+              {unsaved && (
+                <Notice tone="warning">Save your changes first.</Notice>
+              )}
               <div className="decision-actions">
                 {detail.status === 'draft' && (
                   <>
                     <button
                       type="button"
                       className="usa-button usa-button--outline"
-                      disabled={busy}
+                      disabled={busy || unsaved}
                       onClick={() => void handleLifecycle('validate')}
                       data-testid="button-validate-rule"
                     >
@@ -443,7 +448,7 @@ export function TaxRulesPage() {
                     <button
                       type="button"
                       className="usa-button"
-                      disabled={busy}
+                      disabled={busy || unsaved}
                       onClick={() => void handleLifecycle('approve')}
                       data-testid="button-approve-rule"
                     >
@@ -455,7 +460,7 @@ export function TaxRulesPage() {
                   <button
                     type="button"
                     className="usa-button"
-                    disabled={busy}
+                    disabled={busy || unsaved}
                     onClick={() => void handleLifecycle('publish')}
                     data-testid="button-publish-rule"
                   >
@@ -466,7 +471,7 @@ export function TaxRulesPage() {
                   <button
                     type="button"
                     className="usa-button usa-button--secondary"
-                    disabled={busy}
+                    disabled={busy || unsaved}
                     onClick={() => setWithdrawOpen(true)}
                     data-testid="button-withdraw-rule"
                   >
@@ -513,7 +518,7 @@ export function TaxRulesPage() {
                     <button
                       type="button"
                       className="usa-button usa-button--secondary"
-                      disabled={busy}
+                      disabled={busy || unsaved}
                       onClick={() => void handleWithdraw()}
                       data-testid="button-confirm-withdraw"
                     >
@@ -593,7 +598,7 @@ export function TaxRulesPage() {
                                 <button
                                   type="button"
                                   className="usa-button"
-                                  disabled={busy}
+                                  disabled={busy || unsaved}
                                   onClick={() =>
                                     void handleReviewSource(src, 'verified')
                                   }
@@ -604,7 +609,7 @@ export function TaxRulesPage() {
                                 <button
                                   type="button"
                                   className="usa-button usa-button--secondary"
-                                  disabled={busy}
+                                  disabled={busy || unsaved}
                                   onClick={() =>
                                     void handleReviewSource(src, 'rejected')
                                   }
@@ -694,7 +699,7 @@ export function TaxRulesPage() {
                         <button
                           type="submit"
                           className="usa-button usa-button--outline"
-                          disabled={busy}
+                          disabled={busy || unsaved}
                           data-testid="button-add-source"
                         >
                           Attach source
@@ -786,6 +791,7 @@ export function TaxRulesPage() {
                     )}
                     busy={busy}
                     submitLabel="Save draft changes"
+                    onDirty={setUnsaved}
                     onSave={next => saveFigures(next, detail.id)}
                   />
                 ) : copyOf === detail.id ? (
@@ -795,6 +801,12 @@ export function TaxRulesPage() {
                     takenVersions={versionsOf(readable.packageKey)}
                     busy={busy}
                     submitLabel="Create draft copy"
+                    onDirty={setUnsaved}
+                    precedenceNote={
+                      readable.effectiveTo === null
+                        ? `Raised from ${readable.precedence} to ${readable.precedence + 1} so this copy takes over from the rule it came from, which has no end date.`
+                        : undefined
+                    }
                     onSave={next => saveFigures(next)}
                   />
                 ) : (

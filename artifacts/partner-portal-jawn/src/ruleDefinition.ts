@@ -183,6 +183,7 @@ export function sentence(expression: Expression, fields: Field[]): Part[] {
           number('numerator', node.numerator, 'COUNT'),
           words(' ÷ '),
           number('denominator', node.denominator, 'COUNT', 1),
+          words(', rounded down'),
         ]);
       case 'floor_div':
         return group([

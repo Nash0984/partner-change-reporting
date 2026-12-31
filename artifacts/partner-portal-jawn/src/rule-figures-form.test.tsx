@@ -93,6 +93,35 @@ void describe('rule figures form', () => {
     assert.equal(saved.length, 0);
   });
 
+  void it('refuses a half-typed end date instead of saving no end', () => {
+    const saved = show();
+    const end = screen.getByLabelText('End date');
+    Object.defineProperty(end, 'validity', {value: {badInput: true}});
+    save();
+    assert.ok(screen.getByText('End date is incomplete.'));
+    assert.equal(saved.length, 0);
+  });
+
+  void it('names every unit that is not plain dollars', () => {
+    const initial = ruleFixture();
+    initial.facts[0].unit = 'BASIS_POINTS';
+    const limit = initial.expressions.eligible as unknown as {
+      values: {right?: {unit: string}}[];
+    };
+    limit.values[1].right!.unit = 'BASIS_POINTS';
+    render(
+      React.createElement(RuleFiguresForm, {
+        initial,
+        takenVersions: [],
+        busy: false,
+        submitLabel: 'Save',
+        onSave: async () => [],
+      }),
+    );
+    assert.ok(screen.getByText('basis points (300 means 3%)'));
+    assert.ok(screen.getByText('In basis points (300 means 3%).'));
+  });
+
   void it('refuses a divisor of zero', () => {
     const initial = ruleFixture();
     initial.outputs[0] = {
@@ -214,6 +243,35 @@ void describe('tax rules page', () => {
     );
     await waitFor(() => assert.equal(sent[0]?.method, 'PUT'));
     assert.equal(screen.queryByText('Edit draft package JSON'), null);
+  });
+
+  void it('blocks checking and approval until changes are saved', async () => {
+    serve('draft');
+    const approve = () =>
+      screen.getByTestId('button-approve-rule') as HTMLButtonElement;
+    await screen.findByRole('button', {name: 'Save draft changes'});
+    assert.equal(approve().disabled, false);
+    type(limit, '2600');
+    assert.equal(approve().disabled, true);
+    assert.equal(
+      (screen.getByTestId('button-validate-rule') as HTMLButtonElement)
+        .disabled,
+      true,
+    );
+    assert.ok(screen.getByText('Save your changes first.'));
+    type(limit, '2510.00');
+    assert.equal(approve().disabled, false);
+    type(limit, '2510');
+    fireEvent.click(screen.getByRole('button', {name: 'Save draft changes'}));
+    await waitFor(() => assert.equal(approve().disabled, false));
+  });
+
+  void it('says why a copy has higher precedence', async () => {
+    serve('published');
+    fireEvent.click(
+      await screen.findByRole('button', {name: 'Copy to new draft'}),
+    );
+    assert.ok(screen.getByText(/Raised from 10 to 11/));
   });
 
   void it('shows each thing the server refused', async () => {
