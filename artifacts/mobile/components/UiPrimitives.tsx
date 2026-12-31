@@ -30,7 +30,17 @@ function ProductWordmark({productName}: {productName: string}) {
   const {theme, jawnWordmarkEnabled} = useTheme();
   const [expanded, setExpanded] = React.useState(false);
   const activatedByPress = React.useRef(false);
-  if (jawnWordmarkEnabled !== true) return null;
+  // The switch hides only the JAWN suffix and its note. The product name always shows.
+  if (jawnWordmarkEnabled !== true)
+    return (
+      <View style={styles.productWordmark}>
+        <Text
+          style={[styles.productWordmarkName, {color: theme.colors.chromeText}]}
+        >
+          {productName.toUpperCase()}
+        </Text>
+      </View>
+    );
 
   const showNote = () => {
     activatedByPress.current = false;

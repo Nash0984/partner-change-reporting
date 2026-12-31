@@ -51,7 +51,7 @@ export function AuditPage() {
       </PageIntro>
       <Panel
         title="Integrity check"
-        subtitle="Status returned by the live audit service."
+        subtitle="Whether each entry still matches its record."
         action={
           <button
             type="button"

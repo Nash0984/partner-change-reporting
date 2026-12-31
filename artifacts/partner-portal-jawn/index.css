@@ -569,7 +569,8 @@ button, input, select, textarea { font: inherit; }
   line-height: 1.2;
   cursor: pointer;
 }
-.public-header .jawn-wordmark__trigger { color: var(--navy); }
+.jawn-wordmark__name { min-height: 2rem; display: inline-flex; align-items: center; padding: .2rem .15rem; color: var(--chrome-text); font-size: 1rem; font-weight: 700; line-height: 1.2; }
+.public-header .jawn-wordmark__trigger, .public-header .jawn-wordmark__name { color: var(--navy); }
 .jawn-wordmark__trigger:focus-visible { outline: .2rem solid var(--focus); outline-offset: .1rem; }
 .jawn-wordmark__jawn { border-bottom: 1px dotted currentColor; font-size: max(.72em, .8rem); letter-spacing: .06em; }
 .jawn-wordmark__note {

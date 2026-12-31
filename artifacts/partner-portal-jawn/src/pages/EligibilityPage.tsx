@@ -456,7 +456,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
   return (
     <>
       <PageIntro
-        eyebrow="Neurosymbolic eligibility engine"
+        eyebrow="Eligibility"
         title="Eligibility screening"
         actions={
           caseId ? (
@@ -470,9 +470,10 @@ export function EligibilityPage({user}: {user: StaffUser}) {
           ) : undefined
         }
       >
-        Maintain agency-held case eligibility profiles and run Z3-proved program
-        screenings. Your {formatStaffRole(user.role).toLowerCase()} account can
-        run screenings for{' '}
+        Maintain agency-held case eligibility profiles and run program
+        screenings with checked rules. Your{' '}
+        {formatStaffRole(user.role).toLowerCase()} account can run screenings
+        for{' '}
         {user.role === 'admin'
           ? 'all catalog programs.'
           : `${accessiblePrograms.length} assigned ${accessiblePrograms.length === 1 ? 'program' : 'programs'}.`}
