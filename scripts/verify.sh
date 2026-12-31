@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Unified local and CI verification script for Nash0984/partner-change-reporting.
+# Unified local and CI verification script for partner-portal-jawn.
 # Usage: ./scripts/verify.sh [--fast] [--with-py]
 
 FAST=0
@@ -30,4 +30,4 @@ if [[ "$WITH_PY" -eq 1 ]]; then
     python3 -m py_compile scripts/publish-check-rules.py
   fi
 fi
-echo "==> partner-change-reporting verification passed."
+echo "==> partner-portal-jawn verification passed."

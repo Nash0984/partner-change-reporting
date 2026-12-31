@@ -1,4 +1,4 @@
-// Copies one named release of the shared benefit and tax rules (Nash0984/benefit-and-tax-rules) into this repository.
+// Copies one named release of the shared benefit and tax rules (Nash0984/rules-jawn) into this repository.
 //
 //   node scripts/pull-shared-rules.mjs <40-character release commit>
 //

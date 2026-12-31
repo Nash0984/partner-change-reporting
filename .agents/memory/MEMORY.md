@@ -4,7 +4,7 @@
 - [Hosting](hosting.md) — production runs on Railway with its own Postgres since Dec 26, 2026; the Render and Neon copy stays up as the way back; the Google Cloud SQL plan is cancelled.
 - [Product surface and jurisdiction decisions](product-surface-decisions.md) — includes cross-program verification/reporting, benefits enrollment, VITA connections, jurisdiction access, and per-program retention.
 - [SNAP source-date conflict](snap-source-date-conflict.md) — USDA's public ABAWD summary still shows the prior age range; verify current law and implementation notices before encoding rules.
-- [Project identity boundary](project-identity-boundary.md) — renamed to `partner-portal-jawn` on Dec 18, 2026 (repo, Railway, Neon, packages); production address moved from cpvp to verify.appliedpolicysystems.com; the audit-log signing prefix stays unchanged.
+- [Project identity boundary](project-identity-boundary.md) — renamed to `partner-portal-jawn` on Dec 18, 2026 (Railway, Neon, packages; GitHub repo rename still pending as of Dec 31, 2026); production address moved from cpvp to verify.appliedpolicysystems.com; the audit-log signing prefix stays unchanged.
 - [Pre-customer status](pre-customer-status.md) — the product has no real client cases yet; existing case entries are demonstrations, not live records.
 - [Partner policy rules stay out of live Z3](partner-policy-rules-no-z3.md) — owner decided not to move partner-reporting rules into live Z3; keep fast deterministic code and database checks.
 - [VITA/ERO decision was answered earlier](irs-consent-research.md) — owner says the assistant already answered this e-file model question in prior sessions; retrieve that answer instead of asking again.
