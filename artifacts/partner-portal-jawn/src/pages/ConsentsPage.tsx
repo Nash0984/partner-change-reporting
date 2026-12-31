@@ -95,10 +95,7 @@ export function ConsentsPage() {
   }
   return (
     <>
-      <PageIntro
-        eyebrow="Person-directed access"
-        title="Consents and access codes"
-      >
+      <PageIntro eyebrow="Sharing choices" title="Consents and access codes">
         Help a person manage who may send information for their case. Issue a
         one-time code only after checking identity.
       </PageIntro>

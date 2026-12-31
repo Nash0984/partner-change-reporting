@@ -196,7 +196,7 @@ void describe('agency branding and demonstration paths', () => {
     );
 
     const toggle = (await screen.findByRole('checkbox', {
-      name: /Display the JAWN mark across both apps/,
+      name: /Show JAWN after the product name/,
     })) as HTMLInputElement;
     assert.equal(toggle.checked, true);
     // WCAG 2.5.3: the visible words must match the button's name.
@@ -209,6 +209,8 @@ void describe('agency branding and demonstration paths', () => {
     await waitFor(() => assert.equal(toggle.checked, false));
     assert.equal(jawnWordmarkEnabled, false);
     assert.equal(screen.queryByRole('button', {name: 'Partner JAWN'}), null);
+    // Switched off, the product name stays and only the suffix goes.
+    assert.ok(screen.getByText('Partner'));
   });
 
   void it('keeps the default mark visible but blocks edits before the database update runs', async () => {

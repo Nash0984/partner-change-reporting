@@ -33,7 +33,13 @@ export function JawnWordmark({productName}: {productName: string}) {
     };
   }, [expanded]);
 
-  if (jawnWordmarkEnabled !== true) return null;
+  // The switch hides only the JAWN suffix and its note. The product name always shows.
+  if (jawnWordmarkEnabled !== true)
+    return (
+      <span className="jawn-wordmark">
+        <span className="jawn-wordmark__name">{productName}</span>
+      </span>
+    );
 
   return (
     <span

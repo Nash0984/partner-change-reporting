@@ -76,7 +76,7 @@ export function QueuePage({user}: {user: StaffUser}) {
       )}
       <Panel
         title="Report queue"
-        subtitle="Pending reports appear before recent decisions; the server's ordering is preserved."
+        subtitle="Pending reports come first, nearest response date first. Recent decisions follow."
         action={
           <button
             className="usa-button usa-button--outline"

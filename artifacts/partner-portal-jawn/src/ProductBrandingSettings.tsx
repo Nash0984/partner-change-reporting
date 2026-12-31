@@ -57,10 +57,9 @@ export function ProductBrandingSettings({canAdmin}: {canAdmin: boolean}) {
                   }
                 />
                 <label className="usa-checkbox__label" htmlFor={inputId}>
-                  Display the JAWN mark across both apps
+                  Show JAWN after the product name
                   <span className="usa-hint" id={hintId}>
-                    Turn this off to hide only the mark. Product names and
-                    access remain unchanged.
+                    Off: the apps show “Partner” and “Benefits” without JAWN.
                   </span>
                 </label>
               </div>
