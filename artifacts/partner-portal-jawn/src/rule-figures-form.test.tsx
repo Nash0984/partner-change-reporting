@@ -64,6 +64,12 @@ void describe('rule figures form', () => {
     assert.deepEqual(saved[0], ruleFixture());
   });
 
+  void it('shows that money is in dollars', () => {
+    show();
+    assert.ok(screen.getByText('$'));
+    assert.ok(screen.getByText('In dollars.'));
+  });
+
   void it('changes only the figure typed', async () => {
     const saved = show();
     type(limit, '2600');

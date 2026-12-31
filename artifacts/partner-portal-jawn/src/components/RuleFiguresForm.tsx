@@ -1,4 +1,4 @@
-import {useState, type FormEvent, type ReactNode} from 'react';
+import {Fragment, useState, type FormEvent, type ReactNode} from 'react';
 import {Field, Notice} from '../components';
 import {
   formatAmount,
@@ -38,6 +38,9 @@ const unitWords = (unit: string, min?: number) =>
     : min === undefined
       ? 'a whole number'
       : `a whole number of ${min} or more`;
+
+const moneyHint = (field: RuleField) =>
+  field.unit === 'USD_CENTS' ? 'In dollars.' : undefined;
 
 /** Every number in every formula, keyed by where it sits. */
 function numbers(definition: Definition) {
@@ -268,16 +271,18 @@ export function RuleFiguresForm({
           <p>
             {parts.map((part, index) =>
               'key' in part ? (
-                <input
-                  key={part.key}
-                  className="usa-input display-inline-block width-card"
-                  inputMode="decimal"
-                  aria-label={`${part.label} (${unitWords(part.unit, part.min)})`}
-                  value={amounts[part.key]}
-                  onChange={event =>
-                    setAmounts({...amounts, [part.key]: event.target.value})
-                  }
-                />
+                <Fragment key={part.key}>
+                  {part.unit === 'USD_CENTS' && <span>$</span>}
+                  <input
+                    className="usa-input display-inline-block width-card"
+                    inputMode="decimal"
+                    aria-label={`${part.label} (${unitWords(part.unit, part.min)})`}
+                    value={amounts[part.key]}
+                    onChange={event =>
+                      setAmounts({...amounts, [part.key]: event.target.value})
+                    }
+                  />
+                </Fragment>
               ) : (
                 <span key={index}>{'text' in part && part.text}</span>
               ),
@@ -299,7 +304,11 @@ export function RuleFiguresForm({
             />
           </Field>
           {initial.facts.map(field => (
-            <Field key={field.name} label={field.description || field.name}>
+            <Field
+              key={field.name}
+              label={field.description || field.name}
+              hint={moneyHint(field)}
+            >
               {control(field, one.facts[field.name] ?? '', next =>
                 editCase(one.id, old => ({
                   ...old,
@@ -312,6 +321,7 @@ export function RuleFiguresForm({
             <Field
               key={field.name}
               label={`Expected: ${field.description || field.name}`}
+              hint={moneyHint(field)}
             >
               {control(field, one.expected[field.name] ?? '', next =>
                 editCase(one.id, old => ({
