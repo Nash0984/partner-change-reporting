@@ -200,7 +200,11 @@ void describe('agency branding and demonstration paths', () => {
       name: /Display the JAWN mark across both apps/,
     })) as HTMLInputElement;
     assert.equal(toggle.checked, true);
-    assert.ok(screen.getByRole('button', {name: 'Partner JAWN'}));
+    // WCAG 2.5.3: the visible words must match the button's name.
+    assert.equal(
+      screen.getByRole('button', {name: 'Partner JAWN'}).textContent,
+      'Partner JAWN',
+    );
 
     fireEvent.click(toggle);
     await waitFor(() => assert.equal(toggle.checked, false));

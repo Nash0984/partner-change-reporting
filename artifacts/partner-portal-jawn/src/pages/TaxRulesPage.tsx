@@ -1,5 +1,10 @@
 import {useEffect, useMemo, useState} from 'react';
-import {api, type PolicyRulePackage, type PolicyRuleSource} from '../api';
+import {
+  api,
+  type ApiError,
+  type PolicyRulePackage,
+  type PolicyRuleSource,
+} from '../api';
 import {
   DateText,
   Empty,
@@ -11,6 +16,8 @@ import {
   Panel,
   tagClass,
 } from '../components';
+import {RuleFiguresForm, RuleReading} from '../components/RuleFiguresForm';
+import {nextDraft, parseDefinition, type Definition} from '../ruleDefinition';
 import {useRemote} from '../useRemote';
 
 function statusBadgeClass(status: string): string {
@@ -37,8 +44,10 @@ export function TaxRulesPage() {
 
   // Create draft form
   const [newDefJson, setNewDefJson] = useState('');
-  // Edit draft form
-  const [editDefJson, setEditDefJson] = useState('');
+  // The published package being copied into a new draft
+  const [copyOf, setCopyOf] = useState<string | null>(null);
+  // The form holds changes that are not saved. Reloading would drop them.
+  const [unsaved, setUnsaved] = useState(false);
   // Source attachment form
   const [sourceUrl, setSourceUrl] = useState('');
   const [issuer, setIssuer] = useState('');
@@ -60,11 +69,6 @@ export function TaxRulesPage() {
     try {
       const res = await api.policyRulePackage(id);
       setDetail(res.package);
-      setEditDefJson(
-        res.package.definition
-          ? JSON.stringify(res.package.definition, null, 2)
-          : '',
-      );
     } catch (e) {
       setError(
         e instanceof Error ? e.message : 'Could not load rule package details.',
@@ -108,7 +112,6 @@ export function TaxRulesPage() {
       setNewDefJson('');
       setSelectedId(res.package.id);
       setDetail(res.package);
-      setEditDefJson(JSON.stringify(res.package.definition, null, 2));
       setMessage(
         `Draft ${res.package.id} (${res.package.packageKey}@${res.package.version}) created.`,
       );
@@ -124,28 +127,29 @@ export function TaxRulesPage() {
     }
   }
 
-  async function handleUpdateDraft(e: React.FormEvent) {
-    e.preventDefault();
-    if (!detail) return;
+  /** Saves the form. Returns what the server refused. */
+  async function saveFigures(
+    definition: Definition,
+    draftId?: string,
+  ): Promise<string[]> {
     setError('');
     setMessage('');
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = JSON.parse(editDefJson) as Record<string, unknown>;
-    } catch {
-      setError('Rule package definition must be valid JSON.');
-      return;
-    }
     setBusy(true);
     try {
-      const res = await api.updatePolicyRulePackage(detail.id, parsed);
+      const res = draftId
+        ? await api.updatePolicyRulePackage(draftId, definition)
+        : await api.createPolicyRulePackage(definition);
+      setCopyOf(null);
+      setSelectedId(res.package.id);
       setDetail(res.package);
       setMessage(
         `Draft ${res.package.id} saved. Re-run Z3 boundary proofs before approval.`,
       );
       listRemote.reload();
+      return [];
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update draft.');
+      const {details, message} = err as ApiError;
+      return details?.length ? details : [message];
     } finally {
       setBusy(false);
     }
@@ -272,6 +276,12 @@ export function TaxRulesPage() {
       setBusy(false);
     }
   }
+
+  const readable = detail ? parseDefinition(detail.definition) : null;
+  const versionsOf = (packageKey: string) =>
+    packages
+      .filter(one => one.packageKey === packageKey)
+      .map(one => one.version);
 
   return (
     <>
@@ -420,13 +430,16 @@ export function TaxRulesPage() {
                 </span>
               </div>
 
+              {unsaved && (
+                <Notice tone="warning">Save your changes first.</Notice>
+              )}
               <div className="decision-actions">
                 {detail.status === 'draft' && (
                   <>
                     <button
                       type="button"
                       className="usa-button usa-button--outline"
-                      disabled={busy}
+                      disabled={busy || unsaved}
                       onClick={() => void handleLifecycle('validate')}
                       data-testid="button-validate-rule"
                     >
@@ -435,7 +448,7 @@ export function TaxRulesPage() {
                     <button
                       type="button"
                       className="usa-button"
-                      disabled={busy}
+                      disabled={busy || unsaved}
                       onClick={() => void handleLifecycle('approve')}
                       data-testid="button-approve-rule"
                     >
@@ -447,7 +460,7 @@ export function TaxRulesPage() {
                   <button
                     type="button"
                     className="usa-button"
-                    disabled={busy}
+                    disabled={busy || unsaved}
                     onClick={() => void handleLifecycle('publish')}
                     data-testid="button-publish-rule"
                   >
@@ -458,7 +471,7 @@ export function TaxRulesPage() {
                   <button
                     type="button"
                     className="usa-button usa-button--secondary"
-                    disabled={busy}
+                    disabled={busy || unsaved}
                     onClick={() => setWithdrawOpen(true)}
                     data-testid="button-withdraw-rule"
                   >
@@ -505,7 +518,7 @@ export function TaxRulesPage() {
                     <button
                       type="button"
                       className="usa-button usa-button--secondary"
-                      disabled={busy}
+                      disabled={busy || unsaved}
                       onClick={() => void handleWithdraw()}
                       data-testid="button-confirm-withdraw"
                     >
@@ -585,7 +598,7 @@ export function TaxRulesPage() {
                                 <button
                                   type="button"
                                   className="usa-button"
-                                  disabled={busy}
+                                  disabled={busy || unsaved}
                                   onClick={() =>
                                     void handleReviewSource(src, 'verified')
                                   }
@@ -596,7 +609,7 @@ export function TaxRulesPage() {
                                 <button
                                   type="button"
                                   className="usa-button usa-button--secondary"
-                                  disabled={busy}
+                                  disabled={busy || unsaved}
                                   onClick={() =>
                                     void handleReviewSource(src, 'rejected')
                                   }
@@ -686,7 +699,7 @@ export function TaxRulesPage() {
                         <button
                           type="submit"
                           className="usa-button usa-button--outline"
-                          disabled={busy}
+                          disabled={busy || unsaved}
                           data-testid="button-add-source"
                         >
                           Attach source
@@ -764,71 +777,90 @@ export function TaxRulesPage() {
                 )}
               </div>
 
-              {detail.status === 'draft' && (
-                <details className="report-detail">
-                  <summary>Edit draft package JSON</summary>
-                  <form
-                    onSubmit={handleUpdateDraft}
-                    className="stack"
-                    style={{marginTop: 12}}
-                  >
-                    <Field label="Rule package definition (JSON)" wide>
-                      <textarea
-                        value={editDefJson}
-                        onChange={e => setEditDefJson(e.target.value)}
-                        style={{minHeight: 220}}
-                        required
-                        data-testid="textarea-edit-definition"
-                      />
-                    </Field>
-                    <div>
-                      <button
-                        type="submit"
-                        className="usa-button usa-button--outline"
-                        disabled={busy}
-                        data-testid="button-save-draft"
-                      >
-                        Save draft changes
-                      </button>
-                    </div>
-                  </form>
-                </details>
+              {detail.status !== 'draft' && readable && (
+                <RuleReading definition={readable} />
               )}
+              {!readable ? (
+                <Notice tone="warning" silent>
+                  This rule cannot be edited here yet.
+                </Notice>
+              ) : detail.status === 'draft' ? (
+                <RuleFiguresForm
+                  key={`${detail.id}-${detail.contentDigest}`}
+                  initial={readable}
+                  takenVersions={versionsOf(readable.packageKey).filter(
+                    version => version !== detail.version,
+                  )}
+                  busy={busy}
+                  submitLabel="Save draft changes"
+                  onDirty={setUnsaved}
+                  onSave={next => saveFigures(next, detail.id)}
+                />
+              ) : copyOf === detail.id ? (
+                <RuleFiguresForm
+                  key={`copy-${detail.id}`}
+                  initial={nextDraft(readable)}
+                  takenVersions={versionsOf(readable.packageKey)}
+                  busy={busy}
+                  submitLabel="Create draft copy"
+                  onDirty={setUnsaved}
+                  precedenceNote={
+                    readable.effectiveTo === null
+                      ? `Raised from ${readable.precedence} to ${readable.precedence + 1} so this copy takes over from the rule it came from, which has no end date.`
+                      : undefined
+                  }
+                  onSave={next => saveFigures(next)}
+                />
+              ) : detail.status === 'published' ? (
+                <div>
+                  <button
+                    type="button"
+                    className="usa-button usa-button--outline"
+                    onClick={() => setCopyOf(detail.id)}
+                    data-testid="button-copy-rule"
+                  >
+                    Copy to new draft
+                  </button>
+                </div>
+              ) : null}
             </div>
           )}
         </Panel>
       </div>
 
-      <Panel
-        title="Create a new draft rule package"
-        subtitle="Provide a typed package definition with facts, outputs, Z3 expressions, and boundary examples. Drafts never affect live decisions until verified, approved, and published."
-      >
-        <form onSubmit={handleCreateDraft} className="stack">
-          <Field
-            label="Rule package definition (JSON)"
-            hint="Required top-level keys: name, packageKey, family, programCode, jurisdictionCode, version, effectiveFrom, effectiveTo, precedence, facts, outputs, expressions, examples."
-            wide
-          >
-            <textarea
-              value={newDefJson}
-              onChange={e => setNewDefJson(e.target.value)}
-              style={{minHeight: 200}}
-              required
-              data-testid="textarea-new-definition"
-            />
-          </Field>
-          <div>
-            <button
-              type="submit"
-              className="usa-button"
-              disabled={busy}
-              data-testid="button-create-draft"
+      <details className="report-detail">
+        <summary>For developers: new rule package (JSON)</summary>
+        <Panel
+          title="Create a new draft rule package"
+          subtitle="Provide a typed package definition with facts, outputs, Z3 expressions, and boundary examples. Drafts never affect live decisions until verified, approved, and published."
+        >
+          <form onSubmit={handleCreateDraft} className="stack">
+            <Field
+              label="Rule package definition (JSON)"
+              hint="Required top-level keys: name, packageKey, family, programCode, jurisdictionCode, version, effectiveFrom, effectiveTo, precedence, facts, outputs, expressions, examples."
+              wide
             >
-              {busy ? 'Saving…' : 'Create draft package'}
-            </button>
-          </div>
-        </form>
-      </Panel>
+              <textarea
+                value={newDefJson}
+                onChange={e => setNewDefJson(e.target.value)}
+                style={{minHeight: 200}}
+                required
+                data-testid="textarea-new-definition"
+              />
+            </Field>
+            <div>
+              <button
+                type="submit"
+                className="usa-button"
+                disabled={busy}
+                data-testid="button-create-draft"
+              >
+                {busy ? 'Saving…' : 'Create draft package'}
+              </button>
+            </div>
+          </form>
+        </Panel>
+      </details>
     </>
   );
 }
