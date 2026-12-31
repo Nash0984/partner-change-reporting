@@ -9,7 +9,7 @@ import type {
   PersonVerificationOverview,
   Program,
 } from '../api';
-import {Notice, tagClass} from '../components';
+import {ConfirmDialog, Notice, tagClass} from '../components';
 import {usePageTitle} from '../components/PublicPage';
 import {
   BackLink,
@@ -552,6 +552,7 @@ export function TaxHelpScreen({
   onCancel: (id: number) => void;
 }) {
   const [note, setNote] = useState('');
+  const [cancelling, setCancelling] = useState<number | null>(null);
   return (
     <PersonScreen
       title="Free help with your taxes"
@@ -590,7 +591,7 @@ export function TaxHelpScreen({
                       type="button"
                       className="usa-button usa-button--unstyled"
                       disabled={busy}
-                      onClick={() => onCancel(ref.id)}
+                      onClick={() => setCancelling(ref.id)}
                       data-testid={`button-person-cancel-referral-${ref.id}`}
                     >
                       Cancel request
@@ -629,6 +630,19 @@ export function TaxHelpScreen({
           </button>
         </div>
       </form>
+      {cancelling !== null && (
+        <ConfirmDialog
+          title="Cancel this request?"
+          description="The request will be marked as cancelled. You can ask again later."
+          confirmLabel="Cancel request"
+          cancelLabel="Keep request"
+          onCancel={() => setCancelling(null)}
+          onConfirm={() => {
+            setCancelling(null);
+            onCancel(cancelling);
+          }}
+        />
+      )}
     </PersonScreen>
   );
 }
