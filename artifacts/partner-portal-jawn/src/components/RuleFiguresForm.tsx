@@ -78,6 +78,38 @@ function numbers(definition: Definition) {
   });
 }
 
+/** The same sentences with nothing to change, for whoever reads before publishing. */
+export function RuleReading({definition}: {definition: Definition}) {
+  return (
+    <div data-testid="rule-reading">
+      <p>
+        In effect from {definition.effectiveFrom}
+        {definition.effectiveTo
+          ? ` to ${definition.effectiveTo}.`
+          : ' with no end date.'}
+      </p>
+      {numbers(definition).map(({output, parts}) => (
+        <div key={output.name}>
+          <h4>{output.description || output.name}</h4>
+          <p>
+            {parts.map((part, index) => (
+              <Fragment key={index}>
+                {'text' in part
+                  ? part.text
+                  : `${part.unit === 'USD_CENTS' ? '$' : ''}${formatAmount(part.value, part.unit)}${
+                      part.unit !== 'USD_CENTS' && unitName(part.unit)
+                        ? ` ${unitName(part.unit)}`
+                        : ''
+                    }`}
+              </Fragment>
+            ))}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function RuleFiguresForm({
   initial,
   takenVersions,

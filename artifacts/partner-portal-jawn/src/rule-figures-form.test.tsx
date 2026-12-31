@@ -266,6 +266,20 @@ void describe('tax rules page', () => {
     await waitFor(() => assert.equal(approve().disabled, false));
   });
 
+  for (const status of ['approved', 'published', 'withdrawn'])
+    void it(`lets the publisher read the formula of a rule that is ${status}`, async () => {
+      serve(status);
+      const reading = await screen.findByTestId('rule-reading');
+      assert.ok(
+        reading.textContent?.includes(
+          'Elderly member or (Monthly income is at most $2510.00)',
+        ),
+        reading.textContent ?? '',
+      );
+      assert.ok(reading.textContent?.includes('2026-10-01'));
+      assert.equal(reading.querySelector('input, select, textarea'), null);
+    });
+
   void it('says why a copy has higher precedence', async () => {
     serve('published');
     fireEvent.click(

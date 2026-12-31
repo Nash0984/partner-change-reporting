@@ -16,7 +16,7 @@ import {
   Panel,
   tagClass,
 } from '../components';
-import {RuleFiguresForm} from '../components/RuleFiguresForm';
+import {RuleFiguresForm, RuleReading} from '../components/RuleFiguresForm';
 import {nextDraft, parseDefinition, type Definition} from '../ruleDefinition';
 import {useRemote} from '../useRemote';
 
@@ -777,50 +777,52 @@ export function TaxRulesPage() {
                 )}
               </div>
 
-              {(detail.status === 'draft' || detail.status === 'published') &&
-                (!readable ? (
-                  <Notice tone="warning" silent>
-                    This rule cannot be edited here yet.
-                  </Notice>
-                ) : detail.status === 'draft' ? (
-                  <RuleFiguresForm
-                    key={`${detail.id}-${detail.contentDigest}`}
-                    initial={readable}
-                    takenVersions={versionsOf(readable.packageKey).filter(
-                      version => version !== detail.version,
-                    )}
-                    busy={busy}
-                    submitLabel="Save draft changes"
-                    onDirty={setUnsaved}
-                    onSave={next => saveFigures(next, detail.id)}
-                  />
-                ) : copyOf === detail.id ? (
-                  <RuleFiguresForm
-                    key={`copy-${detail.id}`}
-                    initial={nextDraft(readable)}
-                    takenVersions={versionsOf(readable.packageKey)}
-                    busy={busy}
-                    submitLabel="Create draft copy"
-                    onDirty={setUnsaved}
-                    precedenceNote={
-                      readable.effectiveTo === null
-                        ? `Raised from ${readable.precedence} to ${readable.precedence + 1} so this copy takes over from the rule it came from, which has no end date.`
-                        : undefined
-                    }
-                    onSave={next => saveFigures(next)}
-                  />
-                ) : (
-                  <div>
-                    <button
-                      type="button"
-                      className="usa-button usa-button--outline"
-                      onClick={() => setCopyOf(detail.id)}
-                      data-testid="button-copy-rule"
-                    >
-                      Copy to new draft
-                    </button>
-                  </div>
-                ))}
+              {detail.status !== 'draft' && readable && (
+                <RuleReading definition={readable} />
+              )}
+              {!readable ? (
+                <Notice tone="warning" silent>
+                  This rule cannot be edited here yet.
+                </Notice>
+              ) : detail.status === 'draft' ? (
+                <RuleFiguresForm
+                  key={`${detail.id}-${detail.contentDigest}`}
+                  initial={readable}
+                  takenVersions={versionsOf(readable.packageKey).filter(
+                    version => version !== detail.version,
+                  )}
+                  busy={busy}
+                  submitLabel="Save draft changes"
+                  onDirty={setUnsaved}
+                  onSave={next => saveFigures(next, detail.id)}
+                />
+              ) : copyOf === detail.id ? (
+                <RuleFiguresForm
+                  key={`copy-${detail.id}`}
+                  initial={nextDraft(readable)}
+                  takenVersions={versionsOf(readable.packageKey)}
+                  busy={busy}
+                  submitLabel="Create draft copy"
+                  onDirty={setUnsaved}
+                  precedenceNote={
+                    readable.effectiveTo === null
+                      ? `Raised from ${readable.precedence} to ${readable.precedence + 1} so this copy takes over from the rule it came from, which has no end date.`
+                      : undefined
+                  }
+                  onSave={next => saveFigures(next)}
+                />
+              ) : detail.status === 'published' ? (
+                <div>
+                  <button
+                    type="button"
+                    className="usa-button usa-button--outline"
+                    onClick={() => setCopyOf(detail.id)}
+                    data-testid="button-copy-rule"
+                  >
+                    Copy to new draft
+                  </button>
+                </div>
+              ) : null}
             </div>
           )}
         </Panel>
