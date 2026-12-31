@@ -1,4 +1,4 @@
-// Benefit figures from the shared rules (Nash0984/benefit-and-tax-rules), read by the date a case is decided for.
+// Benefit figures from the shared rules (Nash0984/rules-jawn), read by the date a case is decided for.
 //
 // shared-rules/release.json is one named release, copied by scripts/pull-shared-rules.mjs, and shared-rules/rule-book.js
 // is the rules engine of that release. The figures travel with the portal, so it decides nothing on a newer release

@@ -65,7 +65,7 @@ async function fetchLiveRulesRelease(env = process.env) {
     const data = await response.json();
     const release = {
       releaseTag: data.version || data.commit,
-      repository: data.repository || 'Nash0984/benefit-and-tax-rules',
+      repository: data.repository || 'Nash0984/rules-jawn',
       commitSha: data.commit || null,
       tagSha: null,
       ruleCount: Number(data.rules || 0),

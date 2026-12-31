@@ -16,7 +16,7 @@ import {closeZ3Pool, prewarmZ3Pool} from '../src/eligibility/z3-engine.js';
 const sha256 = text =>
   crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 
-// Real 2025 Federal EITC 4-file rule chain from Nash0984/benefit-and-tax-rules
+// Real 2025 Federal EITC 4-file rule chain from Nash0984/rules-jawn
 const realEitcScreenRule = {
   format: 'rule-record/1',
   id: 'federal.eitc.income-and-investment-screen',
