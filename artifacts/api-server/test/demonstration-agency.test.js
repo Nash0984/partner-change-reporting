@@ -257,17 +257,27 @@ test('the Apply page tells visitors it is a demonstration and hides the personal
     ),
     'utf8',
   );
-  // Each notice hangs on the demonstration flag, so it shows there and nowhere else.
+  // Each notice hangs on the demonstration flag, so it shows there and nowhere else. The notice itself is the
+  // strip above every public page, so the Apply page does not repeat it.
+  const frame = readFileSync(
+    new URL(
+      '../../partner-portal-jawn/src/components/PublicPage.tsx',
+      import.meta.url,
+    ),
+    'utf8',
+  );
   assert.match(
-    page,
-    /\{demonstration && \(\s*<Notice[^>]*status-public-apply-demonstration/,
+    frame,
+    /\{scope\?\.demonstration && \(\s*<p[^>]*strip-demonstration/,
+  );
+  assert.match(
+    frame,
+    /This agency is made up\. Nothing\s+you enter is saved\./,
   );
   assert.match(
     page,
     /\{demonstration \? \(\s*<p[^>]*text-demonstration-identity/,
   );
-  assert.match(page, /This is a demonstration, so you cannot apply/);
-  assert.match(page, /Nothing you enter is saved or sent to an agency/);
   assert.match(page, /skips them/);
 });
 
