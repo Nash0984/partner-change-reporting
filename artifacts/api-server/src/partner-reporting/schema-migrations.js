@@ -25,7 +25,10 @@ import {STAFF_SECOND_FACTOR_SCHEMA} from './staff-second-factor.js';
 import {ANSWER_DEADLINES_SCHEMA} from './answer-deadlines.js';
 import {PRODUCT_BRANDING_SCHEMA} from '../platform-health/product-branding.js';
 
-import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
+import {
+  AGENCY_TENANCY_SCHEMA,
+  PLATFORM_ACCESS_SCHEMA,
+} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
 import {
   PARTNER_BETTER_AUTH_SCHEMA,
@@ -234,6 +237,10 @@ const MIGRATIONS = [
   {
     id: '0028_product_branding',
     statements: PRODUCT_BRANDING_SCHEMA,
+  },
+  {
+    id: '0029_platform_control_access',
+    statements: PLATFORM_ACCESS_SCHEMA,
   },
 ];
 

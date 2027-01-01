@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the image, runs the migrations as a Cloud Run job, then deploys the service. Creates no database, secret or
-# project. Not yet run against Google Cloud, and blocked for real use until the item in README.md is fixed.
+# project. Not yet run against Google Cloud.
 #   PROJECT_ID=... REGION=us-east4 SQL_INSTANCE=... PUBLIC_ORIGIN=https://... deploy/google-cloud/deploy.sh
 set -euo pipefail
 : "${PROJECT_ID:?Set PROJECT_ID to the Google Cloud project}"
