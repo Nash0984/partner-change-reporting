@@ -1,10 +1,10 @@
 ---
 name: Expo preview license exception
-description: The user's decision about the unlicensed create-launch package required for Replit-managed Expo Go sign-in.
+description: The Replit Expo Go sign-in step was removed on January 1, 2027; create-launch is still declared and now unused.
 ---
 
-Retain the exact-pinned `create-launch` development dependency and its non-fatal Expo login step. The user approved keeping it. Its package has no published license, so this approval is an accepted project-tooling exception, not a license grant.
+The `artifacts/mobile` `dev` script no longer runs `create-launch login`. The owner asked on January 1, 2027 to remove the Replit variables that fed it.
 
-**Why:** Replit's managed Expo Go sign-in flow requires this login step, and the Expo guidance says not to remove it. No compatible licensed drop-in was identified.
+`create-launch` 0.4.1 is still a development dependency. Nothing calls it, and its package has no published license.
 
-**How to apply:** Keep the sign-in step intact and non-fatal. Do not describe the package as license-cleared; revisit if the vendor publishes license terms or the user changes this decision.
+**How to apply:** do not add a caller. Removing the dependency is the owner's decision.

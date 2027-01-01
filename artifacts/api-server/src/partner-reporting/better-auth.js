@@ -69,12 +69,7 @@ const NEW_PASSWORD_FIELD = {
 function getPublicOrigin(env = {}) {
   const configured =
     typeof env.PUBLIC_ORIGIN === 'string' ? env.PUBLIC_ORIGIN.trim() : '';
-  if (configured) return stripTrailingSlashes(configured);
-  const devDomain =
-    env.NODE_ENV !== 'production' && typeof env.REPLIT_DEV_DOMAIN === 'string'
-      ? env.REPLIT_DEV_DOMAIN.trim()
-      : '';
-  return devDomain ? `https://${devDomain.replace(/^https?:\/\//, '')}` : '';
+  return configured ? stripTrailingSlashes(configured) : '';
 }
 
 export const RLS_PLATFORM_AUTH_HOOKS_SCHEMA = [

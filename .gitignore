@@ -63,5 +63,3 @@ Thumbs.db
 # Local instructions and generated media
 CLAUDE_CODE_HANDOFF.md
 docs/videos/out/
-.replit
-.replit-artifact/

@@ -65,7 +65,7 @@ export function getStaffAuth(options = {}) {
     return instance;
   }
   const secret = runtimeEnv.BETTER_AUTH_SECRET || runtimeEnv.SESSION_SECRET;
-  const key = `${dbUrl || 'custom'}:${secret ? secret.length : 0}:${runtimeEnv.PUBLIC_ORIGIN || ''}:${runtimeEnv.REPLIT_DEV_DOMAIN || ''}`;
+  const key = `${dbUrl || 'custom'}:${secret ? secret.length : 0}:${runtimeEnv.PUBLIC_ORIGIN || ''}`;
   if (!cachedAuth || cachedAuthKey !== key) {
     cachedAuth = createStaffAuth({pool, query, env: runtimeEnv});
     cachedAuthKey = key;
