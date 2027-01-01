@@ -150,7 +150,10 @@ export function ProgramCatalogDetails({
                         data-testid={`button-screen-program-${program.code}`}
                       >
                         Check this case
-                        <span className="usa-sr-only"> for {program.label}</span>
+                        <span className="usa-sr-only">
+                          {' '}
+                          for {program.label}
+                        </span>
                       </button>
                     ) : (
                       'Assigned to you'

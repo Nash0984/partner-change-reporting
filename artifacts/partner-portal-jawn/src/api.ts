@@ -702,7 +702,11 @@ export function staffHasVitaAccess(user: StaffUser): boolean {
     staffHasProgramAccess(user, 'vita')
   );
 }
-export type ApiError = Error & {status?: number; code?: string};
+export type ApiError = Error & {
+  status?: number;
+  code?: string;
+  details?: string[];
+};
 type JsonRecord = Record<string, unknown>;
 
 export type SharedRuleCatalogRecord = {
@@ -821,6 +825,10 @@ export type PasswordPolicy = {
   ceiling: number;
   default: number;
 };
+export type ProductBranding = {
+  jawnWordmarkEnabled: boolean;
+  productBrandingReady: boolean;
+};
 export type PlatformHealthSettings = {
   errorRatePercent: number;
   errorWindowMinutes: number;
@@ -866,6 +874,9 @@ export async function request<T = JsonRecord>(
     ) as ApiError;
     error.status = response.status;
     error.code = typeof data.code === 'string' ? data.code : undefined;
+    error.details = Array.isArray(data.details)
+      ? data.details.filter(one => typeof one === 'string')
+      : undefined;
     const establishesOrEndsSession = [
       '/v1/staff/session',
       '/v1/staff/sign-out',
@@ -889,6 +900,19 @@ export const api = {
       database?: string;
       ownerConfigured?: boolean;
     }>('/v1/health'),
+  productBranding: (signal?: AbortSignal) =>
+    request<{success: true} & ProductBranding>(
+      '/v1/design-theme',
+      'GET',
+      undefined,
+      signal,
+    ),
+  saveJawnWordmarkEnabled: (jawnWordmarkEnabled: boolean) =>
+    request<{success: true} & ProductBranding>(
+      '/v1/platform-health/product-branding',
+      'PUT',
+      {jawnWordmarkEnabled},
+    ),
   staffSession: async () => {
     const session = await request<{
       success: true;

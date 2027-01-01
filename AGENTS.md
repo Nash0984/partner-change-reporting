@@ -1,4 +1,4 @@
-# Partner Portal JAWN (`Nash0984/partner-change-reporting`)
+# Partner Portal JAWN (`partner-portal-jawn`, GitHub `Nash0984/partner-change-reporting` until the owner renames it)
 
 ## Project Memory & Handoff Context
 

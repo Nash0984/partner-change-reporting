@@ -10,6 +10,7 @@ import {
   PASSWORD_LENGTH_FLOOR,
   setPasswordMinimumLength,
 } from '../partner-reporting/password-policy.js';
+import {setJawnWordmarkEnabled} from './product-branding.js';
 import {PROGRAM_CATALOG} from '../eligibility/program-catalog.js';
 import {THEME_OPTIONS} from '@workspace/design-tokens';
 import {getAgencyScopeOptions} from '../eligibility/shared-rule-store.js';
@@ -115,7 +116,7 @@ async function handleAgencyAdministration(q, req, staff) {
     if (
       !(await isAgencyTenancySchemaReady(q, {
         requireRuntimeMembership: false,
-        requireBypassRls: true,
+        requirePlatformAccess: true,
       }))
     ) {
       return response(503, {
@@ -1575,6 +1576,39 @@ async function getAlerts(q) {
   return {success: true, alerts: rows};
 }
 
+async function saveProductBranding(q, req, staff) {
+  const body = req.body || {};
+  if (
+    !exactKeys(body, new Set(['jawnWordmarkEnabled'])) ||
+    typeof body.jawnWordmarkEnabled !== 'boolean'
+  ) {
+    return response(422, {
+      success: false,
+      error: 'Set jawnWordmarkEnabled to true or false.',
+    });
+  }
+  try {
+    const jawnWordmarkEnabled = await setJawnWordmarkEnabled(
+      q,
+      staff,
+      body.jawnWordmarkEnabled,
+    );
+    return response(200, {
+      success: true,
+      jawnWordmarkEnabled,
+      productBrandingReady: true,
+    });
+  } catch (error) {
+    if (error?.code === '42703')
+      return response(503, {
+        success: false,
+        error:
+          'Product branding is unavailable until the database update is applied.',
+      });
+    throw error;
+  }
+}
+
 async function acknowledgeAlert(q, req, staff, alertId) {
   if (!/^\d{1,12}$/.test(alertId))
     return response(400, {success: false, error: 'Invalid alert id.'});
@@ -1650,7 +1684,7 @@ export async function handlePlatformHealth(req, q, env, rateCheck) {
     if (
       !(await isAgencyTenancySchemaReady(q, {
         requireRuntimeMembership: false,
-        requireBypassRls: true,
+        requirePlatformAccess: true,
       }))
     ) {
       return response(503, {
@@ -1738,6 +1772,14 @@ export async function handlePlatformHealth(req, q, env, rateCheck) {
           'Only the platform owner can change the minimum password length.',
       });
     return savePasswordPolicy(platformQuery, req, staff);
+  }
+  if (method === 'PUT' && path === '/v1/platform-health/product-branding') {
+    if (!adminAllowed(staff))
+      return response(403, {
+        success: false,
+        error: 'Platform administrator access is required.',
+      });
+    return saveProductBranding(platformQuery, req, staff);
   }
   const alertMatch = path.match(
     /^\/v1\/platform-health\/alerts\/([^/]+)\/acknowledge$/,

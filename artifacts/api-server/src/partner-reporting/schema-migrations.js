@@ -23,8 +23,12 @@ import {VITA_RETENTION_SCHEMA} from '../eligibility/vita-retention.js';
 import {PASSWORD_MINIMUM_LENGTH_SCHEMA} from './password-policy.js';
 import {STAFF_SECOND_FACTOR_SCHEMA} from './staff-second-factor.js';
 import {ANSWER_DEADLINES_SCHEMA} from './answer-deadlines.js';
+import {PRODUCT_BRANDING_SCHEMA} from '../platform-health/product-branding.js';
 
-import {AGENCY_TENANCY_SCHEMA} from '../eligibility/agency-isolation.js';
+import {
+  AGENCY_TENANCY_SCHEMA,
+  PLATFORM_ACCESS_SCHEMA,
+} from '../eligibility/agency-isolation.js';
 import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
 import {
   PARTNER_BETTER_AUTH_SCHEMA,
@@ -180,6 +184,10 @@ const MIGRATIONS = [
   {
     id: '0015_partner_lifecycle_and_report_replacement',
     statements: PARTNER_LIFECYCLE_SCHEMA,
+    // This earlier text produced the same database shape before any known database applied 0015.
+    earlierChecksums: [
+      '08d610e8a5bc9715bcd9d1034022a6cd32cdaa447a49356767bf4fe2b74c45f0',
+    ],
   },
   {id: '0016_owner_setup_codes', statements: HISTORICAL_OWNER_SETUP_SCHEMA},
   {
@@ -226,6 +234,14 @@ const MIGRATIONS = [
     id: '0027_answer_deadlines',
     statements: ANSWER_DEADLINES_SCHEMA,
   },
+  {
+    id: '0028_product_branding',
+    statements: PRODUCT_BRANDING_SCHEMA,
+  },
+  {
+    id: '0029_platform_control_access',
+    statements: PLATFORM_ACCESS_SCHEMA,
+  },
 ];
 
 const migrationChecksum = statements =>
@@ -262,7 +278,11 @@ export async function migrateSchema(q) {
         `Database contains an unknown schema migration: ${record.migration_id}`,
       );
     }
-    if (migrationChecksum(migration.statements) !== record.checksum) {
+    const acceptedChecksums = [
+      migrationChecksum(migration.statements),
+      ...(migration.earlierChecksums ?? []),
+    ];
+    if (!acceptedChecksums.includes(record.checksum)) {
       throw new Error(
         `Schema migration ${record.migration_id} changed after application. Add a new migration instead.`,
       );

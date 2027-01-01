@@ -20,8 +20,8 @@ const readApp = file => readFileSync(appPath(file), 'utf8');
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 
 for (const [file, title] of [
-  ['index.html', 'Partner reporting | Benefits agency'],
-  ['consent.html', 'See your case | Benefits agency'],
+  ['index.html', 'Partner Portal'],
+  ['consent.html', 'See your case | Partner Portal'],
 ]) {
   test(`${file} mounts the shared React application`, () => {
     const html = readApp(file);

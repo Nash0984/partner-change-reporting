@@ -9,6 +9,7 @@ import React, {
 import {Platform} from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import {
+  ApiError,
   fetchPersonSession,
   fetchStaffSession,
   personSignIn,
@@ -28,33 +29,45 @@ import {
   clearCacheKeys,
   clearPersonAccountCache,
   clearStaffAccountCache,
+  clearExpiredCaches,
 } from '@/lib/cache';
+import {
+  isDefinitiveSessionRejection,
+  parsePersistedSession,
+  serializeSession,
+  shouldRestoreSnapshotAfterError,
+} from '@/lib/sessionPersistence';
 
 const PERSON_SECURE_STORAGE_KEY = 'person_session';
 const STAFF_SECURE_STORAGE_KEY = 'staff_session';
 const PARTNER_SECURE_STORAGE_KEY = 'partner_session';
 const webSessionTokens = new Map<string, string>();
 
-async function readSessionToken(secureKey: string): Promise<string | null> {
+async function readStoredSession<T extends {token: string}>(
+  secureKey: string,
+): Promise<{token: string; snapshot: T | null} | null> {
+  let storedValue: string | null;
   if (Platform.OS === 'web') {
-    return webSessionTokens.get(secureKey) ?? null;
-  }
-  if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
+    storedValue = webSessionTokens.get(secureKey) ?? null;
+  } else if (Platform.OS === 'ios' || Platform.OS === 'android') {
+    storedValue = await SecureStore.getItemAsync(secureKey).catch(() => null);
+  } else {
     throw new Error(`Secure session storage is unsupported on ${Platform.OS}.`);
   }
-  return SecureStore.getItemAsync(secureKey).catch(() => null);
+  return parsePersistedSession<T>(storedValue);
 }
 
-async function storeSessionToken(
+async function storeSessionSnapshot<T extends {token: string}>(
   secureKey: string,
-  token: string,
+  session: T,
 ): Promise<void> {
+  const serialized = serializeSession(session);
   if (Platform.OS === 'web') {
-    webSessionTokens.set(secureKey, token);
+    webSessionTokens.set(secureKey, serialized);
     return;
   }
   if (Platform.OS === 'ios' || Platform.OS === 'android') {
-    await SecureStore.setItemAsync(secureKey, token, {
+    await SecureStore.setItemAsync(secureKey, serialized, {
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
     return;
@@ -90,6 +103,59 @@ export interface PartnerSession {
   token: string;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isPersonSnapshot(
+  value: unknown,
+  token: string,
+): value is PersonSession {
+  return (
+    isRecord(value) &&
+    value.token === token &&
+    typeof value.caseId === 'string' &&
+    Array.isArray(value.notice) &&
+    value.notice.every(item => typeof item === 'string')
+  );
+}
+
+function isStaffSnapshot(value: unknown, token: string): value is StaffSession {
+  if (!isRecord(value) || value.token !== token || !isRecord(value.user)) {
+    return false;
+  }
+  const user = value.user;
+  return (
+    typeof user.username === 'string' &&
+    typeof user.displayName === 'string' &&
+    (user.role === 'caseworker' || user.role === 'admin') &&
+    typeof user.isOwner === 'boolean' &&
+    typeof user.mustChangePassword === 'boolean' &&
+    Array.isArray(user.programs) &&
+    typeof user.status === 'string'
+  );
+}
+
+function isPartnerSnapshot(
+  value: unknown,
+  token: string,
+): value is PartnerSession {
+  if (!isRecord(value) || value.token !== token || !isRecord(value.user)) {
+    return false;
+  }
+  const user = value.user;
+  return (
+    typeof user.username === 'string' &&
+    typeof user.displayName === 'string' &&
+    typeof user.partnerId === 'number' &&
+    typeof user.organization === 'string' &&
+    typeof user.status === 'string' &&
+    (user.email === undefined ||
+      user.email === null ||
+      typeof user.email === 'string')
+  );
+}
+
 interface AuthContextValue {
   hydrated: boolean;
   personSession: PersonSession | null;
@@ -119,15 +185,16 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     let active = true;
     async function restore() {
       try {
-        const [personToken, staffToken, partnerToken] = await Promise.all([
-          readSessionToken(PERSON_SECURE_STORAGE_KEY),
-          readSessionToken(STAFF_SECURE_STORAGE_KEY),
-          readSessionToken(PARTNER_SECURE_STORAGE_KEY),
+        await clearExpiredCaches();
+        const [personStored, staffStored, partnerStored] = await Promise.all([
+          readStoredSession<PersonSession>(PERSON_SECURE_STORAGE_KEY),
+          readStoredSession<StaffSession>(STAFF_SECURE_STORAGE_KEY),
+          readStoredSession<PartnerSession>(PARTNER_SECURE_STORAGE_KEY),
         ]);
         const restorePerson = async () => {
-          if (!personToken) return;
+          if (!personStored) return;
           try {
-            const verified = await fetchPersonSession(personToken);
+            const verified = await fetchPersonSession(personStored.token);
             if (!verified.success) {
               await Promise.all([
                 removeSessionToken(PERSON_SECURE_STORAGE_KEY),
@@ -135,23 +202,40 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
               ]);
               return;
             }
-            if (active)
-              setPersonSession({
-                caseId: verified.caseId,
-                token: personToken,
-                notice: verified.notice,
-              });
-          } catch {
-            await Promise.all([
-              removeSessionToken(PERSON_SECURE_STORAGE_KEY),
-              clearAllPersonCaches(),
-            ]);
+            const session: PersonSession = {
+              caseId: verified.caseId,
+              token: personStored.token,
+              notice: verified.notice,
+            };
+            await storeSessionSnapshot(
+              PERSON_SECURE_STORAGE_KEY,
+              session,
+            ).catch(() => {});
+            if (active) setPersonSession(session);
+          } catch (error) {
+            if (
+              error instanceof ApiError &&
+              isDefinitiveSessionRejection(error.status)
+            ) {
+              await Promise.all([
+                removeSessionToken(PERSON_SECURE_STORAGE_KEY),
+                clearAllPersonCaches(),
+              ]);
+            } else if (
+              active &&
+              shouldRestoreSnapshotAfterError(
+                error instanceof ApiError ? error.status : null,
+                isPersonSnapshot(personStored.snapshot, personStored.token),
+              )
+            ) {
+              setPersonSession(personStored.snapshot);
+            }
           }
         };
         const restoreStaff = async () => {
-          if (!staffToken) return;
+          if (!staffStored) return;
           try {
-            const verified = await fetchStaffSession(staffToken);
+            const verified = await fetchStaffSession(staffStored.token);
             if (!verified.success) {
               await Promise.all([
                 removeSessionToken(STAFF_SECURE_STORAGE_KEY),
@@ -159,22 +243,40 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
               ]);
               return;
             }
-            if (active)
-              setStaffSession({
-                user: verified.user,
-                token: staffToken,
-              });
-          } catch {
-            await Promise.all([
-              removeSessionToken(STAFF_SECURE_STORAGE_KEY),
-              clearAllStaffCaches(),
-            ]);
+            const session: StaffSession = {
+              user: verified.user,
+              token: staffStored.token,
+            };
+            await storeSessionSnapshot(STAFF_SECURE_STORAGE_KEY, session).catch(
+              () => {},
+            );
+            if (active) setStaffSession(session);
+          } catch (error) {
+            if (
+              error instanceof ApiError &&
+              isDefinitiveSessionRejection(error.status)
+            ) {
+              await Promise.all([
+                removeSessionToken(STAFF_SECURE_STORAGE_KEY),
+                clearAllStaffCaches(),
+              ]);
+            } else if (
+              active &&
+              shouldRestoreSnapshotAfterError(
+                error instanceof ApiError ? error.status : null,
+                isStaffSnapshot(staffStored.snapshot, staffStored.token),
+              )
+            ) {
+              setStaffSession(staffStored.snapshot);
+            }
           }
         };
         const restorePartner = async () => {
-          if (!partnerToken) return;
+          if (!partnerStored) return;
           try {
-            const verified = await fetchPartnerMobileSession(partnerToken);
+            const verified = await fetchPartnerMobileSession(
+              partnerStored.token,
+            );
             if (!verified.success) {
               await Promise.all([
                 removeSessionToken(PARTNER_SECURE_STORAGE_KEY),
@@ -182,16 +284,33 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
               ]);
               return;
             }
-            if (active)
-              setPartnerSession({
-                user: verified.user,
-                token: partnerToken,
-              });
-          } catch {
-            await Promise.all([
-              removeSessionToken(PARTNER_SECURE_STORAGE_KEY),
-              clearAllPartnerCaches(),
-            ]);
+            const session: PartnerSession = {
+              user: verified.user,
+              token: partnerStored.token,
+            };
+            await storeSessionSnapshot(
+              PARTNER_SECURE_STORAGE_KEY,
+              session,
+            ).catch(() => {});
+            if (active) setPartnerSession(session);
+          } catch (error) {
+            if (
+              error instanceof ApiError &&
+              isDefinitiveSessionRejection(error.status)
+            ) {
+              await Promise.all([
+                removeSessionToken(PARTNER_SECURE_STORAGE_KEY),
+                clearAllPartnerCaches(),
+              ]);
+            } else if (
+              active &&
+              shouldRestoreSnapshotAfterError(
+                error instanceof ApiError ? error.status : null,
+                isPartnerSnapshot(partnerStored.snapshot, partnerStored.token),
+              )
+            ) {
+              setPartnerSession(partnerStored.snapshot);
+            }
           }
         };
         await Promise.all([restorePerson(), restoreStaff(), restorePartner()]);
@@ -217,7 +336,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         notice: res.notice,
       };
       try {
-        await storeSessionToken(PERSON_SECURE_STORAGE_KEY, next.token);
+        await storeSessionSnapshot(PERSON_SECURE_STORAGE_KEY, next);
         setPersonSession(next);
       } catch {
         await personSignOut(next.token).catch(() => {});
@@ -257,7 +376,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         token: res.sessionToken,
       };
       try {
-        await storeSessionToken(STAFF_SECURE_STORAGE_KEY, next.token);
+        await storeSessionSnapshot(STAFF_SECURE_STORAGE_KEY, next);
         setStaffSession(next);
       } catch {
         await staffSignOut(next.token).catch(() => {});
@@ -294,7 +413,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
       }
       const next: PartnerSession = {user: res.user, token: res.sessionToken};
       try {
-        await storeSessionToken(PARTNER_SECURE_STORAGE_KEY, next.token);
+        await storeSessionSnapshot(PARTNER_SECURE_STORAGE_KEY, next);
         setPartnerSession(next);
       } catch {
         await partnerMobileSignOut(next.token).catch(() => {});

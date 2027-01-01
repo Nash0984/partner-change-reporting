@@ -17,6 +17,10 @@ import {
 } from '../components';
 import {caseLink} from '../components/CasePage';
 import {
+  exemptionLabels,
+  type ExemptionLabels,
+} from '../components/eligibilityWords';
+import {
   HOURS_THAT_COUNT,
   PROGRAM_NAMES,
   daysBetween,
@@ -26,7 +30,6 @@ import {
 } from '../residentWords';
 import {formatDate, responseError, safeText, useRemote} from '../useRemote';
 
-type Labels = Record<string, string>;
 const QUEUE = '/staff/queue';
 const reportLink = (id: string) => `${QUEUE}?report=${encodeURIComponent(id)}`;
 
@@ -34,23 +37,6 @@ const reportTitle = (item: QueueItem) =>
   item.kind === 'activity'
     ? `${safeText(item.report?.hoursCertified, 'No')} hours`
     : 'A reason the hours do not apply';
-
-function labelsFrom(data: unknown): Labels {
-  const record = (data ?? {}) as Record<
-    string,
-    Array<{id: string; label: string}>
-  >;
-  return Object.fromEntries([
-    ...(record.exemptionBases ?? []).map(({id, label}) => [
-      `snap ${id}`,
-      label,
-    ]),
-    ...(record.medicaidExemptionBases ?? []).map(({id, label}) => [
-      `medicaid ${id}`,
-      label,
-    ]),
-  ]) as Labels;
-}
 
 export function QueuePage({user}: {user: StaffUser}) {
   const remote = useRemote(signal => api.queue(signal), []);
@@ -85,7 +71,7 @@ export function QueuePage({user}: {user: StaffUser}) {
       <ReviewReport
         key={open.id}
         item={open}
-        labels={labelsFrom(reference.data)}
+        labels={exemptionLabels(reference.data)}
         message={message}
         onSaved={saved => {
           const next = waiting.find(({id}) => id !== open.id);
@@ -286,7 +272,7 @@ const EFFECTS: Record<string, string> = {
   not_applicable: 'No monthly hours are needed for this month.',
 };
 
-function factsOf(item: QueueItem, labels: Labels): Fact[] {
+function factsOf(item: QueueItem, labels: ExemptionLabels): Fact[] {
   const report = item.report ?? {};
   const text = (name: string) => safeText(report[name], '');
   const days = (from: string, to: string) =>
@@ -353,7 +339,7 @@ function ReviewReport({
   onSaved,
 }: {
   item: QueueItem;
-  labels: Labels;
+  labels: ExemptionLabels;
   /** The decision just saved, when this report opened by itself after it. */
   message: string;
   onSaved: (message: string) => void;

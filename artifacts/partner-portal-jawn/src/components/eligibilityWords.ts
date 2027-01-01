@@ -157,3 +157,22 @@ export function personInWords(actor: string | null | undefined): string {
   if (actor.startsWith('applicant:')) return 'the applicant';
   return actor === 'system' ? 'the portal' : actor;
 }
+
+/** The reasons the hours do not apply, keyed "snap unfit", from the API's reference lists. */
+export type ExemptionLabels = Record<string, string>;
+export function exemptionLabels(data: unknown): ExemptionLabels {
+  const record = (data ?? {}) as Record<
+    string,
+    Array<{id: string; label: string}>
+  >;
+  return Object.fromEntries([
+    ...(record.exemptionBases ?? []).map(({id, label}) => [
+      `snap ${id}`,
+      label,
+    ]),
+    ...(record.medicaidExemptionBases ?? []).map(({id, label}) => [
+      `medicaid ${id}`,
+      label,
+    ]),
+  ]) as ExemptionLabels;
+}

@@ -11,6 +11,7 @@ import {
   type PublicScreenResult,
   type SubmittedBenefitApplication,
 } from '../api';
+import {PUBLIC_BENEFITS_URL} from '../brand';
 import {
   NO_ANSWERS,
   answerInWords,
@@ -150,7 +151,7 @@ export function ApplyPage({initialProgramCode}: {initialProgramCode?: string}) {
         <p>
           No benefits agency uses this site yet, so it does not ask for or save
           your information. To find help now, go to{' '}
-          <a href="https://www.usa.gov/benefits">USA.gov benefits</a>.
+          <a href={PUBLIC_BENEFITS_URL}>USA.gov benefits</a>.
         </p>
       </Screen>
     );
@@ -393,7 +394,6 @@ function Application({program}: {program: EligibilityProgram | null}) {
       programs={offered}
       demonstration={demonstration}
       agencyName={scope?.agencyName ?? 'the agency'}
-      jurisdictionName={scope?.jurisdictionName ?? 'This place'}
       firstTo={to(questions[0] ?? 'check')}
       asksAboutBills={questions.includes('bills')}
       asksAboutSavings={questions.includes('savings')}
@@ -435,7 +435,6 @@ function Start({
   programs,
   demonstration,
   agencyName,
-  jurisdictionName,
   firstTo,
   asksAboutBills,
   asksAboutSavings,
@@ -444,7 +443,6 @@ function Start({
   programs: EligibilityProgram[];
   demonstration: boolean;
   agencyName: string;
-  jurisdictionName: string;
   firstTo: string;
   asksAboutBills: boolean;
   asksAboutSavings: boolean;
@@ -473,20 +471,6 @@ function Start({
           ? `${programWords(program).helps}. Answer a few questions to see if your household may qualify, and why.`
           : 'Answer each question once. We check every program at the same time and show you the reason for each result.'}
       </p>
-      {demonstration && (
-        <Notice
-          tone="warning"
-          silent
-          testId="status-public-apply-demonstration"
-        >
-          <strong>
-            This is a demonstration, so you cannot apply for benefits here.
-          </strong>{' '}
-          {jurisdictionName} and its agency are made up. Use made-up answers.
-          Nothing you enter is saved or sent to an agency. To apply for real, go
-          to <a href="https://www.usa.gov/benefits">USA.gov benefits</a>.
-        </Notice>
-      )}
       <h2>Before you start</h2>
       <ul className="apply-list">
         <li>You do not need an account or any papers.</li>

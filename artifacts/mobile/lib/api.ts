@@ -3,36 +3,21 @@ import {
   DEFAULT_MINIMUM_PASSWORD_LENGTH,
   normalizeMinimumLength,
 } from './passwordPolicy';
+import {resolveApiBaseUrl} from './apiBaseUrl';
 import type {
   DesignThemeId,
   DesignThemeOption,
   NoActionConfirmation,
 } from '@workspace/design-tokens';
 
-// Removes every trailing "/". A /\/+$/ pattern takes quadratic time on a long run of slashes.
-function stripTrailingSlashes(value: string): string {
-  let end = value.length;
-  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
-  return value.slice(0, end);
-}
-
-function resolveApiBaseUrl(): string {
-  const domain = process.env.EXPO_PUBLIC_DOMAIN;
-  if (domain && domain.trim()) {
-    const clean = domain.trim().replace(/^https?:\/\//, '');
-    return `https://${stripTrailingSlashes(clean)}`;
-  }
-  if (
-    Platform.OS === 'web' &&
-    typeof window !== 'undefined' &&
-    window.location?.origin
-  ) {
-    return window.location.origin;
-  }
-  return 'http://localhost:8080';
-}
-
-export const API_BASE_URL = resolveApiBaseUrl();
+const browserOrigin =
+  typeof window !== 'undefined' ? window.location?.origin : undefined;
+export const API_BASE_URL = resolveApiBaseUrl(
+  process.env.EXPO_PUBLIC_API_BASE_URL?.trim() ||
+    process.env.EXPO_PUBLIC_DOMAIN,
+  browserOrigin,
+  Platform.OS === 'web',
+);
 
 export class ApiError extends Error {
   status: number;
@@ -115,6 +100,8 @@ export interface DesignThemeResponse {
   success: boolean;
   themeId: DesignThemeId;
   updatedAt: string | null;
+  jawnWordmarkEnabled?: boolean;
+  productBrandingReady?: boolean;
   themes?: DesignThemeOption[];
 }
 

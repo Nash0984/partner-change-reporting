@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite --config vite.config.ts --host 0.0.0.0",
     "build": "tsc --noEmit && vite build --config vite.config.ts",
-    "test": "node --test src/*.test.ts",
+    "test": "node --import tsx --test src/*.test.ts src/*.test.tsx",
+    "test:visual": "playwright test --config=visual-tests/playwright.config.ts",
+    "test:visual:update": "playwright test --config=visual-tests/playwright.config.ts --update-snapshots",
     "lint:ts": "pnpm --dir ../.. run lint:ts -- artifacts/partner-portal-jawn/src",
     "typecheck": "tsc --noEmit",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0"
@@ -20,14 +22,20 @@
     "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/jsdom": "^30.0.0",
+    "@playwright/test": "1.66.0",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
+    "jsdom": "^31.3.0",
     "lucide-react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "sass": "^1.109.0",
+    "tsx": "catalog:",
     "typescript": "^5.9.3",
     "vite": "6.4.6",
     "wouter": "catalog:"

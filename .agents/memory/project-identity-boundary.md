@@ -3,7 +3,7 @@ name: Project identity boundary
 description: Current identity of this product and separation from related projects.
 ---
 
-On 2026-12-18 the owner renamed the product and its records to `partner-portal-jawn` (GitHub repo, Railway services, Neon project, packages and docs). Before that the identifier was `community-partner-verification-reporting-portal` (earlier GitHub slug `partner-change-reporting`). The production address moved from `cpvp.appliedpolicysystems.com` (the old name) to `https://verify.appliedpolicysystems.com` on 2026-12-18; `PUBLIC_ORIGIN` was updated, no partners or accounts existed yet, and the old Railway domain and Cloudflare records were removed. The audit-log signing prefix `partner-change-reporting/audit-log/` was left unchanged on purpose.
+The product name is `partner-portal-jawn` (owner confirmed 2026-12-31). On 2026-12-18 the owner renamed the Railway services, Neon project, packages and docs. The GitHub repository is still `Nash0984/partner-change-reporting` (checked 2026-12-31); the owner renames it in GitHub settings. Before that the identifier was `community-partner-verification-reporting-portal` (earlier GitHub slug `partner-change-reporting`). The production address moved from `cpvp.appliedpolicysystems.com` (the old name) to `https://verify.appliedpolicysystems.com` on 2026-12-18; `PUBLIC_ORIGIN` was updated, no partners or accounts existed yet, and the old Railway domain and Cloudflare records were removed. The audit-log signing prefix `partner-change-reporting/audit-log/` was left unchanged on purpose.
 
 Previous identity note:
 

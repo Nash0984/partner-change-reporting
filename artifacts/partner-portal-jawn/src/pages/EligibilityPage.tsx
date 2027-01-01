@@ -66,7 +66,9 @@ function CaseEligibility({caseId, user}: {caseId: string; user: StaffUser}) {
   const [asking, setAsking] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const [latest, setLatest] = useState<CheckResult | null>(null);
-  const newest = newestForEachProgram(determinations.data?.determinations ?? []);
+  const newest = newestForEachProgram(
+    determinations.data?.determinations ?? [],
+  );
   const jurisdictions = catalog.data?.jurisdictions ?? [];
 
   if (!catalog.data)
@@ -122,7 +124,9 @@ function CaseEligibility({caseId, user}: {caseId: string; user: StaffUser}) {
         </Panel>
       )}
       <section aria-labelledby="newest-determinations">
-        <h2 id="newest-determinations">Newest determination for each program</h2>
+        <h2 id="newest-determinations">
+          Newest determination for each program
+        </h2>
         {determinations.error ? (
           <ErrorState
             message={determinations.error}
@@ -267,9 +271,7 @@ function HouseholdFacts({
           profile={profile}
           jurisdictions={jurisdictions}
           busy={busy}
-          onSave={facts =>
-            void save(facts, 'The household facts are saved.')
-          }
+          onSave={facts => void save(facts, 'The household facts are saved.')}
           onCancel={() => {
             cancelled.current = true;
             setStatus(null);
@@ -303,10 +305,8 @@ function HouseholdFacts({
               silent
               testId="status-eligibility-pending-review"
             >
-              <strong>
-                There is more than one version of these facts.
-              </strong>{' '}
-              No program can be settled until someone chooses one.{' '}
+              <strong>There is more than one version of these facts.</strong> No
+              program can be settled until someone chooses one.{' '}
               <Link
                 href={caseLink('/staff/ex-parte', caseId)}
                 data-testid="link-resolve-profile-conflict"

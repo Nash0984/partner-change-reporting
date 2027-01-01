@@ -1,10 +1,10 @@
 - [Neon demo dataset and key hygiene](neon-demo-data-and-keys.md) — linked Neon dataset has no PII (confirmed Dec 8, 2026); owner skipped rotating the seven sample partner keys on Dec 12, 2026; rotate before the first real partner.
 - [Expo preview license exception](expo-preview-license-exception.md) — retain create-launch for Replit-managed sign-in despite no published license; this is not a license grant.
 - [Neon recording compute policy](neon-recording-compute.md) — the Free plan uses its five-minute default when timeout is zero; scheduled API database jobs must stay off in recording mode.
-- [Hosting](hosting.md) — production runs on Railway with its own Postgres since Dec 26, 2026; the Render and Neon copy stays up as the way back; the Google Cloud SQL plan is cancelled.
+- [Hosting](hosting.md) — production runs on Railway with its own Postgres since Dec 26, 2026; the Render and Neon copy stays up as the way back; Google Cloud is the chosen next host (Jan 1, 2027), row-level security handled by migration 0029, not yet tried on Cloud SQL.
 - [Product surface and jurisdiction decisions](product-surface-decisions.md) — includes cross-program verification/reporting, benefits enrollment, VITA connections, jurisdiction access, and per-program retention.
 - [SNAP source-date conflict](snap-source-date-conflict.md) — USDA's public ABAWD summary still shows the prior age range; verify current law and implementation notices before encoding rules.
-- [Project identity boundary](project-identity-boundary.md) — renamed to `partner-portal-jawn` on Dec 18, 2026 (repo, Railway, Neon, packages); production address moved from cpvp to verify.appliedpolicysystems.com; the audit-log signing prefix stays unchanged.
+- [Project identity boundary](project-identity-boundary.md) — renamed to `partner-portal-jawn` on Dec 18, 2026 (Railway, Neon, packages; GitHub repo rename still pending as of Dec 31, 2026); production address moved from cpvp to verify.appliedpolicysystems.com; the audit-log signing prefix stays unchanged.
 - [Pre-customer status](pre-customer-status.md) — the product has no real client cases yet; existing case entries are demonstrations, not live records.
 - [Partner policy rules stay out of live Z3](partner-policy-rules-no-z3.md) — owner decided not to move partner-reporting rules into live Z3; keep fast deterministic code and database checks.
 - [VITA/ERO decision was answered earlier](irs-consent-research.md) — owner says the assistant already answered this e-file model question in prior sessions; retrieve that answer instead of asking again.
@@ -18,3 +18,4 @@
 - [Existing project materials first](existing-project-materials-first.md) — use compiled project materials untruncated before starting a new search approach.
 - [Staff fact-entry controls](staff-fact-entry-controls.md) — rule schemas should drive labeled staff fields; never ask staff to type JSON.
 - [Staff second factor required](staff-second-factor.md) — staff sessions need an authenticator code, backup code or passkey before any staff or platform route answers; the 8 character password minimum depends on it.
+- [Replit dependency boundary](replit-dependency-boundary.md) — do not add Replit-specific package dependencies to this project.

@@ -17,7 +17,6 @@ import {
   Field,
   Loading,
   PageIntro,
-  Panel,
   tagClass,
 } from '../components';
 import {
@@ -115,9 +114,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
   const place = new URLSearchParams(useSearch());
   const accounts = (remote.data?.users as Account[] | undefined) ?? [];
   const programs = catalog.data?.programs ?? [];
-  const open = accounts.find(
-    ({username}) => username === place.get('account'),
-  );
+  const open = accounts.find(({username}) => username === place.get('account'));
   const names = (keys: ProgramKey[]) =>
     keys.map(
       key => programs.find(program => program.key === key)?.label ?? key,
@@ -136,11 +133,7 @@ export function AccountsPage({currentUsername}: {currentUsername: string}) {
     );
   if (place.get('add'))
     return (
-      <AddAccount
-        programs={programs}
-        action={action}
-        onAdded={remote.reload}
-      />
+      <AddAccount programs={programs} action={action} onAdded={remote.reload} />
     );
   if (open)
     return (

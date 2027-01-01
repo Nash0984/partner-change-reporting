@@ -19,7 +19,8 @@ import {
 } from '../components/eligibilityWords';
 
 type Outcome = {label: string; tone: string; next: string};
-const FINISH = 'Follow your agency’s steps to finish the case and tell the person.';
+const FINISH =
+  'Follow your agency’s steps to finish the case and tell the person.';
 const OUTCOMES: Record<string, Outcome> = {
   eligible: {
     label: 'Eligible',
@@ -122,7 +123,9 @@ function MissingItem({
     );
   return (
     <li>
-      <strong>{MISSING_REASONS[item.reason] ?? nameInWords(item.reason)}:</strong>{' '}
+      <strong>
+        {MISSING_REASONS[item.reason] ?? nameInWords(item.reason)}:
+      </strong>{' '}
       {item.detail}
     </li>
   );
@@ -218,7 +221,10 @@ export function DeterminationCard({
       <details>
         <summary>
           Reason and rule
-          <span className="usa-sr-only"> for {program?.label ?? programCode}</span>
+          <span className="usa-sr-only">
+            {' '}
+            for {program?.label ?? programCode}
+          </span>
         </summary>
         <Facts
           facts={[
@@ -289,4 +295,3 @@ export function newestForEachProgram(
     return true;
   });
 }
-

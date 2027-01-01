@@ -226,8 +226,10 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0025_password_minimum_length',
         '0026_staff_second_factor',
         '0027_answer_deadlines',
+        '0028_product_branding',
+        '0029_platform_control_access',
       ],
-      current: '0027_answer_deadlines',
+      current: '0029_platform_control_access',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -372,7 +374,15 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0025_password_minimum_length',
         '0026_staff_second_factor',
         '0027_answer_deadlines',
+        '0028_product_branding',
+        '0029_platform_control_access',
       ],
+    );
+    assert.deepEqual(
+      await q(
+        'select jawn_wordmark_enabled from platform_health_settings where id = 1',
+      ),
+      [{jawn_wordmark_enabled: true}],
     );
 
     const legacyMef = await q(
@@ -488,6 +498,15 @@ test('rejects changed migration checksums and unknown migrations before upgradin
     await migrateSchema(q);
     const [{checksum: originalChecksum}] = await q(
       "select checksum from schema_migrations where migration_id like '0015_%'",
+    );
+    await q(
+      "update schema_migrations set checksum = $1 where migration_id like '0015_%'",
+      ['08d610e8a5bc9715bcd9d1034022a6cd32cdaa447a49356767bf4fe2b74c45f0'],
+    );
+    assert.deepEqual(
+      (await migrateSchema(q)).applied,
+      [],
+      'the first text of migration 0015 is accepted',
     );
     await q(
       "update schema_migrations set checksum = repeat('0', 64) where migration_id like '0015_%'",

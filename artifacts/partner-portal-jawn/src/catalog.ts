@@ -1,6 +1,7 @@
 // The agency and its programs, loaded once for a page frame and everything inside it.
 import {createContext, useContext, useEffect} from 'react';
 import {api, type EligibilityCatalogResponse} from './api';
+import {DEFAULT_PRODUCT_NAME} from './brand';
 import {useAgencyTheme} from './agencyTheme';
 import {useRemote} from './useRemote';
 
@@ -30,7 +31,7 @@ export function useCatalog(): Catalog {
 export function usePageTitle(title: string) {
   const agency =
     useContext(CatalogContext)?.data?.instanceScope?.agencyName ||
-    'Benefits portal';
+    DEFAULT_PRODUCT_NAME;
   useEffect(() => {
     document.title = `${title} | ${agency}`;
   }, [title, agency]);

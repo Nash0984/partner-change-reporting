@@ -60,10 +60,11 @@ type ProfileForm = {
 const formOf = <Name extends string, Value>(
   names: readonly Name[],
   value: (name: Name) => Value,
-) => Object.fromEntries(names.map(name => [name, value(name)])) as Record<
-  Name,
-  Value
->;
+) =>
+  Object.fromEntries(names.map(name => [name, value(name)])) as Record<
+    Name,
+    Value
+  >;
 
 const emptyForm = (jurisdictions: JurisdictionOption[]): ProfileForm => ({
   jurisdictionCode: jurisdictions.length === 1 ? jurisdictions[0].code : '',
@@ -72,7 +73,7 @@ const emptyForm = (jurisdictions: JurisdictionOption[]): ProfileForm => ({
   businessGrossReceiptsAnnual: '',
   ...formOf(NUMBERS, () => ''),
   ...formOf(FLAGS, () => false),
-  ...formOf(PHILADELPHIA_ANSWERS, () => ''),
+  ...formOf(PHILADELPHIA_ANSWERS, () => '' as const),
 });
 
 const formFrom = (profile: EligibilityProfile): ProfileForm => ({
@@ -89,10 +90,20 @@ const formFrom = (profile: EligibilityProfile): ProfileForm => ({
   ),
 });
 
-const COUNTS: Partial<Record<NumberName, {what: string; from: number; to: number}>> = {
-  householdSize: {what: 'how many people are in the household', from: 1, to: 20},
+const COUNTS: Partial<
+  Record<NumberName, {what: string; from: number; to: number}>
+> = {
+  householdSize: {
+    what: 'how many people are in the household',
+    from: 1,
+    to: 20,
+  },
   applicantAge: {what: 'the applicant’s age', from: 0, to: 130},
-  qualifyingChildren: {what: 'how many qualifying children there are', from: 0, to: 20},
+  qualifyingChildren: {
+    what: 'how many qualifying children there are',
+    from: 0,
+    to: 20,
+  },
 };
 const AMOUNTS: Partial<Record<NumberName, string>> = {
   monthlyEarnedIncome: 'the pay each month',
@@ -116,7 +127,8 @@ function problemsIn(form: ProfileForm): AnswerProblem[] {
   const problems: AnswerProblem[] = [];
   const add = (field: keyof ProfileForm, message: string) =>
     problems.push({field: `profile-${field}`, message});
-  if (!form.jurisdictionCode) add('jurisdictionCode', 'Choose the jurisdiction.');
+  if (!form.jurisdictionCode)
+    add('jurisdictionCode', 'Choose the jurisdiction.');
   for (const name of NUMBERS) {
     const value = plainNumber(form[name]);
     const count = COUNTS[name];
@@ -213,7 +225,11 @@ export function EligibilityProfileForm({
       />
     </AnswerField>
   );
-  const flag = (name: FlagName, testId: string, label = PROFILE_LABELS[name]) => (
+  const flag = (
+    name: FlagName,
+    testId: string,
+    label = PROFILE_LABELS[name],
+  ) => (
     <Check
       checked={form[name]}
       onChange={e => set({[name]: e.target.checked})}
@@ -378,7 +394,9 @@ export function EligibilityProfileForm({
         {flag('ssnVerified', 'checkbox-profile-ssn')}
         {flag('guardianConsentPresent', 'checkbox-profile-guardian')}
       </fieldset>
-      <details open={Boolean(problem('businessGrossReceiptsAnnual')) || undefined}>
+      <details
+        open={Boolean(problem('businessGrossReceiptsAnnual')) || undefined}
+      >
         <summary>Facts for Philadelphia programs (optional)</summary>
         <div className="answer-grid">
           {yesOrNo('isPhiladelphiaResident', 'select-profile-phl-resident')}

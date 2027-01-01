@@ -3,6 +3,8 @@ import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {Link, useLocation, useSearch} from 'wouter';
 import {formatStaffRole, type StaffUser} from '../api';
 import {CatalogContext, useLoadedCatalog} from '../catalog';
+import {DEFAULT_PRODUCT_NAME} from '../brand';
+import {JawnWordmark} from '../JawnWordmark';
 import {getCasePages, getStaffMenu} from '../navigation';
 
 export function StaffFrame({
@@ -47,13 +49,16 @@ export function StaffFrame({
             </p>
           )}
           <div className="staff-header__inner">
-            <Link
-              href="/staff"
-              className="staff-header__name"
-              data-testid="link-staff-home"
-            >
-              {scope?.agencyName ?? 'Benefits portal'} <span>Staff</span>
-            </Link>
+            <div className="staff-header__brand">
+              <Link
+                href="/staff"
+                className="staff-header__name"
+                data-testid="link-staff-home"
+              >
+                {scope?.agencyName ?? DEFAULT_PRODUCT_NAME} <span>Staff</span>
+              </Link>
+              <JawnWordmark productName="Partner" />
+            </div>
             <div className="staff-header__person">
               <span data-testid="text-signed-in-as">
                 {user.displayName}, {formatStaffRole(user.role).toLowerCase()}

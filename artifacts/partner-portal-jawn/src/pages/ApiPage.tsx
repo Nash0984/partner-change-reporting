@@ -213,15 +213,21 @@ const CONTENTS = [
 
 export function ApiPage() {
   const remote = useRemote(signal => api.openapi(signal), []);
-  usePageTitle('For partners');
+  usePageTitle('Community partner reporting');
   return (
     <div className="public-width partner-page">
       <header>
-        <h1 data-testid="heading-page">Report for people you help</h1>
+        <h1 data-testid="heading-page">Community partner reporting</h1>
         <p className="usa-intro">
-          Employers, schools, training programs and community groups can send
-          the agency a person’s work or activity hours. The person then has less
-          paperwork to send in.
+          Employers, schools, training programs, volunteer sites and community
+          groups can send signed work-activity certifications and exemption
+          claims to the agency from their own system. The person must consent,
+          and agency staff review each report.
+        </p>
+        <p>
+          This page is an integration guide, not an online reporting form.
+          Partner account holders sign in and check report status in the Partner
+          tab of the Benefits Companion mobile app.
         </p>
       </header>
       <nav className="partner-contents" aria-labelledby="contents-title">

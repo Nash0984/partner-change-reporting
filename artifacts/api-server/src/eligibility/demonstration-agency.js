@@ -24,13 +24,13 @@ import {lookupTable} from './table-by-household-size.js';
 import {runZ3} from './z3-engine.js';
 
 const JURISDICTION_CODE = 'ALDER-VALLEY';
-const JURISDICTION_NAME = 'Alder Valley';
+const JURISDICTION_NAME = 'Alder Valley Demonstration Area';
 const PROGRAM_CODES = ['SNAP', 'MEDICAID', 'WIC', 'NSLP', 'LIHEAP', 'LIFELINE'];
 
 export const DEMONSTRATION_SCOPE = Object.freeze({
   demonstration: true,
   agencyKey: 'alder-valley-demonstration',
-  agencyName: 'Alder Valley Department of Human Services',
+  agencyName: 'Alder Valley Demonstration Benefits Agency',
   themeId: 'uswds',
   jurisdictionCode: JURISDICTION_CODE,
   jurisdictionName: JURISDICTION_NAME,

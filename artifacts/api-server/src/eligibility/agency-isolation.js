@@ -261,6 +261,36 @@ export const AGENCY_TENANCY_SCHEMA = [
   ...agencyPolicyStatements,
 ];
 
+// Platform work runs with no agency selected and has to reach every agency's rows. A login that bypasses
+// row-level security already can. A managed database such as Cloud SQL grants no such login, so the application's
+// own login is also a member of this role, which every table with forced row security admits. The agency role is
+// not a member: after SET ROLE agency_tenant_runtime only the agency policies apply.
+// A table that gets forced row security in a later migration needs this policy in that migration too.
+export const PLATFORM_ACCESS_SCHEMA = [
+  `do $$
+     begin
+       if not exists (select 1 from pg_roles where rolname = 'agency_platform_control') then
+         create role agency_platform_control nologin nobypassrls;
+       end if;
+       execute format('grant agency_platform_control to %I with inherit true, set false', current_user);
+     end
+   $$`,
+  `do $$
+     declare forced record;
+     begin
+       for forced in
+         select relname from pg_class
+         where relforcerowsecurity and relnamespace = 'public'::regnamespace
+       loop
+         execute format('drop policy if exists platform_control_access on public.%I', forced.relname);
+         execute format(
+           'create policy platform_control_access on public.%I to agency_platform_control using (true) with check (true)',
+           forced.relname);
+       end loop;
+     end
+   $$`,
+];
+
 const SAFE_AGENCY_KEY = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
 const SAFE_USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const SAFE_EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
@@ -271,7 +301,7 @@ const RUNTIME_ROLE = 'agency_tenant_runtime';
 
 export async function isAgencyTenancySchemaReady(
   q,
-  {requireRuntimeMembership = true, requireBypassRls = false} = {},
+  {requireRuntimeMembership = true, requirePlatformAccess = false} = {},
 ) {
   if (typeof q !== 'function') return false;
   try {
@@ -297,8 +327,9 @@ export async function isAgencyTenancySchemaReady(
          ) as role_membership_ready,
           exists (
             select 1 from pg_roles
-            where rolname = current_user and (rolsuper or rolbypassrls)
-          ) as current_user_bypasses_rls,
+            where (rolname = current_user and (rolsuper or rolbypassrls))
+               or (rolname = 'agency_platform_control' and pg_has_role(current_user, oid, 'usage'))
+          ) as current_user_has_platform_access,
          (
             select count(*) = 4
            from pg_class relation
@@ -313,7 +344,7 @@ export async function isAgencyTenancySchemaReady(
       row?.tables_ready &&
       row?.role_ready &&
       (!requireRuntimeMembership || row?.role_membership_ready) &&
-      (!requireBypassRls || row?.current_user_bypasses_rls) &&
+      (!requirePlatformAccess || row?.current_user_has_platform_access) &&
       row?.policies_ready,
     );
   } catch {

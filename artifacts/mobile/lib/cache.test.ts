@@ -44,6 +44,7 @@ const {
   clearAllPartnerCaches,
   clearAllPersonCaches,
   clearAllStaffCaches,
+  clearExpiredCaches,
   clearPersonAccountCache,
   clearCacheKeys,
   clearStaffAccountCache,
@@ -316,5 +317,45 @@ describe('account cache sign-out transitions', () => {
 
     await clearAllPartnerCaches();
     assert.equal(await readCache(partnerKey), null);
+  });
+
+  it('expires cached records after one day and removes them from storage', async () => {
+    const freshKey = personStatusCacheKey('CASE-1001');
+    const expiredKey = personConsentsCacheKey('CASE-1001');
+    const now = Date.now();
+    storage.set(
+      `benefits_companion_cache:${freshKey}`,
+      JSON.stringify({
+        data: {status: 'active'},
+        savedAt: new Date(now - 60_000).toISOString(),
+      }),
+    );
+    storage.set(
+      `benefits_companion_cache:${expiredKey}`,
+      JSON.stringify({
+        data: {partners: ['Partner A']},
+        savedAt: new Date(now - 25 * 60 * 60 * 1000).toISOString(),
+      }),
+    );
+
+    await clearExpiredCaches(now);
+
+    assert.notEqual(await readCache(freshKey), null);
+    assert.equal(await readCache(expiredKey), null);
+    assert.equal(storage.has(`benefits_companion_cache:${expiredKey}`), false);
+  });
+
+  it('does not return expired data when the app stays open past its cache lifetime', async () => {
+    const key = staffQueueCacheKey('worker.one');
+    storage.set(
+      `benefits_companion_cache:${key}`,
+      JSON.stringify({
+        data: [{caseId: 'CASE-1001'}],
+        savedAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+      }),
+    );
+
+    assert.equal(await readCache(key), null);
+    assert.equal(storage.has(`benefits_companion_cache:${key}`), false);
   });
 });

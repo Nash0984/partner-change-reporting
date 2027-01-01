@@ -2,11 +2,13 @@
 import {useEffect, useRef, type ReactNode} from 'react';
 import {Link, useLocation} from 'wouter';
 import {CatalogContext, useLoadedCatalog} from '../catalog';
+import {DEFAULT_PRODUCT_NAME} from '../brand';
+import {JawnWordmark} from '../JawnWordmark';
 
 const LINKS = [
   {href: '/apply', label: 'Apply'},
   {href: '/consent', label: 'Your case'},
-  {href: '/developer/api', label: 'Partners'},
+  {href: '/developer/api', label: 'Community partners'},
   {href: '/staff', label: 'Staff sign in'},
 ];
 
@@ -22,8 +24,7 @@ export function PublicPage({children}: {children: ReactNode}) {
     window.scrollTo(0, 0);
     document.getElementById('main')?.focus({preventScroll: true});
   }, [location]);
-  const name =
-    scope?.agencyName || (catalog.loading ? null : 'Benefits portal');
+  const name = scope?.agencyName || DEFAULT_PRODUCT_NAME;
   return (
     <CatalogContext.Provider value={catalog}>
       <div className="public-frame">
@@ -41,13 +42,16 @@ export function PublicPage({children}: {children: ReactNode}) {
             </p>
           )}
           <div className="public-width public-header__inner">
-            <Link
-              href="/"
-              className="public-header__name"
-              data-testid="link-home"
-            >
-              {name ?? <span className="usa-sr-only">Home</span>}
-            </Link>
+            <div className="public-header__brand">
+              <Link
+                href="/"
+                className="public-header__name"
+                data-testid="link-home"
+              >
+                {name ?? <span className="usa-sr-only">Home</span>}
+              </Link>
+              <JawnWordmark productName="Partner" />
+            </div>
             <nav aria-label="Main">
               <ul className="public-nav">
                 {LINKS.map(({href, label}) => {

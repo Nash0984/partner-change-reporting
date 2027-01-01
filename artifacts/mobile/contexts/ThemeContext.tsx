@@ -21,6 +21,7 @@ import {
 import {fetchDesignTheme, updateDesignTheme} from '@/lib/api';
 
 const STORAGE_KEY = 'benefits_companion_design_theme';
+const WORDMARK_STORAGE_KEY = 'benefits_companion_jawn_wordmark';
 
 interface ThemeContextValue {
   themeId: DesignThemeId;
@@ -29,6 +30,7 @@ interface ThemeContextValue {
   syncing: boolean;
   lastSyncedAt: string | null;
   syncError: string | null;
+  jawnWordmarkEnabled: boolean | null;
   setThemeId: (nextId: DesignThemeId) => Promise<void>;
   refreshTheme: () => Promise<void>;
 }
@@ -40,14 +42,26 @@ export function ThemeProvider({children}: {children: React.ReactNode}) {
   const [syncing, setSyncing] = useState<boolean>(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [jawnWordmarkEnabled, setJawnWordmarkEnabled] = useState<
+    boolean | null
+  >(null);
 
   const refreshTheme = useCallback(async () => {
     setSyncing(true);
     try {
       const data = await fetchDesignTheme();
-      if (data.success && isValidThemeId(data.themeId)) {
-        setThemeIdState(data.themeId);
-        await AsyncStorage.setItem(STORAGE_KEY, data.themeId);
+      if (data.success) {
+        if (isValidThemeId(data.themeId)) {
+          setThemeIdState(data.themeId);
+          await AsyncStorage.setItem(STORAGE_KEY, data.themeId);
+        }
+        if (typeof data.jawnWordmarkEnabled === 'boolean') {
+          setJawnWordmarkEnabled(data.jawnWordmarkEnabled);
+          await AsyncStorage.setItem(
+            WORDMARK_STORAGE_KEY,
+            String(data.jawnWordmarkEnabled),
+          );
+        }
         setLastSyncedAt(data.updatedAt ?? new Date().toISOString());
         setSyncError(null);
       }
@@ -64,10 +78,19 @@ export function ThemeProvider({children}: {children: React.ReactNode}) {
 
   useEffect(() => {
     let active = true;
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then(cached => {
-        if (active && isValidThemeId(cached)) {
-          setThemeIdState(cached);
+    Promise.all([
+      AsyncStorage.getItem(STORAGE_KEY),
+      AsyncStorage.getItem(WORDMARK_STORAGE_KEY),
+    ])
+      .then(([cachedTheme, cachedWordmark]) => {
+        if (active && isValidThemeId(cachedTheme)) {
+          setThemeIdState(cachedTheme);
+        }
+        if (
+          active &&
+          (cachedWordmark === 'true' || cachedWordmark === 'false')
+        ) {
+          setJawnWordmarkEnabled(cachedWordmark === 'true');
         }
       })
       .catch(() => {})
@@ -83,14 +106,9 @@ export function ThemeProvider({children}: {children: React.ReactNode}) {
       }
     });
 
-    const interval = setInterval(() => {
-      void refreshTheme();
-    }, 15000);
-
     return () => {
       active = false;
       sub.remove();
-      clearInterval(interval);
     };
   }, [refreshTheme]);
 
@@ -127,6 +145,7 @@ export function ThemeProvider({children}: {children: React.ReactNode}) {
       syncing,
       lastSyncedAt,
       syncError,
+      jawnWordmarkEnabled,
       setThemeId,
       refreshTheme,
     }),
@@ -136,6 +155,7 @@ export function ThemeProvider({children}: {children: React.ReactNode}) {
       syncing,
       lastSyncedAt,
       syncError,
+      jawnWordmarkEnabled,
       setThemeId,
       refreshTheme,
     ],
@@ -156,6 +176,7 @@ export function useTheme(): ThemeContextValue {
       syncing: false,
       lastSyncedAt: null,
       syncError: null,
+      jawnWordmarkEnabled: null,
       setThemeId: async () => {},
       refreshTheme: async () => {},
     };

@@ -200,8 +200,7 @@ export function PartnersPage() {
 }
 
 type Question =
-  | {about: 'approve' | 'suspend'}
-  | {about: 'revoke'; key: PartnerKey};
+  {about: 'approve' | 'suspend'} | {about: 'revoke'; key: PartnerKey};
 
 function OnePartner({
   partner,

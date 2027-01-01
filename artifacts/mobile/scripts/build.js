@@ -53,33 +53,54 @@ function setupSignalHandlers() {
   process.on('SIGHUP', cleanup);
 }
 
-function stripProtocol(domain) {
-  let urlString = domain.trim();
+function normalizeHttpOrigin(value, variableName) {
+  const trimmed = value.trim();
+  const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  let url;
 
-  if (!/^https?:\/\//i.test(urlString)) {
-    urlString = `https://${urlString}`;
+  try {
+    url = new URL(candidate);
+  } catch {
+    throw new Error(`${variableName} must be a valid HTTP or HTTPS URL.`);
   }
 
-  return new URL(urlString).host;
+  if (
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    !url.hostname ||
+    url.username ||
+    url.password
+  ) {
+    throw new Error(
+      `${variableName} must be an HTTP or HTTPS origin without credentials.`,
+    );
+  }
+
+  return url.origin;
 }
 
-function getDeploymentDomain() {
-  if (process.env.REPLIT_INTERNAL_APP_DOMAIN) {
-    return stripProtocol(process.env.REPLIT_INTERNAL_APP_DOMAIN);
+function getDeploymentUrl() {
+  const value =
+    process.env.MOBILE_DEPLOYMENT_URL ||
+    process.env.REPLIT_INTERNAL_APP_DOMAIN ||
+    process.env.REPLIT_DEV_DOMAIN;
+  if (!value) {
+    throw new Error(
+      'Set MOBILE_DEPLOYMENT_URL to the public origin that will serve the mobile app.',
+    );
   }
+  return normalizeHttpOrigin(value, 'MOBILE_DEPLOYMENT_URL');
+}
 
-  if (process.env.REPLIT_DEV_DOMAIN) {
-    return stripProtocol(process.env.REPLIT_DEV_DOMAIN);
-  }
-
-  if (process.env.EXPO_PUBLIC_DOMAIN) {
-    return stripProtocol(process.env.EXPO_PUBLIC_DOMAIN);
-  }
-
-  console.error(
-    'ERROR: No deployment domain found. Set REPLIT_INTERNAL_APP_DOMAIN, REPLIT_DEV_DOMAIN, or EXPO_PUBLIC_DOMAIN',
-  );
-  process.exit(1);
+function getApiBaseUrl(deploymentUrl) {
+  const value =
+    process.env.EXPO_PUBLIC_API_BASE_URL ||
+    process.env.REPLIT_INTERNAL_APP_DOMAIN ||
+    process.env.REPLIT_DEV_DOMAIN ||
+    process.env.EXPO_PUBLIC_DOMAIN ||
+    deploymentUrl;
+  return normalizeHttpOrigin(value, 'EXPO_PUBLIC_API_BASE_URL');
 }
 
 function prepareDirectories(timestamp) {
@@ -136,7 +157,7 @@ function getExpoPublicReplId() {
   return process.env.REPL_ID || process.env.EXPO_PUBLIC_REPL_ID;
 }
 
-async function startMetro(expoPublicDomain, expoPublicReplId) {
+async function startMetro(apiBaseUrl, expoPublicReplId) {
   const isRunning = await checkMetroHealth();
   if (isRunning) {
     console.log('Metro already running');
@@ -144,10 +165,11 @@ async function startMetro(expoPublicDomain, expoPublicReplId) {
   }
 
   console.log('Starting Metro...');
-  console.log(`Setting EXPO_PUBLIC_DOMAIN=${expoPublicDomain}`);
+  console.log(`Setting EXPO_PUBLIC_API_BASE_URL=${apiBaseUrl}`);
   const env = {
     ...process.env,
-    EXPO_PUBLIC_DOMAIN: expoPublicDomain,
+    EXPO_PUBLIC_API_BASE_URL: apiBaseUrl,
+    EXPO_PUBLIC_DOMAIN: new URL(apiBaseUrl).host,
     EXPO_PUBLIC_REPL_ID: expoPublicReplId,
   };
 
@@ -532,15 +554,15 @@ async function main() {
 
   setupSignalHandlers();
 
-  const domain = getDeploymentDomain();
+  const baseUrl = getDeploymentUrl();
+  const apiBaseUrl = getApiBaseUrl(baseUrl);
   const expoPublicReplId = getExpoPublicReplId();
-  const baseUrl = `https://${domain}`;
   const timestamp = `${Date.now()}-${process.pid}`;
 
   prepareDirectories(timestamp);
   clearMetroCache();
 
-  await startMetro(domain, expoPublicReplId);
+  await startMetro(apiBaseUrl, expoPublicReplId);
 
   const downloadTimeout = 600000;
   const downloadPromise = downloadBundlesAndManifests(timestamp);

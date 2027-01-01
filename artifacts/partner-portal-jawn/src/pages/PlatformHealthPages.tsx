@@ -33,6 +33,7 @@ import {
   usePasswordPolicy,
 } from '../passwordPolicy';
 import {formatDate, safeText, useRemote} from '../useRemote';
+import {ProductBrandingSettings} from '../ProductBrandingSettings';
 
 const windows: HealthWindow[] = ['1h', '24h', '7d', '30d'];
 const statusLabel = (status: RetentionPolicy['status']) =>
@@ -1253,6 +1254,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                 ))
               )}
             </Panel>
+            <ProductBrandingSettings canAdmin={canAdmin} />
             <Panel
               title="Program source cross-references"
               subtitle={`${policies.length} program rows returned · source status describes the cross-reference only.`}
@@ -2587,10 +2589,7 @@ export function OwnerSetupPage({
     }
   }
   return (
-    <div
-      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      style={{maxWidth: 650, paddingTop: 28}}
-    >
+    <div className="apply">
       <PageIntro title="Establish the platform owner">
         Create the first administrator account. Once this account is created,
         open sign-up closes automatically, and you set up a second sign-in step
