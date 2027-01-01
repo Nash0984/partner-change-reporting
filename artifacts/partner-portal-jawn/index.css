@@ -397,7 +397,7 @@ button, input, select, textarea { font: inherit; }
 .jawn-wordmark { position: relative; display: inline-flex; align-items: center; flex: none; }
 .jawn-wordmark__trigger {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: .28rem;
   min-height: 2rem;
   padding: .2rem .15rem;

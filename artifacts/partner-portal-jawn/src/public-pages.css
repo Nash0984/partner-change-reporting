@@ -265,7 +265,7 @@
 .public-footer { background: var(--wash); border-color: var(--line); }
 .apply { padding-top: clamp(1.5rem, 4vw, 3.25rem); }
 .apply h1 { font-family: var(--font-display); color: var(--navy); font-size: clamp(2rem, 3vw, 2.75rem); }
-.apply h2 { margin-top: 2.25rem; padding-top: .85rem; border-top-color: var(--line); }
+.apply > h2 { margin-top: 2.25rem; padding-top: .85rem; border-top-color: var(--line); }
 .apply .usa-intro { color: var(--muted); }
 .apply-progress { border-color: var(--line); background: var(--wash); }
 .apply-progress li.done { background: var(--teal-dark); }
