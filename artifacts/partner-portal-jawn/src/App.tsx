@@ -1,8 +1,12 @@
 import {Suspense, lazy, useEffect, useState, type ReactNode} from 'react';
 import {Link, Redirect, Route, Switch, useLocation} from 'wouter';
-import {api, formatStaffRole, staffHasVitaAccess, type StaffUser} from './api';
-import {Loading, Notice, PageIntro, Panel, Shell} from './components';
-import {PublicPage, usePageTitle} from './components/PublicPage';
+import {api, formatStaffRole, type StaffUser} from './api';
+import {Loading, PageIntro} from './components';
+import {StaffFrame} from './components/StaffFrame';
+import {homeFor, mayOpen} from './navigation';
+import {responseError} from './useRemote';
+import {PublicPage} from './components/PublicPage';
+import {usePageTitle} from './catalog';
 import {ApplyPage} from './pages/ApplyPage';
 import {HomePage} from './pages/HomePage';
 import {secondFactorPending} from './secondFactor';
@@ -12,6 +16,11 @@ import {ProductBrandingProvider} from './ProductBrandingContext';
 // connection does not wait for the staff tools.
 const QueuePage = lazy(() =>
   import('./pages/QueuePage').then(page => ({default: page.QueuePage})),
+);
+const ApplicationsPage = lazy(() =>
+  import('./pages/ApplicationsPage').then(page => ({
+    default: page.ApplicationsPage,
+  })),
 );
 const LedgerPage = lazy(() =>
   import('./pages/LedgerPage').then(page => ({default: page.LedgerPage})),
@@ -69,7 +78,7 @@ const PlatformAccountsPage = lazy(() =>
   })),
 );
 const PlatformAuditPage = lazy(() =>
-  import('./pages/PlatformHealthPages').then(page => ({
+  import('./pages/AuditPages').then(page => ({
     default: page.PlatformAuditPage,
   })),
 );
@@ -103,40 +112,8 @@ const SecondFactorSettings = lazy(() =>
   })),
 );
 
-function NotFound() {
-  return (
-    <>
-      <PageIntro eyebrow="Page not found" title="We could not find that page">
-        The address may be out of date, or the page may have moved.
-      </PageIntro>
-      <Panel title="Continue in the service">
-        <p>
-          Use the staff navigation to open a reporting task, or go back to the
-          review queue.
-        </p>
-        <Link
-          className="usa-button"
-          href="/staff/queue"
-          data-testid="link-return-queue"
-        >
-          Go to review reports
-        </Link>
-      </Panel>
-    </>
-  );
-}
-
 const isConsentPath = (pathname: string) =>
   pathname === '/consent.html' || pathname === '/consent';
-
-const AGENCY_ROLES = [
-  'caseworker',
-  'eligibility_supervisor',
-  'vita_preparer',
-  'vita_quality_reviewer',
-  'vita_site_coordinator',
-  'admin',
-] as const satisfies readonly StaffUser['role'][];
 
 export default function App() {
   return (
@@ -198,53 +175,104 @@ function PageNotFound() {
   );
 }
 
+type StaffPageProps = {user: StaffUser};
+const STAFF_PAGES: Record<string, (props: StaffPageProps) => ReactNode> = {
+  '/staff/queue': ({user}) => <QueuePage user={user} />,
+  '/staff/applications': () => <ApplicationsPage />,
+  '/staff/monthly-results': ({user}) => <MonthlyPage user={user} />,
+  '/staff/eligibility': ({user}) => <EligibilityPage user={user} />,
+  '/staff/ex-parte': ({user}) => <ExPartePage user={user} />,
+  '/staff/correspondence': ({user}) => <CorrespondencePage user={user} />,
+  '/staff/ledger': ({user}) => <LedgerPage user={user} />,
+  '/staff/consents': ({user}) => <ConsentsPage user={user} />,
+  '/staff/vita/returns': ({user}) => <VitaReturnsPage user={user} />,
+  '/staff/vita/certifications': ({user}) => (
+    <VitaCertificationsPage user={user} />
+  ),
+  '/staff/vita-efile': ({user}) => <VitaEfilePage user={user} />,
+  '/staff/tax-rules': () => <TaxRulesPage />,
+  '/staff/partners': () => <PartnersPage />,
+  '/staff/accounts': ({user}) => (
+    <AccountsPage currentUsername={user.username} />
+  ),
+  '/staff/audit': () => <AuditPage />,
+  '/staff/platform-health': ({user}) => <PlatformHealthPage user={user} />,
+  '/staff/platform-health/agencies': () => <AgencyTenancyPage />,
+  '/staff/platform-health/accounts': ({user}) => (
+    <PlatformAccountsPage user={user} />
+  ),
+  '/staff/platform-health/audit': () => <PlatformAuditPage />,
+  '/staff/security': ({user}) => <SecondFactorSettings user={user} />,
+};
+
+/** The staff page at an address, or why it does not open. */
+function StaffPage({user}: StaffPageProps) {
+  const [location] = useLocation();
+  if (location === '/staff') return <Redirect replace to={homeFor(user)} />;
+  const allowed = mayOpen(user, location);
+  if (allowed && STAFF_PAGES[location])
+    return <div key={user.username}>{STAFF_PAGES[location]({user})}</div>;
+  return (
+    <>
+      <PageIntro
+        title={
+          allowed === null
+            ? 'We could not find that page'
+            : 'Your account does not open this page'
+        }
+      >
+        {allowed === null
+          ? 'The address may be old, or the page may have moved.'
+          : `You are signed in as ${formatStaffRole(user.role).toLowerCase()}. If your work needs this page, ask an administrator.`}
+      </PageIntro>
+      <Link
+        className="usa-button"
+        href={homeFor(user)}
+        data-testid="link-return-queue"
+      >
+        Go to your work
+      </Link>
+    </>
+  );
+}
+
 function StaffApp() {
   const [location, setLocation] = useLocation();
   const [user, setUser] = useState<StaffUser | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [sessionError, setSessionError] = useState('');
-  const [serviceAvailable, setServiceAvailable] = useState<boolean | null>(
-    null,
+  const [state, setState] = useState<'checking' | 'ready' | 'unavailable'>(
+    'checking',
   );
-  const [healthDetail, setHealthDetail] = useState('');
+  // Why the person has to sign in, or sign in again.
+  const [reason, setReason] = useState('');
   useEffect(() => {
     let alive = true;
-    api
-      .health()
-      .then(async result => {
-        if (!alive) return;
-        const available =
-          result.success &&
-          !/unavailable|disconnected|offline|error/i.test(
-            result.database || '',
-          );
-        setServiceAvailable(available);
-        setHealthDetail(result.database || '');
-        if (!available) return;
-        try {
-          const session = await api.staffSession();
-          if (alive) setUser(session.user);
-        } catch (e) {
-          if (alive && (e as {status?: number}).status !== 401)
-            setSessionError(
-              e instanceof Error ? e.message : 'Could not check staff access.',
-            );
+    async function check() {
+      try {
+        const health = await api.health();
+        if (
+          !health.success ||
+          /unavailable|disconnected|offline|error/i.test(health.database || '')
+        ) {
+          if (alive) setState('unavailable');
+          return;
         }
-      })
-      .catch(() => {
-        if (alive) {
-          setServiceAvailable(false);
-          setHealthDetail('Health check could not be reached.');
-        }
-      })
-      .finally(() => {
-        if (alive) {
-          setLoading(false);
-        }
-      });
+      } catch {
+        if (alive) setState('unavailable');
+        return;
+      }
+      try {
+        const session = await api.staffSession();
+        if (alive) setUser(session.user);
+      } catch (e) {
+        if (alive && (e as {status?: number}).status !== 401)
+          setReason(responseError(e));
+      }
+      if (alive) setState('ready');
+    }
+    void check();
     const expired = () => {
       setUser(null);
-      setSessionError('Your staff session ended. Sign in again to continue.');
+      setReason('Your session ended. Sign in again to go on.');
     };
     window.addEventListener('agency-session-expired', expired);
     return () => {
@@ -252,31 +280,7 @@ function StaffApp() {
       window.removeEventListener('agency-session-expired', expired);
     };
   }, []);
-  useEffect(() => {
-    const titles: Record<string, string> = {
-      '/staff/queue': 'Review reports | Partner Portal',
-      '/staff/ledger': 'Case ledger | Partner Portal',
-      '/staff/monthly-results': 'Monthly results | Partner Portal',
-      '/staff/eligibility': 'Eligibility screening | Partner Portal',
-      '/staff/ex-parte': 'Ex parte renewals | Partner Portal',
-      '/staff/tax-rules': 'Tax and policy rules | Partner Portal',
-      '/staff/consents': 'Consents and codes | Partner Portal',
-      '/staff/correspondence': 'Case correspondence | Partner Portal',
-      '/staff/vita/returns': 'VITA tax returns | Partner Portal',
-      '/staff/vita/certifications': 'IRS certifications | Partner Portal',
-      '/staff/vita-efile': 'VITA e-file | Partner Portal',
-      '/staff/audit': 'Audit log | Partner Portal',
-      '/staff/partners': 'Partners and keys | Partner Portal',
-      '/staff/accounts': 'Staff accounts | Partner Portal',
-      '/staff/security': 'Sign-in security | Partner Portal',
-      '/staff/platform-health': 'Platform health | Partner Portal',
-      '/staff/platform-health/accounts': 'Platform accounts | Partner Portal',
-      '/staff/platform-health/audit': 'Platform audit | Partner Portal',
-      '/staff/platform-health/agencies': 'Agency management | Partner Portal',
-      '/staff/owner-setup': 'First owner setup | Partner Portal',
-    };
-    document.title = titles[location] || 'Staff | Partner Portal';
-  }, [location]);
+
   async function signOut() {
     try {
       // This session opens records, so end it first. Its answer decides what the person is told.
@@ -284,348 +288,84 @@ function StaffApp() {
       await import('./auth-client')
         .then(({authClient}) => authClient.signOut())
         .catch(() => undefined);
-      setSessionError('');
+      setReason('You are signed out.');
     } catch (e) {
-      const status = (e as {status?: number}).status;
-      setSessionError(
-        status === 401
-          ? 'Your staff session has already ended.'
-          : 'We could not confirm sign-out. Close this browser window before leaving this device, then try again when the connection returns.',
+      setReason(
+        (e as {status?: number}).status === 401
+          ? 'Your session had already ended.'
+          : 'We could not confirm that you are signed out. Close this browser window before you leave this device.',
       );
     } finally {
       setUser(null);
-      setLocation('/staff/queue');
+      setLocation('/staff');
     }
   }
-  if (loading)
+  const signedIn = (next: StaffUser) => {
+    setReason('');
+    setUser(next);
+  };
+  const loadingPage = (
+    <div className="apply">
+      <Loading label="Loading the page" />
+    </div>
+  );
+
+  // Setting up the first account has its own address and needs no session.
+  if (state !== 'ready' || !user || location === '/staff/owner-setup')
     return (
-      <Shell user={null} onSignOut={() => undefined}>
-        <div className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
-          <Loading label="Checking staff session" />
-        </div>
-      </Shell>
-    );
-  if (serviceAvailable === false)
-    return (
-      <Shell user={null} onSignOut={() => undefined}>
-        <div
-          className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-          style={{paddingTop: 30}}
-        >
-          <PageIntro
-            eyebrow="Service status"
-            title="Service temporarily unavailable"
-          >
-            The live health check reports that the database-backed service is
-            unavailable. Protected data has not been requested.
-          </PageIntro>
-          <Panel title="Waiting for the service">
-            <Notice tone="error">
-              No platform or agency records can be loaded until the service
-              health check reports availability.
-              {healthDetail ? ` Returned health detail: ${healthDetail}` : ''}
-            </Notice>
-            <button
-              type="button"
-              className="usa-button usa-button--outline"
-              style={{marginTop: 14}}
-              onClick={() => window.location.reload()}
-            >
-              Check service again
-            </button>
-          </Panel>
-        </div>
-      </Shell>
+      <PublicPage>
+        <Suspense fallback={loadingPage}>
+          {state === 'checking' ? (
+            loadingPage
+          ) : state === 'unavailable' ? (
+            <Unavailable />
+          ) : location === '/staff/owner-setup' ? (
+            <OwnerSetupPage
+              onComplete={owner => {
+                signedIn(owner);
+                setLocation(homeFor(owner));
+              }}
+            />
+          ) : (
+            <SignInPage reason={reason} onSuccess={signedIn} />
+          )}
+        </Suspense>
+      </PublicPage>
     );
   // A session with no second factor yet reaches only this screen: the server refuses it everywhere else.
-  if (user && secondFactorPending(user))
+  if (secondFactorPending(user))
     return (
-      <Shell user={user} onSignOut={() => void signOut()}>
+      <StaffFrame user={user} onSignOut={() => void signOut()} menu={false}>
         <Suspense fallback={<Loading label="Loading the page" />}>
-          <SecondFactorGate
-            user={user}
-            onVerified={verified => {
-              setUser(verified);
-              setSessionError('');
-            }}
-          />
+          <SecondFactorGate user={user} onVerified={signedIn} />
         </Suspense>
-      </Shell>
-    );
-  const protectedPage = (
-    children: (current: StaffUser) => ReactNode,
-    admin = false,
-    allowedRoles?: StaffUser['role'][],
-  ) => {
-    if (!user)
-      return (
-        <div className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
-          {sessionError && <Notice tone="error">{sessionError}</Notice>}
-          <SignInPage
-            onSuccess={signedUser => {
-              setUser(signedUser);
-              setSessionError('');
-              if (
-                signedUser.role === 'platform_admin' ||
-                signedUser.role === 'platform_operator'
-              )
-                setLocation('/staff/platform-health');
-            }}
-          />
-        </div>
-      );
-    const platformRole =
-      user.role === 'platform_admin' || user.role === 'platform_operator';
-    if (platformRole && !allowedRoles?.includes(user.role))
-      return (
-        <>
-          <PageIntro
-            eyebrow="Access restricted"
-            title="Agency account required"
-          >
-            Platform accounts can use platform health and administration
-            screens, but not agency case records.
-          </PageIntro>
-          <Panel title="Access scope">
-            <p>Sign in with an account authorized for this service.</p>
-          </Panel>
-        </>
-      );
-    if (admin && user.role !== 'admin' && user.role !== 'platform_admin')
-      return (
-        <>
-          <PageIntro
-            eyebrow="Access restricted"
-            title="Administrator access required"
-          >
-            This page is available only to authorized administrators.
-          </PageIntro>
-          <Panel title="Return to your work">
-            <p>
-              Your {formatStaffRole(user.role).toLowerCase()} access remains
-              available.
-            </p>
-            <Link className="usa-button" href="/staff/queue">
-              Review reports
-            </Link>
-          </Panel>
-        </>
-      );
-    if (allowedRoles && !allowedRoles.includes(user.role))
-      return (
-        <>
-          <PageIntro
-            eyebrow="Access restricted"
-            title="Authorized policy access required"
-          >
-            This page is available only to agency administrators and VITA site
-            coordinators.
-          </PageIntro>
-          <Panel title="Return to your work">
-            <p>
-              Your {formatStaffRole(user.role).toLowerCase()} access remains
-              available.
-            </p>
-            <Link
-              className="usa-button"
-              href="/staff/queue"
-              data-testid="link-restricted-queue"
-            >
-              Review reports
-            </Link>
-          </Panel>
-        </>
-      );
-    return children(user);
-  };
-  const vitaProtectedPage = (children: (current: StaffUser) => ReactNode) =>
-    protectedPage(current =>
-      staffHasVitaAccess(current) ? (
-        children(current)
-      ) : (
-        <>
-          <PageIntro eyebrow="Access restricted" title="VITA access required">
-            Your account does not have access to VITA tax workflows.
-          </PageIntro>
-          <Panel title="Request access">
-            <p>Ask an administrator to assign VITA access to your account.</p>
-            <Link className="usa-button" href="/staff/queue">
-              Return to staff work
-            </Link>
-          </Panel>
-        </>
-      ),
+      </StaffFrame>
     );
   return (
-    <Shell user={user} onSignOut={() => void signOut()}>
+    <StaffFrame user={user} onSignOut={() => void signOut()}>
       <Suspense fallback={<Loading label="Loading the page" />}>
-        <Switch>
-          <Route path="/staff/owner-setup">
-            {() => (
-              <OwnerSetupPage
-                onComplete={owner => {
-                  setUser(owner);
-                  setSessionError('');
-                  setLocation(
-                    owner.role === 'platform_admin'
-                      ? '/staff/platform-health'
-                      : '/staff/queue',
-                  );
-                }}
-              />
-            )}
-          </Route>
-          <Route path="/staff/platform-health/accounts">
-            {protectedPage(
-              current => (
-                <PlatformAccountsPage user={current} />
-              ),
-              true,
-              ['admin', 'platform_admin'],
-            )}
-          </Route>
-          <Route path="/staff/platform-health/audit">
-            {protectedPage(
-              () => (
-                <PlatformAuditPage />
-              ),
-              true,
-              ['admin', 'platform_admin'],
-            )}
-          </Route>
-          <Route path="/staff/platform-health/agencies">
-            {protectedPage(
-              () => (
-                <AgencyTenancyPage />
-              ),
-              true,
-              ['admin', 'platform_admin'],
-            )}
-          </Route>
-          <Route path="/staff/platform-health">
-            {protectedPage(
-              current => (
-                <PlatformHealthPage user={current} />
-              ),
-              false,
-              ['admin', 'platform_admin', 'platform_operator'],
-            )}
-          </Route>
-          <Route path="/staff">
-            {protectedPage(
-              current => (
-                <Redirect
-                  replace
-                  to={
-                    current.role === 'platform_admin' ||
-                    current.role === 'platform_operator'
-                      ? '/staff/platform-health'
-                      : '/staff/queue'
-                  }
-                />
-              ),
-              false,
-              ['platform_admin', 'platform_operator', ...AGENCY_ROLES],
-            )}
-          </Route>
-          <Route path="/staff/queue">
-            {protectedPage(current => (
-              <QueuePage key={current.username} user={current} />
-            ))}
-          </Route>
-          <Route path="/staff/ledger">
-            {protectedPage(current => (
-              <LedgerPage key={current.username} />
-            ))}
-          </Route>
-          <Route path="/staff/monthly-results">
-            {protectedPage(current => (
-              <MonthlyPage key={current.username} user={current} />
-            ))}
-          </Route>
-          <Route path="/staff/eligibility">
-            {protectedPage(current => (
-              <EligibilityPage key={current.username} user={current} />
-            ))}
-          </Route>
-          <Route path="/staff/ex-parte">
-            {protectedPage(current => (
-              <ExPartePage key={current.username} user={current} />
-            ))}
-          </Route>
-          <Route path="/staff/tax-rules">
-            {protectedPage(
-              current => (
-                <TaxRulesPage key={current.username} />
-              ),
-              false,
-              ['admin', 'vita_site_coordinator'],
-            )}
-          </Route>
-          <Route path="/staff/consents">
-            {protectedPage(current => (
-              <ConsentsPage key={current.username} />
-            ))}
-          </Route>
-          <Route path="/staff/vita/returns">
-            {vitaProtectedPage(current => (
-              <VitaReturnsPage key={current.username} user={current} />
-            ))}
-          </Route>
-          <Route path="/staff/vita/certifications">
-            {vitaProtectedPage(current => (
-              <VitaCertificationsPage key={current.username} user={current} />
-            ))}
-          </Route>
-          <Route path="/staff/vita-efile">
-            {vitaProtectedPage(current => (
-              <VitaEfilePage key={current.username} user={current} />
-            ))}
-          </Route>
-          <Route path="/staff/audit">
-            {protectedPage(
-              current => (
-                <AuditPage key={current.username} />
-              ),
-              true,
-            )}
-          </Route>
-          <Route path="/staff/partners">
-            {protectedPage(
-              current => (
-                <PartnersPage key={current.username} />
-              ),
-              true,
-            )}
-          </Route>
-          <Route path="/staff/accounts">
-            {protectedPage(
-              current => (
-                <AccountsPage
-                  key={current.username}
-                  currentUsername={current.username}
-                />
-              ),
-              true,
-            )}
-          </Route>
-          <Route path="/staff/security">
-            {protectedPage(
-              current => (
-                <SecondFactorSettings key={current.username} user={current} />
-              ),
-              false,
-              ['platform_admin', 'platform_operator', ...AGENCY_ROLES],
-            )}
-          </Route>
-          <Route path="/staff/correspondence">
-            {protectedPage(current => (
-              <CorrespondencePage key={current.username} user={current} />
-            ))}
-          </Route>
-          <Route component={NotFound} />
-        </Switch>
+        <StaffPage user={user} />
       </Suspense>
-    </Shell>
+    </StaffFrame>
+  );
+}
+
+function Unavailable() {
+  usePageTitle('Staff pages are not available');
+  return (
+    <div className="apply">
+      <h1 data-testid="heading-page">Staff pages are not available</h1>
+      <p>
+        The portal cannot reach its records right now. Nothing you saved is
+        lost.
+      </p>
+      <button
+        type="button"
+        className="usa-button"
+        onClick={() => window.location.reload()}
+      >
+        Try again
+      </button>
+    </div>
   );
 }

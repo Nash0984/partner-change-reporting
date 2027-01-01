@@ -348,7 +348,7 @@ export type EligibilityProfile = {
   businessGrossReceiptsAnnual: number | null;
   updatedAt?: string;
   updatedBy?: string;
-  /** These are the applicant's own answers, and no staff member has checked them. */
+  /** The applicant's own answers, which no one at the agency has checked. */
   selfReported?: boolean;
 };
 
@@ -1416,6 +1416,7 @@ export const api = {
       success: true;
       caseId: string;
       profile: EligibilityProfile | null;
+      versions?: EligibilityProfileVersion[];
     }>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
       'GET',
@@ -1905,4 +1906,11 @@ export type QueueItem = {
   reviewNotes?: string | null;
   report?: Record<string, unknown>;
   responseDue: string | null;
+  /** What the month looks like now, and what approving this report would do to it. */
+  monthlyVerification?: {
+    month: string;
+    status: string;
+    statusIfApproved: string;
+    approvalEffect: string;
+  };
 };

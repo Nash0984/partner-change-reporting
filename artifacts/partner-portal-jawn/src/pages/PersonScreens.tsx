@@ -10,7 +10,7 @@ import type {
   Program,
 } from '../api';
 import {ConfirmDialog, Notice, tagClass} from '../components';
-import {usePageTitle} from '../components/PublicPage';
+import {usePageTitle} from '../catalog';
 import {
   BackLink,
   TextAnswer,
@@ -337,13 +337,13 @@ export function HowToAnswer({
 
       <h2>How to send proof</h2>
       <p>
-        This website cannot take papers. Your notice says where to send them.
+        You cannot send papers from this page. Your notice says where they go.
       </p>
       <ul className="apply-list">
         <li>
           {program === 'snap'
-            ? 'You can send proof by mail, by fax or online, or bring it in. You do not have to go in person.'
-            : 'You can answer online, by phone, by mail or in person.'}
+            ? 'You can send proof by mail, by fax, or on the website your notice names, or bring it in. You do not have to go in person.'
+            : 'You can answer by phone, by mail, in person, or on the website your notice names.'}
         </li>
         <li>
           Use proof that covers {asked}, such as pay stubs, a time sheet, or a

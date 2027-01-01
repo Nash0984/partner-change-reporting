@@ -1,18 +1,17 @@
+// One case: codes for the person's own page, and the organizations they let share about them.
 import {useState} from 'react';
-import {api} from '../api';
+import {api, type StaffUser} from '../api';
 import {
   ConfirmDialog,
-  Empty,
   ErrorState,
   Loading,
   Notice,
-  PageIntro,
   Panel,
   Check,
   tagClass,
-  Field,
 } from '../components';
-import {caseIdValid, formatDate, safeText, useRemote} from '../useRemote';
+import {CasePage} from '../components/CasePage';
+import {formatDate, safeText, useRemote} from '../useRemote';
 
 type Consent = {
   id: number;
@@ -25,48 +24,36 @@ type Consent = {
   grantedBy?: string;
   stoppedAt?: string | null;
 };
-export function ConsentsPage() {
-  const [entry, setEntry] = useState('');
-  const [caseId, setCaseId] = useState('');
-  const [validation, setValidation] = useState('');
+export function ConsentsPage({user}: {user: StaffUser}) {
+  return (
+    <CasePage
+      title="Sharing and codes"
+      intro="Give the person a code to open their own page, and see who they let share about them."
+      user={user}
+    >
+      {caseId => <SharingAndCodes caseId={caseId} />}
+    </CasePage>
+  );
+}
+
+function SharingAndCodes({caseId}: {caseId: string}) {
   const [identityChecked, setIdentityChecked] = useState(false);
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState<Consent | null>(null);
-  const remote = useRemote(
-    signal => (caseId ? api.consents(caseId, signal) : Promise.resolve(null)),
-    [caseId],
-  );
+  const remote = useRemote(signal => api.consents(caseId, signal), [caseId]);
   const data = remote.data as Record<string, unknown> | null;
   const consents = Array.isArray(data?.consents)
     ? (data.consents as Consent[])
     : [];
-  function search(e: React.FormEvent) {
-    e.preventDefault();
-    const value = entry.trim();
-    if (!caseIdValid(value)) {
-      setValidation(
-        'Enter a case number using 3 to 64 letters, numbers or dashes.',
-      );
-      return;
-    }
-    setCaseId(value);
-    setCode('');
-    setMessage('');
-    setError('');
-    setValidation('');
-    setIdentityChecked(false);
-  }
   async function issueCode(e: React.FormEvent) {
     e.preventDefault();
     setError('');
     setMessage('');
     setCode('');
     if (!identityChecked) {
-      setError(
-        'Confirm that you checked who the person is before issuing a code.',
-      );
+      setError('Check who the person is, then tick the box.');
       return;
     }
     try {
@@ -95,33 +82,6 @@ export function ConsentsPage() {
   }
   return (
     <>
-      <PageIntro eyebrow="Sharing choices" title="Consents and access codes">
-        Help a person manage who may send information for their case. Issue a
-        one-time code only after checking identity.
-      </PageIntro>
-      <Panel title="Find a case">
-        <form className="toolbar" onSubmit={search}>
-          <Field label="Case number">
-            <input
-              id="consent-case"
-              value={entry}
-              onChange={e => setEntry(e.target.value)}
-              maxLength={64}
-              autoComplete="off"
-              required
-              data-testid="input-consent-case"
-            />
-          </Field>
-          <button
-            type="submit"
-            className="usa-button"
-            data-testid="button-consent-search"
-          >
-            Show consents
-          </button>
-        </form>
-        {validation && <Notice tone="error">{validation}</Notice>}
-      </Panel>
       {message && (
         <Notice tone="success" testId="status-consents-success">
           {message}
@@ -132,157 +92,154 @@ export function ConsentsPage() {
           {error}
         </Notice>
       )}
-      {caseId && (
-        <>
-          <Panel
-            title="Issue a one-time access code"
-            subtitle="The code can be used once within 24 hours. It will not be shown again after leaving this page."
-          >
-            <form onSubmit={issueCode} className="stack">
-              <Check
-                checked={identityChecked}
-                onChange={e => setIdentityChecked(e.target.checked)}
-                data-testid="checkbox-identity-confirm"
-              >
-                I checked the identity of the person on case {caseId} in person
-                or by phone.
-              </Check>
-              <div>
-                <button
-                  className="usa-button"
-                  type="submit"
-                  data-testid="button-issue-code"
-                >
-                  Issue access code
-                </button>
-              </div>
-            </form>
-            {code && (
-              <div
-                className="callout"
-                style={{marginTop: 14}}
-                data-testid="result-access-code"
-              >
-                <p>
-                  <strong>
-                    Share this code privately. It will not be available again.
-                  </strong>
-                </p>
-                <div className="secret">{code}</div>
-                <p>{message}</p>
-                <button
-                  className="usa-button usa-button--outline"
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      if (!navigator.clipboard)
-                        throw new Error('Clipboard unavailable');
-                      await navigator.clipboard.writeText(code);
-                      setMessage(
-                        'Code copied. It remains visible only on this page.',
-                      );
-                    } catch {
-                      setMessage(
-                        'Copy is unavailable here. Select the code and copy it securely.',
-                      );
-                    }
-                  }}
-                  data-testid="button-copy-access-code"
-                >
-                  Copy code
-                </button>
-              </div>
-            )}
-          </Panel>
-          <Panel
-            title={`Consents on case ${caseId}`}
-            subtitle="A person can stop sharing at any time. Confirm their request before recording a stop."
-            action={
+      <div className="stack">
+        <Panel
+          title="Give the person a code"
+          subtitle="With it they see what they must answer and by when. It works once, for 24 hours."
+        >
+          <form onSubmit={issueCode} className="stack">
+            <Check
+              checked={identityChecked}
+              onChange={e => setIdentityChecked(e.target.checked)}
+              data-testid="checkbox-identity-confirm"
+            >
+              I checked who the person is, face to face or by phone.
+            </Check>
+            <div>
               <button
-                type="button"
-                className="usa-button usa-button--outline"
-                onClick={() => remote.reload()}
-                data-testid="button-refresh-consents"
+                className="usa-button"
+                type="submit"
+                data-testid="button-issue-code"
               >
-                Refresh
+                Make a code
               </button>
-            }
-          >
-            {remote.loading ? (
-              <Loading />
-            ) : remote.error ? (
-              <ErrorState message={remote.error} retry={remote.reload} />
-            ) : consents.length === 0 ? (
-              <Empty title="No consent records returned">
-                If a person chooses to share with an organization, it will
-                appear here.
-              </Empty>
-            ) : (
-              <div className="usa-table-container--scrollable" tabIndex={0}>
-                <table
-                  className="usa-table usa-table--borderless"
-                  data-testid="table-consents"
-                >
-                  <caption>Consent history, newest first</caption>
-                  <thead>
-                    <tr>
-                      <th>Organization</th>
-                      <th>Status</th>
-                      <th>From</th>
-                      <th>Until</th>
-                      <th>Given by</th>
-                      <th>Change</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {consents.map(item => (
-                      <tr key={item.id} data-testid={`row-consent-${item.id}`}>
-                        <td>{item.partner}</td>
-                        <td>
-                          <span
-                            className={tagClass(
-                              item.inEffect ? 'active' : 'inactive',
-                            )}
-                          >
-                            {item.inEffect
-                              ? 'In effect'
-                              : item.status === 'active'
-                                ? 'Ended'
-                                : 'Stopped'}
-                          </span>
-                        </td>
-                        <td>{formatDate(item.startsOn)}</td>
-                        <td>{formatDate(item.endsOn)}</td>
-                        <td>{safeText(item.grantedBy)}</td>
-                        <td>
-                          {item.inEffect ? (
-                            <button
-                              className="usa-button usa-button--secondary"
-                              type="button"
-                              onClick={() => setPending(item)}
-                              data-testid={`button-revoke-consent-${item.id}`}
-                            >
-                              Stop sharing
-                            </button>
-                          ) : item.stoppedAt ? (
-                            `Stopped ${formatDate(item.stoppedAt)}`
-                          ) : (
-                            'No action'
+            </div>
+          </form>
+          {code && (
+            <div
+              className="callout"
+              style={{marginTop: 14}}
+              data-testid="result-access-code"
+            >
+              <p>
+                <strong>
+                  Give this code only to the person. You will not see it again.
+                </strong>
+              </p>
+              <div className="secret">{code}</div>
+              <button
+                className="usa-button usa-button--outline"
+                type="button"
+                onClick={async () => {
+                  try {
+                    if (!navigator.clipboard)
+                      throw new Error('Clipboard unavailable');
+                    await navigator.clipboard.writeText(code);
+                    setMessage(
+                      'Code copied. It remains visible only on this page.',
+                    );
+                  } catch {
+                    setMessage(
+                      'Copy is unavailable here. Select the code and copy it securely.',
+                    );
+                  }
+                }}
+                data-testid="button-copy-access-code"
+              >
+                Copy code
+              </button>
+            </div>
+          )}
+        </Panel>
+        <Panel
+          title="Who can share about this person"
+          subtitle="The person can stop it at any time, here or on their own page."
+          action={
+            <button
+              type="button"
+              className="usa-button usa-button--outline"
+              onClick={() => remote.reload()}
+              data-testid="button-refresh-consents"
+            >
+              Refresh
+            </button>
+          }
+        >
+          {remote.loading ? (
+            <Loading />
+          ) : remote.error ? (
+            <ErrorState message={remote.error} retry={remote.reload} />
+          ) : consents.length === 0 ? (
+            <p>No one. The person has not said yes to any organization.</p>
+          ) : (
+            <div
+              className="usa-table-container--scrollable"
+              tabIndex={0}
+              role="region"
+              aria-label="Sharing choices"
+            >
+              <table
+                className="usa-table usa-table--borderless staff-table"
+                data-testid="table-consents"
+              >
+                <thead>
+                  <tr>
+                    <th scope="col">Organization</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">From</th>
+                    <th scope="col">Until</th>
+                    <th scope="col">Given by</th>
+                    <th scope="col">Change</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {consents.map(item => (
+                    <tr key={item.id} data-testid={`row-consent-${item.id}`}>
+                      <th scope="row">{item.partner}</th>
+                      <td>
+                        <span
+                          className={tagClass(
+                            item.inEffect ? 'active' : 'inactive',
                           )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
-        </>
-      )}
+                        >
+                          {item.inEffect
+                            ? 'In effect'
+                            : item.status === 'active'
+                              ? 'Ended'
+                              : 'Stopped'}
+                        </span>
+                      </td>
+                      <td>{formatDate(item.startsOn)}</td>
+                      <td>{formatDate(item.endsOn)}</td>
+                      <td>{safeText(item.grantedBy)}</td>
+                      <td>
+                        {item.inEffect ? (
+                          <button
+                            className="usa-button usa-button--secondary"
+                            type="button"
+                            onClick={() => setPending(item)}
+                            data-testid={`button-revoke-consent-${item.id}`}
+                          >
+                            Stop sharing
+                          </button>
+                        ) : item.stoppedAt ? (
+                          `Stopped ${formatDate(item.stoppedAt)}`
+                        ) : (
+                          ''
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      </div>
       {pending && (
         <ConfirmDialog
           title={`Stop sharing with ${pending.partner}?`}
-          description="This stops the active consent for this case and organization. Reports from this organization will no longer be accepted under this consent."
+          description="Do this only when the person asked. The organization cannot send anything new about them after this."
           confirmLabel="Stop sharing"
           onCancel={() => setPending(null)}
           onConfirm={() => void revoke()}

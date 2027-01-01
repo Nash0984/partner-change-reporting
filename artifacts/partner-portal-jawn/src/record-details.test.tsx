@@ -9,7 +9,7 @@ void describe('saved records in words', () => {
       nameInWords('certifyingOfficialName'),
       'Certifying official name',
     );
-    assert.equal(nameInWords('snap_limit_dollars'), 'Snap limit dollars');
+    assert.equal(nameInWords('snap_limit_dollars'), 'SNAP limit dollars');
     assert.equal(nameInWords('caseId'), 'Case number');
   });
 

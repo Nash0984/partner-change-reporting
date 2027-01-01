@@ -1,16 +1,8 @@
-import {useState} from 'react';
-import {api} from '../api';
-import {
-  Empty,
-  ErrorState,
-  Loading,
-  Notice,
-  PageIntro,
-  Panel,
-  tagClass,
-  Field,
-} from '../components';
-import {caseIdValid, safeText, useRemote} from '../useRemote';
+// How SNAP benefits changed on one case, next to what should have changed them.
+import {api, type StaffUser} from '../api';
+import {ErrorState, Facts, Loading, tagClass} from '../components';
+import {CasePage} from '../components/CasePage';
+import {safeText, useRemote} from '../useRemote';
 
 type LedgerRow = {
   month?: string;
@@ -22,148 +14,101 @@ type LedgerRow = {
   result?: string;
   hours?: number;
 };
-export function LedgerPage() {
-  const [input, setInput] = useState('');
-  const [caseId, setCaseId] = useState('');
-  const [validation, setValidation] = useState('');
-  const remote = useRemote(
-    signal => (caseId ? api.ledger(caseId, signal) : Promise.resolve(null)),
-    [caseId],
-  );
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const value = input.trim();
-    if (!caseIdValid(value)) {
-      setValidation(
-        'Enter a case number using 3 to 64 letters, numbers or dashes.',
-      );
-      return;
-    }
-    setValidation('');
-    setCaseId(value);
-  }
-  const data = remote.data as Record<string, unknown> | null;
-  const rows = Array.isArray(data?.rows) ? (data.rows as LedgerRow[]) : [];
+const RESULTS: Record<string, string> = {
+  balanced: 'Matches',
+  unexplained: 'No reason on record',
+  'not applied': 'Change not made',
+  undocumented: 'Not written down',
+};
+const dollars = (amount: number | null | undefined, missing: string) =>
+  amount === null || amount === undefined
+    ? missing
+    : `${amount < 0 ? '-' : ''}$${Math.abs(amount).toLocaleString('en-US')}`;
+
+export function LedgerPage({user}: {user: StaffUser}) {
   return (
-    <>
-      <PageIntro eyebrow="Case review" title="Case ledger">
-        Review documented input changes alongside recorded benefit changes. The
-        ledger is available to staff assigned to SNAP.
-      </PageIntro>
-      <Panel
-        title="Find a case"
-        subtitle="Enter the case number from an agency notice."
+    <CasePage
+      title="SNAP changes"
+      intro="Each row is a change someone reported, the benefit change it should cause, and the change on record."
+      user={user}
+    >
+      {caseId => <Ledger caseId={caseId} />}
+    </CasePage>
+  );
+}
+
+function Ledger({caseId}: {caseId: string}) {
+  const remote = useRemote(signal => api.ledger(caseId, signal), [caseId]);
+  if (remote.loading) return <Loading label="Loading changes" />;
+  if (remote.error)
+    return <ErrorState message={remote.error} retry={remote.reload} />;
+  const data = (remote.data ?? {}) as Record<string, unknown>;
+  const rows = Array.isArray(data.rows) ? (data.rows as LedgerRow[]) : [];
+  if (rows.length === 0)
+    return <p data-testid="text-no-ledger">No changes are on record.</p>;
+  return (
+    <div data-testid="panel-ledger-result">
+      <Facts
+        facts={[
+          {
+            label: 'Rows that match',
+            value: `${safeText(data.balanced, '0')} of ${rows.length}`,
+          },
+          {
+            label: 'Benefits to look into',
+            value: dollars(Number(data.dollarsToReview ?? 0), '$0'),
+          },
+          {
+            label: 'Hours from partners',
+            value: safeText(data.partnerHours, '0'),
+          },
+        ]}
+      />
+      <div
+        className="usa-table-container--scrollable"
+        tabIndex={0}
+        role="region"
+        aria-label="SNAP changes"
       >
-        <form className="toolbar" onSubmit={submit}>
-          <Field label="Case number">
-            <input
-              id="ledger-case"
-              value={input}
-              onChange={e => setInput(e.target.value)}
-              autoComplete="off"
-              maxLength={64}
-              required
-              data-testid="input-ledger-case"
-            />
-          </Field>
-          <button
-            className="usa-button"
-            type="submit"
-            data-testid="button-ledger-search"
-          >
-            Show case
-          </button>
-        </form>
-        {validation && <Notice tone="error">{validation}</Notice>}
-      </Panel>
-      {caseId && (
-        <Panel
-          title={`Case ${caseId}`}
-          subtitle="Each row shows the source and whether a cause was documented."
-          testId="panel-ledger-result"
+        <table
+          className="usa-table usa-table--borderless staff-table"
+          data-testid="table-ledger"
         >
-          {remote.loading ? (
-            <Loading />
-          ) : remote.error ? (
-            <ErrorState message={remote.error} retry={remote.reload} />
-          ) : (
-            data && (
-              <>
-                <div className="toolbar">
-                  <span className="usa-tag" data-testid="text-ledger-balanced">
-                    {safeText(data.balanced, '0')} balanced rows
+          <thead>
+            <tr>
+              <th scope="col">Month</th>
+              <th scope="col">What changed</th>
+              <th scope="col">Should change by</th>
+              <th scope="col">Changed by</th>
+              <th scope="col">Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={`${row.month}-${i}`} data-testid={`row-ledger-${i}`}>
+                <th scope="row">{safeText(row.month)}</th>
+                <td>
+                  {safeText(row.inputChange)}
+                  <span className="staff-table__under">
+                    From {safeText(row.source)}
                   </span>
-                  <span className="usa-tag" data-testid="text-ledger-review">
-                    {safeText(data.dollarsToReview, '0')} value to review
+                </td>
+                <td>{dollars(row.expectedChange, 'Not worked out')}</td>
+                <td>{dollars(row.recordedChange, 'Not recorded')}</td>
+                <td>
+                  <span
+                    className={tagClass(
+                      row.result === 'balanced' ? 'approved' : 'pending',
+                    )}
+                  >
+                    {RESULTS[row.result ?? ''] ?? safeText(row.result)}
                   </span>
-                  <span className="usa-tag" data-testid="text-ledger-hours">
-                    {safeText(data.partnerHours, '0')} partner hours
-                  </span>
-                </div>
-                {rows.length === 0 ? (
-                  <Empty title="No ledger entries for this case">
-                    No case changes have been returned by the service.
-                  </Empty>
-                ) : (
-                  <div className="usa-table-container--scrollable" tabIndex={0}>
-                    <table
-                      className="usa-table usa-table--borderless"
-                      data-testid="table-ledger"
-                    >
-                      <caption>Case ledger entries for {caseId}</caption>
-                      <thead>
-                        <tr>
-                          <th>Month</th>
-                          <th>Input change</th>
-                          <th>Source</th>
-                          <th>Expected change</th>
-                          <th>Recorded change</th>
-                          <th>Result</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((row, i) => (
-                          <tr
-                            key={`${row.month}-${i}`}
-                            data-testid={`row-ledger-${i}`}
-                          >
-                            <td>{safeText(row.month)}</td>
-                            <td>{safeText(row.inputChange)}</td>
-                            <td>{safeText(row.source)}</td>
-                            <td>
-                              {row.expectedChange === null ||
-                              row.expectedChange === undefined
-                                ? 'Not calculated'
-                                : `$${row.expectedChange}`}
-                            </td>
-                            <td>
-                              {row.recordedChange === null ||
-                              row.recordedChange === undefined
-                                ? 'Not recorded'
-                                : `$${row.recordedChange}`}
-                            </td>
-                            <td>
-                              <span
-                                className={tagClass(
-                                  row.result === 'balanced'
-                                    ? 'approved'
-                                    : 'pending',
-                                )}
-                              >
-                                {safeText(row.result)}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )
-          )}
-        </Panel>
-      )}
-    </>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

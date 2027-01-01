@@ -32,7 +32,7 @@ import {
 } from '../applyQuestions';
 import {Check, DateText, ErrorState, Loading, Notice} from '../components';
 import {HearingRights} from '../components/HearingRights';
-import {useCatalog, usePageTitle} from '../components/PublicPage';
+import {useCatalog, usePageTitle} from '../catalog';
 import {
   BackLink,
   ErrorSummary,

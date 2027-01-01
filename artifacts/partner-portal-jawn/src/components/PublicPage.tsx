@@ -1,42 +1,9 @@
 // The frame around every page that needs no staff account: header, demonstration strip, main column and footer.
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  type ReactNode,
-} from 'react';
+import {useEffect, useRef, type ReactNode} from 'react';
 import {Link, useLocation} from 'wouter';
-import {api, type EligibilityCatalogResponse} from '../api';
+import {CatalogContext, useLoadedCatalog} from '../catalog';
 import {DEFAULT_PRODUCT_NAME} from '../brand';
-import {useAgencyTheme} from '../agencyTheme';
-import {useRemote} from '../useRemote';
 import {JawnWordmark} from '../JawnWordmark';
-
-type Catalog = {
-  data: EligibilityCatalogResponse | null;
-  error: string;
-  loading: boolean;
-  reload: () => void;
-};
-
-const CatalogContext = createContext<Catalog | null>(null);
-
-/** The agency and its programs, loaded once for the frame and the page inside it. */
-export function useCatalog(): Catalog {
-  const catalog = useContext(CatalogContext);
-  if (!catalog) throw new Error('useCatalog needs a PublicPage around it.');
-  return catalog;
-}
-
-/** Sets the browser title: the page first, then who runs the service. */
-export function usePageTitle(title: string) {
-  const {data} = useCatalog();
-  const agency = data?.instanceScope?.agencyName || DEFAULT_PRODUCT_NAME;
-  useEffect(() => {
-    document.title = `${title} | ${agency}`;
-  }, [title, agency]);
-}
 
 const LINKS = [
   {href: '/apply', label: 'Apply'},
@@ -47,9 +14,8 @@ const LINKS = [
 
 export function PublicPage({children}: {children: ReactNode}) {
   const [location] = useLocation();
-  const catalog = useRemote(signal => api.eligibilityPrograms(signal), []);
+  const catalog = useLoadedCatalog();
   const scope = catalog.data?.instanceScope ?? null;
-  useAgencyTheme(scope?.themeId);
   // Moving to another page starts at its top and tells a screen reader. The first page needs neither.
   const shown = useRef(location);
   useEffect(() => {

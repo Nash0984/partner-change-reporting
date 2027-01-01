@@ -8,288 +8,23 @@ import {
   useEffect,
   useId,
   useRef,
-  useState,
 } from 'react';
-import {Link} from 'wouter';
-import {useLocation} from 'wouter';
-import {
-  Activity,
-  Award,
-  BookOpen,
-  Building2,
-  Calculator,
-  ClipboardList,
-  FileCheck2,
-  FileClock,
-  FilePlus2,
-  Fingerprint,
-  KeyRound,
-  LogIn,
-  LogOut,
-  Scale,
-  ShieldCheck,
-  Users,
-  FileCode2,
-  Mail,
-  Menu,
-  X,
-} from 'lucide-react';
-import {useAgencyTheme} from './agencyTheme';
-import {DEFAULT_PRODUCT_NAME} from './brand';
-import {api, formatStaffRole, type InstanceScope, type StaffUser} from './api';
-import {getWorkspaceNavItems, type NavIconId} from './navigation';
-import {formatDate, formatDateTime, safeText} from './useRemote';
-import {JawnWordmark} from './JawnWordmark';
-import {RecordDetails} from './components/RecordDetails';
-
-/** The USWDS basic header: brand on the left, the children (status, sign-out, menu button) on the right. */
-export function Masthead({
-  homeHref,
-  mark,
-  title,
-  subtitle,
-  children,
-}: {
-  homeHref?: string;
-  mark: string;
-  title: string;
-  subtitle: string;
-  children?: ReactNode;
-}) {
-  const brandText = (
-    <>
-      <span className="app-brand__title">{title}</span>
-      <span className="app-brand__subtitle">{subtitle}</span>
-    </>
-  );
-  return (
-    <header className="usa-header usa-header--basic app-header">
-      <div className="usa-nav-container app-header__inner">
-        <div className="usa-navbar app-navbar">
-          <div className="usa-logo app-logo">
-            <div className="app-brand">
-              <span className="app-brand__mark" aria-hidden="true">
-                {mark}
-              </span>
-              {homeHref ? (
-                <Link
-                  href={homeHref}
-                  className="app-brand__text"
-                  data-testid="link-home"
-                >
-                  {brandText}
-                </Link>
-              ) : (
-                <div className="app-brand__text">{brandText}</div>
-              )}
-              <JawnWordmark productName="Partner" />
-            </div>
-          </div>
-        </div>
-        <div className="app-header__actions">{children}</div>
-      </div>
-    </header>
-  );
-}
-
-export function Shell({
-  children,
-  user,
-  onSignOut,
-}: {
-  children: ReactNode;
-  user: StaffUser | null;
-  onSignOut: () => void;
-}) {
-  const [location] = useLocation();
-  const [serviceStatus, setServiceStatus] = useState<
-    'checking' | 'available' | 'unavailable'
-  >('checking');
-  const [instanceScope, setInstanceScope] = useState<InstanceScope | null>(
-    null,
-  );
-  const [navOpen, setNavOpen] = useState(false);
-  useEffect(() => {
-    let active = true;
-    api
-      .health()
-      .then(result => {
-        if (!active) return;
-        setServiceStatus(result.success ? 'available' : 'unavailable');
-        if (result.success)
-          api
-            .eligibilityPrograms()
-            .then(catalog => {
-              if (active && catalog.instanceScope)
-                setInstanceScope(catalog.instanceScope);
-            })
-            .catch(() => {});
-      })
-      .catch(() => {
-        if (active) setServiceStatus('unavailable');
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  useAgencyTheme(instanceScope?.themeId);
-  const brandName = instanceScope?.agencyName || DEFAULT_PRODUCT_NAME;
-  useEffect(() => {
-    document.getElementById('main')?.focus();
-    setNavOpen(false);
-  }, [location, user?.username, user?.mustChangePassword]);
-  const navIcons: Record<NavIconId, typeof Activity> = {
-    activity: Activity,
-    award: Award,
-    bookOpen: BookOpen,
-    building: Building2,
-    calculator: Calculator,
-    clipboardList: ClipboardList,
-    fileCheck: FileCheck2,
-    fileClock: FileClock,
-    fileCode: FileCode2,
-    filePlus: FilePlus2,
-    fingerprint: Fingerprint,
-    keyRound: KeyRound,
-    logIn: LogIn,
-    mail: Mail,
-    scale: Scale,
-    shieldCheck: ShieldCheck,
-    users: Users,
-  };
-  const links = getWorkspaceNavItems(user).map(item => ({
-    ...item,
-    icon: navIcons[item.iconId],
-  }));
-  return (
-    <div className="app-frame">
-      <a className="usa-skipnav" href="#main">
-        Skip to main content
-      </a>
-      <Masthead
-        homeHref={user ? '/staff' : '/'}
-        mark={brandName.charAt(0).toUpperCase()}
-        title={brandName}
-        subtitle={
-          instanceScope?.demonstration
-            ? 'Demonstration · made-up agency'
-            : instanceScope?.locked && instanceScope.jurisdictionName
-              ? `${instanceScope.jurisdictionName} (${instanceScope.jurisdictionCode}) · secure service`
-              : 'Staff workspace · secure service'
-        }
-      >
-        <span
-          className={`app-service-state ${serviceStatus}`}
-          role="status"
-          aria-live="polite"
-          data-testid="status-service"
-        >
-          <i className={`app-state-dot ${serviceStatus}`} aria-hidden="true" />{' '}
-          {serviceStatus === 'checking'
-            ? 'Checking service'
-            : `Service ${serviceStatus}`}
-        </span>
-        {user && (
-          <button
-            className="usa-button usa-button--outline usa-button--inverse margin-0"
-            type="button"
-            onClick={onSignOut}
-            data-testid="button-sign-out"
-          >
-            <LogOut size={14} aria-hidden="true" /> Sign out
-          </button>
-        )}
-        <button
-          type="button"
-          className="usa-menu-btn app-menu-btn"
-          aria-expanded={navOpen}
-          aria-controls="staff-navigation"
-          onClick={() => setNavOpen(open => !open)}
-        >
-          {navOpen ? (
-            <X size={16} aria-hidden="true" />
-          ) : (
-            <Menu size={16} aria-hidden="true" />
-          )}{' '}
-          Menu
-        </button>
-      </Masthead>
-      <div className="grid-container-widescreen desktop:display-flex">
-        <aside
-          id="staff-navigation"
-          className={`app-sidebar desktop:display-block${navOpen ? '' : ' display-none'}`}
-          aria-label="Staff navigation"
-        >
-          <p className="app-nav-caption">Workspace</p>
-          <nav aria-label="Workspace">
-            <ul className="usa-sidenav">
-              {links.map(({href, label, icon: Icon}) => {
-                const current =
-                  location === href ||
-                  (href === '/apply' && location.startsWith('/apply/'));
-                return (
-                  <li key={href} className="usa-sidenav__item">
-                    <Link
-                      href={href}
-                      className={current ? 'usa-current' : undefined}
-                      aria-current={current ? 'page' : undefined}
-                      data-testid={`link-nav-${href.split('/').pop()}`}
-                    >
-                      <Icon
-                        className="app-nav-icon"
-                        size={17}
-                        aria-hidden="true"
-                      />
-                      <span>{label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-          <div className="app-sidebar__foot">
-            {user ? (
-              <>
-                <strong>{user.displayName}</strong>
-                <br />
-                {formatStaffRole(user.role)}
-                {user.role === 'platform_admin' ||
-                user.role === 'platform_operator'
-                  ? ' · Platform access'
-                  : ` · ${user.programs.map(x => x.toUpperCase()).join(', ') || 'No programs'}`}
-              </>
-            ) : (
-              'Access is limited to authorized users.'
-            )}
-          </div>
-        </aside>
-        <main
-          id="main"
-          className="app-main padding-y-4 padding-x-2 tablet:padding-x-4"
-          tabIndex={-1}
-        >
-          <div className="maxw-desktop-lg margin-x-auto">{children}</div>
-        </main>
-      </div>
-    </div>
-  );
-}
+import {usePageTitle} from './catalog';
+import {formatDate} from './useRemote';
 
 export function PageIntro({
-  eyebrow,
   title,
   children,
   actions,
 }: {
-  eyebrow: string;
   title: string;
   children?: ReactNode;
   actions?: ReactNode;
 }) {
+  usePageTitle(title);
   return (
     <div className="page-intro">
       <div>
-        <p className="app-eyebrow">{eyebrow}</p>
         <h1 data-testid="heading-page">{title}</h1>
         {children && <p>{children}</p>}
       </div>
@@ -297,6 +32,22 @@ export function PageIntro({
     </div>
   );
 }
+
+export type Fact = {label: string; value: ReactNode};
+/** Names and values of one record, such as a report. */
+export function Facts({facts}: {facts: Fact[]}) {
+  return (
+    <dl className="facts">
+      {facts.map(({label, value}) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function Panel({
   title,
   subtitle,
@@ -682,72 +433,4 @@ export function breakAfter(text: string, separators: string) {
       {i < parts.length - 1 && <wbr />}
     </Fragment>
   ));
-}
-
-/**
- * Audit entries as a table that fits its panel: the time and actor share a column, the action carries its details,
- * and the entry hash wraps. On phones each entry stacks into labeled lines.
- */
-export function AuditEntriesTable({
-  entries,
-  detailsLabel,
-  testId,
-}: {
-  entries: Array<Record<string, unknown>>;
-  detailsLabel: string;
-  testId?: string;
-}) {
-  return (
-    <div className="usa-table-container--scrollable" tabIndex={0}>
-      <table
-        className="usa-table usa-table--borderless usa-table--stacked audit-table"
-        data-testid={testId}
-      >
-        <thead>
-          <tr>
-            <th>Time and actor</th>
-            <th>Action</th>
-            <th>Entry hash</th>
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map((entry, index) => {
-            const id = safeText(entry.id, String(index));
-            const at = safeText(entry.at, '');
-            return (
-              <tr key={id} data-testid={testId ? `row-audit-${id}` : undefined}>
-                <td data-label="Time and actor">
-                  {at ? (
-                    <time dateTime={at}>{formatDateTime(at)}</time>
-                  ) : (
-                    'Not recorded'
-                  )}
-                  <br />
-                  <span className="mono parts text-base-dark">
-                    {breakAfter(safeText(entry.actor), ':.')}
-                  </span>
-                </td>
-                <td data-label="Action">
-                  <span className="mono parts">
-                    {breakAfter(safeText(entry.action), '_')}
-                  </span>
-                  <details className="audit-detail">
-                    <summary>{detailsLabel}</summary>
-                    <RecordDetails
-                      record={
-                        (entry.detail ?? entry) as Record<string, unknown>
-                      }
-                    />
-                  </details>
-                </td>
-                <td data-label="Entry hash" className="mono audit-hash">
-                  {safeText(entry.entryHash)}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
 }

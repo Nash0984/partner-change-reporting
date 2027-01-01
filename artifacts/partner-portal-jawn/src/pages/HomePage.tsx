@@ -1,7 +1,7 @@
 // The front page for visitors: what the portal helps with, and one clear way in for each kind of person.
 import {Link} from 'wouter';
 import {ErrorState, Loading} from '../components';
-import {useCatalog, usePageTitle} from '../components/PublicPage';
+import {useCatalog, usePageTitle} from '../catalog';
 import {PUBLIC_BENEFITS_URL} from '../brand';
 import {programWords} from '../programWords';
 

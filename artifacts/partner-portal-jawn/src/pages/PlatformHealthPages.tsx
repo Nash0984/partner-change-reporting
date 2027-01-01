@@ -1,5 +1,4 @@
-import {useMemo, useState} from 'react';
-import {Link} from 'wouter';
+import {useMemo, useState, type ReactNode} from 'react';
 import {authClient} from '../auth-client';
 import {
   api,
@@ -14,7 +13,6 @@ import {
   type StaffUser,
 } from '../api';
 import {
-  AuditEntriesTable,
   ConfirmDialog,
   Empty,
   ErrorState,
@@ -40,8 +38,8 @@ const statusLabel = (status: RetentionPolicy['status']) =>
   status === 'verified'
     ? 'Source reviewed'
     : status === 'conditional'
-      ? 'Scope conditional'
-      : 'Source unverified';
+      ? 'Applies in some cases'
+      : 'No source yet';
 const authorityTypeLabels: Record<RetentionAuthorityType, string> = {
   binding_law: 'Binding law',
   agency_guidance: 'Agency guidance',
@@ -95,46 +93,22 @@ type PeriodDraft = {
   holdReasonCode: RetentionPeriod['holdReasonCode'];
 };
 
-export function HealthNav({
-  active,
-  canAdmin = false,
+/** One group of settings or details, closed until someone needs it. */
+function Section({
+  title,
+  intro,
+  children,
 }: {
-  active: 'overview' | 'accounts' | 'audit' | 'agencies';
-  canAdmin?: boolean;
+  title: string;
+  intro: string;
+  children: ReactNode;
 }) {
   return (
-    <nav className="health-subnav" aria-label="Platform administration">
-      <Link
-        href="/staff/platform-health"
-        aria-current={active === 'overview' ? 'page' : undefined}
-      >
-        Health & retention
-      </Link>
-      {canAdmin && (
-        <Link
-          href="/staff/platform-health/accounts"
-          aria-current={active === 'accounts' ? 'page' : undefined}
-        >
-          Platform accounts
-        </Link>
-      )}
-      {canAdmin && (
-        <Link
-          href="/staff/platform-health/audit"
-          aria-current={active === 'audit' ? 'page' : undefined}
-        >
-          Platform audit
-        </Link>
-      )}
-      {canAdmin && (
-        <Link
-          href="/staff/platform-health/agencies"
-          aria-current={active === 'agencies' ? 'page' : undefined}
-        >
-          Agencies
-        </Link>
-      )}
-    </nav>
+    <details className="settings-section">
+      <summary>{title}</summary>
+      <p>{intro}</p>
+      {children}
+    </details>
   );
 }
 
@@ -212,15 +186,15 @@ function TrendChart({series}: {series: PlatformHealthOverview['series']}) {
       </svg>
       <div className="platform-legend">
         <span>
-          <i className="legend-mark" /> Probe checks
+          <i className="legend-mark" /> Checks made
         </span>
         <span>
-          <i className="legend-mark error" /> Probe errors
+          <i className="legend-mark error" /> Checks that failed
         </span>
       </div>
       <p className="text-base-dark font-sans-3xs" style={{marginTop: 12}}>
-        These are minute-level database availability probes, not user request or
-        traffic logs.
+        The portal checks its database every minute. These are not visits by
+        people.
       </p>
     </div>
   );
@@ -606,7 +580,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
         return;
       }
       setMessage(
-        `Retention schedule saved for ${deploymentId} · ${programCode}${saved.updatedExistingChecks ? `; ${saved.updatedExistingChecks} existing checks updated.` : '.'}`,
+        `Schedule saved for ${deploymentId}, ${programCode}${saved.updatedExistingChecks ? `; ${saved.updatedExistingChecks} existing checks updated.` : '.'}`,
       );
       setScheduleDrafts(old => {
         const next = {...old};
@@ -688,34 +662,30 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
   }
   return (
     <>
-      <div className="platform-hero">
-        <div>
-          <p className="eyebrow">Central operations / platform health</p>
-          <h1>One view across every deployment.</h1>
-          <p>
-            Availability probes, program retention coverage and the controls
-            that keep each agency instance accountable.
-          </p>
-        </div>
-        <div>
-          <div className="platform-overline">Signed in as</div>
-          <strong>{user.displayName}</strong>
-          <div className="platform-overline">
-            {canAdmin
-              ? 'Platform administrator'
-              : 'Read-only platform operator'}
-          </div>
-        </div>
-      </div>
-      <HealthNav active="overview" canAdmin={canAdmin} />
+      <PageIntro
+        title="Service health"
+        actions={
+          <button
+            className="usa-button usa-button--outline"
+            type="button"
+            onClick={() => setRefresh(value => value + 1)}
+          >
+            Refresh
+          </button>
+        }
+      >
+        Whether the portal is working, and the settings that apply to every
+        agency on it.
+        {!canAdmin && ' Your account can read this page and change nothing.'}
+      </PageIntro>
       {(message || error) && (
-        <div className="stack" style={{gap: 8, marginBottom: 16}}>
+        <div className="stack margin-bottom-2">
           {message && <Notice tone="success">{message}</Notice>}
           {error && <Notice tone="error">{error}</Notice>}
         </div>
       )}
       <div className="toolbar">
-        <Field label="Probe window">
+        <Field label="Time shown">
           <select
             value={window}
             onChange={event => setWindow(event.target.value as HealthWindow)}
@@ -733,13 +703,6 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
             ))}
           </select>
         </Field>
-        <button
-          className="usa-button usa-button--outline"
-          type="button"
-          onClick={() => setRefresh(value => value + 1)}
-        >
-          Refresh platform data
-        </button>
       </div>
       {overview.loading ? (
         <Loading label="Loading platform health" />
@@ -748,43 +711,91 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
       ) : (
         result && (
           <>
+            <Panel title="Needs attention">
+              {alerts.loading ? (
+                <Loading label="Loading platform alerts" />
+              ) : alerts.error ? (
+                <ErrorState message={alerts.error} retry={alerts.reload} />
+              ) : activeAlerts.length === 0 ? (
+                <p>Nothing needs attention right now.</p>
+              ) : (
+                <div>
+                  {activeAlerts.map(alert => (
+                    <article className="alert-row" key={alert.id}>
+                      <span
+                        className={`alert-mark ${alert.severity}`}
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <h3>{alert.summary}</h3>
+                        <p>
+                          {alert.severity === 'critical' ? 'Urgent' : 'Warning'}
+                          .{' '}
+                          {[
+                            alert.deployment_id || 'All deployments',
+                            alert.program_code,
+                          ]
+                            .filter(Boolean)
+                            .join(', ')}
+                          . First seen {formatDate(alert.first_seen)}.
+                        </p>
+                        <p>
+                          {alert.acknowledged_by
+                            ? `Seen by ${alert.acknowledged_by}.`
+                            : 'No one has marked it as seen.'}
+                        </p>
+                      </div>
+                      {alert.status === 'open' && canAdmin && (
+                        <button
+                          className="usa-button usa-button--outline"
+                          type="button"
+                          disabled={saving === `alert-${alert.id}`}
+                          onClick={() => void acknowledge(alert)}
+                        >
+                          {saving === `alert-${alert.id}`
+                            ? 'Saving…'
+                            : 'Mark as seen'}
+                        </button>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </Panel>
             <div className="platform-metrics">
               <Metric
-                label="Probe checks"
+                label="Checks made"
                 value={result.totals.checks.toLocaleString()}
                 note={result.windowLabel}
               />
               <Metric
-                label="Probe errors"
+                label="Checks that failed"
                 value={result.totals.errors.toLocaleString()}
-                note={`${result.totals.errorRatePercent}% returned error`}
+                note={`${result.totals.errorRatePercent}% of the checks`}
               />
               <Metric
-                label="Active deployments"
+                label="Running deployments"
                 value={result.totals.activeDeployments}
-                note={`${result.deployments.length} returned in this view`}
+                note={`${result.deployments.length} in all`}
               />
               <Metric
                 label="Open alerts"
                 value={
                   activeAlerts.filter(alert => alert.status === 'open').length
                 }
-                note="Current platform alerts"
+                note="Listed above"
               />
             </div>
             <div className="platform-grid">
-              <Panel
-                title="Availability trend"
-                subtitle={`Probe samples · ${result.windowLabel}`}
-              >
+              <Panel title="Checks over time" subtitle={result.windowLabel}>
                 <TrendChart series={result.series} />
               </Panel>
               <Panel
-                title="Program source coverage"
+                title="Where the record rules come from"
                 subtitle={
                   retention.data
-                    ? `${coverage?.total ?? policies.length} source references returned by the service`
-                    : 'Loading returned program references'
+                    ? `${coverage?.total ?? policies.length} programs`
+                    : 'Loading'
                 }
               >
                 {retention.loading ? (
@@ -830,32 +841,33 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           <strong>{coverage.verified}</strong>Source reviewed
                         </div>
                         <div>
-                          <strong>{coverage.conditional}</strong>Scope
-                          conditional
+                          <strong>{coverage.conditional}</strong>Applies in some
+                          cases
                         </div>
                         <div>
-                          <strong>{coverage.scheduleUnverified}</strong>Source
-                          unverified
+                          <strong>{coverage.scheduleUnverified}</strong>No
+                          source yet
                         </div>
                       </div>
                       <p
                         className="text-base-dark font-sans-3xs"
                         style={{marginTop: 12}}
                       >
-                        These counts describe program source references only,
-                        not whether an agency configured a retention schedule.
+                        This counts the law or guidance found for each program.
+                        It does not show whether an agency set a schedule.
                       </p>
                     </>
                   )
                 )}
               </Panel>
             </div>
-            <Panel
-              title="Probe results by program"
-              subtitle="Minute-level database availability checks tagged to deployment programs; not user request logs."
+            <h2>Details and settings</h2>
+            <Section
+              title="Checks by program"
+              intro="The portal checks its database every minute. These are not visits by people."
             >
               {result.byProgram.length === 0 ? (
-                <Empty title="No program probe rows returned" />
+                <Empty title="No checks yet" />
               ) : (
                 <div className="usa-table-container--scrollable" tabIndex={0}>
                   <table className="usa-table usa-table--borderless">
@@ -865,8 +877,8 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                         <th>Program</th>
                         <th>Checks</th>
                         <th>Errors</th>
-                        <th>Mean duration</th>
-                        <th>Last probe</th>
+                        <th>Average time</th>
+                        <th>Last check</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -890,63 +902,10 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   </table>
                 </div>
               )}
-            </Panel>
-            <Panel
-              title="Alerts"
-              subtitle="Alert records are distinct from availability probe samples."
-            >
-              {alerts.loading ? (
-                <Loading label="Loading platform alerts" />
-              ) : alerts.error ? (
-                <ErrorState message={alerts.error} retry={alerts.reload} />
-              ) : activeAlerts.length === 0 ? (
-                <Empty title="No alerts returned" />
-              ) : (
-                <div>
-                  {activeAlerts.map(alert => (
-                    <article className="alert-row" key={alert.id}>
-                      <span
-                        className={`alert-mark ${alert.severity}`}
-                        aria-hidden="true"
-                      />
-                      <div>
-                        <h3>{alert.summary}</h3>
-                        <p>
-                          {alert.severity} ·{' '}
-                          {alert.alert_type.replace(/_/g, ' ')} ·{' '}
-                          {alert.deployment_id || 'All deployments'}
-                          {alert.program_code
-                            ? ` · ${alert.program_code}`
-                            : ''}{' '}
-                          · First seen {formatDate(alert.first_seen)}
-                        </p>
-                        <p>
-                          Status: {alert.status}
-                          {alert.acknowledged_by
-                            ? ` · acknowledged by ${alert.acknowledged_by}`
-                            : ''}
-                        </p>
-                      </div>
-                      {alert.status === 'open' && canAdmin && (
-                        <button
-                          className="usa-button usa-button--outline"
-                          type="button"
-                          disabled={saving === `alert-${alert.id}`}
-                          onClick={() => void acknowledge(alert)}
-                        >
-                          {saving === `alert-${alert.id}`
-                            ? 'Saving…'
-                            : 'Acknowledge'}
-                        </button>
-                      )}
-                    </article>
-                  ))}
-                </div>
-              )}
-            </Panel>
-            <Panel
-              title="Deployment configuration"
-              subtitle="Deployment credentials are write-only and never displayed after saving."
+            </Section>
+            <Section
+              title="Deployments"
+              intro="A deployment is one running copy of the portal. Its token is never shown again after you save it."
             >
               {deployments.loading ? (
                 <Loading label="Loading deployments" />
@@ -976,7 +935,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           </td>
                           <td>
                             {deployment.programCodes.join(', ') ||
-                              'No programs returned'}
+                              'No programs'}
                           </td>
                           <td>
                             <span
@@ -1011,9 +970,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   </table>
                 </div>
               ) : (
-                <Empty title="No deployments returned">
-                  Only deployments returned by the platform service are shown.
-                </Empty>
+                <p>No deployment has been added.</p>
               )}
               {canAdmin && (
                 <form
@@ -1023,7 +980,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                 >
                   <Field
                     label="Deployment identifier"
-                    hint="Use 3–64 lowercase letters, digits, or hyphens."
+                    hint="3 to 64 lowercase letters, numbers or hyphens."
                   >
                     <input
                       value={deploymentId}
@@ -1064,8 +1021,8 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                     )}
                   </fieldset>
                   <Field
-                    label="Deployment ingest token"
-                    hint="Create and retain the token in a password manager before pasting it here."
+                    label="Deployment token"
+                    hint="Make it in a password manager, then paste it here."
                     wide
                   >
                     <input
@@ -1078,11 +1035,8 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   </Field>
                   <div className="wide">
                     <Notice tone="warning" silent>
-                      Before saving: create and retain this token in a password
-                      manager. The submitted value is stored only as a
-                      server-side hash, cannot be recovered, and is cleared from
-                      this form after successful save. It is never stored in
-                      browser storage.
+                      Save this token in a password manager first. It cannot be
+                      shown or recovered after you press the button.
                     </Notice>
                   </div>
                   <div className="wide">
@@ -1098,14 +1052,10 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   </div>
                 </form>
               )}
-            </Panel>
-            <Panel
-              title="Alert thresholds"
-              subtitle={
-                settings.data
-                  ? `Last updated ${formatDate(settings.data.settings.updatedAt)}`
-                  : 'Threshold values returned by the service.'
-              }
+            </Section>
+            <Section
+              title="When to raise an alert"
+              intro="How many failed checks, over how long, before something shows under Needs attention."
             >
               {settings.loading ? (
                 <Loading label="Loading alert thresholds" />
@@ -1118,7 +1068,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                     className="form-grid"
                     onSubmit={event => void saveSettings(event)}
                   >
-                    <Field label="Error-rate threshold (%)">
+                    <Field label="Share of checks that fail (%)">
                       <input
                         type="number"
                         min="0.01"
@@ -1134,7 +1084,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                         required
                       />
                     </Field>
-                    <Field label="Error window (minutes)">
+                    <Field label="Over how many minutes">
                       <input
                         type="number"
                         min="1"
@@ -1153,7 +1103,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                         required
                       />
                     </Field>
-                    <Field label="Stale after (minutes)">
+                    <Field label="Minutes with no check">
                       <input
                         type="number"
                         min="1"
@@ -1178,7 +1128,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                         type="submit"
                         disabled={saving === 'settings'}
                       >
-                        {saving === 'settings' ? 'Saving…' : 'Save thresholds'}
+                        {saving === 'settings' ? 'Saving…' : 'Save'}
                       </button>
                     </div>
                   </form>
@@ -1191,10 +1141,10 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   </Notice>
                 ))
               )}
-            </Panel>
-            <Panel
-              title="Password policy"
-              subtitle="Applies to every sign-up and password change. Every staff sign-in also needs a second factor (an authenticator app code, a backup code or a passkey), which is what allows a minimum as short as 8 under NIST SP 800-63B-4."
+            </Section>
+            <Section
+              title="Shortest password allowed"
+              intro="For new and changed passwords. Everyone also needs a second sign-in step, which is why 8 characters can be enough (NIST SP 800-63B-4)."
             >
               {passwordPolicy.loading ? (
                 <Loading label="Loading the minimum password length" />
@@ -1253,11 +1203,12 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   </Notice>
                 ))
               )}
-            </Panel>
+            </Section>
             <ProductBrandingSettings canAdmin={canAdmin} />
-            <Panel
-              title="Program source cross-references"
-              subtitle={`${policies.length} program rows returned · source status describes the cross-reference only.`}
+            <h2>How long records are kept</h2>
+            <Section
+              title="The law or guidance for each program"
+              intro="What was found for each program. It sets no number of years by itself."
             >
               {retention.loading ? (
                 <Loading label="Loading program source cross-references" />
@@ -1267,7 +1218,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   retry={retention.reload}
                 />
               ) : policies.length === 0 ? (
-                <Empty title="No program references returned" />
+                <Empty title="No programs yet" />
               ) : (
                 <div className="program-list">
                   {policies.map(policy => (
@@ -1278,22 +1229,22 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           <span className="mono">({policy.programCode})</span>
                         </h3>
                         <p>
-                          {authorityTypeLabels[policy.authorityType]} ·{' '}
-                          {policy.authority || 'Authority not returned'} ·{' '}
-                          {policy.recordScope || 'Record scope not returned'}
+                          {authorityTypeLabels[policy.authorityType]},{' '}
+                          {policy.authority || 'no law named'},{' '}
+                          {policy.recordScope || 'no records named'}
                         </p>
                         <p>
-                          {policy.conditions || 'No conditions returned.'}{' '}
+                          {policy.conditions || 'No conditions.'}{' '}
                           {policy.sourceUrl && (
                             <a
                               href={policy.sourceUrl}
                               target="_blank"
                               rel="noreferrer"
                             >
-                              Open source reference
+                              Open the source
                             </a>
                           )}
-                          {!policy.sourceUrl && 'No source link returned.'}
+                          {!policy.sourceUrl && 'No link.'}
                         </p>
                       </div>
                       <span
@@ -1313,16 +1264,14 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
               )}
               <div style={{marginTop: 14}}>
                 <Notice tone="info" silent>
-                  A source-reference status is not approval of the
-                  service-health record class. It does not establish a retention
-                  duration. Each deployment/program schedule remains
-                  unconfigured until returned by the API.
+                  A reviewed source does not set how long to keep a record. The
+                  schedules below do that.
                 </Notice>
               </div>
-            </Panel>
-            <Panel
-              title="Deployment-specific retention schedules"
-              subtitle="Each agency deployment configures a separate schedule for each program it runs. No duration is prefilled."
+            </Section>
+            <Section
+              title="Schedules"
+              intro="Each deployment sets its own schedule for each program. Nothing is filled in for you."
             >
               {deployments.loading || retention.loading ? (
                 <Loading label="Loading deployment retention schedules" />
@@ -1337,7 +1286,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   retry={retention.reload}
                 />
               ) : !deployments.data?.deployments.length ? (
-                <Empty title="No deployments returned" />
+                <Empty title="No deployments yet" />
               ) : (
                 <div className="stack">
                   {deployments.data.deployments.flatMap(deployment =>
@@ -1355,11 +1304,11 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           <div className="report-top">
                             <div>
                               <h3>
-                                {deployment.displayName} · {code}
+                                {deployment.displayName}, {code}
                               </h3>
                               <p className="report-meta">
-                                Deployment {deployment.id} ·{' '}
-                                {deployment.active ? 'Active' : 'Paused'}
+                                {deployment.id},{' '}
+                                {deployment.active ? 'active' : 'paused'}
                               </p>
                             </div>
                             <span
@@ -1368,18 +1317,18 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                               )}
                             >
                               {scheduleReady
-                                ? 'Schedule configured'
+                                ? 'Schedule set'
                                 : schedule
-                                  ? 'Reclassification required'
-                                  : 'Unconfigured'}
+                                  ? 'Needs a source type'
+                                  : 'No schedule'}
                             </span>
                           </div>
                           {schedule && (
                             <p className="text-base-dark font-sans-3xs">
-                              {authorityTypeLabels[schedule.authorityType]} ·{' '}
-                              {schedule.recordScope} ·{' '}
-                              {schedule.authorityReference} ·{' '}
-                              {schedule.clockType.replace(/_/g, ' ')} ·{' '}
+                              {authorityTypeLabels[schedule.authorityType]},{' '}
+                              {schedule.recordScope},{' '}
+                              {schedule.authorityReference},{' '}
+                              {schedule.clockType.replace(/_/g, ' ')},{' '}
                               {schedule.retentionMonths} months
                               {schedule.sourceUrl ? (
                                 <>
@@ -1400,17 +1349,14 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           )}
                           {schedule && !scheduleReady && (
                             <Notice tone="info" silent>
-                              This schedule's source type is unverified.
-                              Collection remains blocked until a platform
-                              administrator classifies the governing source.
+                              An administrator has to say what kind of source
+                              this schedule comes from before it is used.
                             </Notice>
                           )}
                           {!schedule && (
                             <Notice tone="info" silent>
-                              No deployment-specific schedule has been returned.
-                              Program periods cannot be opened, and service
-                              checks should not be collected, until a platform
-                              administrator configures one.
+                              There is no schedule yet. A period cannot be
+                              opened until an administrator sets one.
                             </Notice>
                           )}
                           {canAdmin && (
@@ -1558,7 +1504,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                                     ? 'Saving schedule…'
                                     : schedule
                                       ? 'Save schedule'
-                                      : 'Configure schedule'}
+                                      : 'Set the schedule'}
                                 </button>
                               </div>
                             </form>
@@ -1575,10 +1521,10 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   )}
                 </div>
               )}
-            </Panel>
-            <Panel
-              title="Program periods and holds"
-              subtitle="Open a period only after its deployment/program retention schedule is configured."
+            </Section>
+            <Section
+              title="Periods and legal holds"
+              intro="Set the schedule first. Then open a period, or put one on hold."
             >
               {deployments.loading || retention.loading ? (
                 <Loading label="Loading program periods" />
@@ -1641,7 +1587,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           ))}
                         </select>
                       </Field>
-                      <Field label="Period key">
+                      <Field label="Period name">
                         <input
                           value={newPeriod.periodKey}
                           onChange={event =>
@@ -1686,9 +1632,8 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                         ) && (
                           <div className="wide">
                             <Notice tone="warning" silent>
-                              This deployment/program has no configured
-                              schedule. Configure it above before opening a
-                              period or collecting service checks.
+                              This program has no schedule here. Set one above
+                              first.
                             </Notice>
                           </div>
                         )}
@@ -1719,9 +1664,8 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                     )
                   )}
                   {policies.every(policy => policy.periods.length === 0) ? (
-                    <Empty title="No reporting periods returned">
-                      No period or hold records are inferred or created from
-                      missing data.
+                    <Empty title="No periods yet">
+                      Open one above when its schedule is set.
                     </Empty>
                   ) : (
                     <div className="stack" style={{marginTop: 18}}>
@@ -1738,7 +1682,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                             >
                               <summary>
                                 <span>
-                                  {policy.programName} · {period.periodKey} ·{' '}
+                                  {policy.programName}, {period.periodKey},{' '}
                                   {period.deploymentId}
                                 </span>
                                 <span
@@ -1915,7 +1859,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   )}
                 </>
               )}
-            </Panel>
+            </Section>
             {scheduleConfirmation && (
               <ConfirmDialog
                 title="Recalculate existing check expiry?"
@@ -1987,7 +1931,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
     setBusy('create');
     if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
       setError(
-        'Use 3–32 lowercase letters, numbers, dots, dashes or underscores.',
+        'Use 3 to 32 lowercase letters, numbers, dots, dashes or underscores.',
       );
       setBusy('');
       return;
@@ -2073,27 +2017,23 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
   }
   return (
     <>
-      <PageIntro eyebrow="Central operations" title="Platform accounts">
-        Invite and disable central platform identities. Account management is
-        restricted to platform administrators. If someone loses their phone and
-        their backup codes, the platform owner can reset their second factor: it
-        removes their authenticator app, backup codes and passkeys, ends their
-        sessions and is written to the audit log. They set up a new one at their
-        next sign-in.
+      <PageIntro title="Platform accounts">
+        People who run the portal itself. They do not see cases. If someone
+        loses their phone and backup codes, the platform owner can reset their
+        second sign-in step, and they set up a new one the next time they sign
+        in.
       </PageIntro>
-      <HealthNav active="accounts" canAdmin />
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <Panel
-        title="Platform accounts"
-        subtitle="Only records returned by the live staff accounts service are shown."
+        title="Accounts"
         action={
           <button
             className="usa-button usa-button--outline"
             type="button"
             onClick={remote.reload}
           >
-            Refresh accounts
+            Refresh
           </button>
         }
       >
@@ -2102,7 +2042,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
         ) : remote.error ? (
           <ErrorState message={remote.error} retry={remote.reload} />
         ) : platformAccounts.length === 0 ? (
-          <Empty title="No platform accounts returned" />
+          <p>There are no platform accounts yet.</p>
         ) : (
           <div className="usa-table-container--scrollable" tabIndex={0}>
             <table className="usa-table usa-table--borderless">
@@ -2112,8 +2052,8 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                   <th>Name</th>
                   <th>Role</th>
                   <th>Status</th>
-                  <th>Second factor</th>
-                  <th>Account control</th>
+                  <th>Second sign-in step</th>
+                  <th>Change</th>
                 </tr>
               </thead>
               <tbody>
@@ -2150,7 +2090,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                                 onClick={() => void resetSecondFactor(account)}
                                 data-testid={`button-confirm-reset-${account.username}`}
                               >
-                                Confirm reset
+                                Reset it now
                               </button>
                               <button
                                 className="usa-button usa-button--outline"
@@ -2168,11 +2108,11 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                               onClick={() => setConfirmReset(account.username)}
                               data-testid={`button-reset-second-factor-${account.username}`}
                             >
-                              Reset second factor
+                              Reset second sign-in step
                             </button>
                           ))}
                         {protectedAccount ? (
-                          'Protected account'
+                          'Cannot be turned off here'
                         ) : active ? (
                           <button
                             className="usa-button usa-button--secondary"
@@ -2202,13 +2142,13 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
         )}
       </Panel>
       <Panel
-        title="Invite platform account"
-        subtitle="Sends a one-time sign-in link to their email address."
+        title="Invite someone"
+        subtitle="They get an email with a link that signs them in once."
       >
         <form className="form-grid" onSubmit={event => void create(event)}>
           <Field
             label="Username"
-            hint="3–32 lowercase letters, numbers, dots, dashes or underscores."
+            hint="3 to 32 lowercase letters, numbers, dots, dashes or underscores."
           >
             <input
               value={username}
@@ -2237,16 +2177,16 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
               required
             />
           </Field>
-          <Field label="Platform role">
+          <Field label="What can they do?">
             <select
               value={role}
               onChange={event => setRole(event.target.value as typeof role)}
             >
               <option value="platform_operator">
-                Platform operator · read only
+                Read only (platform operator)
               </option>
               <option value="platform_admin">
-                Platform administrator · configuration access
+                Read and change settings (platform administrator)
               </option>
             </select>
           </Field>
@@ -2256,7 +2196,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
               className="usa-button"
               disabled={busy === 'create'}
             >
-              {busy === 'create' ? 'Creating…' : 'Create platform account'}
+              {busy === 'create' ? 'Sending…' : 'Send the invitation'}
             </button>
           </div>
         </form>
@@ -2354,19 +2294,20 @@ function AuthMethodsPanel() {
             });
       if (result?.error) {
         setSsoError(
-          result.error.message || 'Agency SSO provider could not be saved.',
+          result.error.message ||
+            'The agency’s sign-in could not be connected.',
         );
         return;
       }
       setSsoMessage(
-        `Registered ${ssoProtocol.toUpperCase()} SSO provider "${cleanProviderId}" for ${cleanDomain}.`,
+        `Staff with an address at ${cleanDomain} can now sign in with ${cleanProviderId}.`,
       );
       setClientSecret('');
     } catch (err) {
       setSsoError(
         err instanceof Error
           ? err.message
-          : 'Agency SSO provider could not be saved.',
+          : 'The agency’s sign-in could not be connected.',
       );
     } finally {
       setSsoBusy(false);
@@ -2375,12 +2316,12 @@ function AuthMethodsPanel() {
 
   return (
     <Panel
-      title="Passkeys and agency SSO"
-      subtitle="Enroll a passkey for one-tap sign-in on this device, or connect an agency OIDC or SAML 2.0 identity provider (such as Microsoft Entra ID, Okta, or Login.gov)."
+      title="Ways to sign in"
+      subtitle="Add a passkey for yourself, or let an agency’s staff sign in with the account they already have."
     >
       <div className="stack">
         <div>
-          <h3 className="margin-top-0 margin-bottom-1">Device passkey</h3>
+          <h3 className="margin-top-0 margin-bottom-1">Your passkey</h3>
           {passkeyMessage && <Notice tone="success">{passkeyMessage}</Notice>}
           {passkeyError && <Notice tone="error">{passkeyError}</Notice>}
           <button
@@ -2390,7 +2331,9 @@ function AuthMethodsPanel() {
             onClick={() => void addPasskey()}
             data-testid="button-add-passkey"
           >
-            {passkeyBusy ? 'Waiting for device…' : 'Add passkey on this device'}
+            {passkeyBusy
+              ? 'Waiting for device…'
+              : 'Add a passkey on this device'}
           </button>
         </div>
 
@@ -2400,7 +2343,7 @@ function AuthMethodsPanel() {
           data-testid="form-register-sso"
         >
           <h3 className="margin-top-0 margin-bottom-1">
-            Register agency OIDC or SAML SSO
+            Connect an agency’s own sign-in
           </h3>
           {ssoMessage && <Notice tone="success">{ssoMessage}</Notice>}
           {ssoError && <Notice tone="error">{ssoError}</Notice>}
@@ -2415,14 +2358,17 @@ function AuthMethodsPanel() {
               <option value="saml">SAML 2.0</option>
             </select>
           </Field>
-          <Field label="Provider ID" hint="Example: maryland-dhs-entra">
+          <Field
+            label="Provider ID"
+            hint="A short name, such as cedar-county-entra."
+          >
             <input
               value={providerId}
               onChange={event => setProviderId(event.target.value)}
               required
             />
           </Field>
-          <Field label="Agency email domain" hint="Example: maryland.gov">
+          <Field label="Agency email domain" hint="Such as example.gov.">
             <input
               value={domain}
               onChange={event => setDomain(event.target.value)}
@@ -2468,7 +2414,7 @@ function AuthMethodsPanel() {
             </>
           ) : (
             <>
-              <Field label="SAML Entry Point (SSO URL)">
+              <Field label="SAML sign-in address">
                 <input
                   type="url"
                   value={samlEntryPoint}
@@ -2476,7 +2422,7 @@ function AuthMethodsPanel() {
                   required
                 />
               </Field>
-              <Field label="IdP X.509 certificate (PEM)">
+              <Field label="Sign-in provider’s certificate (PEM)">
                 <textarea
                   value={samlCert}
                   onChange={event => setSamlCert(event.target.value)}
@@ -2488,51 +2434,12 @@ function AuthMethodsPanel() {
           )}
           <div>
             <button type="submit" className="usa-button" disabled={ssoBusy}>
-              {ssoBusy ? 'Saving provider…' : 'Register agency SSO provider'}
+              {ssoBusy ? 'Connecting…' : 'Connect this sign-in'}
             </button>
           </div>
         </form>
       </div>
     </Panel>
-  );
-}
-
-export function PlatformAuditPage() {
-  const remote = useRemote(signal => api.platformHealthAudit(signal), []);
-  const entries = remote.data?.entries || [];
-  return (
-    <>
-      <PageIntro eyebrow="Central operations" title="Platform audit trail">
-        Immutable platform actions returned by the platform audit service.
-      </PageIntro>
-      <HealthNav active="audit" canAdmin />
-      <Panel
-        title="Recorded platform activity"
-        subtitle="Entries are shown as returned. This view does not add or infer events."
-        action={
-          <button
-            className="usa-button usa-button--outline"
-            type="button"
-            onClick={remote.reload}
-          >
-            Refresh audit
-          </button>
-        }
-      >
-        {remote.loading ? (
-          <Loading label="Loading platform audit trail" />
-        ) : remote.error ? (
-          <ErrorState message={remote.error} retry={remote.reload} />
-        ) : entries.length === 0 ? (
-          <Empty title="No platform audit entries returned" />
-        ) : (
-          <AuditEntriesTable
-            entries={entries as Array<Record<string, unknown>>}
-            detailsLabel="Inspect returned details"
-          />
-        )}
-      </Panel>
-    </>
   );
 }
 
@@ -2589,14 +2496,10 @@ export function OwnerSetupPage({
     }
   }
   return (
-    <div className="staff-access staff-access--owner maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6">
-      <PageIntro
-        eyebrow="Central platform · first access"
-        title="Establish the platform owner"
-      >
-        Create the first administrator account. Once this account is created,
-        open sign-up closes automatically, and you set up a second sign-in step
-        (a code from an authenticator app) before the portal opens.
+    <div className="apply">
+      <PageIntro title="Set up the first account">
+        This account owns the portal, and only one can be made here. Next you
+        add a second sign-in step, and then the portal opens.
       </PageIntro>
       <Panel title="Platform owner account">
         {status.loading ? (
@@ -2609,8 +2512,8 @@ export function OwnerSetupPage({
           </Notice>
         ) : status.data.setupCodeRequired !== true ? (
           <Notice tone="error">
-            First-owner setup is disabled because the server has no setup code.
-            Configure the owner setup secret before continuing.
+            The portal has no setup code yet. Whoever hosts it has to add one
+            before this page works.
           </Notice>
         ) : (
           <form className="stack" onSubmit={event => void submit(event)}>
@@ -2632,7 +2535,10 @@ export function OwnerSetupPage({
                 required
               />
             </Field>
-            <Field label="Owner setup code">
+            <Field
+              label="Setup code"
+              hint="It is in the portal’s hosting settings, as OWNER_SETUP_CODE."
+            >
               <input
                 type="password"
                 value={setupCode}
@@ -2644,12 +2550,12 @@ export function OwnerSetupPage({
             </Field>
             <div className="usa-form-group app-field">
               <label className="usa-label" htmlFor="owner-setup-password">
-                Owner password
+                New password
               </label>
               <div className="usa-hint" id="owner-setup-password-hint">
                 {passwordHint(passwordPolicy.minimumLength)}
               </div>
-              <div style={{display: 'grid', gap: 8}}>
+              <div className="stack">
                 <input
                   className="usa-input"
                   id="owner-setup-password"
@@ -2661,19 +2567,12 @@ export function OwnerSetupPage({
                   maxLength={200}
                   required
                   aria-describedby="owner-setup-password-hint"
-                  style={{width: '100%'}}
                 />
                 <button
-                  className="usa-button usa-button--outline"
+                  className="usa-button usa-button--unstyled"
                   type="button"
                   aria-pressed={showPassword}
                   onClick={() => setShowPassword(value => !value)}
-                  style={{
-                    minHeight: 44,
-                    margin: 0,
-                    justifySelf: 'start',
-                    whiteSpace: 'nowrap',
-                  }}
                 >
                   {showPassword ? 'Hide password' : 'Show password'}
                 </button>

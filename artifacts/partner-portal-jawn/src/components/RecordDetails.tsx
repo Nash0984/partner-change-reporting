@@ -2,6 +2,8 @@
 import type {ReactNode} from 'react';
 import {formatDate} from '../useRemote';
 
+const SHORT_NAMES = /\b(agi|ctc|eitc|fpl|magi|snap|ssi|ssn|tanf|vita|wic)\b/gi;
+
 /** "certifyingOfficialName" or "certifying_official_name" as "Certifying official name". */
 export function nameInWords(name: string): string {
   const words = name
@@ -10,7 +12,10 @@ export function nameInWords(name: string): string {
     .toLowerCase()
     .replace(/\bid\b/g, 'number')
     .trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return (words.charAt(0).toUpperCase() + words.slice(1)).replace(
+    SHORT_NAMES,
+    name => name.toUpperCase(),
+  );
 }
 
 function valueInWords(value: unknown): ReactNode {
