@@ -1662,6 +1662,19 @@ export const api = {
     request<JsonRecord>('/v1/person/sign-in', 'POST', {caseId, code}),
   personConsents: () => request<PersonConsents>('/v1/person/consents'),
   exampleCase: () => request<ExampleCase>('/v1/public/example-case'),
+  examplePartner: () => request<ExamplePartner>('/v1/public/example-partner'),
+  partnerSession: () =>
+    request<{user: {displayName: string; organization: string}}>(
+      '/v1/partner/mobile/session',
+    ),
+  partnerSignOut: () =>
+    request<JsonRecord>('/v1/partner/mobile/sign-out', 'POST'),
+  partnerReportChoices: () =>
+    request<{programs: PartnerReportChoices}>('/v1/partner/report-choices'),
+  partnerReports: () =>
+    request<{reports: PartnerReport[]}>('/v1/partner/reports'),
+  sendPartnerReport: (kind: PartnerReport['kind'], record: JsonRecord) =>
+    request<{id: string}>('/v1/partner/reports', 'POST', {kind, record}),
   answerDeadlines: (caseId: string, signal?: AbortSignal) =>
     request<{deadlines: RecordedNotice[]}>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/answer-deadlines`,
@@ -1893,9 +1906,40 @@ export type PersonVerificationStatusResponse = {
   overview?: PersonVerificationOverview;
 };
 
+/** What one organization may report, by program. */
+export type PartnerReportChoices = Record<
+  Program,
+  {
+    activities: {code: string; label: string}[];
+    reasons: {id: string; label: string; needsStatement: boolean}[];
+  }
+>;
+/** One report that a community partner sent, as the partner sees it. */
+export type PartnerReport = {
+  id: string;
+  kind: 'activity' | 'exemption';
+  program: Program;
+  clientCaseId: string;
+  hours: number | null;
+  from: string | null;
+  status: string;
+  /** Who typed it, or null when the partner's own computer system sent it. */
+  typedBy: string | null;
+  receivedAt: string;
+  reviewedAt: string | null;
+};
+export type ExamplePartner = {
+  today: string;
+  person: string;
+  organization: string;
+  programs: PartnerReportChoices;
+  reports: PartnerReport[];
+};
 export type QueueItem = {
   id: string;
   organization: string;
+  /** The partner account that typed the report. Null when a computer system signed and sent it. */
+  typedBy?: string | null;
   kind: string;
   program: Program;
   clientCaseId: string;

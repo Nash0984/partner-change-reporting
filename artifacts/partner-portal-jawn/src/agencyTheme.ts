@@ -42,7 +42,7 @@ export function useAgencyTheme(themeId: InstanceScope['themeId'] | undefined) {
       '--font-display':
         theme.typography.headingStyle === 'serif'
           ? 'Georgia, "Times New Roman", serif'
-          : 'system-ui, -apple-system, "Segoe UI", sans-serif',
+          : 'var(--font-text)',
     };
     for (const [name, value] of Object.entries(values))
       root.style.setProperty(name, value);

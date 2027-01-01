@@ -24,6 +24,7 @@ import {
   Check,
   tagClass,
   Card,
+  TableFrame,
 } from '../components';
 import {
   passwordHint,
@@ -133,8 +134,9 @@ function Metric({
 function TrendChart({series}: {series: PlatformHealthOverview['series']}) {
   if (!series.length)
     return (
-      <Empty title="No probe samples in this window">
-        The service returned no minute-level availability checks.
+      <Empty title="No checks in this time">
+        The portal checks itself every minute. Nothing was recorded for the time
+        you chose.
       </Empty>
     );
   const width = 680,
@@ -192,7 +194,7 @@ function TrendChart({series}: {series: PlatformHealthOverview['series']}) {
           <i className="legend-mark error" /> Checks that failed
         </span>
       </div>
-      <p className="text-base-dark font-sans-3xs" style={{marginTop: 12}}>
+      <p className="muted">
         The portal checks its database every minute. These are not visits by
         people.
       </p>
@@ -849,10 +851,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                           source yet
                         </div>
                       </div>
-                      <p
-                        className="text-base-dark font-sans-3xs"
-                        style={{marginTop: 12}}
-                      >
+                      <p className="muted">
                         This counts the law or guidance found for each program.
                         It does not show whether an agency set a schedule.
                       </p>
@@ -869,7 +868,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
               {result.byProgram.length === 0 ? (
                 <Empty title="No checks yet" />
               ) : (
-                <div className="usa-table-container--scrollable" tabIndex={0}>
+                <TableFrame label="Checks by program">
                   <table className="usa-table usa-table--borderless">
                     <thead>
                       <tr>
@@ -900,7 +899,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </TableFrame>
               )}
             </Section>
             <Section
@@ -915,7 +914,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                   retry={deployments.reload}
                 />
               ) : deployments.data?.deployments.length ? (
-                <div className="usa-table-container--scrollable" tabIndex={0}>
+                <TableFrame label="Agencies being checked">
                   <table className="usa-table usa-table--borderless">
                     <thead>
                       <tr>
@@ -968,7 +967,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </TableFrame>
               ) : (
                 <p>No deployment has been added.</p>
               )}
@@ -1014,7 +1013,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                         ))}
                       </div>
                     ) : (
-                      <p className="text-base-dark font-sans-3xs">
+                      <p className="muted">
                         No program codes have been returned in the retention
                         catalog.
                       </p>
@@ -1324,7 +1323,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                             </span>
                           </div>
                           {schedule && (
-                            <p className="text-base-dark font-sans-3xs">
+                            <p className="muted">
                               {authorityTypeLabels[schedule.authorityType]},{' '}
                               {schedule.recordScope},{' '}
                               {schedule.authorityReference},{' '}
@@ -1510,7 +1509,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                             </form>
                           )}
                           {!canAdmin && (
-                            <p className="text-base-dark font-sans-3xs">
+                            <p className="muted">
                               Platform operators can review this schedule but
                               cannot change it.
                             </p>
@@ -1845,7 +1844,7 @@ export function PlatformHealthPage({user}: {user: StaffUser}) {
                                   )}
                                 </div>
                                 {!canAdmin && (
-                                  <p className="text-base-dark font-sans-3xs">
+                                  <p className="muted">
                                     Platform operators can review period
                                     controls but cannot change them.
                                   </p>
@@ -2044,7 +2043,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
         ) : platformAccounts.length === 0 ? (
           <p>There are no platform accounts yet.</p>
         ) : (
-          <div className="usa-table-container--scrollable" tabIndex={0}>
+          <TableFrame label="Platform accounts">
             <table className="usa-table usa-table--borderless">
               <thead>
                 <tr>
@@ -2138,7 +2137,7 @@ export function PlatformAccountsPage({user}: {user: StaffUser}) {
                 })}
               </tbody>
             </table>
-          </div>
+          </TableFrame>
         )}
       </Panel>
       <Panel

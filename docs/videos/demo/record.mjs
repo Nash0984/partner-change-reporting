@@ -199,7 +199,7 @@ const videos = {
     sub: 'Employers, training providers, volunteer sites and case managers.',
     beats: [
       {
-        say: 'Community partners send work hours and exemption claims to a signed API, from their own systems.',
+        say: 'Community partners send work hours and exemption claims from their own systems, or on a form after they sign in.',
         pre: go(A, '/developer/api'),
         focus: 'h1',
       },

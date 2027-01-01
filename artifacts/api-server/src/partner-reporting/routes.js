@@ -12,6 +12,7 @@ import {
   parseHours,
   jobSearchNote,
   partnerTypeMayReport,
+  reportChoicesFor,
   socialSecurityNumberProblems,
   hasSocialSecurityNumber,
   PARTNER_TYPES,
@@ -84,7 +85,10 @@ import {
   latestCheckpointNote,
 } from './audit-log.js';
 import {staffAccountRoutes} from './staff-accounts.js';
-import {partnerMobileRoutes} from './partner-mobile-accounts.js';
+import {
+  currentPartnerUser,
+  partnerMobileRoutes,
+} from './partner-mobile-accounts.js';
 import {
   DEFAULT_THEME_ID,
   THEME_OPTIONS,
@@ -146,15 +150,9 @@ async function rateCheck(q, bucket) {
 }
 rateCheck.detailed = rateCheckDetailed;
 
-// Steps every partner request goes through, in order. The request signature is checked first
-// (RFC 9421, lib/partner-signatures.js). A verified partner is limited per partner; anything else is
-// limited per client address, so an unsigned request cannot use up a real partner's allowance.
-async function partnerGate(q, req, env, checks) {
-  const verified = await verifyPartnerRequest(q, req, env);
-  const {hits, retryAfterSeconds} = await rateCheckDetailed(
-    q,
-    verified.partner ? 'partner:' + verified.partner.id : 'ip:' + req.ip,
-  );
+// At most so many requests a minute for one partner, or for one address when the partner is not known.
+async function partnerRateLimit(q, bucket, checks) {
+  const {hits, retryAfterSeconds} = await rateCheckDetailed(q, bucket);
   if (hits > RATE_LIMIT_PER_MINUTE) {
     const waitLabel =
       retryAfterSeconds === 1 ? '1 second' : `${retryAfterSeconds} seconds`;
@@ -163,25 +161,65 @@ async function partnerGate(q, req, env, checks) {
       result: 'fail',
       detail: `Request ${hits} in the last 60 seconds. The limit is ${RATE_LIMIT_PER_MINUTE}. Try again in ${waitLabel}.`,
     });
-    return {
-      stop: json(
-        429,
-        {
-          success: false,
-          code: 'RATE_LIMITED',
-          error: `Too many requests. Wait ${waitLabel} before trying again. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
-          retryAfterSeconds,
-          checks,
-        },
-        {'Retry-After': String(retryAfterSeconds)},
-      ),
-    };
+    return json(
+      429,
+      {
+        success: false,
+        code: 'RATE_LIMITED',
+        error: `Too many requests. Wait ${waitLabel} before trying again. The limit is ${RATE_LIMIT_PER_MINUTE} in any 60 seconds.`,
+        retryAfterSeconds,
+        checks,
+      },
+      {'Retry-After': String(retryAfterSeconds)},
+    );
   }
   checks.push({
     check: 'Rate limit',
     result: 'pass',
     detail: `Request ${hits} of ${RATE_LIMIT_PER_MINUTE} in the last 60 seconds.`,
   });
+  return null;
+}
+
+// A partner sends nothing without a signed data sharing agreement.
+async function agreementCheck(q, req, partner, checks) {
+  if (!partner.dsa_active) {
+    await audit(q, 'partner:' + partner.name, 'DSA_REFUSED', {
+      ip: req.ip,
+      path: req.path.slice(0, 100),
+    });
+    checks.push({
+      check: 'Data sharing agreement',
+      result: 'fail',
+      detail: 'No active agreement on file.',
+    });
+    return json(403, {
+      success: false,
+      code: PARTNER_ERROR_CODES.DSA_REQUIRED,
+      error:
+        'Your organization needs a signed data sharing agreement before it can send reports.',
+      checks,
+    });
+  }
+  checks.push({
+    check: 'Data sharing agreement',
+    result: 'pass',
+    detail: 'Active partner data sharing agreement on file.',
+  });
+  return null;
+}
+
+// Steps every partner request goes through, in order. The request signature is checked first
+// (RFC 9421, lib/partner-signatures.js). A verified partner is limited per partner; anything else is
+// limited per client address, so an unsigned request cannot use up a real partner's allowance.
+async function partnerGate(q, req, env, checks) {
+  const verified = await verifyPartnerRequest(q, req, env);
+  const limited = await partnerRateLimit(
+    q,
+    verified.partner ? 'partner:' + verified.partner.id : 'ip:' + req.ip,
+    checks,
+  );
+  if (limited) return {stop: limited};
   if (!verified.partner) {
     await audit(q, 'partner:unknown', 'PARTNER_SIGNATURE_REFUSED', {
       code: verified.code,
@@ -204,31 +242,8 @@ async function partnerGate(q, req, env, checks) {
     result: 'pass',
     detail: `${partner.name} signed with key ${key.fingerprint.slice(0, 16)}. RFC 9421, ed25519.`,
   });
-  if (!partner.dsa_active) {
-    await audit(q, 'partner:' + partner.name, 'DSA_REFUSED', {
-      ip: req.ip,
-      path: req.path.slice(0, 100),
-    });
-    checks.push({
-      check: 'Data sharing agreement',
-      result: 'fail',
-      detail: 'No active agreement on file.',
-    });
-    return {
-      stop: json(403, {
-        success: false,
-        code: PARTNER_ERROR_CODES.DSA_REQUIRED,
-        error:
-          'Your organization needs a signed data sharing agreement before it can send reports.',
-        checks,
-      }),
-    };
-  }
-  checks.push({
-    check: 'Data sharing agreement',
-    result: 'pass',
-    detail: 'Active partner data sharing agreement on file.',
-  });
+  const unsigned = await agreementCheck(q, req, partner, checks);
+  if (unsigned) return {stop: unsigned};
   const standing = await partnerStanding(q, req, partner, checks);
   if (standing) return {stop: standing};
   return {partner, key};
@@ -443,9 +458,7 @@ async function replacementTarget(q, partner, kind, caseId, body) {
 // earlier one: the earlier one is marked superseded in the same statement, so staff never review both.
 async function storeReport(
   q,
-  partner,
-  key,
-  signature,
+  {partner, key = null, signature = null, user = null},
   kind,
   caseId,
   body,
@@ -506,8 +519,8 @@ async function storeReport(
            and status in ('pending', 'returned') for update),
        sub as (
          insert into submissions (partner_id, kind, case_id, body, hours, citation, partner_key_id, signature,
-                                  report_id, record_sha256, replaces_submission_id)
-         select $1,$2,$3,$4::jsonb,$5,$6,$9,$10,$11,$13,(select id from old)
+                                  report_id, record_sha256, replaces_submission_id, partner_user_id)
+         select $1,$2,$3,$4::jsonb,$5,$6,$9,$10,$11,$13,(select id from old),$14
          -- The consent is checked again in the insert itself, so a yes stopped a moment ago cannot let a report in.
          where exists (select 1 from partner_consents c where c.case_id = $3 and c.partner_id = $1 and c.status = 'active'
                          and current_date between c.starts_on and c.ends_on)
@@ -529,13 +542,16 @@ async function storeReport(
         JSON.stringify(body),
         hours,
         citation,
-        'partner:' + partner.name,
+        user
+          ? `partner-user:${partner.id}:${user.username}`
+          : 'partner:' + partner.name,
         kind === 'activity' ? 'ACTIVITY_REPORTED' : 'EXEMPTION_CLAIMED',
-        key.id,
+        key?.id ?? null,
         signature,
         body.reportId ?? null,
         body.replacesReportId ?? null,
         digest,
+        user?.id ?? null,
       ],
     );
   } catch (err) {
@@ -619,15 +635,25 @@ async function postActivity(q, req, env) {
   if (g.stop) return g.stop;
   const signed = signedRecord(req, g.key, checks);
   if (signed.stop) return signed.stop;
-  const b = signed.record;
+  return activityReport(
+    q,
+    {partner: g.partner, key: g.key, signature: signed.signature},
+    signed.record,
+    checks,
+  );
+}
+
+// Hours, from a signed request or from a signed-in partner account (see postTypedReport).
+async function activityReport(q, sender, b, checks) {
   const problems = validateActivity(b);
-  if (problems.length) return refuseShape(q, g.partner, b, problems, checks);
+  if (problems.length)
+    return refuseShape(q, sender.partner, b, problems, checks);
   checks.push({
     check: 'Request shape',
     result: 'pass',
     detail: 'All required fields present and dates in order.',
   });
-  const refused = await consentCheck(q, g.partner, b.clientCaseId, checks);
+  const refused = await consentCheck(q, sender.partner, b.clientCaseId, checks);
   if (refused) return refused;
   const program = programOf(b);
   // Medicaid takes only the activities in 42 CFR 435.552(a); a partner's own SNAP codes do not carry over.
@@ -637,7 +663,9 @@ async function postActivity(q, req, env) {
   const allowed =
     component ||
     (program === 'snap' &&
-      (g.partner.allowed_activity_codes || []).includes(b.activityTypeCode));
+      (sender.partner.allowed_activity_codes || []).includes(
+        b.activityTypeCode,
+      ));
   if (!allowed) {
     checks.push({
       check: 'Activity component',
@@ -659,7 +687,7 @@ async function postActivity(q, req, env) {
   });
   if (component) {
     const wrongType = partnerTypeCheck(
-      g.partner,
+      sender.partner,
       component,
       'activity',
       checks,
@@ -675,9 +703,7 @@ async function postActivity(q, req, env) {
   // The signed record is stored exactly as signed, so its signature can be checked again later.
   return storeReport(
     q,
-    g.partner,
-    g.key,
-    signed.signature,
+    sender,
     'activity',
     b.clientCaseId,
     b,
@@ -693,15 +719,25 @@ async function postExemption(q, req, env) {
   if (g.stop) return g.stop;
   const signed = signedRecord(req, g.key, checks);
   if (signed.stop) return signed.stop;
-  const b = signed.record;
+  return exemptionReport(
+    q,
+    {partner: g.partner, key: g.key, signature: signed.signature},
+    signed.record,
+    checks,
+  );
+}
+
+// A reason the hours do not apply, from a signed request or from a signed-in partner account (see postTypedReport).
+async function exemptionReport(q, sender, b, checks) {
   const problems = validateExemption(b);
-  if (problems.length) return refuseShape(q, g.partner, b, problems, checks);
+  if (problems.length)
+    return refuseShape(q, sender.partner, b, problems, checks);
   checks.push({
     check: 'Request shape',
     result: 'pass',
     detail: 'All required fields present and dates in order.',
   });
-  const refused = await consentCheck(q, g.partner, b.clientCaseId, checks);
+  const refused = await consentCheck(q, sender.partner, b.clientCaseId, checks);
   if (refused) return refused;
   const program = programOf(b);
   const bases =
@@ -761,7 +797,7 @@ async function postExemption(q, req, env) {
       : 'No statement needed for this basis.',
   });
   const wrongType = partnerTypeCheck(
-    g.partner,
+    sender.partner,
     basis,
     'exemption claim',
     checks,
@@ -769,9 +805,7 @@ async function postExemption(q, req, env) {
   if (wrongType) return wrongType;
   return storeReport(
     q,
-    g.partner,
-    g.key,
-    signed.signature,
+    sender,
     'exemption',
     b.clientCaseId,
     b,
@@ -779,6 +813,104 @@ async function postExemption(q, req, env) {
     basis.citation,
     checks,
   );
+}
+
+// The signed-in partner account and its organization, once the agreement and the approval are in place. A report that
+// a person types takes the place of a signature with this: the agency made the account, and the account is named on
+// the report. Consent, partner type and staff review are the same as for a signed report.
+async function partnerAccountGate(q, req, env, checks) {
+  const user = await currentPartnerUser(q, req, env.betterAuth);
+  if (!user)
+    return {
+      stop: json(401, {success: false, error: 'Sign in to continue.'}),
+    };
+  const limited = await partnerRateLimit(
+    q,
+    'partner:' + user.partner_id,
+    checks,
+  );
+  if (limited) return {stop: limited};
+  const partner = (
+    await q('select * from partners where id = $1', [user.partner_id])
+  )[0];
+  checks.push({
+    check: 'Partner account',
+    result: 'pass',
+    detail: `${user.display_name} is signed in for ${partner.name}.`,
+  });
+  const stop =
+    (await agreementCheck(q, req, partner, checks)) ||
+    (await partnerStanding(q, req, partner, checks));
+  return stop ? {stop} : {partner, user};
+}
+
+// What this organization may report: the same lists, limited by partner type, that a report is checked against.
+async function getReportChoices(q, req, env) {
+  const g = await partnerAccountGate(q, req, env, []);
+  if (g.stop) return g.stop;
+  return json(200, {
+    success: true,
+    organization: g.partner.name,
+    programs: reportChoicesFor(g.partner),
+  });
+}
+
+async function postTypedReport(q, req, env) {
+  const checks = [];
+  const g = await partnerAccountGate(q, req, env, checks);
+  if (g.stop) return g.stop;
+  const {kind, record} = req.body || {};
+  const accept =
+    kind === 'activity'
+      ? activityReport
+      : kind === 'exemption'
+        ? exemptionReport
+        : null;
+  if (!accept || !record || typeof record !== 'object' || Array.isArray(record))
+    return json(422, {
+      success: false,
+      error:
+        'Send kind as "activity" or "exemption", and the report as record.',
+      checks,
+    });
+  return accept(
+    q,
+    g,
+    // The report always names the person whose account sent it.
+    {...record, certifyingOfficialName: g.user.display_name},
+    checks,
+  );
+}
+
+// The newest reports the organization sent, signed or typed, only on cases where the person's yes is in effect today.
+async function getPartnerReports(q, req, env) {
+  const g = await partnerAccountGate(q, req, env, []);
+  if (g.stop) return g.stop;
+  const rows = await q(
+    `select s.id, s.kind, s.case_id, s.body, s.hours::float as hours, s.status, s.created_at, s.reviewed_at, u.display_name as typed_by
+     from submissions s left join partner_users u on u.id = s.partner_user_id
+     where s.partner_id = $1
+       and exists (select 1 from partner_consents c where c.case_id = s.case_id and c.partner_id = $1 and c.status = 'active'
+                     and current_date between c.starts_on and c.ends_on)
+     order by s.created_at desc, s.id desc limit 50`,
+    [g.partner.id],
+  );
+  return json(200, {
+    success: true,
+    organization: g.partner.name,
+    reports: rows.map(row => ({
+      id: 'S-' + row.id,
+      kind: row.kind,
+      program: programOf(row.body),
+      clientCaseId: row.case_id,
+      hours: row.kind === 'activity' ? row.hours : null,
+      from: row.body.activityStartDate ?? row.body.appliesFrom ?? null,
+      status: row.status,
+      typedBy: row.typed_by ?? null,
+      receivedAt: row.created_at,
+      reviewedAt: row.reviewed_at,
+    })),
+  });
 }
 
 async function getCompliance(q, req, env, caseId) {
@@ -828,15 +960,15 @@ async function getCompliance(q, req, env, caseId) {
 async function getQueue(q, staff) {
   const rows = await q(
     `select * from (
-     (select s.*, p.name as partner_name, 0 as part,
+     (select s.*, p.name as partner_name, u.display_name as typed_by, 0 as part,
         (select d.last_day from answer_deadlines d
            where d.case_id = s.case_id and d.program = coalesce(s.body->>'program', 'snap') and d.withdrawn_at is null
            order by d.last_day < current_date, abs(d.last_day - current_date) limit 1) as response_due
-       from submissions s join partners p on p.id = s.partner_id
+       from submissions s join partners p on p.id = s.partner_id left join partner_users u on u.id = s.partner_user_id
        where s.status = 'pending' and coalesce(s.body->>'program', 'snap') = any($1))
      union all
-     (select s.*, p.name as partner_name, 1 as part, null::date as response_due
-       from submissions s join partners p on p.id = s.partner_id
+     (select s.*, p.name as partner_name, u.display_name as typed_by, 1 as part, null::date as response_due
+       from submissions s join partners p on p.id = s.partner_id left join partner_users u on u.id = s.partner_user_id
        where s.status <> 'pending' and not (s.status = 'superseded' and s.reviewed_at is null) and coalesce(s.body->>'program', 'snap') = any($1) order by s.reviewed_at desc limit 20)) queue
      order by part, response_due nulls last,
        case when part = 0 then extract(epoch from created_at) else -extract(epoch from reviewed_at) end, id`,
@@ -848,6 +980,7 @@ async function getQueue(q, staff) {
     items: rows.map(r => ({
       id: 'S-' + r.id,
       organization: r.partner_name,
+      typedBy: r.typed_by ?? null,
       kind: r.kind,
       program: programOf(r.body),
       clientCaseId: r.case_id,
@@ -1228,6 +1361,12 @@ export async function handle(req, q, env) {
     if (person) return person;
     const partnerMobile = await partnerMobileRoutes(q, req, env.betterAuth);
     if (partnerMobile) return partnerMobile;
+    if (method === 'GET' && path === '/v1/partner/report-choices')
+      return await getReportChoices(q, req, env);
+    if (method === 'GET' && path === '/v1/partner/reports')
+      return await getPartnerReports(q, req, env);
+    if (method === 'POST' && path === '/v1/partner/reports')
+      return await postTypedReport(q, req, env);
     if (method === 'POST' && path === '/v1/activity-certifications')
       return await postActivity(q, req, env);
     if (method === 'POST' && path === '/v1/exemption-claims')

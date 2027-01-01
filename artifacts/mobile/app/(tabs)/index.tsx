@@ -57,11 +57,11 @@ function resultSummary(r: ProgramMonthResult): {label: string; tone: TagTone} {
   }
   switch (r.status) {
     case 'met':
-      return {label: 'Complete — no action needed', tone: 'good'};
+      return {label: 'Complete, no action needed', tone: 'good'};
     case 'exempt':
-      return {label: 'Exempt — no action needed', tone: 'good'};
+      return {label: 'Exempt, no action needed', tone: 'good'};
     case 'excluded':
-      return {label: 'Excluded — no action needed', tone: 'good'};
+      return {label: 'Excluded, no action needed', tone: 'good'};
     case 'short':
       return {label: 'Records need review', tone: 'urgent'};
     default:
@@ -600,7 +600,7 @@ export default function ResidentStatusScreen() {
                                         {color: theme.colors.accent},
                                       ]}
                                     >
-                                      Sources checked in order
+                                      Where we looked, in order
                                     </Text>
                                     {r.sourcesChecked.map(src => (
                                       <Text

@@ -1,7 +1,7 @@
 # Visual layout checks
 
 The Playwright suite captures the public home, application-unavailable state,
-resident case access, community partner guide, staff sign-in, first-owner setup,
+resident case access, community partner page, sign-in and guide, staff sign-in, first-owner setup,
 agency report queue, and platform health dashboard. It runs each page at desktop
 (1440 × 1000), tablet (768 × 1024), and phone (390 × 844) viewports. The
 OpenAPI fixture comes from the API artifact's live specification builder; other

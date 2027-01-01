@@ -2,7 +2,7 @@
 // choice of programs.
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {Link, useSearch} from 'wouter';
-import {Check, Field, Notice} from '../components';
+import {Check, Field, Notice, TableFrame} from '../components';
 import {responseError} from '../useRemote';
 
 type OutcomeState = {tone: 'success' | 'error'; text: string; place: string};
@@ -71,12 +71,7 @@ export function ListTable({
   testId?: string;
 }) {
   return (
-    <div
-      className="usa-table-container--scrollable"
-      tabIndex={0}
-      role="region"
-      aria-label={label}
-    >
+    <TableFrame label={label}>
       <table
         className="usa-table usa-table--borderless staff-table"
         data-testid={testId}
@@ -92,7 +87,7 @@ export function ListTable({
         </thead>
         <tbody>{children}</tbody>
       </table>
-    </div>
+    </TableFrame>
   );
 }
 

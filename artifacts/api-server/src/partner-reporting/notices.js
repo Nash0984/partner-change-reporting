@@ -207,7 +207,7 @@ export function buildPlainLanguageNotice(caseId, result) {
   const monthLabel = formatMonthLabel(result.month);
   const sourcesSummary = summarizeSourcesChecked(result.sourcesChecked);
   const workerNote =
-    'Note: This update covers only your monthly work-requirement verification. An eligibility worker makes official benefit decisions.';
+    'This letter is only about your monthly hours. An eligibility worker makes the decisions about your benefits.';
 
   if (
     result.status === 'met' ||
@@ -231,11 +231,11 @@ export function buildPlainLanguageNotice(caseId, result) {
       program: result.program,
       outcomeStatus: result.status,
       actionNeeded: false,
-      subject: `${programLabel} verification complete for ${monthLabel} — no extra paperwork needed`,
+      subject: `${programLabel} hours for ${monthLabel}: done, no extra paperwork needed`,
       bodyText: [
-        `For ${monthLabel} (${programLabel}, case ${caseId}), your monthly work-requirement check is complete. You do not need to send extra paperwork for this month.`,
+        `Your ${programLabel} hours for ${monthLabel} are done (case ${caseId}). You do not need to send anything for this month.`,
         `Why: ${how}`,
-        `Sources checked in order:\n${sourcesSummary}`,
+        `Where we looked, in order:\n${sourcesSummary}`,
         workerNote,
       ].join('\n\n'),
       sourcesChecked: result.sourcesChecked || [],
@@ -254,14 +254,14 @@ export function buildPlainLanguageNotice(caseId, result) {
       program: result.program,
       outcomeStatus: 'short',
       actionNeeded: true,
-      subject: `Action needed: ${programLabel} verification for ${monthLabel}`,
+      subject: `Action needed: your ${programLabel} hours for ${monthLabel}`,
       bodyText: [
-        `For ${monthLabel} (${programLabel}, case ${caseId}), we checked agency records first and then approved community partner records, and found ${totalHours} of the ${needed} hours needed.`,
+        `For ${monthLabel}, we found ${totalHours} of the ${needed} hours you need for ${programLabel} (case ${caseId}). We looked at agency records first, and then at reports from community partners.`,
         'What you can do: Send the agency proof of your work, training, community service or school hours. Or tell the agency why this rule should not apply to you. You can also let a community partner send your records.',
         ...(result.coverageProtection
           ? [`Your coverage: ${result.coverageProtection.reason}`]
           : []),
-        `Sources checked in order:\n${sourcesSummary}`,
+        `Where we looked, in order:\n${sourcesSummary}`,
         workerNote,
       ].join('\n\n'),
       sourcesChecked: result.sourcesChecked || [],
@@ -274,9 +274,9 @@ export function buildPlainLanguageNotice(caseId, result) {
     program: result.program,
     outcomeStatus: 'unknown',
     actionNeeded: false,
-    subject: `${programLabel} verification update for ${monthLabel} — no action needed`,
+    subject: `${programLabel} hours for ${monthLabel}: no action needed`,
     bodyText: [
-      `For ${monthLabel} (${programLabel}, case ${caseId}), no monthly work requirement applies to this month. You do not need to send paperwork.`,
+      `You do not have to show hours for ${programLabel} for ${monthLabel} (case ${caseId}). You do not need to send anything.`,
       result.reason || 'No rule applies to this month.',
       workerNote,
     ].join('\n\n'),

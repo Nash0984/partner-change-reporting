@@ -68,6 +68,13 @@ export const PARTNER_BETTER_AUTH_SCHEMA = [
   'drop table if exists partner_sessions',
 ];
 
+// A report that someone typed in their partner account names that account. It has no key and no signature.
+export const PARTNER_TYPED_REPORTS_SCHEMA = [
+  'alter table submissions add column if not exists partner_user_id int',
+  `alter table submissions add constraint submissions_partner_user_fkey
+     foreign key (agency_key, partner_user_id) references partner_users(agency_key, id)`,
+];
+
 const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/;
 const EMAIL = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
@@ -183,7 +190,7 @@ export async function createPartnerUser(
       email,
       displayName,
       headers: req.headers,
-      callbackURL: '/',
+      callbackURL: '/partner',
     });
     return json(201, {
       success: true,
@@ -275,7 +282,7 @@ export async function setPartnerUserStatus(q, req, staff, partnerId, username) {
   });
 }
 
-async function currentPartnerUser(q, req, betterAuth) {
+export async function currentPartnerUser(q, req, betterAuth) {
   const authUser = await resolveBetterAuthUser(betterAuth, req.headers);
   if (!authUser?.id) return null;
 

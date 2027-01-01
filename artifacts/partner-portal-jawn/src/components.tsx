@@ -408,6 +408,55 @@ export function ErrorState({
     </Notice>
   );
 }
+/**
+ * The box around every table. On a phone each row turns into a block, so every cell needs the name of its column:
+ * the names are copied from the header row, and the roles keep the table a table for a screen reader.
+ */
+export function TableFrame({
+  label,
+  children,
+  'data-testid': testId,
+}: {
+  label?: string;
+  children: ReactNode;
+  'data-testid'?: string;
+}) {
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    for (const table of frame.current?.querySelectorAll('table') ?? []) {
+      const names = [...table.querySelectorAll('thead th')].map(
+        head => head.textContent?.trim() ?? '',
+      );
+      table.setAttribute('role', 'table');
+      for (const part of table.querySelectorAll('thead, tbody'))
+        part.setAttribute('role', 'rowgroup');
+      for (const head of table.querySelectorAll('thead th'))
+        head.setAttribute('role', 'columnheader');
+      for (const row of table.querySelectorAll('tr')) {
+        row.setAttribute('role', 'row');
+        if (row.parentElement?.tagName !== 'TBODY') continue;
+        [...row.children].forEach((cell, column) => {
+          cell.setAttribute(
+            'role',
+            cell.tagName === 'TH' ? 'rowheader' : 'cell',
+          );
+          if (names[column]) cell.setAttribute('data-label', names[column]);
+        });
+      }
+    }
+  });
+  return (
+    <div
+      className="table-frame"
+      ref={frame}
+      data-testid={testId}
+      {...(label ? {role: 'region', 'aria-label': label, tabIndex: 0} : {})}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function DateText({value}: {value?: string | null}) {
   if (!value) return <>Not recorded</>;
   return <time dateTime={value}>{formatDate(value)}</time>;

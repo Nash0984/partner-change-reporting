@@ -16,7 +16,8 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function buildMailHtml(subject, bodyText) {
+// One printed page in the portal's plain style: who it is from, one heading, and short paragraphs in black.
+function buildMailHtml(from, subject, bodyText) {
   const paragraphs = String(bodyText ?? '')
     .split(/\n{2,}/)
     .map(
@@ -24,8 +25,9 @@ function buildMailHtml(subject, bodyText) {
         `<p style="margin:0 0 12px;line-height:1.5;">${escapeHtml(p).replace(/\n/g, '<br>')}</p>`,
     )
     .join('');
-  return `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#111;margin:0.75in;">
-<h1 style="font-size:16pt;margin:0 0 16px;">${escapeHtml(subject)}</h1>${paragraphs}</body></html>`;
+  return `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;font-size:12pt;color:#000;margin:0.75in;">
+<p style="margin:0 0 24px;padding-bottom:8px;border-bottom:3px solid #000;font-size:14pt;font-weight:bold;">${escapeHtml(from)}</p>
+<h1 style="font-size:18pt;line-height:1.25;margin:0 0 16px;">${escapeHtml(subject)}</h1>${paragraphs}</body></html>`;
 }
 
 export function providerReadiness(env = {}) {
@@ -257,7 +259,7 @@ export async function sendMailLob(
       address_state: env.LOB_FROM_STATE,
       address_zip: env.LOB_FROM_ZIP,
     },
-    file: buildMailHtml(subject, text),
+    file: buildMailHtml(env.LOB_FROM_NAME, subject, text),
     color: false,
     use_type: 'operational',
   };

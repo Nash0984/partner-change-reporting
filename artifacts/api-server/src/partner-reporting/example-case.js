@@ -2,6 +2,7 @@
 // is set on one fixed day. Its results, last days and limits come from the same functions that serve real cases.
 import {answersNeeded, medicaidLastDay} from './answer-deadlines.js';
 import {monthResult} from './monthly-results.js';
+import {reportChoicesFor} from './rules.js';
 import {consentNotice, personMonth, personRules} from './person-consent.js';
 
 const TODAY = '2027-08-14';
@@ -126,3 +127,26 @@ export function exampleCase() {
     },
   };
 }
+
+// A made-up school's partner account, set on the same day, so visitors can try the form that community partners use.
+export const examplePartner = () => ({
+  success: true,
+  today: TODAY,
+  person: 'Jordan Lee',
+  organization: PARTNERS[1].name,
+  programs: reportChoicesFor({partner_type: 'training_provider'}),
+  reports: [
+    {
+      id: 'S-12',
+      kind: 'activity',
+      program: 'snap',
+      clientCaseId: CASE_ID,
+      hours: 25,
+      from: '2027-07-06',
+      status: 'approved',
+      typedBy: 'Jordan Lee',
+      receivedAt: '2027-08-02T14:00:00.000Z',
+      reviewedAt: '2027-08-04T14:00:00.000Z',
+    },
+  ],
+});

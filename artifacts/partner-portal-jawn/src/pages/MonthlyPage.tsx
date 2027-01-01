@@ -9,6 +9,7 @@ import {
   Notice,
   Panel,
   tagClass,
+  TableFrame,
 } from '../components';
 import {AnswerDeadlinesPanel} from '../components/AnswerDeadlinesPanel';
 import {CasePage} from '../components/CasePage';
@@ -315,12 +316,7 @@ function HoursAndNotices({caseId, user}: {caseId: string; user: StaffUser}) {
           ) : agencyRows.length === 0 ? (
             <p>There are no agency records on this case.</p>
           ) : (
-            <div
-              className="usa-table-container--scrollable"
-              tabIndex={0}
-              role="region"
-              aria-label="Agency records"
-            >
+            <TableFrame label="Agency records">
               <table
                 className="usa-table usa-table--borderless staff-table"
                 data-testid="table-agency-records"
@@ -365,7 +361,7 @@ function HoursAndNotices({caseId, user}: {caseId: string; user: StaffUser}) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableFrame>
           )}
         </Panel>
         <Panel

@@ -1,6 +1,6 @@
 // How SNAP benefits changed on one case, next to what should have changed them.
 import {api, type StaffUser} from '../api';
-import {ErrorState, Facts, Loading, tagClass} from '../components';
+import {ErrorState, Facts, Loading, tagClass, TableFrame} from '../components';
 import {CasePage} from '../components/CasePage';
 import {safeText, useRemote} from '../useRemote';
 
@@ -64,12 +64,7 @@ function Ledger({caseId}: {caseId: string}) {
           },
         ]}
       />
-      <div
-        className="usa-table-container--scrollable"
-        tabIndex={0}
-        role="region"
-        aria-label="SNAP changes"
-      >
+      <TableFrame label="SNAP changes">
         <table
           className="usa-table usa-table--borderless staff-table"
           data-testid="table-ledger"
@@ -108,7 +103,7 @@ function Ledger({caseId}: {caseId: string}) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableFrame>
     </div>
   );
 }

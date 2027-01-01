@@ -91,8 +91,9 @@ async function loadCase(q, caseId) {
   const partner = await q(
     `select s.id, s.kind, s.body, s.status, s.hours, s.created_at, s.reviewed_at, s.review_notes, s.signature,
             s.staff_superseded_at, s.staff_superseded_by, s.staff_superseded_reason,
-            p.name as partner_name, k.fingerprint
+            p.name as partner_name, k.fingerprint, u.display_name as typed_by
      from submissions s join partners p on p.id = s.partner_id left join partner_keys k on k.id = s.partner_key_id
+       left join partner_users u on u.id = s.partner_user_id
      where s.case_id = $1 order by s.id`,
     [caseId],
   );
@@ -523,6 +524,7 @@ export async function getCaseRecord(q, req, staff, caseId, month) {
       status: r.status,
       record: r.body,
       signature: r.signature,
+      typedBy: r.typed_by ?? null,
       keyFingerprint: r.fingerprint,
       staffSupersededAt: r.staff_superseded_at ?? null,
       staffSupersededBy: r.staff_superseded_by ?? null,

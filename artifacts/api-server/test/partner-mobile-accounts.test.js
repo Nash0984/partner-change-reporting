@@ -2,6 +2,7 @@ import {test, before} from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
+import {createApp} from '../src/app.ts';
 import {handle} from '../src/partner-reporting/routes.js';
 import {DEMO_PARTNERS, ensureSchema} from '../src/partner-reporting/store.js';
 import {createStaffAuth} from '../src/partner-reporting/better-auth.js';
@@ -16,11 +17,13 @@ import {grantConsent} from './partner-request.js';
 const ACTIVE_PASSWORD = 'quiet orchard ladder stone';
 const ADMIN_PASSWORD = 'river lantern copper meadow';
 let q;
+let wholeDatabase;
 let auth;
 let env;
 let admin;
 let nextIp = 1;
 let partnerIds;
+const TYPING = 'Typing Workforce Center';
 const sentLinks = [];
 
 function createPglitePool(pg) {
@@ -105,6 +108,8 @@ before(async () => {
       return output;
     });
   await ensureSchema(rawQuery);
+  rawQuery.pool = createPglitePool(pg);
+  wholeDatabase = rawQuery;
   ({agencyQuery: q} = await provisionTestAgency(rawQuery));
 
   auth = createStaffAuth({
@@ -156,7 +161,25 @@ before(async () => {
       ])
     ).map(row => [row.name, row.id]),
   );
+  await addTypingPartner();
 });
+
+// An organization with no computer system, so it has no key. Its people type their reports.
+async function addTypingPartner() {
+  const added = await call('POST', '/v1/staff/partners', {
+    headers: admin.headers,
+    body: {name: TYPING, partnerType: 'employer', dataSharingAgreement: true},
+  });
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+  assert.equal(added.body.key, null);
+  partnerIds[TYPING] = added.body.partner.id;
+  const approved = await call(
+    'POST',
+    `/v1/staff/partners/${partnerIds[TYPING]}/approve`,
+    {headers: admin.headers, body: {reason: 'Checked'}},
+  );
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+}
 
 test('partner invite sends Better Auth magic link, authenticates via bearer session, and reads only status fields', async () => {
   const partnerId = partnerIds['Eastside Workforce Center'];
@@ -396,4 +419,170 @@ test('OpenAPI describes Better Auth partner mobile session, status lookup, and a
     response.body.components.securitySchemes.partnerMobileSession.scheme,
     'bearer',
   );
+});
+
+const typedHours = {
+  clientCaseId: 'C-7200',
+  program: 'snap',
+  activityTypeCode: 'WEX',
+  hoursCertified: 32,
+  activityStartDate: '2026-12-01',
+  activityEndDate: '2026-12-31',
+  certifyingOfficialTitle: 'Site manager',
+};
+
+test('a partner account sends a typed report into the staff queue, under its own name and with no signature', async () => {
+  const partnerId = partnerIds[TYPING];
+  const {token} = await activatePartnerAccount(partnerId, 'harbor.typed');
+  const headers = partnerHeaders(token);
+  const send = (kind, record) =>
+    call('POST', '/v1/partner/reports', {headers, body: {kind, record}});
+
+  const choices = await call('GET', '/v1/partner/report-choices', {headers});
+  assert.equal(choices.status, 200, JSON.stringify(choices.body));
+  assert.deepEqual(
+    choices.body.programs.snap.activities.map(({code}) => code).sort(),
+    ['OJT', 'WEX', 'WKF'],
+  );
+  assert.deepEqual(
+    choices.body.programs.medicaid.activities.map(({code}) => code),
+    ['work'],
+  );
+
+  const noConsent = await send('activity', typedHours);
+  assert.equal(noConsent.status, 403);
+  assert.equal(noConsent.body.code, 'CONSENT_REQUIRED');
+
+  await grantConsent(q, 'C-7200', [TYPING]);
+  const sent = await send('activity', {
+    ...typedHours,
+    certifyingOfficialName: 'Someone Else',
+  });
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  assert.equal(sent.body.status, 'pending_review');
+
+  const [row] = await q(
+    `select s.partner_key_id, s.signature, s.hours::float as hours, s.body->>'certifyingOfficialName' as name, u.username
+     from submissions s join partner_users u on u.id = s.partner_user_id where s.case_id = 'C-7200'`,
+  );
+  assert.deepEqual(row, {
+    partner_key_id: null,
+    signature: null,
+    hours: 32,
+    name: 'harbor.typed User',
+    username: 'harbor.typed',
+  });
+  const [entry] = await q(
+    "select actor from audit_log where action = 'ACTIVITY_REPORTED' and detail->>'caseId' = 'C-7200'",
+  );
+  assert.equal(entry.actor, `partner-user:${partnerId}:harbor.typed`);
+
+  const queue = await call('GET', '/v1/staff/queue', {headers: admin.headers});
+  const waiting = queue.body.items.find(
+    ({clientCaseId}) => clientCaseId === 'C-7200',
+  );
+  assert.equal(waiting.typedBy, 'harbor.typed User');
+  assert.equal(waiting.status, 'pending');
+
+  const listed = await call('GET', '/v1/partner/reports', {headers});
+  const mine = listed.body.reports.find(({id}) => id === sent.body.id);
+  assert.equal(mine.typedBy, 'harbor.typed User');
+  assert.equal(mine.hours, 32);
+
+  assert.equal((await send('activity', typedHours)).status, 409);
+});
+
+test('a typed report is refused for the same reasons as a signed one', async () => {
+  const partnerId = partnerIds[TYPING];
+  const {token} = await activatePartnerAccount(partnerId, 'harbor.refused');
+  const headers = partnerHeaders(token);
+  const send = (kind, record) =>
+    call('POST', '/v1/partner/reports', {headers, body: {kind, record}});
+  await grantConsent(q, 'C-7201', [TYPING]);
+  const record = {...typedHours, clientCaseId: 'C-7201'};
+
+  assert.equal(
+    (
+      await call('POST', '/v1/partner/reports', {
+        body: {kind: 'activity', record},
+      })
+    ).status,
+    401,
+  );
+  for (const kind of ['constructor', 'hours', undefined])
+    assert.equal((await send(kind, record)).status, 422);
+  assert.equal(
+    (await send('activity', {...record, activityTypeCode: 'EDU'})).body.code,
+    'PARTNER_TYPE_NOT_ALLOWED',
+  );
+  assert.equal(
+    (await send('activity', {...record, supportingEvidence: 'SSN 123-45-6789'}))
+      .body.code,
+    'SOCIAL_SECURITY_NUMBER',
+  );
+  assert.equal(
+    (await send('activity', {...record, activityEndDate: '2027-01-02'})).status,
+    422,
+  );
+
+  await q("update partners set status = 'suspended' where id = $1", [
+    partnerId,
+  ]);
+  try {
+    assert.equal(
+      (await send('activity', record)).body.code,
+      'PARTNER_SUSPENDED',
+    );
+    assert.equal(
+      (await call('GET', '/v1/partner/reports', {headers})).status,
+      403,
+    );
+  } finally {
+    await q("update partners set status = 'approved' where id = $1", [
+      partnerId,
+    ]);
+  }
+  assert.equal(
+    (await q("select 1 from submissions where case_id = 'C-7201'")).length,
+    0,
+  );
+});
+
+test('the running service knows a partner account by its browser cookie', async () => {
+  await activatePartnerAccount(partnerIds[TYPING], 'harbor.cookie');
+  const server = createApp({
+    query: wholeDatabase,
+    env: {
+      ...env,
+      betterAuth: undefined,
+      BETTER_AUTH_SECRET: crypto.randomBytes(32).toString('hex'),
+    },
+    serveStatic: false,
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const origin = env.PUBLIC_ORIGIN;
+  try {
+    const signedIn = await fetch(`${base}/api/auth/sign-in/email`, {
+      method: 'POST',
+      headers: {origin, 'content-type': 'application/json'},
+      body: JSON.stringify({
+        email: 'harbor.cookie@partner.example.org',
+        password: ACTIVE_PASSWORD,
+      }),
+    });
+    assert.equal(signedIn.status, 200, await signedIn.text());
+    const cookie = signedIn.headers
+      .getSetCookie()
+      .map(line => line.split(';')[0])
+      .join('; ');
+    const choices = await fetch(`${base}/v1/partner/report-choices`, {
+      headers: {cookie},
+    });
+    assert.equal(choices.status, 200, await choices.text());
+    const nobody = await fetch(`${base}/v1/partner/report-choices`);
+    assert.equal(nobody.status, 401);
+  } finally {
+    server.close();
+  }
 });

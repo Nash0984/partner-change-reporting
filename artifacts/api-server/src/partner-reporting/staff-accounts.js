@@ -663,12 +663,15 @@ async function setProgramAccess(q, req, staff, username) {
 export async function staffAccountRoutes(q, req, env, rateCheck) {
   const {method, path} = req;
   if (method === 'GET' && path === '/v1/staff/owner-setup/status') {
-    const state = await checkOwnerBootstrapState(q);
+    // On an agency's own address the platform owner is out of sight. Staff accounts there mean setup is done.
+    const ownerExists =
+      (await checkOwnerBootstrapState(q)).ownerExists ||
+      (await q('select 1 from staff_users limit 1')).length > 0;
     return {
       response: json(200, {
         success: true,
-        ownerExists: state.ownerExists,
-        setupCodeRequired: !state.ownerExists && Boolean(env.OWNER_SETUP_CODE),
+        ownerExists,
+        setupCodeRequired: !ownerExists && Boolean(env.OWNER_SETUP_CODE),
       }),
     };
   }

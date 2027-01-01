@@ -268,12 +268,9 @@ test('the Apply page tells visitors it is a demonstration and hides the personal
   );
   assert.match(
     frame,
-    /\{scope\?\.demonstration && \(\s*<p[^>]*strip-demonstration/,
+    /demonstration=\{\s*scope\?\.demonstration\s*\?\s*'This agency is made up/,
   );
-  assert.match(
-    frame,
-    /This agency is made up\. Nothing\s+you enter is saved\./,
-  );
+  assert.match(frame, /This agency is made up\. Nothing you enter is saved\./);
   assert.match(
     page,
     /\{demonstration \? \(\s*<p[^>]*text-demonstration-identity/,

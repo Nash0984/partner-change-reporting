@@ -5,7 +5,10 @@
 // contact details or a signature, and its last step stays in the browser. Setting AGENCY_KEY instead would hide the
 // platform owner's account on a site with one address, and a new database has no published rule packages, so every program
 // would answer "manual review".
-import {exampleCase} from '../partner-reporting/example-case.js';
+import {
+  exampleCase,
+  examplePartner,
+} from '../partner-reporting/example-case.js';
 import {createPlatformHealthRateCheck} from '../platform-health/routes.js';
 import {validateProfileInput} from './ex-parte-engine.js';
 import {hearingRights} from './notice-and-hearing-days.js';
@@ -48,7 +51,11 @@ export function isDemonstrationAgencyOn(env = {}) {
 export function isDemonstrationRoute(method, path) {
   return (
     (method === 'GET' &&
-      ['/v1/eligibility/programs', '/v1/public/example-case'].includes(path)) ||
+      [
+        '/v1/eligibility/programs',
+        '/v1/public/example-case',
+        '/v1/public/example-partner',
+      ].includes(path)) ||
     (method === 'POST' && path === '/v1/public/eligibility-screen')
   );
 }
@@ -305,6 +312,8 @@ const countRequests = createPlatformHealthRateCheck();
 export async function demonstrationRoutes(req, solver = runZ3) {
   if (!isDemonstrationRoute(req.method, req.path)) return null;
   if (req.path === '/v1/public/example-case') return json(200, exampleCase());
+  if (req.path === '/v1/public/example-partner')
+    return json(200, examplePartner());
   if (req.method === 'GET') {
     const programs = demonstrationPrograms();
     return json(200, {

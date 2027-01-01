@@ -142,7 +142,7 @@ void describe('agency branding and demonstration paths', () => {
     await waitFor(() => assert.equal(homeLink.textContent, 'UI Test Agency'));
     assert.ok(await screen.findByTestId('strip-demonstration'));
     assert.match(
-      document.querySelector('.public-footer')?.textContent || '',
+      document.querySelector('.site-footer')?.textContent || '',
       /This site shows how a benefits agency could use the portal/,
     );
     assert.match(

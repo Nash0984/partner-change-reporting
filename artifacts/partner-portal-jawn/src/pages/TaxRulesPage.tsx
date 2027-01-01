@@ -15,6 +15,7 @@ import {
   PageIntro,
   Panel,
   tagClass,
+  TableFrame,
 } from '../components';
 import {RuleFiguresForm, RuleReading} from '../components/RuleFiguresForm';
 import {nextDraft, parseDefinition, type Definition} from '../ruleDefinition';
@@ -285,7 +286,7 @@ export function TaxRulesPage() {
 
   return (
     <>
-      <PageIntro title="Tax and benefit rules">
+      <PageIntro title="Tax rules">
         The rules the portal works figures out with. A rule is used only after
         its sources are checked, its examples come out right, and someone
         publishes it.
@@ -402,9 +403,7 @@ export function TaxRulesPage() {
                       <span>Jurisdiction: {detail.jurisdictionCode}</span>
                       <span>Precedence: {detail.precedence}</span>
                     </div>
-                    <p className="text-base-dark font-sans-3xs mono">
-                      Digest: {detail.contentDigest}
-                    </p>
+                    <p className="muted mono">Digest: {detail.contentDigest}</p>
                   </div>
                   <span
                     className={statusBadgeClass(detail.status)}
@@ -502,7 +501,7 @@ export function TaxRulesPage() {
                 <div>
                   <h3>Sources ({detail.sources.length})</h3>
                   {detail.sources.length === 0 ? (
-                    <p className="text-base-dark font-sans-3xs">
+                    <p className="muted">
                       None yet. A rule needs at least one official source that
                       someone has checked.
                     </p>
@@ -527,9 +526,7 @@ export function TaxRulesPage() {
                                   <span>To {src.effectiveTo}</span>
                                 )}
                               </div>
-                              <p className="text-base-dark font-sans-3xs mono">
-                                {src.sourceUrl}
-                              </p>
+                              <p className="muted mono">{src.sourceUrl}</p>
                             </div>
                             <span className={statusBadgeClass(src.status)}>
                               {src.status}
@@ -537,7 +534,7 @@ export function TaxRulesPage() {
                           </div>
                           {src.exactExcerpt && <pre>{src.exactExcerpt}</pre>}
                           {src.verificationReason && (
-                            <p className="text-base-dark font-sans-3xs">
+                            <p className="muted">
                               Review note: {src.verificationReason}
                             </p>
                           )}
@@ -678,7 +675,7 @@ export function TaxRulesPage() {
                 <div>
                   <h3>Examples</h3>
                   {!detail.latestValidation ? (
-                    <p className="text-base-dark font-sans-3xs">
+                    <p className="muted">
                       The examples have not been checked yet.
                     </p>
                   ) : (
@@ -702,10 +699,7 @@ export function TaxRulesPage() {
                       </Notice>
                       {Array.isArray(detail.latestValidation.results) &&
                         detail.latestValidation.results.length > 0 && (
-                          <div
-                            className="usa-table-container--scrollable"
-                            tabIndex={0}
-                          >
+                          <TableFrame>
                             <table className="usa-table usa-table--borderless">
                               <thead>
                                 <tr>
@@ -736,7 +730,7 @@ export function TaxRulesPage() {
                                 ))}
                               </tbody>
                             </table>
-                          </div>
+                          </TableFrame>
                         )}
                     </div>
                   )}

@@ -524,7 +524,7 @@ function Start({
             </div>
           )}
           <ul
-            className="program-tiles"
+            className="link-cards"
             data-testid="table-public-program-workflows"
           >
             {shown.map(item => {
@@ -535,9 +535,9 @@ function Start({
                     href={`/apply/${encodeURIComponent(item.code)}`}
                     data-testid={`link-apply-program-${item.code}`}
                   >
-                    <strong>{words.name}</strong>
-                    <span>{words.helps}</span>
+                    {words.name}
                   </Link>
+                  <p>{words.helps}</p>
                 </li>
               );
             })}
