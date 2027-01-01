@@ -141,15 +141,6 @@ export function profileValueInWords(
   return text;
 }
 
-/** "factCode_likeThis" as "Fact code like this", for a name the API sends with no label. */
-export function nameInWords(name: string): string {
-  const words = name
-    .replace(/_/g, ' ')
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 /** Who made a record. The API stores "staff:olive", "applicant:public" or "system". */
 export function personInWords(actor: string | null | undefined): string {
   if (!actor) return 'someone not recorded';

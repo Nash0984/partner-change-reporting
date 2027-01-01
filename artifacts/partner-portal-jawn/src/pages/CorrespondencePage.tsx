@@ -46,10 +46,7 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
 }
 
 function Mail({caseId, user}: {caseId: string; user: StaffUser}) {
-  const statuses = useRemote(
-    () => api.caseProgramStatus(caseId),
-    [caseId],
-  );
+  const statuses = useRemote(() => api.caseProgramStatus(caseId), [caseId]);
   const mail = useRemote(() => api.caseCorrespondence(caseId), [caseId]);
   const [result, setResult] = useState<Result>({});
   const [busy, setBusy] = useState(false);

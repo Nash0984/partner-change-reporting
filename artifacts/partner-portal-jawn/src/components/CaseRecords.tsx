@@ -12,13 +12,13 @@ import {DateText, Notice, Panel, tagClass} from '../components';
 import {monthInWords, PROGRAM_NAMES} from '../residentWords';
 import {
   inDollars,
-  nameInWords,
   personInWords,
   profileValueInWords,
   PROFILE_LABELS,
   type ExemptionLabels,
   type ProfileField,
 } from './eligibilityWords';
+import {nameInWords} from './RecordDetails';
 import {ReplaceRecordDialog, type Replacement} from './ReplaceRecordDialog';
 
 const inUse = ({status}: EligibilityProfileVersion) => status !== 'superseded';

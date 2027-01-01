@@ -81,6 +81,10 @@ const ROOTS = [
     `workbook.national-state-eitc.refundable.${code}`,
   ]),
   ...SNAP_LIMITS.map(code => `snap.categorical-eligibility-limits.${code}`),
+  // Whether income exactly at the SNAP gross limit passes, where the jurisdiction's own rule says it must be under.
+  'fr-nj-snap-gross-income-185fpl',
+  'fr-nm-snap-gross-income-165fpl',
+  'fr-or-snap-gross-income-185fpl',
   'workbook.yaml.phl-homestead-exemption-amount-cents.phl',
   'phl.longtime-owner-occupants-program.income-limit-enrolled-before-2023',
   'phl.tiered-assistance-program.bill-share-of-income',

@@ -6,7 +6,8 @@ import {
   type StaffUser,
 } from '../api';
 import {Check, Field, breakAfter} from '../components';
-import {jurisdictionName, nameInWords} from '../components/eligibilityWords';
+import {jurisdictionName} from '../components/eligibilityWords';
+import {nameInWords} from '../components/RecordDetails';
 
 export function ProgramCatalogDetails({
   catalog,

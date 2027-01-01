@@ -1,28 +1,22 @@
+// Deletes a filing season's tax returns once the site has finished them. IRS Publication 4299 ties this to the end of
+// the season and sets no number of years.
 import {useState} from 'react';
+import {api, type ApiError, type StaffUser} from '../api';
 import {
-  api,
-  type ApiError,
-  type StaffUser,
-  type VitaRetentionCounts,
-} from '../api';
-import {
+  Check,
+  ConfirmDialog,
   DateText,
   ErrorState,
+  Facts,
   Field,
   Loading,
   Notice,
-  Panel,
 } from '../components';
+import {ActionMessage} from '../components/ActionMessage';
+import {todayHere} from '../residentWords';
 import {responseError, useRemote} from '../useRemote';
 
-function countRows(counts: VitaRetentionCounts) {
-  return [
-    ['Tax returns', counts.returnCount],
-    ['Generated XML payloads', counts.mefPayloadCount],
-    ['Transmission records', counts.transmissionCount],
-    ['Returns on legal hold', counts.legalHoldCount],
-  ] as const;
-}
+const YEARS = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
 
 export function VitaRetentionPanel({
   user,
@@ -31,231 +25,158 @@ export function VitaRetentionPanel({
   user: StaffUser;
   onClosed: () => void;
 }) {
-  const [taxYear, setTaxYear] = useState('2026');
-  const [confirmed, setConfirmed] = useState(false);
+  const [year, setYear] = useState(Number(todayHere().slice(0, 4)) - 1);
+  const [asking, setAsking] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [actionError, setActionError] = useState<unknown>(null);
-  const year = Number(taxYear);
-  const validYear = Number.isInteger(year) && year >= 2024 && year <= 2030;
+  const [result, setResult] = useState<{done?: string; problem?: string}>({});
   const preview = useRemote(
-    signal => api.vitaFilingSeasonRetention(validYear ? year : 0, signal),
-    [validYear ? year : 0],
+    signal => api.vitaFilingSeasonRetention(year, signal),
+    [year],
   );
-  const isCurrentPreview = preview.data?.taxYear === year;
+  // The last year's counts stay in memory while the next year loads, and must not be deleted by mistake.
+  const season = preview.data?.taxYear === year ? preview.data : null;
   const canClose =
     user.role === 'admin' || user.role === 'vita_site_coordinator';
-  const seasonClosed = Boolean(isCurrentPreview && preview.data?.closedAt);
+  const held = season?.counts.legalHoldCount ?? 0;
 
-  async function closeSeason() {
-    if (
-      !canClose ||
-      !confirmed ||
-      !validYear ||
-      !isCurrentPreview ||
-      !preview.data ||
-      preview.data.closedAt
-    ) {
-      return;
-    }
+  async function close() {
+    if (!season) return;
     setBusy(true);
-    setActionError(null);
-    setMessage('');
+    setResult({});
     try {
-      const result = await api.closeVitaFilingSeason(year, preview.data.counts);
-      setMessage(
-        `Tax year ${result.taxYear} closed. Deleted ${result.deletedCounts.returnCount} returns, ${result.deletedCounts.mefPayloadCount} XML payloads, and ${result.deletedCounts.transmissionCount} transmission records.`,
+      const {deletedCounts} = await api.closeVitaFilingSeason(
+        year,
+        season.counts,
       );
-      setConfirmed(false);
+      setResult({
+        done: `The ${year} season is closed. ${deletedCounts.returnCount} returns and everything made from them are deleted.`,
+      });
       preview.reload();
       onClosed();
     } catch (caught) {
-      setActionError(caught);
+      setResult({problem: responseError(caught)});
+      // The counts changed since they were shown, so show the new ones.
       if ((caught as ApiError | null)?.status === 409) preview.reload();
     } finally {
       setBusy(false);
+      setAsking(false);
+      setChecked(false);
     }
   }
 
   return (
-    <Panel
-      title="Filing-season taxpayer-data deletion"
-      subtitle="IRS Publication 4299 uses an event, not a fixed number of years: delete electronic taxpayer data when the site's filing-season return-preparation activities end."
-      testId="panel-vita-season-retention"
-    >
-      <div className="form-grid">
-        <Field
-          label="Tax year"
-          hint="Choose the site's completed filing season. Supported years: 2024–2030."
+    <div data-testid="panel-vita-season-retention">
+      <p>
+        When your site has finished its returns for a season, the IRS has you
+        delete the taxpayer data.
+      </p>
+      <ActionMessage
+        done={result.done}
+        problem={result.problem}
+        testId="status-vita-retention"
+      />
+      <Field label="Tax year">
+        <select
+          value={year}
+          onChange={event => {
+            setYear(Number(event.target.value));
+            setResult({});
+          }}
+          data-testid="input-vita-retention-year"
         >
-          <input
-            type="number"
-            min={2024}
-            max={2030}
-            step={1}
-            value={taxYear}
-            onChange={event => {
-              setTaxYear(event.target.value);
-              setConfirmed(false);
-              setMessage('');
-              setActionError(null);
-            }}
-            data-testid="input-vita-retention-year"
+          {YEARS.map(one => (
+            <option key={one} value={one}>
+              {one}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {preview.error ? (
+        <ErrorState message={preview.error} retry={preview.reload} />
+      ) : !season ? (
+        <Loading label="Counting the records" />
+      ) : season.closedAt ? (
+        <Notice tone="info" silent testId="status-vita-season-closed">
+          This season was closed on <DateText value={season.closedAt} />.{' '}
+          {season.deletedCounts?.returnCount ?? 0} returns were deleted.
+        </Notice>
+      ) : (
+        <>
+          <Facts
+            facts={[
+              {label: 'Tax returns', value: season.counts.returnCount},
+              {label: 'E-file documents', value: season.counts.mefPayloadCount},
+              {
+                label: 'Records of sending',
+                value: season.counts.transmissionCount,
+              },
+              {label: 'Returns on legal hold', value: held},
+            ]}
           />
-        </Field>
-        <div className="field">
-          <strong>Preview counts</strong>
-          <button
-            className="button secondary compact"
-            type="button"
-            onClick={preview.reload}
-            disabled={!validYear || preview.loading}
-            data-testid="button-vita-retention-preview"
-          >
-            Refresh preview
-          </button>
-        </div>
-
-        {preview.loading && <Loading label="Loading VITA retention preview" />}
-        {!preview.loading && preview.error && (
-          <div className="wide">
-            <ErrorState message={preview.error} retry={preview.reload} />
-          </div>
-        )}
-        {!preview.loading &&
-          !preview.error &&
-          isCurrentPreview &&
-          preview.data && (
-            <div className="wide">
-              {seasonClosed ? (
-                <Notice tone="success" testId="status-vita-season-closed">
-                  Tax year {year} was closed on{' '}
-                  <DateText value={preview.data.closedAt} />. The service
-                  deleted {preview.data.deletedCounts?.returnCount ?? 0}{' '}
-                  returns, {preview.data.deletedCounts?.mefPayloadCount ?? 0}{' '}
-                  XML payloads, and{' '}
-                  {preview.data.deletedCounts?.transmissionCount ?? 0}{' '}
-                  transmission records.
-                </Notice>
-              ) : (
-                <div
-                  className="vita-stat-grid"
-                  role="group"
-                  aria-label="Records in this tax year"
-                >
-                  {countRows(preview.data.counts).map(([label, count]) => (
-                    <div className="report-card" key={label}>
-                      <strong>{count}</strong>
-                      <div>{label}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-        {preview.data?.retentionPolicy.sources && (
-          <div className="wide report-detail">
-            <h3>IRS sources</h3>
-            <ul>
-              {preview.data.retentionPolicy.sources.map(source => (
-                <li key={source.url}>
-                  <a href={source.url} target="_blank" rel="noreferrer">
-                    {source.title}
-                  </a>
-                </li>
-              ))}
-            </ul>
-            <p className="notice-quiet">
-              This removes rows from the live application database. Database
-              backups may retain older copies until the database provider's
-              backup-expiration policy removes them; this action does not erase
-              those backup copies.
+          {!canClose ? (
+            <p>
+              Only an administrator or a site coordinator can close a season.
             </p>
-          </div>
-        )}
-
-        {actionError !== null && (
-          <div className="wide">
-            <Notice tone="error" testId="status-vita-retention-error">
-              {responseError(actionError)}
+          ) : held > 0 ? (
+            <Notice tone="warning" silent>
+              {held === 1 ? 'A return is' : `${held} returns are`} on legal
+              hold, so this season cannot be closed yet.
             </Notice>
-          </div>
-        )}
-        {message && (
-          <div className="wide">
-            <Notice tone="success" testId="status-vita-retention-success">
-              {message}
-            </Notice>
-          </div>
-        )}
-
-        {!seasonClosed && canClose && isCurrentPreview && preview.data && (
-          <>
-            {preview.data.counts.legalHoldCount > 0 && (
-              <div className="wide">
-                <Notice tone="error">
-                  Deletion is blocked because{' '}
-                  {preview.data.counts.legalHoldCount} return(s) have an active
-                  legal hold. This app has no legal-hold release action; keep
-                  the season open until the hold is resolved outside this
-                  workflow.
-                </Notice>
-              </div>
-            )}
-            <div className="wide">
-              <Notice tone="warning">
-                Close this year only after the site's tax-return preparation
-                activities for the filing season have ended. The action is
-                irreversible in the live database.
-              </Notice>
-            </div>
-            {preview.data.counts.legalHoldCount === 0 && (
-              <>
-                <div className="wide">
-                  <label className="checkline">
-                    <input
-                      type="checkbox"
-                      checked={confirmed}
-                      onChange={event => setConfirmed(event.target.checked)}
-                      disabled={busy}
-                      data-testid="checkbox-vita-retention-confirm"
-                    />
-                    <span>
-                      I reviewed the counts and confirm deletion of the taxpayer
-                      return data for this tax year.
-                    </span>
-                  </label>
-                </div>
-                <div className="wide">
-                  <button
-                    className="button danger"
-                    type="button"
-                    onClick={() => void closeSeason()}
-                    disabled={!confirmed || busy || preview.loading}
-                    data-testid="button-vita-retention-close"
-                  >
-                    {busy
-                      ? 'Deleting records…'
-                      : 'Close season and delete records'}
-                  </button>
-                </div>
-              </>
-            )}
-          </>
-        )}
-        {!canClose && (
-          <p className="wide notice-quiet">
-            Only an agency administrator or VITA site coordinator can close a
-            filing season.
-          </p>
-        )}
-        {preview.data?.retentionPolicy.notes.map(note => (
-          <p className="wide table-note" key={note}>
-            {note}
-          </p>
-        ))}
-      </div>
-    </Panel>
+          ) : (
+            <button
+              className="usa-button usa-button--secondary"
+              type="button"
+              onClick={() => setAsking(true)}
+              disabled={busy || preview.loading}
+              data-testid="button-vita-retention-close"
+            >
+              Close {year} and delete its returns
+            </button>
+          )}
+        </>
+      )}
+      {season && (
+        <details>
+          <summary>What the IRS says</summary>
+          <ul className="usa-list">
+            {season.retentionPolicy.notes.map(note => (
+              <li key={note}>{note}</li>
+            ))}
+            {season.retentionPolicy.sources.map(source => (
+              <li key={source.url}>
+                <a href={source.url} target="_blank" rel="noreferrer">
+                  {source.title}
+                </a>
+              </li>
+            ))}
+            <li>
+              Backups of the database may keep older copies until they expire.
+            </li>
+          </ul>
+        </details>
+      )}
+      {asking && season && (
+        <ConfirmDialog
+          title={`Delete every ${year} return?`}
+          description={`This deletes ${season.counts.returnCount} returns, ${season.counts.mefPayloadCount} e-file documents and ${season.counts.transmissionCount} records of sending. It cannot be undone, and no one can add to ${year} again.`}
+          confirmLabel={busy ? 'Deleting…' : 'Delete them'}
+          cancelLabel="Keep them"
+          confirmDisabled={!checked || busy}
+          onCancel={() => {
+            if (!busy) setAsking(false);
+          }}
+          onConfirm={() => void close()}
+        >
+          <Check
+            checked={checked}
+            onChange={event => setChecked(event.target.checked)}
+            data-testid="checkbox-vita-retention-confirm"
+          >
+            Our site has finished all its returns for {year}
+          </Check>
+        </ConfirmDialog>
+      )}
+    </div>
   );
 }

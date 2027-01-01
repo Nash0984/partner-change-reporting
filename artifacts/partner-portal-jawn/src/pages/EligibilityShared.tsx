@@ -14,9 +14,9 @@ import {
   PATHWAYS,
   inDollars,
   jurisdictionName,
-  nameInWords,
   personInWords,
 } from '../components/eligibilityWords';
+import {nameInWords} from '../components/RecordDetails';
 
 type Outcome = {label: string; tone: string; next: string};
 const FINISH =
