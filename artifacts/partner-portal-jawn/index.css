@@ -122,7 +122,7 @@ pre { max-width: 100%; padding: 0.75rem; border: 1px solid var(--line); backgrou
 .month-result { padding-top: 0.75rem; }
 .month-result h4 { margin: 0 0 0.25rem; }
 .month-result p { margin: 0 0 0.5rem; }
-.staff-main details > summary { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--teal); text-decoration: underline; }
+.staff-main details > summary { display: list-item; width: fit-content; max-width: 100%; padding-block: 0.625rem; color: var(--teal); text-decoration: underline; }
 
 /* 4. Agency theme bridge */
 .usa-button:not(.usa-button--outline):not(.usa-button--secondary):not(.usa-button--unstyled):not(.usa-menu-btn):not(.usa-button--inverse) { background: var(--teal); color: var(--accent-ink); border-radius: var(--button-radius); }
@@ -489,4 +489,11 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: 0; }
 @media (max-width: 30em) { .record-details > div { grid-template-columns: 1fr; } }
 
 .settings-section { border-top: 1px solid var(--line); padding-block: 0.75rem; }
-.settings-section > summary { font-size: 1.125rem; font-weight: 700; min-height: 2.75rem; display: flow-root list-item; align-content: center; }
+.settings-section > summary { font-size: 1.125rem; font-weight: 700; }
+
+/* The staff pages' own sizes, after the shared rules above. Names in a table keep their own capitals. */
+.staff-header__brand { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; }
+.staff-header :is(.jawn-wordmark__trigger, .jawn-wordmark__name) { color: var(--navy); min-height: 2.75rem; }
+.staff-main .page-intro h1 { max-width: none; font-size: clamp(1.5rem, 1.3rem + 0.9vw, 2rem); }
+.staff-table.usa-table, .staff-table.usa-table th { font-size: 1rem; letter-spacing: 0; text-transform: none; }
+.staff-table.usa-table th[scope='row'] { color: var(--ink); }

@@ -485,7 +485,7 @@ function PartnerAccounts({partnerId}: {partnerId: number}) {
   return (
     <Panel
       title="People with an account"
-      subtitle="They sign in to the partner app to send reports by hand."
+      subtitle="They sign in to the Benefits Companion phone app to see what happened to each report. They cannot send one there."
     >
       {remote.loading ? (
         <Loading label="Loading accounts" />

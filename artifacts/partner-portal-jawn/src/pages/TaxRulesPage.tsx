@@ -381,411 +381,417 @@ export function TaxRulesPage() {
           )}
         </Panel>
 
-        <Panel title="The rule you opened" testId="panel-rule-detail">
-          {detailLoading ? (
-            <Loading label="Loading package detail" />
-          ) : !detail ? (
-            <p>Open a rule from the list.</p>
-          ) : (
-            <div className="stack">
-              <div className="report-top">
-                <div>
-                  <h3>
-                    {detail.packageKey}{' '}
-                    <span className="mono">@{detail.version}</span>
-                  </h3>
-                  <div className="report-meta">
-                    <span>ID: {detail.id}</span>
-                    <span>Family: {detail.family}</span>
-                    <span>Program: {detail.programCode}</span>
-                    <span>Jurisdiction: {detail.jurisdictionCode}</span>
-                    <span>Precedence: {detail.precedence}</span>
+        {packages.length > 0 && (
+          <Panel title="The rule you opened" testId="panel-rule-detail">
+            {detailLoading ? (
+              <Loading label="Loading package detail" />
+            ) : !detail ? (
+              <p>Open a rule from the list.</p>
+            ) : (
+              <div className="stack">
+                <div className="report-top">
+                  <div>
+                    <h3>
+                      {detail.packageKey}{' '}
+                      <span className="mono">@{detail.version}</span>
+                    </h3>
+                    <div className="report-meta">
+                      <span>ID: {detail.id}</span>
+                      <span>Family: {detail.family}</span>
+                      <span>Program: {detail.programCode}</span>
+                      <span>Jurisdiction: {detail.jurisdictionCode}</span>
+                      <span>Precedence: {detail.precedence}</span>
+                    </div>
+                    <p className="text-base-dark font-sans-3xs mono">
+                      Digest: {detail.contentDigest}
+                    </p>
                   </div>
-                  <p className="text-base-dark font-sans-3xs mono">
-                    Digest: {detail.contentDigest}
-                  </p>
+                  <span
+                    className={statusBadgeClass(detail.status)}
+                    data-testid="badge-selected-status"
+                  >
+                    {detail.status}
+                  </span>
                 </div>
-                <span
-                  className={statusBadgeClass(detail.status)}
-                  data-testid="badge-selected-status"
-                >
-                  {detail.status}
-                </span>
-              </div>
 
-              {unsaved && (
-                <Notice tone="warning">Save your changes first.</Notice>
-              )}
-              <div className="decision-actions">
-                {detail.status === 'draft' && (
-                  <>
-                    <button
-                      type="button"
-                      className="usa-button usa-button--outline"
-                      disabled={busy || unsaved}
-                      onClick={() => void handleLifecycle('validate')}
-                      data-testid="button-validate-rule"
-                    >
-                      Check its examples
-                    </button>
+                {unsaved && (
+                  <Notice tone="warning">Save your changes first.</Notice>
+                )}
+                <div className="decision-actions">
+                  {detail.status === 'draft' && (
+                    <>
+                      <button
+                        type="button"
+                        className="usa-button usa-button--outline"
+                        disabled={busy || unsaved}
+                        onClick={() => void handleLifecycle('validate')}
+                        data-testid="button-validate-rule"
+                      >
+                        Check its examples
+                      </button>
+                      <button
+                        type="button"
+                        className="usa-button"
+                        disabled={busy || unsaved}
+                        onClick={() => void handleLifecycle('approve')}
+                        data-testid="button-approve-rule"
+                      >
+                        Approve
+                      </button>
+                    </>
+                  )}
+                  {detail.status === 'approved' && (
                     <button
                       type="button"
                       className="usa-button"
                       disabled={busy || unsaved}
-                      onClick={() => void handleLifecycle('approve')}
-                      data-testid="button-approve-rule"
+                      onClick={() => void handleLifecycle('publish')}
+                      data-testid="button-publish-rule"
                     >
-                      Approve
+                      Publish
                     </button>
-                  </>
-                )}
-                {detail.status === 'approved' && (
-                  <button
-                    type="button"
-                    className="usa-button"
-                    disabled={busy || unsaved}
-                    onClick={() => void handleLifecycle('publish')}
-                    data-testid="button-publish-rule"
-                  >
-                    Publish
-                  </button>
-                )}
-                {detail.status === 'published' && !withdrawOpen && (
-                  <button
-                    type="button"
-                    className="usa-button usa-button--secondary"
-                    disabled={busy || unsaved}
-                    onClick={() => setWithdrawOpen(true)}
-                    data-testid="button-withdraw-rule"
-                  >
-                    Withdraw
-                  </button>
-                )}
-              </div>
-
-              {withdrawOpen && detail.status === 'published' && (
-                <ConfirmDialog
-                  title={`Withdraw ${detail.packageKey}, version ${detail.version}?`}
-                  description="The portal stops using this rule at once. Staff decide those cases until another rule is published."
-                  confirmLabel={busy ? 'Withdrawing…' : 'Withdraw it'}
-                  cancelLabel="Keep it"
-                  confirmDisabled={
-                    busy || unsaved || withdrawReason.trim().length < 12
-                  }
-                  onCancel={() => {
-                    if (busy) return;
-                    setWithdrawOpen(false);
-                    setWithdrawReason('');
-                  }}
-                  onConfirm={() => void handleWithdraw()}
-                >
-                  <Field label="Why are you withdrawing it? (at least 12 characters)">
-                    <input
-                      value={withdrawReason}
-                      onChange={e => setWithdrawReason(e.target.value)}
-                      maxLength={1000}
-                      data-testid="input-withdraw-reason"
-                    />
-                  </Field>
-                </ConfirmDialog>
-              )}
-
-              {detail.withdrawalReason && (
-                <Notice tone="warning">
-                  Withdrawn by {detail.withdrawnBy} on{' '}
-                  <DateText value={detail.withdrawnAt} />:{' '}
-                  {detail.withdrawalReason}
-                </Notice>
-              )}
-
-              <div>
-                <h3>Sources ({detail.sources.length})</h3>
-                {detail.sources.length === 0 ? (
-                  <p className="text-base-dark font-sans-3xs">
-                    None yet. A rule needs at least one official source that
-                    someone has checked.
-                  </p>
-                ) : (
-                  <div className="list-cards">
-                    {detail.sources.map(src => (
-                      <div
-                        key={src.id}
-                        className="report-card"
-                        data-testid={`card-source-${src.id}`}
-                      >
-                        <div className="report-top">
-                          <div>
-                            <strong>{src.title}</strong> ({src.issuer})
-                            <div className="report-meta">
-                              <span>{src.id}</span>
-                              <span>{src.citation}</span>
-                              {src.effectiveFrom && (
-                                <span>From {src.effectiveFrom}</span>
-                              )}
-                              {src.effectiveTo && (
-                                <span>To {src.effectiveTo}</span>
-                              )}
-                            </div>
-                            <p className="text-base-dark font-sans-3xs mono">
-                              {src.sourceUrl}
-                            </p>
-                          </div>
-                          <span className={statusBadgeClass(src.status)}>
-                            {src.status}
-                          </span>
-                        </div>
-                        {src.exactExcerpt && <pre>{src.exactExcerpt}</pre>}
-                        {src.verificationReason && (
-                          <p className="text-base-dark font-sans-3xs">
-                            Review note: {src.verificationReason}
-                          </p>
-                        )}
-                        {detail.status === 'draft' &&
-                          src.status === 'pending' && (
-                            <div className="stack">
-                              <Field label="Why it is right or wrong (at least 12 characters)">
-                                <input
-                                  value={reviewReasons[src.id] || ''}
-                                  onChange={e =>
-                                    setReviewReasons(old => ({
-                                      ...old,
-                                      [src.id]: e.target.value,
-                                    }))
-                                  }
-                                  maxLength={1000}
-                                  data-testid={`input-source-reason-${src.id}`}
-                                />
-                              </Field>
-                              <div className="decision-actions">
-                                <button
-                                  type="button"
-                                  className="usa-button"
-                                  disabled={busy || unsaved}
-                                  onClick={() =>
-                                    void handleReviewSource(src, 'verified')
-                                  }
-                                  data-testid={`button-verify-source-${src.id}`}
-                                >
-                                  Mark verified
-                                </button>
-                                <button
-                                  type="button"
-                                  className="usa-button usa-button--secondary"
-                                  disabled={busy || unsaved}
-                                  onClick={() =>
-                                    void handleReviewSource(src, 'rejected')
-                                  }
-                                  data-testid={`button-reject-source-${src.id}`}
-                                >
-                                  Mark rejected
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {detail.status === 'draft' && (
-                  <details className="report-detail">
-                    <summary>Add a source</summary>
-                    <form
-                      onSubmit={handleAddSource}
-                      className="form-grid"
-                      style={{marginTop: 12}}
-                    >
-                      <Field label="Web address of the official source" wide>
-                        <input
-                          type="url"
-                          value={sourceUrl}
-                          onChange={e => setSourceUrl(e.target.value)}
-                          required
-                          data-testid="input-source-url"
-                        />
-                      </Field>
-                      <Field label="Issuer">
-                        <input
-                          value={issuer}
-                          onChange={e => setIssuer(e.target.value)}
-                          maxLength={160}
-                          required
-                          data-testid="input-source-issuer"
-                        />
-                      </Field>
-                      <Field label="Document title">
-                        <input
-                          value={title}
-                          onChange={e => setTitle(e.target.value)}
-                          maxLength={240}
-                          required
-                          data-testid="input-source-title"
-                        />
-                      </Field>
-                      <Field label="Exact citation" wide>
-                        <input
-                          value={citation}
-                          onChange={e => setCitation(e.target.value)}
-                          maxLength={500}
-                          required
-                          data-testid="input-source-citation"
-                        />
-                      </Field>
-                      <Field label="Source effective from (YYYY-MM-DD)">
-                        <input
-                          value={sourceEffectiveFrom}
-                          onChange={e => setSourceEffectiveFrom(e.target.value)}
-                          placeholder="2027-01-01"
-                        />
-                      </Field>
-                      <Field label="Source effective to (YYYY-MM-DD)">
-                        <input
-                          value={sourceEffectiveTo}
-                          onChange={e => setSourceEffectiveTo(e.target.value)}
-                          placeholder="2027-12-31"
-                        />
-                      </Field>
-                      <Field
-                        label="Exact quoted passage (no taxpayer data)"
-                        wide
-                      >
-                        <textarea
-                          value={exactExcerpt}
-                          onChange={e => setExactExcerpt(e.target.value)}
-                          maxLength={10000}
-                          required
-                          data-testid="input-source-excerpt"
-                        />
-                      </Field>
-                      <div className="wide">
-                        <button
-                          type="submit"
-                          className="usa-button usa-button--outline"
-                          disabled={busy || unsaved}
-                          data-testid="button-add-source"
-                        >
-                          Add this source
-                        </button>
-                      </div>
-                    </form>
-                  </details>
-                )}
-              </div>
-
-              <div>
-                <h3>Examples</h3>
-                {!detail.latestValidation ? (
-                  <p className="text-base-dark font-sans-3xs">
-                    The examples have not been checked yet.
-                  </p>
-                ) : (
-                  <div className="stack">
-                    <Notice
-                      tone={
-                        detail.latestValidation.allPassed ? 'success' : 'error'
-                      }
-                    >
-                      {detail.latestValidation.allPassed
-                        ? 'Every example came out right.'
-                        : 'At least one example came out wrong.'}{' '}
-                      Checked by {detail.latestValidation.validatedBy} on{' '}
-                      <DateText value={detail.latestValidation.validatedAt} />
-                      {detail.latestValidation.contentDigest !==
-                      detail.contentDigest
-                        ? ' The draft changed after that, so check them again.'
-                        : ''}
-                    </Notice>
-                    {Array.isArray(detail.latestValidation.results) &&
-                      detail.latestValidation.results.length > 0 && (
-                        <div
-                          className="usa-table-container--scrollable"
-                          tabIndex={0}
-                        >
-                          <table className="usa-table usa-table--borderless">
-                            <thead>
-                              <tr>
-                                <th>Example</th>
-                                <th>Check</th>
-                                <th>Only one answer</th>
-                                <th>Matches</th>
-                                <th>Result</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {detail.latestValidation.results.map(ex => (
-                                <tr key={ex.name}>
-                                  <td>{ex.name}</td>
-                                  <td className="mono">{ex.status}</td>
-                                  <td>{ex.proofVerified ? 'Yes' : 'No'}</td>
-                                  <td>{ex.expectedMatches ? 'Yes' : 'No'}</td>
-                                  <td>
-                                    <span
-                                      className={statusBadgeClass(
-                                        ex.passed ? 'verified' : 'rejected',
-                                      )}
-                                    >
-                                      {ex.passed ? 'passed' : 'failed'}
-                                    </span>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                  </div>
-                )}
-              </div>
-
-              {detail.status !== 'draft' && readable && (
-                <RuleReading definition={readable} />
-              )}
-              {!readable ? (
-                <Notice tone="warning" silent>
-                  This rule cannot be edited here yet.
-                </Notice>
-              ) : detail.status === 'draft' ? (
-                <RuleFiguresForm
-                  key={`${detail.id}-${detail.contentDigest}`}
-                  initial={readable}
-                  takenVersions={versionsOf(readable.packageKey).filter(
-                    version => version !== detail.version,
                   )}
-                  busy={busy}
-                  submitLabel="Save draft changes"
-                  onDirty={setUnsaved}
-                  onSave={next => saveFigures(next, detail.id)}
-                />
-              ) : copyOf === detail.id ? (
-                <RuleFiguresForm
-                  key={`copy-${detail.id}`}
-                  initial={nextDraft(readable)}
-                  takenVersions={versionsOf(readable.packageKey)}
-                  busy={busy}
-                  submitLabel="Create draft copy"
-                  onDirty={setUnsaved}
-                  precedenceNote={
-                    readable.effectiveTo === null
-                      ? `Raised from ${readable.precedence} to ${readable.precedence + 1} so this copy takes over from the rule it came from, which has no end date.`
-                      : undefined
-                  }
-                  onSave={next => saveFigures(next)}
-                />
-              ) : detail.status === 'published' ? (
-                <div>
-                  <button
-                    type="button"
-                    className="usa-button usa-button--outline"
-                    onClick={() => setCopyOf(detail.id)}
-                    data-testid="button-copy-rule"
-                  >
-                    Copy to new draft
-                  </button>
+                  {detail.status === 'published' && !withdrawOpen && (
+                    <button
+                      type="button"
+                      className="usa-button usa-button--secondary"
+                      disabled={busy || unsaved}
+                      onClick={() => setWithdrawOpen(true)}
+                      data-testid="button-withdraw-rule"
+                    >
+                      Withdraw
+                    </button>
+                  )}
                 </div>
-              ) : null}
-            </div>
-          )}
-        </Panel>
+
+                {withdrawOpen && detail.status === 'published' && (
+                  <ConfirmDialog
+                    title={`Withdraw ${detail.packageKey}, version ${detail.version}?`}
+                    description="The portal stops using this rule at once. Staff decide those cases until another rule is published."
+                    confirmLabel={busy ? 'Withdrawing…' : 'Withdraw it'}
+                    cancelLabel="Keep it"
+                    confirmDisabled={
+                      busy || unsaved || withdrawReason.trim().length < 12
+                    }
+                    onCancel={() => {
+                      if (busy) return;
+                      setWithdrawOpen(false);
+                      setWithdrawReason('');
+                    }}
+                    onConfirm={() => void handleWithdraw()}
+                  >
+                    <Field label="Why are you withdrawing it? (at least 12 characters)">
+                      <input
+                        value={withdrawReason}
+                        onChange={e => setWithdrawReason(e.target.value)}
+                        maxLength={1000}
+                        data-testid="input-withdraw-reason"
+                      />
+                    </Field>
+                  </ConfirmDialog>
+                )}
+
+                {detail.withdrawalReason && (
+                  <Notice tone="warning">
+                    Withdrawn by {detail.withdrawnBy} on{' '}
+                    <DateText value={detail.withdrawnAt} />:{' '}
+                    {detail.withdrawalReason}
+                  </Notice>
+                )}
+
+                <div>
+                  <h3>Sources ({detail.sources.length})</h3>
+                  {detail.sources.length === 0 ? (
+                    <p className="text-base-dark font-sans-3xs">
+                      None yet. A rule needs at least one official source that
+                      someone has checked.
+                    </p>
+                  ) : (
+                    <div className="list-cards">
+                      {detail.sources.map(src => (
+                        <div
+                          key={src.id}
+                          className="report-card"
+                          data-testid={`card-source-${src.id}`}
+                        >
+                          <div className="report-top">
+                            <div>
+                              <strong>{src.title}</strong> ({src.issuer})
+                              <div className="report-meta">
+                                <span>{src.id}</span>
+                                <span>{src.citation}</span>
+                                {src.effectiveFrom && (
+                                  <span>From {src.effectiveFrom}</span>
+                                )}
+                                {src.effectiveTo && (
+                                  <span>To {src.effectiveTo}</span>
+                                )}
+                              </div>
+                              <p className="text-base-dark font-sans-3xs mono">
+                                {src.sourceUrl}
+                              </p>
+                            </div>
+                            <span className={statusBadgeClass(src.status)}>
+                              {src.status}
+                            </span>
+                          </div>
+                          {src.exactExcerpt && <pre>{src.exactExcerpt}</pre>}
+                          {src.verificationReason && (
+                            <p className="text-base-dark font-sans-3xs">
+                              Review note: {src.verificationReason}
+                            </p>
+                          )}
+                          {detail.status === 'draft' &&
+                            src.status === 'pending' && (
+                              <div className="stack">
+                                <Field label="Why it is right or wrong (at least 12 characters)">
+                                  <input
+                                    value={reviewReasons[src.id] || ''}
+                                    onChange={e =>
+                                      setReviewReasons(old => ({
+                                        ...old,
+                                        [src.id]: e.target.value,
+                                      }))
+                                    }
+                                    maxLength={1000}
+                                    data-testid={`input-source-reason-${src.id}`}
+                                  />
+                                </Field>
+                                <div className="decision-actions">
+                                  <button
+                                    type="button"
+                                    className="usa-button"
+                                    disabled={busy || unsaved}
+                                    onClick={() =>
+                                      void handleReviewSource(src, 'verified')
+                                    }
+                                    data-testid={`button-verify-source-${src.id}`}
+                                  >
+                                    Mark verified
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="usa-button usa-button--secondary"
+                                    disabled={busy || unsaved}
+                                    onClick={() =>
+                                      void handleReviewSource(src, 'rejected')
+                                    }
+                                    data-testid={`button-reject-source-${src.id}`}
+                                  >
+                                    Mark rejected
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {detail.status === 'draft' && (
+                    <details className="report-detail">
+                      <summary>Add a source</summary>
+                      <form
+                        onSubmit={handleAddSource}
+                        className="form-grid"
+                        style={{marginTop: 12}}
+                      >
+                        <Field label="Web address of the official source" wide>
+                          <input
+                            type="url"
+                            value={sourceUrl}
+                            onChange={e => setSourceUrl(e.target.value)}
+                            required
+                            data-testid="input-source-url"
+                          />
+                        </Field>
+                        <Field label="Issuer">
+                          <input
+                            value={issuer}
+                            onChange={e => setIssuer(e.target.value)}
+                            maxLength={160}
+                            required
+                            data-testid="input-source-issuer"
+                          />
+                        </Field>
+                        <Field label="Document title">
+                          <input
+                            value={title}
+                            onChange={e => setTitle(e.target.value)}
+                            maxLength={240}
+                            required
+                            data-testid="input-source-title"
+                          />
+                        </Field>
+                        <Field label="Exact citation" wide>
+                          <input
+                            value={citation}
+                            onChange={e => setCitation(e.target.value)}
+                            maxLength={500}
+                            required
+                            data-testid="input-source-citation"
+                          />
+                        </Field>
+                        <Field label="Source effective from (YYYY-MM-DD)">
+                          <input
+                            value={sourceEffectiveFrom}
+                            onChange={e =>
+                              setSourceEffectiveFrom(e.target.value)
+                            }
+                            placeholder="2027-01-01"
+                          />
+                        </Field>
+                        <Field label="Source effective to (YYYY-MM-DD)">
+                          <input
+                            value={sourceEffectiveTo}
+                            onChange={e => setSourceEffectiveTo(e.target.value)}
+                            placeholder="2027-12-31"
+                          />
+                        </Field>
+                        <Field
+                          label="Exact quoted passage (no taxpayer data)"
+                          wide
+                        >
+                          <textarea
+                            value={exactExcerpt}
+                            onChange={e => setExactExcerpt(e.target.value)}
+                            maxLength={10000}
+                            required
+                            data-testid="input-source-excerpt"
+                          />
+                        </Field>
+                        <div className="wide">
+                          <button
+                            type="submit"
+                            className="usa-button usa-button--outline"
+                            disabled={busy || unsaved}
+                            data-testid="button-add-source"
+                          >
+                            Add this source
+                          </button>
+                        </div>
+                      </form>
+                    </details>
+                  )}
+                </div>
+
+                <div>
+                  <h3>Examples</h3>
+                  {!detail.latestValidation ? (
+                    <p className="text-base-dark font-sans-3xs">
+                      The examples have not been checked yet.
+                    </p>
+                  ) : (
+                    <div className="stack">
+                      <Notice
+                        tone={
+                          detail.latestValidation.allPassed
+                            ? 'success'
+                            : 'error'
+                        }
+                      >
+                        {detail.latestValidation.allPassed
+                          ? 'Every example came out right.'
+                          : 'At least one example came out wrong.'}{' '}
+                        Checked by {detail.latestValidation.validatedBy} on{' '}
+                        <DateText value={detail.latestValidation.validatedAt} />
+                        {detail.latestValidation.contentDigest !==
+                        detail.contentDigest
+                          ? ' The draft changed after that, so check them again.'
+                          : ''}
+                      </Notice>
+                      {Array.isArray(detail.latestValidation.results) &&
+                        detail.latestValidation.results.length > 0 && (
+                          <div
+                            className="usa-table-container--scrollable"
+                            tabIndex={0}
+                          >
+                            <table className="usa-table usa-table--borderless">
+                              <thead>
+                                <tr>
+                                  <th>Example</th>
+                                  <th>Check</th>
+                                  <th>Only one answer</th>
+                                  <th>Matches</th>
+                                  <th>Result</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {detail.latestValidation.results.map(ex => (
+                                  <tr key={ex.name}>
+                                    <td>{ex.name}</td>
+                                    <td className="mono">{ex.status}</td>
+                                    <td>{ex.proofVerified ? 'Yes' : 'No'}</td>
+                                    <td>{ex.expectedMatches ? 'Yes' : 'No'}</td>
+                                    <td>
+                                      <span
+                                        className={statusBadgeClass(
+                                          ex.passed ? 'verified' : 'rejected',
+                                        )}
+                                      >
+                                        {ex.passed ? 'passed' : 'failed'}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                    </div>
+                  )}
+                </div>
+
+                {detail.status !== 'draft' && readable && (
+                  <RuleReading definition={readable} />
+                )}
+                {!readable ? (
+                  <Notice tone="warning" silent>
+                    This rule cannot be edited here yet.
+                  </Notice>
+                ) : detail.status === 'draft' ? (
+                  <RuleFiguresForm
+                    key={`${detail.id}-${detail.contentDigest}`}
+                    initial={readable}
+                    takenVersions={versionsOf(readable.packageKey).filter(
+                      version => version !== detail.version,
+                    )}
+                    busy={busy}
+                    submitLabel="Save draft changes"
+                    onDirty={setUnsaved}
+                    onSave={next => saveFigures(next, detail.id)}
+                  />
+                ) : copyOf === detail.id ? (
+                  <RuleFiguresForm
+                    key={`copy-${detail.id}`}
+                    initial={nextDraft(readable)}
+                    takenVersions={versionsOf(readable.packageKey)}
+                    busy={busy}
+                    submitLabel="Create draft copy"
+                    onDirty={setUnsaved}
+                    precedenceNote={
+                      readable.effectiveTo === null
+                        ? `Raised from ${readable.precedence} to ${readable.precedence + 1} so this copy takes over from the rule it came from, which has no end date.`
+                        : undefined
+                    }
+                    onSave={next => saveFigures(next)}
+                  />
+                ) : detail.status === 'published' ? (
+                  <div>
+                    <button
+                      type="button"
+                      className="usa-button usa-button--outline"
+                      onClick={() => setCopyOf(detail.id)}
+                      data-testid="button-copy-rule"
+                    >
+                      Copy to new draft
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </Panel>
+        )}
       </div>
 
       <details className="report-detail">
