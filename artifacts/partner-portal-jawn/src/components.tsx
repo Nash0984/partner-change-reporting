@@ -40,6 +40,7 @@ import {api, formatStaffRole, type InstanceScope, type StaffUser} from './api';
 import {getWorkspaceNavItems, type NavIconId} from './navigation';
 import {formatDate, formatDateTime, safeText} from './useRemote';
 import {JawnWordmark} from './JawnWordmark';
+import {RecordDetails} from './components/RecordDetails';
 
 /** The USWDS basic header: brand on the left, the children (status, sign-out, menu button) on the right. */
 export function Masthead({
@@ -732,9 +733,11 @@ export function AuditEntriesTable({
                   </span>
                   <details className="audit-detail">
                     <summary>{detailsLabel}</summary>
-                    <pre className="mono">
-                      {JSON.stringify(entry.detail ?? entry, null, 2)}
-                    </pre>
+                    <RecordDetails
+                      record={
+                        (entry.detail ?? entry) as Record<string, unknown>
+                      }
+                    />
                   </details>
                 </td>
                 <td data-label="Entry hash" className="mono audit-hash">

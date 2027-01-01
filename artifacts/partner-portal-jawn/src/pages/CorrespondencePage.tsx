@@ -18,6 +18,7 @@ import {
   type StaffUser,
 } from '../api';
 import {
+  ConfirmDialog,
   DateText,
   Empty,
   ErrorState,
@@ -391,7 +392,7 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
                             className="callout"
                             aria-labelledby={`status-heading-${program}`}
                           >
-                            <div className="panel-head">
+                            <div className="app-panel__head">
                               <div>
                                 <h3 id={`status-heading-${program}`}>
                                   {PROGRAM_LABEL[program]}
@@ -700,110 +701,32 @@ export function CorrespondencePage({user}: {user: StaffUser}) {
       )}
 
       {deleteTarget && (
-        <DeleteConfirmation
-          item={deleteTarget}
-          checked={scheduleConfirmed}
-          busy={busy === `delete-${deleteTarget.id}`}
-          onCheck={setScheduleConfirmed}
+        <ConfirmDialog
+          title="Delete this message?"
+          description={`This permanently removes the email from case ${deleteTarget.caseId}. The retention review date is a guide. The agency’s retention schedule decides.`}
+          confirmLabel={
+            busy === `delete-${deleteTarget.id}`
+              ? 'Deleting…'
+              : 'Delete message'
+          }
+          cancelLabel="Keep message"
+          confirmDisabled={!scheduleConfirmed || Boolean(busy)}
           onCancel={() => {
+            if (busy) return;
             setDeleteTarget(null);
             setScheduleConfirmed(false);
           }}
           onConfirm={() => void deleteMessage()}
-        />
+        >
+          <Check
+            checked={scheduleConfirmed}
+            onChange={event => setScheduleConfirmed(event.target.checked)}
+            data-testid="checkbox-retention-schedule-confirm"
+          >
+            I reviewed the agency’s retention schedule for this message.
+          </Check>
+        </ConfirmDialog>
       )}
     </>
-  );
-}
-
-function DeleteConfirmation({
-  item,
-  checked,
-  busy,
-  onCheck,
-  onCancel,
-  onConfirm,
-}: {
-  item: CaseCorrespondence;
-  checked: boolean;
-  busy: boolean;
-  onCheck: (value: boolean) => void;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    dialogRef.current?.querySelector<HTMLInputElement>('input')?.focus();
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
-  return (
-    <div className="modal-backdrop">
-      <section
-        className="dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="delete-correspondence-title"
-        aria-describedby="delete-correspondence-description"
-        ref={dialogRef}
-        tabIndex={-1}
-        onKeyDown={event => {
-          if (event.key === 'Escape' && !busy) onCancel();
-          if (event.key === 'Tab' && dialogRef.current) {
-            const controls = Array.from(
-              dialogRef.current.querySelectorAll<HTMLElement>(
-                'input:not([disabled]),button:not([disabled])',
-              ),
-            );
-            const first = controls[0];
-            const last = controls[controls.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-              event.preventDefault();
-              last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault();
-              first?.focus();
-            }
-          }
-        }}
-      >
-        <h2 id="delete-correspondence-title">Delete this message?</h2>
-        <p id="delete-correspondence-description">
-          This permanently removes the inbound email from case {item.caseId}.
-          The retention review date is guidance, not automatic deletion. Confirm
-          that you reviewed the applicable agency retention schedule before
-          proceeding.
-        </p>
-        <Check
-          checked={checked}
-          onChange={event => onCheck(event.target.checked)}
-          data-testid="checkbox-retention-schedule-confirm"
-        >
-          I reviewed the applicable agency retention schedule for this message.
-        </Check>
-        <div className="dialog-actions">
-          <button
-            className="usa-button usa-button--outline"
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            data-testid="button-cancel-delete-correspondence"
-          >
-            Keep message
-          </button>
-          <button
-            className="usa-button usa-button--secondary"
-            type="button"
-            onClick={onConfirm}
-            disabled={!checked || busy}
-            data-testid="button-confirm-delete-correspondence"
-          >
-            {busy ? 'Deleting…' : 'Delete message'}
-          </button>
-        </div>
-      </section>
-    </div>
   );
 }

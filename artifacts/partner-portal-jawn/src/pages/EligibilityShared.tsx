@@ -1,5 +1,7 @@
+import {Link, useLocation} from 'wouter';
 import type {ActiveAdminExclusion, EligibilityDetermination} from '../api';
 import {DateText, Notice, tagClass, Card} from '../components';
+import {RecordDetails} from '../components/RecordDetails';
 
 export function outcomeBadgeClass(outcome: string): string {
   if (
@@ -41,6 +43,7 @@ export function DeterminationCard({
     ? determination.missingInformation
     : [];
   const proof = determination.z3Proof;
+  const [location] = useLocation();
 
   return (
     <Card data-testid={`card-determination-${determination.id}`}>
@@ -92,10 +95,26 @@ export function DeterminationCard({
       {missing.length > 0 && (
         <div style={{marginTop: 12}}>
           <Notice tone="warning" testId={`alert-missing-${determination.id}`}>
-            <strong>Verification items to resolve ({missing.length}):</strong>{' '}
-            {missing
-              .map(item => `${item.item} (${item.reason}): ${item.detail}`)
-              .join(' ')}
+            <strong>Verification items to resolve ({missing.length}):</strong>
+            <ul className="margin-y-05 padding-left-3">
+              {missing.map(item => (
+                <li key={`${item.item} ${item.detail}`}>
+                  {item.detail}
+                  {item.item === 'applicant_answers' &&
+                    location !== '/staff/eligibility' && (
+                      <>
+                        {' '}
+                        <Link
+                          href={`/staff/eligibility?caseId=${encodeURIComponent(determination.caseId)}`}
+                          data-testid={`link-check-answers-${determination.id}`}
+                        >
+                          Check the answers
+                        </Link>
+                      </>
+                    )}
+                </li>
+              ))}
+            </ul>
           </Notice>
         </div>
       )}
@@ -142,20 +161,9 @@ export function DeterminationCard({
                 className="text-base-dark font-sans-3xs"
                 style={{marginBottom: 6}}
               >
-                Solver model values
+                Figures the check worked out
               </p>
-              <pre className="mono">{JSON.stringify(proof.model, null, 2)}</pre>
-            </>
-          )}
-          {proof.smtlibPreview && (
-            <>
-              <p
-                className="text-base-dark font-sans-3xs"
-                style={{marginBottom: 6}}
-              >
-                SMT-LIB assertion preview
-              </p>
-              <pre className="mono">{proof.smtlibPreview}</pre>
+              <RecordDetails record={proof.model} />
             </>
           )}
         </details>
