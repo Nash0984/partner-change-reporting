@@ -72,34 +72,31 @@ const applyEnd = async v => {
   await v.click(tid('button-public-screen-continue'));
   await v.page.waitForSelector('text=may qualify');
 };
-const card = id => `article:has-text("${id}")`;
+const card = id => `tr:has-text("${id}")`;
 const approve = id => async v => {
   v.page.on('response', r => {
     if (r.url().includes('/decision')) console.log('decision', r.status());
   });
-  const btn = `${card(id)} button:has-text("Approve report")`;
-  await (await v.loc(btn)).scrollIntoViewIfNeeded();
+  await v.click(`${card(id)} a`);
+  await v.click('[data-testid^="radio-approve-"] + label');
+  await (await v.loc(tid('button-save-decision'))).scrollIntoViewIfNeeded();
   await sleep(900);
-  await v.click(btn);
-  const c = v.page.locator(tid('button-confirm'));
-  await c
-    .or(v.page.locator('text=was approved'))
-    .first()
-    .waitFor({timeout: 15000});
-  if (await c.count()) await v.click(tid('button-confirm'));
+  await v.click(tid('button-save-decision'));
   await v.page.waitForSelector('text=was approved');
 };
+const openCase = (c, page) => async v => {
+  await v.click('nav a:has-text("Find a case")');
+  await v.type(tid('input-case-number'), c);
+  await v.click(tid('button-open-case'));
+  await v.click(tid(`link-case-${page}`));
+};
 const ledger = c => async v => {
-  await v.click('nav a:has-text("Case ledger")');
-  await v.type(tid('input-ledger-case'), c);
-  await v.click(tid('button-ledger-search'));
+  await openCase(c, 'ledger')(v);
   await v.page.waitForSelector(tid('table-ledger'));
 };
 const code = c => async v => {
-  await v.click('nav a:has-text("Consents and codes")');
-  await v.type(tid('input-consent-case'), c);
-  await v.click(tid('button-consent-search'));
-  await v.click('label:has-text("I checked the identity")');
+  await openCase(c, 'consents')(v);
+  await v.click(tid('checkbox-identity-confirm') + ' + label');
   await v.click(tid('button-issue-code'));
   await v.page.waitForSelector(tid('result-access-code'));
   v.code = (await v.page.textContent(tid('result-access-code'))).match(

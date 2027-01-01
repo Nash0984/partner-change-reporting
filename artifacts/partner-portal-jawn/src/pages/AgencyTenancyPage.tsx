@@ -14,7 +14,6 @@ import {
   tagClass,
 } from '../components';
 import {formatDate, useRemote} from '../useRemote';
-import {HealthNav} from './PlatformHealthPages';
 
 type ScopeOptions = Awaited<ReturnType<typeof api.platformAgencyOptions>>;
 
@@ -190,7 +189,7 @@ function AgencyCard({
       setDomainName('');
       setShowDomainForm(false);
       setMessage(
-        'Domain added. Publish the displayed DNS TXT challenge before verifying it.',
+        'Web address added. Add the DNS record shown below, then check it.',
       );
       onChanged();
     } catch (err) {
@@ -223,7 +222,6 @@ function AgencyCard({
     <article className="agency-card">
       <div className="agency-card-heading">
         <div>
-          <p className="eyebrow">Agency</p>
           <h2>{agency.displayName}</h2>
           <p className="agency-key mono">{agency.agencyKey}</p>
         </div>
@@ -236,13 +234,14 @@ function AgencyCard({
         </span>
       </div>
       <p className="agency-summary">
-        <strong>{agency.jurisdictionCode}</strong> ·{' '}
-        {agency.enabledPrograms.length} enabled programs ·{' '}
+        <strong>{agency.jurisdictionCode}</strong>,{' '}
+        {agency.enabledPrograms.length}{' '}
+        {agency.enabledPrograms.length === 1 ? 'program' : 'programs'},{' '}
         {options?.themes.find(theme => theme.id === agency.themeId)?.name ||
           agency.themeId}
       </p>
       <p className="text-base-dark font-sans-3xs">
-        Created {formatDate(agency.createdAt)} · Updated{' '}
+        Added {formatDate(agency.createdAt)}, changed{' '}
         {formatDate(agency.updatedAt)}
       </p>
 
@@ -255,7 +254,7 @@ function AgencyCard({
           className="form-grid agency-form"
           onSubmit={event => void saveConfiguration(event)}
         >
-          <Field label="Agency display name">
+          <Field label="Agency name">
             <input
               value={displayName}
               onChange={event => setDisplayName(event.target.value)}
@@ -286,7 +285,7 @@ function AgencyCard({
               ))}
             </select>
           </Field>
-          <Field label="Preset theme">
+          <Field label="Colors">
             <select
               required
               value={themeId}
@@ -294,7 +293,7 @@ function AgencyCard({
                 setThemeId(event.target.value as DesignThemeId | '')
               }
             >
-              <option value="">Choose a preset</option>
+              <option value="">Choose colors</option>
               {options?.themes.map(theme => (
                 <option key={theme.id} value={theme.id}>
                   {theme.name}
@@ -501,7 +500,7 @@ export function AgencyTenancyPage() {
       setMessage(
         result.initialAdmin.inviteSent
           ? `${result.agency.displayName} is ready. A sign-in link has been emailed to ${result.initialAdmin.email}.`
-          : `${result.agency.displayName} is ready. ${result.initialAdmin.email} can now sign in with Better Auth, a passkey, or agency SSO.`,
+          : `${result.agency.displayName} is ready. ${result.initialAdmin.email} can now sign in with an emailed link, a passkey or the agency’s own sign-in.`,
       );
       setForm(emptyCreateForm);
       agencies.reload();
@@ -520,24 +519,53 @@ export function AgencyTenancyPage() {
 
   return (
     <>
-      <PageIntro title="Agency management">
-        Provision isolated agencies in this shared portal. Each agency gets its
-        own verified domain, jurisdiction, programs, staff accounts, case
-        identifiers, and preset branding.
+      <PageIntro title="Agencies">
+        Each agency has its own web address, programs, staff and cases. No
+        agency can see another’s.
       </PageIntro>
-      <HealthNav active="agencies" canAdmin />
       {message && <Notice tone="success">{message}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <Panel
-        title="Create an agency"
+        title="Agencies on this portal"
+        action={
+          <button
+            className="usa-button usa-button--outline"
+            type="button"
+            onClick={() => agencies.reload()}
+          >
+            Refresh
+          </button>
+        }
+      >
+        {agencies.loading ? (
+          <Loading label="Loading agencies" />
+        ) : agencies.error ? (
+          <ErrorState message={agencies.error} retry={agencies.reload} />
+        ) : agencies.data?.agencies.length ? (
+          <div className="agency-list">
+            {agencies.data.agencies.map(agency => (
+              <AgencyCard
+                key={agency.agencyKey}
+                agency={agency}
+                options={scopeOptions}
+                onChanged={agencies.reload}
+              />
+            ))}
+          </div>
+        ) : (
+          <p>No agency has been added yet.</p>
+        )}
+      </Panel>
+      <Panel
+        title="Add an agency"
         subtitle={
           scopeOptions?.releaseTag
-            ? `Scope choices come from active shared rules release ${scopeOptions.releaseTag}.`
-            : 'Choose a jurisdiction, enabled programs, and preset branding for the new agency.'
+            ? `Jurisdictions and programs come from the shared rules, release ${scopeOptions.releaseTag}.`
+            : 'Choose its jurisdiction, programs and colors.'
         }
       >
         {options.loading ? (
-          <Loading label="Loading rule-backed agency scope options" />
+          <Loading label="Loading jurisdictions and programs" />
         ) : options.error ? (
           <ErrorState message={options.error} retry={options.reload} />
         ) : (
@@ -547,7 +575,7 @@ export function AgencyTenancyPage() {
           >
             <Field
               label="Agency identifier"
-              hint="Use 3–64 lowercase letters, numbers, and single hyphens. This identifier does not change later."
+              hint="Use 3 to 64 lowercase letters, numbers and single hyphens. It cannot be changed later."
             >
               <input
                 value={form.agencyKey}
@@ -564,7 +592,7 @@ export function AgencyTenancyPage() {
                 required
               />
             </Field>
-            <Field label="Agency display name">
+            <Field label="Agency name">
               <input
                 value={form.displayName}
                 onChange={event =>
@@ -594,7 +622,7 @@ export function AgencyTenancyPage() {
                 ))}
               </select>
             </Field>
-            <Field label="Preset theme">
+            <Field label="Colors">
               <select
                 value={form.themeId}
                 onChange={event =>
@@ -605,7 +633,7 @@ export function AgencyTenancyPage() {
                 }
                 required
               >
-                <option value="">Choose a preset</option>
+                <option value="">Choose colors</option>
                 {scopeOptions?.themes.map(theme => (
                   <option key={theme.id} value={theme.id}>
                     {theme.name}
@@ -638,7 +666,7 @@ export function AgencyTenancyPage() {
             </h3>
             <Field
               label="Administrator username"
-              hint="3–32 lowercase letters, numbers, dots, dashes, or underscores."
+              hint="3 to 32 lowercase letters, numbers, dots, dashes, or underscores."
             >
               <input
                 value={form.adminUsername}
@@ -655,7 +683,7 @@ export function AgencyTenancyPage() {
                 required
               />
             </Field>
-            <Field label="Administrator display name">
+            <Field label="Administrator’s name">
               <input
                 value={form.adminDisplayName}
                 onChange={event =>
@@ -665,7 +693,7 @@ export function AgencyTenancyPage() {
                 required
               />
             </Field>
-            <Field label="Administrator email address">
+            <Field label="Administrator’s email address">
               <input
                 type="email"
                 value={form.adminEmail}
@@ -688,45 +716,10 @@ export function AgencyTenancyPage() {
                   allowedProgramCodes.length === 0
                 }
               >
-                {busy ? 'Creating agency…' : 'Create agency'}
+                {busy ? 'Adding…' : 'Add this agency'}
               </button>
             </div>
           </form>
-        )}
-      </Panel>
-      <Panel
-        title="Current agencies"
-        subtitle="Existing records remain unassigned until they are explicitly created or assigned by a separate approved process."
-        action={
-          <button
-            className="usa-button usa-button--outline"
-            type="button"
-            onClick={() => agencies.reload()}
-          >
-            Refresh agencies
-          </button>
-        }
-      >
-        {agencies.loading ? (
-          <Loading label="Loading agencies" />
-        ) : agencies.error ? (
-          <ErrorState message={agencies.error} retry={agencies.reload} />
-        ) : agencies.data?.agencies.length ? (
-          <div className="agency-list">
-            {agencies.data.agencies.map(agency => (
-              <AgencyCard
-                key={agency.agencyKey}
-                agency={agency}
-                options={scopeOptions}
-                onChanged={agencies.reload}
-              />
-            ))}
-          </div>
-        ) : (
-          <Empty title="No agencies provisioned">
-            Create an agency above. Existing records have not been assigned to a
-            tenant.
-          </Empty>
         )}
       </Panel>
     </>

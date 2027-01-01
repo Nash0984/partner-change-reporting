@@ -282,8 +282,8 @@ void describe('agency branding and demonstration paths', () => {
       assert.match(homeLink.textContent || '', /UI Test Agency/),
     );
     assert.match(
-      screen.getByText('Demonstration · made-up agency').textContent || '',
-      /Demonstration · made-up agency/,
+      screen.getByTestId('strip-demonstration').textContent || '',
+      /This agency is made up/,
     );
     assert.ok(screen.getByTestId('input-staff-username'));
     assert.ok(screen.getByTestId('input-staff-password'));

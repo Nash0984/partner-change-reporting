@@ -6,8 +6,8 @@ import {
   type PolicyRuleSource,
 } from '../api';
 import {
+  ConfirmDialog,
   DateText,
-  Empty,
   ErrorState,
   Field,
   Loading,
@@ -143,7 +143,7 @@ export function TaxRulesPage() {
       setSelectedId(res.package.id);
       setDetail(res.package);
       setMessage(
-        `Draft ${res.package.id} saved. Re-run Z3 boundary proofs before approval.`,
+        `Draft ${res.package.id} saved. Check its examples again before you approve it.`,
       );
       listRemote.reload();
       return [];
@@ -178,9 +178,7 @@ export function TaxRulesPage() {
       setExactExcerpt('');
       setSourceEffectiveFrom('');
       setSourceEffectiveTo('');
-      setMessage(
-        'Primary authority source attached and marked pending review.',
-      );
+      setMessage('The source is added. Someone has to check it.');
       await refreshAll(detail.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not attach source.');
@@ -228,15 +226,17 @@ export function TaxRulesPage() {
         const res = await api.validatePolicyRulePackage(detail.id);
         setMessage(
           res.validation.allPassed
-            ? `All Z3 boundary proofs passed (${res.validation.results?.length ?? 0} examples).`
-            : 'One or more Z3 boundary examples failed. Review the validation table below.',
+            ? `All ${res.validation.results?.length ?? 0} examples came out right.`
+            : 'At least one example came out wrong. See the table below.',
         );
       } else if (action === 'approve') {
         await api.approvePolicyRulePackage(detail.id);
-        setMessage(`Package ${detail.id} approved and ready to publish.`);
+        setMessage(`Rule ${detail.id} is approved. You can publish it now.`);
       } else {
         await api.publishPolicyRulePackage(detail.id);
-        setMessage(`Package ${detail.id} published for live Z3 decisions.`);
+        setMessage(
+          `Rule ${detail.id} is published, and the portal uses it now.`,
+        );
       }
       await refreshAll(detail.id);
     } catch (err) {
@@ -264,7 +264,7 @@ export function TaxRulesPage() {
       setWithdrawOpen(false);
       setWithdrawReason('');
       setMessage(
-        `Package ${detail.id} withdrawn. Affected live decisions now pause for manual review.`,
+        `Rule ${detail.id} is withdrawn. Staff decide those cases until another rule is published.`,
       );
       await refreshAll(detail.id);
     } catch (err) {
@@ -285,18 +285,11 @@ export function TaxRulesPage() {
 
   return (
     <>
-      <PageIntro title="Tax and benefit rule packages">
-        Author, source-verify, Z3-prove, approve, publish, and withdraw
-        versioned policy packages. Automated decisions stay paused unless a
-        verified, published package covers the program, jurisdiction, and
-        effective date.
+      <PageIntro title="Tax and benefit rules">
+        The rules the portal works figures out with. A rule is used only after
+        its sources are checked, its examples come out right, and someone
+        publishes it.
       </PageIntro>
-
-      <Notice tone="warning" testId="notice-paused-default">
-        Unverified rule packages are paused by default. Draft, rejected,
-        outdated, or withdrawn packages cannot affect live tax calculations or
-        eligibility determinations.
-      </Notice>
 
       {message && (
         <Notice tone="success" testId="status-rule-success">
@@ -309,10 +302,9 @@ export function TaxRulesPage() {
         </Notice>
       )}
 
-      <div className="split" style={{marginTop: 18}}>
+      <div className="stack">
         <Panel
-          title="Rule packages"
-          subtitle="Select a package to inspect sources, Z3 proofs, and lifecycle controls."
+          title="Rules"
           action={
             <button
               type="button"
@@ -329,10 +321,10 @@ export function TaxRulesPage() {
           ) : listRemote.error ? (
             <ErrorState message={listRemote.error} retry={listRemote.reload} />
           ) : packages.length === 0 ? (
-            <Empty title="No rule packages yet">
-              Create a draft package below, attach verified primary authority
-              sources, and run Z3 boundary proofs before approving.
-            </Empty>
+            <p>
+              There are no rules yet, so the portal cannot work out a tax
+              return.
+            </p>
           ) : (
             <div className="list-cards" data-testid="list-rule-packages">
               {packages.map(pkg => (
@@ -374,13 +366,13 @@ export function TaxRulesPage() {
                       type="button"
                       className={
                         selectedId === pkg.id
-                          ? 'button compact'
-                          : 'button secondary compact'
+                          ? 'usa-button'
+                          : 'usa-button usa-button--outline'
                       }
                       onClick={() => setSelectedId(pkg.id)}
                       data-testid={`button-select-rule-${pkg.id}`}
                     >
-                      {selectedId === pkg.id ? 'Viewing' : 'Inspect'}
+                      {selectedId === pkg.id ? 'Open now' : 'Open'}
                     </button>
                   </div>
                 </article>
@@ -389,17 +381,11 @@ export function TaxRulesPage() {
           )}
         </Panel>
 
-        <Panel
-          title="Package detail"
-          subtitle="Sources, Z3 validation proofs, and publication controls."
-          testId="panel-rule-detail"
-        >
+        <Panel title="The rule you opened" testId="panel-rule-detail">
           {detailLoading ? (
             <Loading label="Loading package detail" />
           ) : !detail ? (
-            <Empty title="Select a rule package">
-              Choose a package from the list or create a new draft below.
-            </Empty>
+            <p>Open a rule from the list.</p>
           ) : (
             <div className="stack">
               <div className="report-top">
@@ -440,7 +426,7 @@ export function TaxRulesPage() {
                       onClick={() => void handleLifecycle('validate')}
                       data-testid="button-validate-rule"
                     >
-                      Run Z3 boundary proofs
+                      Check its examples
                     </button>
                     <button
                       type="button"
@@ -449,7 +435,7 @@ export function TaxRulesPage() {
                       onClick={() => void handleLifecycle('approve')}
                       data-testid="button-approve-rule"
                     >
-                      Approve package
+                      Approve
                     </button>
                   </>
                 )}
@@ -461,7 +447,7 @@ export function TaxRulesPage() {
                     onClick={() => void handleLifecycle('publish')}
                     data-testid="button-publish-rule"
                   >
-                    Publish package
+                    Publish
                   </button>
                 )}
                 {detail.status === 'published' && !withdrawOpen && (
@@ -472,57 +458,36 @@ export function TaxRulesPage() {
                     onClick={() => setWithdrawOpen(true)}
                     data-testid="button-withdraw-rule"
                   >
-                    Withdraw package
+                    Withdraw
                   </button>
                 )}
               </div>
 
               {withdrawOpen && detail.status === 'published' && (
-                <div
-                  className="callout stack"
-                  data-testid="panel-withdraw-confirm"
+                <ConfirmDialog
+                  title={`Withdraw ${detail.packageKey}, version ${detail.version}?`}
+                  description="The portal stops using this rule at once. Staff decide those cases until another rule is published."
+                  confirmLabel={busy ? 'Withdrawing…' : 'Withdraw it'}
+                  cancelLabel="Keep it"
+                  confirmDisabled={
+                    busy || unsaved || withdrawReason.trim().length < 12
+                  }
+                  onCancel={() => {
+                    if (busy) return;
+                    setWithdrawOpen(false);
+                    setWithdrawReason('');
+                  }}
+                  onConfirm={() => void handleWithdraw()}
                 >
-                  <strong>
-                    Withdraw {detail.packageKey}@{detail.version}?
-                  </strong>
-                  <p>
-                    Withdrawing this package immediately pauses live Z3
-                    determinations under it until another verified package is
-                    published.
-                  </p>
-                  <Field label="Withdrawal reason (12+ characters)">
+                  <Field label="Why are you withdrawing it? (at least 12 characters)">
                     <input
                       value={withdrawReason}
                       onChange={e => setWithdrawReason(e.target.value)}
                       maxLength={1000}
-                      autoFocus
                       data-testid="input-withdraw-reason"
                     />
                   </Field>
-                  <div className="decision-actions">
-                    <button
-                      type="button"
-                      className="usa-button usa-button--outline"
-                      disabled={busy}
-                      onClick={() => {
-                        setWithdrawOpen(false);
-                        setWithdrawReason('');
-                      }}
-                      data-testid="button-cancel-withdraw"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="usa-button usa-button--secondary"
-                      disabled={busy || unsaved}
-                      onClick={() => void handleWithdraw()}
-                      data-testid="button-confirm-withdraw"
-                    >
-                      Confirm withdrawal
-                    </button>
-                  </div>
-                </div>
+                </ConfirmDialog>
               )}
 
               {detail.withdrawalReason && (
@@ -534,11 +499,11 @@ export function TaxRulesPage() {
               )}
 
               <div>
-                <h3>Primary authority sources ({detail.sources.length})</h3>
+                <h3>Sources ({detail.sources.length})</h3>
                 {detail.sources.length === 0 ? (
                   <p className="text-base-dark font-sans-3xs">
-                    No sources attached yet. Attach and verify at least one
-                    official primary source before approval.
+                    None yet. A rule needs at least one official source that
+                    someone has checked.
                   </p>
                 ) : (
                   <div className="list-cards">
@@ -577,8 +542,8 @@ export function TaxRulesPage() {
                         )}
                         {detail.status === 'draft' &&
                           src.status === 'pending' && (
-                            <div className="stack" style={{marginTop: 10}}>
-                              <Field label="Verification or rejection reason (12+ characters)">
+                            <div className="stack">
+                              <Field label="Why it is right or wrong (at least 12 characters)">
                                 <input
                                   value={reviewReasons[src.id] || ''}
                                   onChange={e =>
@@ -624,13 +589,13 @@ export function TaxRulesPage() {
 
                 {detail.status === 'draft' && (
                   <details className="report-detail">
-                    <summary>Attach primary authority source</summary>
+                    <summary>Add a source</summary>
                     <form
                       onSubmit={handleAddSource}
                       className="form-grid"
                       style={{marginTop: 12}}
                     >
-                      <Field label="Official HTTPS URL" wide>
+                      <Field label="Web address of the official source" wide>
                         <input
                           type="url"
                           value={sourceUrl}
@@ -699,7 +664,7 @@ export function TaxRulesPage() {
                           disabled={busy || unsaved}
                           data-testid="button-add-source"
                         >
-                          Attach source
+                          Add this source
                         </button>
                       </div>
                     </form>
@@ -708,10 +673,10 @@ export function TaxRulesPage() {
               </div>
 
               <div>
-                <h3>Latest Z3 boundary validation</h3>
+                <h3>Examples</h3>
                 {!detail.latestValidation ? (
                   <p className="text-base-dark font-sans-3xs">
-                    No Z3 validation run recorded yet.
+                    The examples have not been checked yet.
                   </p>
                 ) : (
                   <div className="stack">
@@ -721,15 +686,13 @@ export function TaxRulesPage() {
                       }
                     >
                       {detail.latestValidation.allPassed
-                        ? 'All boundary examples proved unique by Z3.'
-                        : 'Validation failed for one or more examples.'}{' '}
-                      Solver:{' '}
-                      {detail.latestValidation.solverVersion || 'unknown'} · Ran
-                      by {detail.latestValidation.validatedBy} on{' '}
+                        ? 'Every example came out right.'
+                        : 'At least one example came out wrong.'}{' '}
+                      Checked by {detail.latestValidation.validatedBy} on{' '}
                       <DateText value={detail.latestValidation.validatedAt} />
                       {detail.latestValidation.contentDigest !==
                       detail.contentDigest
-                        ? ' (Outdated — draft changed since validation.)'
+                        ? ' The draft changed after that, so check them again.'
                         : ''}
                     </Notice>
                     {Array.isArray(detail.latestValidation.results) &&
@@ -742,9 +705,9 @@ export function TaxRulesPage() {
                             <thead>
                               <tr>
                                 <th>Example</th>
-                                <th>Solver</th>
-                                <th>Unique proof</th>
-                                <th>Expected match</th>
+                                <th>Check</th>
+                                <th>Only one answer</th>
+                                <th>Matches</th>
                                 <th>Result</th>
                               </tr>
                             </thead>
@@ -829,7 +792,7 @@ export function TaxRulesPage() {
         <summary>For developers: new rule package (JSON)</summary>
         <Panel
           title="Create a new draft rule package"
-          subtitle="Provide a typed package definition with facts, outputs, Z3 expressions, and boundary examples. Drafts never affect live decisions until verified, approved, and published."
+          subtitle="A draft is never used until it is checked, approved and published."
         >
           <form onSubmit={handleCreateDraft} className="stack">
             <Field

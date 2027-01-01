@@ -108,7 +108,7 @@
 .result summary::-webkit-details-marker { display: none; }
 
 @media print {
-  .public-header, .public-footer, .apply-actions, .skip-print { display: none; }
+  .public-header, .public-footer, .apply-actions { display: none; }
   .result { break-inside: avoid; }
 }
 

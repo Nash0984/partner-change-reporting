@@ -78,7 +78,7 @@ const PlatformAccountsPage = lazy(() =>
   })),
 );
 const PlatformAuditPage = lazy(() =>
-  import('./pages/PlatformHealthPages').then(page => ({
+  import('./pages/AuditPages').then(page => ({
     default: page.PlatformAuditPage,
   })),
 );

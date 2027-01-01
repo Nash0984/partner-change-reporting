@@ -10,7 +10,7 @@ import {
   useRef,
 } from 'react';
 import {usePageTitle} from './catalog';
-import {formatDate, formatDateTime, safeText} from './useRemote';
+import {formatDate} from './useRemote';
 
 export function PageIntro({
   title,
@@ -433,70 +433,4 @@ export function breakAfter(text: string, separators: string) {
       {i < parts.length - 1 && <wbr />}
     </Fragment>
   ));
-}
-
-/**
- * Audit entries as a table that fits its panel: the time and actor share a column, the action carries its details,
- * and the entry hash wraps. On phones each entry stacks into labeled lines.
- */
-export function AuditEntriesTable({
-  entries,
-  detailsLabel,
-  testId,
-}: {
-  entries: Array<Record<string, unknown>>;
-  detailsLabel: string;
-  testId?: string;
-}) {
-  return (
-    <div className="usa-table-container--scrollable" tabIndex={0}>
-      <table
-        className="usa-table usa-table--borderless usa-table--stacked audit-table"
-        data-testid={testId}
-      >
-        <thead>
-          <tr>
-            <th>Time and actor</th>
-            <th>Action</th>
-            <th>Entry hash</th>
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map((entry, index) => {
-            const id = safeText(entry.id, String(index));
-            const at = safeText(entry.at, '');
-            return (
-              <tr key={id} data-testid={testId ? `row-audit-${id}` : undefined}>
-                <td data-label="Time and actor">
-                  {at ? (
-                    <time dateTime={at}>{formatDateTime(at)}</time>
-                  ) : (
-                    'Not recorded'
-                  )}
-                  <br />
-                  <span className="mono parts text-base-dark">
-                    {breakAfter(safeText(entry.actor), ':.')}
-                  </span>
-                </td>
-                <td data-label="Action">
-                  <span className="mono parts">
-                    {breakAfter(safeText(entry.action), '_')}
-                  </span>
-                  <details className="audit-detail">
-                    <summary>{detailsLabel}</summary>
-                    <pre className="mono">
-                      {JSON.stringify(entry.detail ?? entry, null, 2)}
-                    </pre>
-                  </details>
-                </td>
-                <td data-label="Entry hash" className="mono audit-hash">
-                  {safeText(entry.entryHash)}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
 }

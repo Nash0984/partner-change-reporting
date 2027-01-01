@@ -357,7 +357,7 @@ test('the Apply page and the staff list show it', () => {
     /<ExpeditedSnapNotice\s+application=\{submitted\}/,
   );
   assert.match(
-    page('EligibilityPage'),
+    page('ApplicationsPage'),
     /<ExpeditedSnapDeadline application=\{app\} \/>/,
   );
 });

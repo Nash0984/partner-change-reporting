@@ -243,7 +243,7 @@ export function auditSentence(entry: AuditEntry): string {
   return SENTENCES[action]?.(value) ?? `${words(action || 'Not recorded')}.`;
 }
 
-/** Who did it. The server writes "staff:rivera", "partner:Eastside Workforce Center" or "person:C-1002". */
+/** Who did it. The server writes "staff:rivera", "partner:Eastside Workforce Center" or "person:" and a case number. */
 export function auditActor(actor: unknown): string {
   const text = typeof actor === 'string' ? actor : '';
   const [kind, ...rest] = text.split(':');

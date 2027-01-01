@@ -314,19 +314,18 @@ test('agency report queue layout', async ({page}) => {
   await capture(
     page,
     '/staff/queue',
-    () => expect(page.getByText('No reports to show')).toBeVisible(),
+    () => expect(page.getByText('No reports are waiting.')).toBeVisible(),
     page => prepareStaffPage(page, 'caseworker'),
   );
-  await expect(
-    page.getByTestId('link-home').locator('.app-brand__title'),
-  ).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(page.getByTestId('link-staff-home')).toBeVisible();
 });
 
 test('platform health dashboard layout', async ({page}) => {
   await capture(
     page,
     '/staff/platform-health',
-    () => expect(page.locator('.platform-hero')).toBeVisible(),
+    () =>
+      expect(page.getByRole('heading', {name: 'Service health'})).toBeVisible(),
     page => prepareStaffPage(page, 'platform_admin'),
   );
 });

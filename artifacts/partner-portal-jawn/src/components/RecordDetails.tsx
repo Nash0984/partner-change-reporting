@@ -2,8 +2,7 @@
 import type {ReactNode} from 'react';
 import {formatDate} from '../useRemote';
 
-const SHORT_NAMES =
-  /\b(agi|ctc|eitc|fpl|magi|snap|ssi|ssn|tanf|vita|wic)\b/gi;
+const SHORT_NAMES = /\b(agi|ctc|eitc|fpl|magi|snap|ssi|ssn|tanf|vita|wic)\b/gi;
 
 /** "certifyingOfficialName" or "certifying_official_name" as "Certifying official name". */
 export function nameInWords(name: string): string {
