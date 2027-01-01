@@ -264,6 +264,63 @@ test('New York SNAP has no net income or resource test under its gross limits', 
   ]);
 });
 
+test('New Mexico SNAP income has to be under the limit, and income exactly at it does not pass', async () => {
+  // 8.139.420.8(A)(2) NMAC: "less than two hundred percent". Care costs keep net income low, so only the gross limit counts.
+  const care = {dependentCareExpenses: 2000};
+  const [, at] = await check('SNAP', 'US-NM', [
+    [{...care, unearned: 2659}, YES],
+    [{...care, unearned: 2660}, NO],
+    [{...care, unearned: 2661}, NO],
+    [{...care, householdSize: 2, unearned: 3607}, YES],
+    [{...care, householdSize: 2, unearned: 3608}, NO],
+    [{...care, unearned: 2660, categoricallyEligible: true}, YES],
+  ]);
+  assert.match(at.summary, /has to be under the US-NM .* of \$2660/);
+  // At the limit an older member's household has the regular net income and resource tests instead.
+  const older = {applicantAge: 70, medicalExpenses: 2035};
+  await check('SNAP', 'US-NM', [
+    [{...older, unearned: 2659, countableResources: 4751}, YES],
+    [{...older, unearned: 2660, countableResources: 4750}, YES],
+    [{...older, unearned: 2660, countableResources: 4751}, NO],
+  ]);
+});
+
+test("SNAP gross limits are the ones on each agency's own chart", async () => {
+  // Pennsylvania and Virginia double a rounded month ($1,804 for two people). Maryland and New York round down where
+  // that is nearer. Care costs keep net income low, so only the gross limit counts.
+  for (const [place, size, limit] of [
+    ['US-PA', 2, 3608],
+    ['US-VA', 5, 6448],
+    ['US-MD', 3, 4553],
+    ['US-NY', 3, 4553],
+    ['US-PA', 10, 9288 + 2 * 948],
+  ]) {
+    const facts = {householdSize: size, dependentCareExpenses: 9000};
+    await check('SNAP', place, [
+      [{...facts, unearned: limit - 1}, YES],
+      [{...facts, unearned: limit}, YES],
+      [{...facts, unearned: limit + 1}, NO],
+    ]);
+  }
+});
+
+test('SSI pays nothing when countable income is exactly the rate', async () => {
+  // 20 CFR 416.1323(a). In 2026 the rate is $994, and the first $20 of income does not count. From January 1, 2027 it is
+  // $1,029.
+  const older = {applicantAge: 70};
+  const next = {...older, effectiveDate: '2027-01-01'};
+  const [under, at] = await check('SSI', 'US-IN', [
+    [{...older, unearned: 1013}, YES],
+    [{...older, unearned: 1014}, NO],
+    [{...older, unearned: 1015}, NO],
+    [{...next, unearned: 1048}, YES],
+    [{...next, unearned: 1049}, NO],
+    [{...next, unearned: 1050}, NO],
+  ]);
+  assert.match(under.summary, /Estimated federal payment \$1\b/);
+  assert.match(at.summary, /leaves no federal SSI payment/);
+});
+
 test('New Mexico SNAP keeps the net income test under its 200% gross limit', async () => {
   // 8.139.520 NMAC. One person, unearned income: $1,330 net is the limit, after the $217 standard deduction.
   const [, over] = await check('SNAP', 'US-NM', [

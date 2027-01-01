@@ -81,6 +81,14 @@ export const SNAP_ALLOTMENT_AREAS = {
   'Rural 2': 'alaska-rural-2',
 };
 
+// The jurisdictions whose own rule asks for SNAP gross income under their limit, with the shared test that says so.
+// Everywhere else income exactly at the limit passes (7 CFR 273.2(j)(2)(ii)).
+const SNAP_INCOME_UNDER_LIMIT = {
+  nj: 'fr-nj-snap-gross-income-185fpl',
+  nm: 'fr-nm-snap-gross-income-165fpl',
+  or: 'fr-or-snap-gross-income-185fpl',
+};
+
 const toDollars = cents =>
   typeof cents === 'number'
     ? cents / 100
@@ -274,6 +282,47 @@ export function sharedFiguresOn(day) {
     snapBroadBasedKeepsNetTest(jurisdictionCode) {
       const id = `snap.categorical-eligibility-limits.${stateOf(jurisdictionCode).toLowerCase()}`;
       return knownIds.has(id) && value(id).net_income_test_applies === true;
+    },
+
+    // The monthly gross limit at that percentage. The agency's own chart comes first, because agencies round it in
+    // different ways, a dollar apart.
+    snapBroadBasedLimit(householdSize, jurisdictionCode, percent) {
+      const id = `snap.categorical-eligibility-limits.${stateOf(jurisdictionCode).toLowerCase()}`;
+      if (!knownIds.has(id)) {
+        return this.snapPercentOfPoverty(
+          householdSize,
+          jurisdictionCode,
+          percent,
+        );
+      }
+      const group = value(id).groups.find(
+        ({gross_income_limit_percent_of_poverty: groupPercent}) =>
+          groupPercent === percent,
+      );
+      const chart = group?.gross_income_limit_monthly_cents_by_household_size;
+      if (!chart) {
+        throw new MissingSharedFigure(`${id} has no limit at ${percent}%.`);
+      }
+      const largest = Math.max(...Object.keys(chart).map(Number));
+      const more = Math.max(0, householdSize - largest);
+      return (
+        (chart[householdSize - more] +
+          more * group.each_additional_person_cents) /
+        100
+      );
+    },
+
+    // Whether income has to be under that limit, so income exactly at it does not pass.
+    snapIncomeMustBeUnderLimit(jurisdictionCode, percent) {
+      const id =
+        SNAP_INCOME_UNDER_LIMIT[stateOf(jurisdictionCode).toLowerCase()];
+      if (!id) return false;
+      const passes = income =>
+        value(id, {gross_monthly_income: income, federal_poverty_level: 100});
+      if (!passes(percent - 1) || passes(percent + 1)) {
+        throw new MissingSharedFigure(`${id} is not at ${percent}%.`);
+      }
+      return !passes(percent);
     },
 
     // SNAP keeps one year's poverty guideline from October through September.
