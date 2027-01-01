@@ -1115,11 +1115,14 @@ async function decideProgram({
       const broadBasedLimit =
         broadBasedPercent === null
           ? null
-          : figures.snapPercentOfPoverty(
+          : figures.snapBroadBasedLimit(
               profile.householdSize,
               jurisdictionCode,
               broadBasedPercent,
             );
+      const mustBeUnder =
+        broadBasedPercent !== null &&
+        figures.snapIncomeMustBeUnderLimit(jurisdictionCode, broadBasedPercent);
       const resources = Math.round(profile.countableResources);
       const resourceLimit = hasElderlyOrDisabledMember
         ? snapRules.resourceLimitElderlyDisabled
@@ -1144,6 +1147,7 @@ async function decideProgram({
         rules: {
           ...snapRules,
           broadBasedGrossLimit: broadBasedLimit,
+          broadBasedIncomeUnderLimit: mustBeUnder,
           broadBasedKeepsNetTest:
             figures.snapBroadBasedKeepsNetTest(jurisdictionCode),
           resourceLimit,
@@ -1161,7 +1165,9 @@ async function decideProgram({
         summary = `SNAP eligible (Z3-proved): estimated monthly allotment $${z3Result.model.benefit} (net income $${net}, household share $${z3Result.model.household_share}).`;
       } else if (code === 1) {
         outcome = 'ineligible';
-        summary = `SNAP gross monthly income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} gross income limit (${broadBasedPercent ?? 130}% FPL).`;
+        summary = mustBeUnder
+          ? `SNAP gross monthly income ($${totalMonthlyIncome}) has to be under the ${jurisdictionCode} gross income limit of $${broadBasedLimit} (${broadBasedPercent}% FPL).`
+          : `SNAP gross monthly income ($${totalMonthlyIncome}) exceeds the ${jurisdictionCode} gross income limit (${broadBasedPercent ?? 130}% FPL).`;
       } else if (code === 2) {
         outcome = 'ineligible';
         summary = `SNAP net monthly income ($${net}) exceeds the 100% FPL net income limit.`;

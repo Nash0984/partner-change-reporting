@@ -561,7 +561,9 @@ async function solveJob(c, solver, solverVersion, job) {
     const categorical = facts.categoricallyEligible
       ? c.Bool.val(true)
       : Number.isFinite(rules.broadBasedGrossLimit)
-        ? gross.le(rules.broadBasedGrossLimit)
+        ? rules.broadBasedIncomeUnderLimit
+          ? gross.lt(rules.broadBasedGrossLimit)
+          : gross.le(rules.broadBasedGrossLimit)
         : c.Bool.val(false);
     const netTestApplies =
       rules.broadBasedKeepsNetTest && !facts.categoricallyEligible

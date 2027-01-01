@@ -341,6 +341,24 @@ test('both shared rules on SNAP limits give the same percentage', () => {
   }
 });
 
+test('income exactly at the SNAP limit does not pass where the jurisdiction says it must be under', () => {
+  for (const state of ['NJ', 'NM', 'OR']) {
+    const percent = today.snapBroadBasedPercent(`US-${state}`, {});
+    assert.equal(percent, state === 'NJ' ? 185 : 200);
+    assert.equal(
+      today.snapIncomeMustBeUnderLimit(`US-${state}`, percent),
+      true,
+      state,
+    );
+    // The two shared rules have to agree on the percentage.
+    assert.throws(
+      () => today.snapIncomeMustBeUnderLimit(`US-${state}`, percent - 5),
+      MissingSharedFigure,
+    );
+  }
+  assert.equal(today.snapIncomeMustBeUnderLimit('US-PA', 200), false);
+});
+
 test('Guam and the Virgin Islands use a poverty level of their own', () => {
   assert.equal(today.localPovertyMonthlyCents(1, 'US-PA'), null);
   const {local_poverty_level_monthly_cents_by_household_size: guam} =
