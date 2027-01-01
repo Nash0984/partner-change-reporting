@@ -1,5 +1,5 @@
 - [Sample partner keys](neon-demo-data-and-keys.md) — owner skipped rotating the seven sample partner keys on Dec 12, 2026; rotate before the first real partner.
-- [Expo preview license exception](expo-preview-license-exception.md) — retain create-launch for Replit-managed sign-in despite no published license; this is not a license grant.
+- [Expo preview license exception](expo-preview-license-exception.md) — the Replit sign-in step is removed; create-launch is declared, unused and unlicensed.
 - [Neon recording compute policy](neon-recording-compute.md) — the Free plan uses its five-minute default when timeout is zero; scheduled API database jobs must stay off in recording mode.
 - [Hosting](hosting.md) — production runs on Railway with its own Postgres since Dec 26, 2026; the Render and Neon copy is suspended and can be resumed as the way back; Google Cloud is the chosen next host (Jan 1, 2027), row-level security handled by migration 0029, not yet tried on Cloud SQL.
 - [Product surface and jurisdiction decisions](product-surface-decisions.md) — includes cross-program verification/reporting, benefits enrollment, VITA connections, jurisdiction access, and per-program retention.

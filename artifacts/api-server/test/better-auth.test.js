@@ -59,7 +59,6 @@ test('magic-link email uses configured providers and fails when none are configu
       deliverMagicLinkEmail(
         {email: 'operator@example.org', url: 'https://example.org/sign-in'},
         {
-          REPLIT_CONNECTORS_HOSTNAME: 'connectors.example.test',
           AUTH_EMAIL_FROM: 'Benefits Portal <no-reply@example.org>',
         },
         async () => {

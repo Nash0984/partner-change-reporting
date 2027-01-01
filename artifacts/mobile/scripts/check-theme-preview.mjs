@@ -6,7 +6,7 @@ import {chromium} from 'playwright-core';
 
 function getOrigin(name) {
   const host = process.env[name]?.trim();
-  assert.ok(host, `${name} must be set to the Replit preview host.`);
+  assert.ok(host, `${name} must be set to the preview host.`);
 
   const url = new URL(`https://${host}`);
   assert.equal(url.pathname, '/', `${name} must contain only a host.`);
@@ -17,8 +17,8 @@ function getOrigin(name) {
   return url.origin;
 }
 
-const previewOrigin = getOrigin('REPLIT_EXPO_DEV_DOMAIN');
-const apiOrigin = getOrigin('REPLIT_DEV_DOMAIN');
+const previewOrigin = getOrigin('EXPO_PUBLIC_PREVIEW_DOMAIN');
+const apiOrigin = getOrigin('EXPO_PUBLIC_DOMAIN');
 assert.notEqual(
   previewOrigin,
   apiOrigin,
@@ -53,7 +53,7 @@ assert.ok(
 );
 const browser = await chromium.launch({
   executablePath:
-    process.env.REPLIT_PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
   args: ['--no-sandbox'],
 });
 

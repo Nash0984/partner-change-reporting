@@ -81,10 +81,7 @@ function normalizeHttpOrigin(value, variableName) {
 }
 
 function getDeploymentUrl() {
-  const value =
-    process.env.MOBILE_DEPLOYMENT_URL ||
-    process.env.REPLIT_INTERNAL_APP_DOMAIN ||
-    process.env.REPLIT_DEV_DOMAIN;
+  const value = process.env.MOBILE_DEPLOYMENT_URL;
   if (!value) {
     throw new Error(
       'Set MOBILE_DEPLOYMENT_URL to the public origin that will serve the mobile app.',
@@ -96,8 +93,6 @@ function getDeploymentUrl() {
 function getApiBaseUrl(deploymentUrl) {
   const value =
     process.env.EXPO_PUBLIC_API_BASE_URL ||
-    process.env.REPLIT_INTERNAL_APP_DOMAIN ||
-    process.env.REPLIT_DEV_DOMAIN ||
     process.env.EXPO_PUBLIC_DOMAIN ||
     deploymentUrl;
   return normalizeHttpOrigin(value, 'EXPO_PUBLIC_API_BASE_URL');
@@ -153,11 +148,7 @@ async function checkMetroHealth() {
   }
 }
 
-function getExpoPublicReplId() {
-  return process.env.REPL_ID || process.env.EXPO_PUBLIC_REPL_ID;
-}
-
-async function startMetro(apiBaseUrl, expoPublicReplId) {
+async function startMetro(apiBaseUrl) {
   const isRunning = await checkMetroHealth();
   if (isRunning) {
     console.log('Metro already running');
@@ -170,12 +161,7 @@ async function startMetro(apiBaseUrl, expoPublicReplId) {
     ...process.env,
     EXPO_PUBLIC_API_BASE_URL: apiBaseUrl,
     EXPO_PUBLIC_DOMAIN: new URL(apiBaseUrl).host,
-    EXPO_PUBLIC_REPL_ID: expoPublicReplId,
   };
-
-  if (expoPublicReplId) {
-    console.log(`Setting EXPO_PUBLIC_REPL_ID=${expoPublicReplId}`);
-  }
 
   const expoBin = path.resolve(projectRoot, 'node_modules', '.bin', 'expo');
   metroProcess = spawn(
@@ -556,13 +542,12 @@ async function main() {
 
   const baseUrl = getDeploymentUrl();
   const apiBaseUrl = getApiBaseUrl(baseUrl);
-  const expoPublicReplId = getExpoPublicReplId();
   const timestamp = `${Date.now()}-${process.pid}`;
 
   prepareDirectories(timestamp);
   clearMetroCache();
 
-  await startMetro(apiBaseUrl, expoPublicReplId);
+  await startMetro(apiBaseUrl);
 
   const downloadTimeout = 600000;
   const downloadPromise = downloadBundlesAndManifests(timestamp);
