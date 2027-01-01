@@ -106,7 +106,7 @@ function incomeOnly(home, percent, figures, babiesExpected = 0) {
   const within = home.income <= limit;
   return {
     outcome: within ? 'eligible' : 'ineligible',
-    summary: `Monthly income of ${money(home.income)} is ${within ? 'within' : 'over'} the ${money(limit)} limit for a household of ${size}${babiesExpected ? ', counting the expected baby' : ''} (${percent}% of the federal poverty guideline).`,
+    summary: `Monthly income of ${money(home.income)} is ${within ? 'within' : 'over'} the ${money(limit)} limit for a household of ${size}${babiesExpected ? ', counting the expected baby' : ''} (${percent}% of the ${figures.povertyGuidelineYear()} federal poverty guideline).`,
   };
 }
 

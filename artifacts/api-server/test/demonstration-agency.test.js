@@ -45,7 +45,7 @@ async function start(env) {
 
 before(async () => {
   // A day the shared rules cover, whatever day the tests run.
-  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-25T12:00:00Z')});
+  mock.timers.enable({apis: ['Date'], now: new Date('2027-01-01T12:00:00Z')});
   demonstration = await start({DEMONSTRATION_AGENCY: 'true'});
 });
 
@@ -284,7 +284,7 @@ test('the Apply page tells visitors it is a demonstration and hides the personal
 test('once the shared rules run out, visitors are told staff would review', async t => {
   mock.timers.setTime(new Date('2027-10-01T12:00:00Z').getTime());
   t.after(() =>
-    mock.timers.setTime(new Date('2026-12-25T12:00:00Z').getTime()),
+    mock.timers.setTime(new Date('2027-01-01T12:00:00Z').getTime()),
   );
   const results = await screen({
     jurisdictionCode: 'ALDER-VALLEY',

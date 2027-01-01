@@ -107,7 +107,7 @@ async function publishRulePackage(definition, source) {
 
 before(async () => {
   // A day the shared rules cover, whatever day the tests run.
-  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-25T12:00:00Z')});
+  mock.timers.enable({apis: ['Date'], now: new Date('2027-01-01T12:00:00Z')});
   pg = new PGlite();
   const rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = statements =>

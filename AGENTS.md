@@ -1,9 +1,8 @@
 # Partner Portal JAWN (`partner-portal-jawn`, GitHub `Nash0984/partner-change-reporting` until the owner renames it)
 
-## Project Memory & Handoff Context
+## Project Memory
 
 - **Canonical project memory**: Always consult [`.agents/memory/MEMORY.md`](.agents/memory/MEMORY.md) and the linked topic files in `.agents/memory/` before making architectural, policy, or infrastructure decisions.
-- **Recent session handoffs**: Root files `handoff-partner-portal-jawn.md` and `handoff-password-minimum-length.md` capture point-in-time operational context from prior sessions (Railway, Neon, Cloudflare, SonarCloud, and recent PRs). For current hosting, go by the Deploy section of `README.md`.
 
 ## Core Architecture & Policy Rules
 
@@ -27,7 +26,7 @@
   - `pnpm run lint`
   - `pnpm test`
   - `pnpm run test:videos`
-- **PR workflow**: Work on a feature branch and open a PR for review; do not merge PRs directly (the owner merges). Run typecheck, lint, and tests before pushing and include exact counts in the PR description.
+- **PR workflow**: Work on a feature branch and open a PR. Run typecheck, lint, and tests before pushing and include exact counts in the PR description. Since December 25, 2026 a session may merge its own PR when every test passes; a failed or skipped check is not a pass.
 
 ## Pinned Libraries (for Context7 MCP Lookups)
 

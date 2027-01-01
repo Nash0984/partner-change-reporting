@@ -47,7 +47,8 @@ export function knownJurisdiction(raw) {
 
 /**
  * The requirement in one jurisdiction. `startsOn` is null where it does not apply. `pausedThrough` is the last day an
- * application or renewal can be started and still not be denied or ended only for this requirement.
+ * application or renewal can be started and still not be denied or ended only for this requirement. Where the shared rules
+ * don't say whether a jurisdiction chose that pause, `pauseOptionThrough` is the last day CMS lets one run.
  */
 export function medicaidWorkRequirement(jurisdictionCode) {
   const code = knownJurisdiction(jurisdictionCode);
@@ -60,6 +61,7 @@ export function medicaidWorkRequirement(jurisdictionCode) {
       citation: '42 CFR 435.550',
       pausedThrough: null,
       pauseCitation: null,
+      pauseOptionThrough: null,
     };
 
   const key = place.toLowerCase();
@@ -81,6 +83,10 @@ export function medicaidWorkRequirement(jurisdictionCode) {
     citation: citationsOf(start),
     pausedThrough: pause?.effective.to ?? null,
     pauseCitation: pause ? citationsOf(pause) : null,
+    pauseOptionThrough: pause
+      ? null
+      : latestSharedVersion(`${PARAMETER}hold-harmless.us`).value
+          .optional_through,
   };
 }
 

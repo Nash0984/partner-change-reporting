@@ -22,6 +22,7 @@ import {
   tagClass,
   Card,
 } from '../components';
+import {lastTaxYear} from '../lastTaxYear';
 import {caseIdValid, responseError, useRemote} from '../useRemote';
 import {VitaRetentionPanel} from './VitaRetentionPanel';
 import {VitaReferralsPanel} from './VitaReferralsPanel';
@@ -461,7 +462,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
   const jurisdictionOptions = catalog.data?.jurisdictions || [];
   const [caseId, setCaseId] = useState('');
   const [jurisdictionCode, setJurisdictionCode] = useState('');
-  const [taxYear, setTaxYear] = useState('2026');
+  const [taxYear, setTaxYear] = useState(lastTaxYear);
   const [filingStatus, setFilingStatus] = useState<VitaFilingStatus>('single');
   const [money, setMoney] = useState<
     Record<(typeof MONEY_FIELDS)[number][0], string>

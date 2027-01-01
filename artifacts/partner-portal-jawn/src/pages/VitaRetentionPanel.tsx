@@ -14,6 +14,7 @@ import {
   Notice,
   Panel,
 } from '../components';
+import {lastTaxYear} from '../lastTaxYear';
 import {responseError, useRemote} from '../useRemote';
 
 function countRows(counts: VitaRetentionCounts) {
@@ -32,7 +33,7 @@ export function VitaRetentionPanel({
   user: StaffUser;
   onClosed: () => void;
 }) {
-  const [taxYear, setTaxYear] = useState('2026');
+  const [taxYear, setTaxYear] = useState(lastTaxYear);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
