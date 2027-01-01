@@ -344,3 +344,18 @@ details > summary { cursor: pointer; }
 /* Usernames, actors and codes break between their parts (see breakAfter in components.tsx), not inside a word. */
 .mono.parts, td.parts { overflow-wrap: break-word; }
 summary:focus-visible { outline: 0.25rem solid var(--focus); outline-offset: 0; }
+
+/* Eligibility, renewal and mail pages */
+.answer-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 1.5rem; align-items: end; margin-bottom: 1rem; }
+.answer-grid > *, .fact-groups > * { min-width: 0; }
+.app-field.usa-form-group--error { margin-top: 0; margin-left: 0; }
+.fact-fields { margin-bottom: 1.5rem; }
+.fact-fields .usa-legend { margin: 0 0 0.75rem; font-size: 1.125rem; font-weight: 700; }
+.fact-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 0.5rem 2.5rem; }
+.fact-groups h3 { font-size: 1.125rem; }
+.self-reported { margin-bottom: 1.5rem; }
+.self-reported .usa-button { margin-top: 0.75rem; }
+.source-ids { overflow-wrap: anywhere; }
+.catalog-count { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 1rem; }
+.catalog-count p { margin: 0; }
+.catalog-count .usa-button, .staff-table .usa-button--unstyled { min-height: 2.75rem; }

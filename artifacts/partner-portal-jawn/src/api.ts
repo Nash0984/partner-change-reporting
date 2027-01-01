@@ -348,6 +348,8 @@ export type EligibilityProfile = {
   businessGrossReceiptsAnnual: number | null;
   updatedAt?: string;
   updatedBy?: string;
+  /** The applicant's own answers, which no one at the agency has checked. */
+  selfReported?: boolean;
 };
 
 export type AgencyFactKind =
@@ -1390,6 +1392,7 @@ export const api = {
       success: true;
       caseId: string;
       profile: EligibilityProfile | null;
+      versions?: EligibilityProfileVersion[];
     }>(
       `/v1/staff/cases/${encodeURIComponent(caseId)}/eligibility-profile`,
       'GET',
