@@ -116,7 +116,7 @@ async function handleAgencyAdministration(q, req, staff) {
     if (
       !(await isAgencyTenancySchemaReady(q, {
         requireRuntimeMembership: false,
-        requireBypassRls: true,
+        requirePlatformAccess: true,
       }))
     ) {
       return response(503, {
@@ -1684,7 +1684,7 @@ export async function handlePlatformHealth(req, q, env, rateCheck) {
     if (
       !(await isAgencyTenancySchemaReady(q, {
         requireRuntimeMembership: false,
-        requireBypassRls: true,
+        requirePlatformAccess: true,
       }))
     ) {
       return response(503, {

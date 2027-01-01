@@ -80,7 +80,7 @@ The `Dockerfile` builds the API and the web app into one image. Both hosts use `
 
 **Where production runs.** Since December 26, 2026, Railway serves https://verify.appliedpolicysystems.com with its own Railway Postgres. The copy on Render stays up as the way back, with an empty Neon database, so `render.yaml` stays too.
 
-**Planned move.** Google Cloud is the chosen next host. It is blocked on a database permission the app needs, described in [deploy/google-cloud/README.md](deploy/google-cloud/README.md).
+**Planned move.** Google Cloud is the chosen next host. It has not been tried there yet; see [deploy/google-cloud/README.md](deploy/google-cloud/README.md).
 
 **Database address.** The app uses the first of `RAILWAY_DATABASE_URL`, `NEON_DATABASE_URL` and `DATABASE_URL` that is set. The login user must be able to create roles and bypass row-level security. On Neon, use a role made in the Neon console or API and the direct address, not the pooled one.
 

@@ -227,8 +227,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0026_staff_second_factor',
         '0027_answer_deadlines',
         '0028_product_branding',
+        '0029_platform_control_access',
       ],
-      current: '0028_product_branding',
+      current: '0029_platform_control_access',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -374,6 +375,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0026_staff_second_factor',
         '0027_answer_deadlines',
         '0028_product_branding',
+        '0029_platform_control_access',
       ],
     );
     assert.deepEqual(
