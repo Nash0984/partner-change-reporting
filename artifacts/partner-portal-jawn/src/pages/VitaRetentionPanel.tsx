@@ -6,6 +6,7 @@ import {
   type VitaRetentionCounts,
 } from '../api';
 import {
+  Check,
   DateText,
   ErrorState,
   Field,
@@ -106,7 +107,7 @@ export function VitaRetentionPanel({
         <div className="field">
           <strong>Preview counts</strong>
           <button
-            className="button secondary compact"
+            className="usa-button usa-button--outline"
             type="button"
             onClick={preview.reload}
             disabled={!validYear || preview.loading}
@@ -144,7 +145,7 @@ export function VitaRetentionPanel({
                   aria-label="Records in this tax year"
                 >
                   {countRows(preview.data.counts).map(([label, count]) => (
-                    <div className="report-card" key={label}>
+                    <div className="vita-stat" key={label}>
                       <strong>{count}</strong>
                       <div>{label}</div>
                     </div>
@@ -166,7 +167,7 @@ export function VitaRetentionPanel({
                 </li>
               ))}
             </ul>
-            <p className="notice-quiet">
+            <p className="text-base-dark">
               This removes rows from the live application database. Database
               backups may retain older copies until the database provider's
               backup-expiration policy removes them; this action does not erase
@@ -213,23 +214,19 @@ export function VitaRetentionPanel({
             {preview.data.counts.legalHoldCount === 0 && (
               <>
                 <div className="wide">
-                  <label className="checkline">
-                    <input
-                      type="checkbox"
-                      checked={confirmed}
-                      onChange={event => setConfirmed(event.target.checked)}
-                      disabled={busy}
-                      data-testid="checkbox-vita-retention-confirm"
-                    />
-                    <span>
-                      I reviewed the counts and confirm deletion of the taxpayer
-                      return data for this tax year.
-                    </span>
-                  </label>
+                  <Check
+                    checked={confirmed}
+                    onChange={event => setConfirmed(event.target.checked)}
+                    disabled={busy}
+                    data-testid="checkbox-vita-retention-confirm"
+                  >
+                    I reviewed the counts and confirm deletion of the taxpayer
+                    return data for this tax year.
+                  </Check>
                 </div>
                 <div className="wide">
                   <button
-                    className="button danger"
+                    className="usa-button usa-button--secondary"
                     type="button"
                     onClick={() => void closeSeason()}
                     disabled={!confirmed || busy || preview.loading}
@@ -245,13 +242,13 @@ export function VitaRetentionPanel({
           </>
         )}
         {!canClose && (
-          <p className="wide notice-quiet">
+          <p className="wide text-base-dark">
             Only an agency administrator or VITA site coordinator can close a
             filing season.
           </p>
         )}
         {preview.data?.retentionPolicy.notes.map(note => (
-          <p className="wide table-note" key={note}>
+          <p className="wide text-base-dark" key={note}>
             {note}
           </p>
         ))}

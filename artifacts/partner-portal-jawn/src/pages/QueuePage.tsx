@@ -13,7 +13,22 @@ import {
   tagClass,
   Field,
 } from '../components';
+import {nameInWords, RecordDetails} from '../components/RecordDetails';
+import {HOURS_THAT_COUNT} from '../residentWords';
 import {useRemote} from '../useRemote';
+
+/** The codes in a partner's report, in words. */
+function reportWords({program, report}: QueueItem) {
+  const code = (name: string) => String(report?.[name] ?? '');
+  const activity = code('activityTypeCode');
+  const basis = code('exemptionBasis');
+  return {
+    ...(activity && {
+      activityTypeCode: HOURS_THAT_COUNT[program]?.[activity],
+    }),
+    ...(basis && {exemptionBasis: nameInWords(basis)}),
+  };
+}
 
 export function QueuePage({user}: {user: StaffUser}) {
   const remote = useRemote(signal => api.queue(signal), []);
@@ -199,9 +214,10 @@ export function QueuePage({user}: {user: StaffUser}) {
                   {item.report && (
                     <details className="report-detail">
                       <summary>View submitted record</summary>
-                      <pre className="mono">
-                        {JSON.stringify(item.report, null, 2)}
-                      </pre>
+                      <RecordDetails
+                        record={item.report}
+                        words={reportWords(item)}
+                      />
                     </details>
                   )}
                   {item.reviewNotes && (

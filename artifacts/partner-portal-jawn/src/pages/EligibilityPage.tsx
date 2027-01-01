@@ -13,6 +13,7 @@ import {
 } from '../api';
 import {
   breakAfter,
+  ConfirmDialog,
   DateText,
   Empty,
   ErrorState,
@@ -163,6 +164,7 @@ export function EligibilityPage({user}: {user: StaffUser}) {
   const [validation, setValidation] = useState('');
   const [form, setForm] = useState<ProfileFormState>(emptyFormState);
   const [saving, setSaving] = useState(false);
+  const [confirmingAnswers, setConfirmingAnswers] = useState(false);
   const [screening, setScreening] = useState(false);
   const [selectedProgram, setSelectedProgram] = useState('');
   const [catalogFilter, setCatalogFilter] = useState('');
@@ -419,6 +421,33 @@ export function EligibilityPage({user}: {user: StaffUser}) {
     }
   }
 
+  /** Saves the applicant's answers unchanged, which makes them the agency's record. */
+  async function confirmAnswers(profile: EligibilityProfile) {
+    const facts: Partial<EligibilityProfile> = {...profile};
+    for (const name of [
+      'caseId',
+      'updatedAt',
+      'updatedBy',
+      'selfReported',
+    ] as const)
+      delete facts[name];
+    setMessage('');
+    setError('');
+    setSaving(true);
+    try {
+      await api.saveEligibilityProfile(caseId, facts);
+      setMessage(
+        `You checked the applicant’s answers. They are now the agency’s record for case ${caseId}.`,
+      );
+      profileRemote.reload();
+    } catch (err) {
+      setError(responseError(err));
+    } finally {
+      setSaving(false);
+      setConfirmingAnswers(false);
+    }
+  }
+
   async function runScreenForProgram(programCodeToRun: string) {
     if (!caseId || !programCodeToRun) return;
     setError('');
@@ -540,7 +569,9 @@ export function EligibilityPage({user}: {user: StaffUser}) {
             title={`Case eligibility profile · ${caseId}`}
             subtitle={
               savedProfile
-                ? `Last updated by ${savedProfile.updatedBy || 'staff'}`
+                ? savedProfile.selfReported
+                  ? 'Last updated by the applicant'
+                  : `Last updated by ${savedProfile.updatedBy?.replace(/^staff:/, '') || 'staff'}`
                 : 'No saved profile was returned for this case yet. Enter verified agency facts below.'
             }
             action={
@@ -580,6 +611,46 @@ export function EligibilityPage({user}: {user: StaffUser}) {
                       No eligibility profile exists yet for case {caseId}. Save
                       verified household facts before running a determination.
                     </Notice>
+                  </div>
+                )}
+
+                {savedProfile?.selfReported && (
+                  <div className="margin-bottom-2">
+                    <Notice tone="warning" silent testId="status-self-reported">
+                      <strong>
+                        These are the applicant’s own answers. No one has
+                        checked them yet.
+                      </strong>{' '}
+                      Programs that need proof cannot be approved on them alone.
+                      If an answer is wrong, change it below and save.
+                    </Notice>
+                    <button
+                      type="button"
+                      className="usa-button"
+                      onClick={() => setConfirmingAnswers(true)}
+                      data-testid="button-confirm-answers"
+                    >
+                      I checked these answers
+                    </button>
+                    {confirmingAnswers && (
+                      <ConfirmDialog
+                        title="Did you check these answers?"
+                        description={`They become the agency’s record for case ${caseId}, with your name. Decisions can then rest on them.${
+                          savedProfile.ssnVerified
+                            ? ' This also records the Social Security number as verified. If it is not, cancel, clear that box below, and save.'
+                            : ''
+                        } Changes you have not saved are not included.`}
+                        confirmLabel={
+                          saving ? 'Saving…' : 'Yes, I checked them'
+                        }
+                        danger={false}
+                        confirmDisabled={saving}
+                        onCancel={() => {
+                          if (!saving) setConfirmingAnswers(false);
+                        }}
+                        onConfirm={() => void confirmAnswers(savedProfile)}
+                      />
+                    )}
                   </div>
                 )}
 
