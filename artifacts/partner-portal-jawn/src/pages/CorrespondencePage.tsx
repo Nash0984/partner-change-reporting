@@ -1,809 +1,427 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {
-  AlertTriangle,
-  Archive,
-  Check as CheckIcon,
-  Mail,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-} from 'lucide-react';
+// Email people sent about one case, and whether the case is open in each program. Email never changes a case by itself.
+import {useState, type FormEvent} from 'react';
 import {
   api,
   type CaseCorrespondence,
   type CaseProgramStatus,
   type EditableProgramStatus,
   type Program,
-  type ProgramStatusValue,
   type StaffUser,
 } from '../api';
 import {
+  Check,
+  ConfirmDialog,
   DateText,
-  Empty,
   ErrorState,
+  Field,
   Loading,
   Notice,
-  PageIntro,
   Panel,
-  Check,
   tagClass,
-  Field,
 } from '../components';
-import {caseIdValid} from '../useRemote';
+import {ActionMessage} from '../components/ActionMessage';
+import {CasePage} from '../components/CasePage';
+import {personInWords} from '../components/eligibilityWords';
+import {PROGRAM_NAMES, todayHere} from '../residentWords';
+import {formatDate, responseError, useRemote} from '../useRemote';
 
 const PROGRAMS: Program[] = ['snap', 'medicaid'];
-const PROGRAM_LABEL: Record<Program, string> = {
-  snap: 'SNAP',
-  medicaid: 'Medicaid',
-};
-const STATUS_LABEL: Record<ProgramStatusValue, string> = {
-  unknown: 'Unknown',
-  active: 'Active',
+const STATUSES: Record<EditableProgramStatus, string> = {
+  active: 'Open',
   closed: 'Closed',
   not_enrolled: 'Not enrolled',
 };
-
-function localDate(value?: string | null) {
-  if (!value) return '';
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (dateOnly) return value;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function statusTone(status?: ProgramStatusValue) {
-  if (status === 'active') return 'active';
-  if (status === 'closed' || status === 'not_enrolled') return 'inactive';
-  return '';
-}
+type Result = {done?: string; problem?: string};
 
 export function CorrespondencePage({user}: {user: StaffUser}) {
-  const [caseEntry, setCaseEntry] = useState('');
-  const [caseId, setCaseId] = useState('');
-  const [searchError, setSearchError] = useState('');
-  const [loadError, setLoadError] = useState('');
-  const [correspondenceError, setCorrespondenceError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [statuses, setStatuses] = useState<CaseProgramStatus[]>([]);
-  const [messages, setMessages] = useState<CaseCorrespondence[]>([]);
-  const [message, setMessage] = useState('');
-  const [mutationError, setMutationError] = useState('');
-  const [busy, setBusy] = useState('');
-  const [draftStatuses, setDraftStatuses] = useState<
-    Record<Program, EditableProgramStatus | ''>
-  >({snap: '', medicaid: ''});
-  const [draftClosedAt, setDraftClosedAt] = useState<Record<Program, string>>({
-    snap: '',
-    medicaid: '',
-  });
-  const [assignmentDraft, setAssignmentDraft] = useState<
-    Record<string, Program[]>
-  >({});
-  const [deleteTarget, setDeleteTarget] = useState<CaseCorrespondence | null>(
-    null,
-  );
-  const [scheduleConfirmed, setScheduleConfirmed] = useState(false);
-  const requestToken = useRef(0);
-  const admin = user.role === 'admin';
-  const allowedPrograms = useMemo(
-    () => new Set(user.programs),
-    [user.programs],
-  );
-  const visiblePrograms = useMemo(
-    () =>
-      admin
-        ? PROGRAMS
-        : PROGRAMS.filter(program => allowedPrograms.has(program)),
-    [admin, allowedPrograms],
-  );
-  const visibleMessages = useMemo(
-    () =>
-      messages.filter(
-        item =>
-          admin || item.programs.some(program => allowedPrograms.has(program)),
-      ),
-    [messages, admin, allowedPrograms],
-  );
-
-  async function loadCase(selectedCase: string) {
-    const token = ++requestToken.current;
-    setLoading(true);
-    setLoadError('');
-    setMutationError('');
-    setMessage('');
-    setCorrespondenceError('');
-    const [statusResult, correspondenceResult] = await Promise.allSettled([
-      api.caseProgramStatus(selectedCase),
-      api.caseCorrespondence(selectedCase),
-    ]);
-    if (token !== requestToken.current) return;
-    if (statusResult.status === 'fulfilled') {
-      setStatuses(statusResult.value.statuses);
-      const nextDrafts: Record<Program, EditableProgramStatus | ''> = {
-        snap: '',
-        medicaid: '',
-      };
-      const nextDates: Record<Program, string> = {snap: '', medicaid: ''};
-      statusResult.value.statuses.forEach(item => {
-        if (item.status !== 'unknown') nextDrafts[item.program] = item.status;
-        nextDates[item.program] = localDate(item.closedAt);
-      });
-      setDraftStatuses(nextDrafts);
-      setDraftClosedAt(nextDates);
-      setLoadError('');
-    } else {
-      setLoadError(
-        statusResult.reason instanceof Error
-          ? statusResult.reason.message
-          : 'Program status could not be loaded.',
-      );
-      setStatuses([]);
-    }
-    if (correspondenceResult.status === 'fulfilled') {
-      setMessages(correspondenceResult.value.messages);
-      setCorrespondenceError('');
-    } else {
-      setCorrespondenceError(
-        correspondenceResult.reason instanceof Error
-          ? correspondenceResult.reason.message
-          : 'Email could not be loaded.',
-      );
-      setMessages([]);
-    }
-    setAssignmentDraft({});
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    if (caseId) void loadCase(caseId);
-    return () => {
-      requestToken.current += 1;
-    };
-  }, [caseId]);
-
-  function search(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const value = caseEntry.trim();
-    if (!caseIdValid(value)) {
-      setSearchError(
-        'Enter a case number using 3 to 64 letters, numbers or dashes.',
-      );
-      return;
-    }
-    setSearchError('');
-    if (value === caseId) void loadCase(value);
-    else setCaseId(value);
-  }
-
-  async function saveStatus(program: Program) {
-    const status = draftStatuses[program];
-    if (!status) {
-      setMutationError(
-        `Choose a ${PROGRAM_LABEL[program]} status before saving.`,
-      );
-      return;
-    }
-    if (status === 'closed' && !draftClosedAt[program]) {
-      setMutationError(`Enter the closure date for ${PROGRAM_LABEL[program]}.`);
-      return;
-    }
-    setBusy(`status-${program}`);
-    setMutationError('');
-    setMessage('');
-    try {
-      await api.saveCaseProgramStatus(caseId, {
-        program,
-        status,
-        closedAt: status === 'closed' ? draftClosedAt[program] : null,
-      });
-      await loadCase(caseId);
-      setMessage(`${PROGRAM_LABEL[program]} case status saved.`);
-    } catch (error) {
-      setMutationError(
-        error instanceof Error
-          ? error.message
-          : `${PROGRAM_LABEL[program]} status could not be saved.`,
-      );
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function assignPrograms(item: CaseCorrespondence) {
-    const programs = assignmentDraft[item.id] ?? [];
-    if (!programs.length) {
-      setMutationError(
-        'Choose SNAP, Medicaid, or both before assigning this message.',
-      );
-      return;
-    }
-    setBusy(`assign-${item.id}`);
-    setMutationError('');
-    setMessage('');
-    try {
-      await api.assignCorrespondencePrograms(caseId, item.id, programs);
-      await loadCase(caseId);
-      setMessage(
-        `Message assigned to ${programs.map(program => PROGRAM_LABEL[program]).join(' and ')}.`,
-      );
-    } catch (error) {
-      setMutationError(
-        error instanceof Error
-          ? error.message
-          : 'The message could not be assigned.',
-      );
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function markReviewed(item: CaseCorrespondence) {
-    setBusy(`review-${item.id}`);
-    setMutationError('');
-    setMessage('');
-    try {
-      await api.reviewCorrespondence(caseId, item.id);
-      await loadCase(caseId);
-      setMessage('Message marked reviewed.');
-    } catch (error) {
-      setMutationError(
-        error instanceof Error
-          ? error.message
-          : 'The message could not be marked reviewed.',
-      );
-    } finally {
-      setBusy('');
-    }
-  }
-
-  async function deleteMessage() {
-    if (!deleteTarget || !scheduleConfirmed) return;
-    const target = deleteTarget;
-    setBusy(`delete-${target.id}`);
-    setMutationError('');
-    setMessage('');
-    try {
-      await api.deleteCorrespondence(caseId, target.id, true);
-      setDeleteTarget(null);
-      setScheduleConfirmed(false);
-      await loadCase(caseId);
-      setMessage('Message deleted after retention review.');
-    } catch (error) {
-      setMutationError(
-        error instanceof Error
-          ? error.message
-          : 'The message could not be deleted.',
-      );
-      setDeleteTarget(null);
-      setScheduleConfirmed(false);
-    } finally {
-      setBusy('');
-    }
-  }
-
-  function toggleAssignment(id: number, program: Program) {
-    setAssignmentDraft(previous => {
-      const current = previous[id] ?? [];
-      return {
-        ...previous,
-        [id]: current.includes(program)
-          ? current.filter(item => item !== program)
-          : [...current, program],
-      };
-    });
-  }
-
-  const today = new Date();
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const canDelete = (item: CaseCorrespondence) => {
-    if (!item.retentionReviewAfter) return false;
-    return item.retentionReviewAfter <= todayKey;
-  };
-
   return (
-    <>
-      <PageIntro title="Case correspondence">
-        Search a case to review program status and email received for its
-        record. Correspondence is unverified and does not change benefit or case
-        data.
-      </PageIntro>
-
-      <Panel
-        title="Find a case"
-        subtitle="Use the case number to load program status and assigned correspondence."
-      >
-        <form className="toolbar" onSubmit={search}>
-          <Field
-            label="Case number"
-            error={searchError}
-            errorId="correspondence-search-error"
-          >
-            <input
-              id="correspondence-case"
-              value={caseEntry}
-              onChange={event => {
-                setCaseEntry(event.target.value);
-                setSearchError('');
-              }}
-              maxLength={64}
-              autoComplete="off"
-              required
-              aria-describedby={
-                searchError ? 'correspondence-search-error' : undefined
-              }
-              data-testid="input-correspondence-case"
-            />
-          </Field>
-          <button
-            type="submit"
-            className="usa-button"
-            disabled={loading}
-            data-testid="button-correspondence-search"
-          >
-            <Search size={16} aria-hidden="true" /> Search case
-          </button>
-        </form>
-      </Panel>
-
-      {message && (
-        <Notice tone="success" testId="status-correspondence-success">
-          {message}
-        </Notice>
-      )}
-      {mutationError && (
-        <Notice tone="error" testId="status-correspondence-error">
-          {mutationError}
-        </Notice>
-      )}
-
-      {caseId && (
-        <div aria-busy={loading}>
-          {loading ? (
-            <div className="stack">
-              <Loading label="Loading case statuses and correspondence" />
-              <Loading label="Loading messages" />
-            </div>
-          ) : (
-            <>
-              <Panel
-                title={`Program status · case ${caseId}`}
-                subtitle="SNAP and Medicaid status are maintained separately."
-              >
-                {loadError ? (
-                  <ErrorState
-                    message={loadError}
-                    retry={() => void loadCase(caseId)}
-                  />
-                ) : (
-                  <>
-                    <div className="stack">
-                      {visiblePrograms.map(program => {
-                        const current = statuses.find(
-                          item => item.program === program,
-                        );
-                        return (
-                          <section
-                            key={program}
-                            className="callout"
-                            aria-labelledby={`status-heading-${program}`}
-                          >
-                            <div className="panel-head">
-                              <div>
-                                <h3 id={`status-heading-${program}`}>
-                                  {PROGRAM_LABEL[program]}
-                                </h3>
-                                <p>
-                                  {current ? (
-                                    <>
-                                      Current record:{' '}
-                                      <span
-                                        className={tagClass(
-                                          statusTone(current.status),
-                                        )}
-                                      >
-                                        {STATUS_LABEL[current.status]}
-                                      </span>
-                                      {current.status === 'closed' && (
-                                        <>
-                                          {' '}
-                                          · Closed{' '}
-                                          <DateText value={current.closedAt} />
-                                        </>
-                                      )}
-                                    </>
-                                  ) : (
-                                    'No status record returned for this program.'
-                                  )}
-                                </p>
-                                {current && (
-                                  <small>
-                                    Updated{' '}
-                                    <DateText value={current.updatedAt} /> by{' '}
-                                    {current.updatedBy}
-                                  </small>
-                                )}
-                              </div>
-                            </div>
-                            <div className="toolbar">
-                              <Field
-                                label={`Set ${PROGRAM_LABEL[program]} status`}
-                              >
-                                <select
-                                  id={`status-select-${program}`}
-                                  value={draftStatuses[program]}
-                                  onChange={event =>
-                                    setDraftStatuses(previous => ({
-                                      ...previous,
-                                      [program]: event.target.value as
-                                        EditableProgramStatus | '',
-                                    }))
-                                  }
-                                  data-testid={`select-status-${program}`}
-                                >
-                                  <option value="">Choose a status</option>
-                                  {Object.entries(STATUS_LABEL)
-                                    .filter(([value]) => value !== 'unknown')
-                                    .map(([value, label]) => (
-                                      <option key={value} value={value}>
-                                        {label}
-                                      </option>
-                                    ))}
-                                </select>
-                              </Field>
-                              {draftStatuses[program] === 'closed' && (
-                                <Field label="Closure date">
-                                  <input
-                                    id={`closed-date-${program}`}
-                                    type="date"
-                                    value={draftClosedAt[program]}
-                                    onChange={event =>
-                                      setDraftClosedAt(previous => ({
-                                        ...previous,
-                                        [program]: event.target.value,
-                                      }))
-                                    }
-                                    required
-                                    data-testid={`input-closed-date-${program}`}
-                                  />
-                                </Field>
-                              )}
-                              <button
-                                className="usa-button usa-button--outline"
-                                type="button"
-                                onClick={() => void saveStatus(program)}
-                                disabled={Boolean(busy)}
-                                data-testid={`button-save-status-${program}`}
-                              >
-                                <CheckIcon size={15} aria-hidden="true" /> Save
-                                status
-                              </button>
-                            </div>
-                          </section>
-                        );
-                      })}
-                      {!visiblePrograms.length && (
-                        <Empty title="No program access assigned">
-                          Ask an administrator to assign SNAP or Medicaid access
-                          before updating case status.
-                        </Empty>
-                      )}
-                    </div>
-                  </>
-                )}
-              </Panel>
-
-              <Panel
-                title="Inbound email"
-                subtitle={
-                  admin
-                    ? 'Messages without a program assignment are available for administrative review.'
-                    : `Messages assigned to ${user.programs.map(program => PROGRAM_LABEL[program as Program] ?? program.toUpperCase()).join(' and ') || 'your programs'} are shown here.`
-                }
-                action={
-                  <button
-                    type="button"
-                    className="usa-button usa-button--outline"
-                    onClick={() => void loadCase(caseId)}
-                    disabled={loading || Boolean(busy)}
-                    data-testid="button-refresh-correspondence"
-                  >
-                    <RefreshCw size={14} aria-hidden="true" /> Refresh
-                  </button>
-                }
-              >
-                {correspondenceError ? (
-                  <ErrorState
-                    message={correspondenceError}
-                    retry={() => void loadCase(caseId)}
-                  />
-                ) : !visibleMessages.length ? (
-                  <Empty title="No correspondence returned for this case">
-                    Email is shown only when it is available to your staff role
-                    and program access.
-                  </Empty>
-                ) : (
-                  <div className="stack">
-                    {visibleMessages.map(item => {
-                      const unassigned = item.programs.length === 0;
-                      const canReview =
-                        item.reviewStatus === 'unreviewed' &&
-                        !unassigned &&
-                        (admin ||
-                          item.programs.some(program =>
-                            allowedPrograms.has(program),
-                          ));
-                      const canRemove =
-                        admin &&
-                        item.reviewStatus === 'reviewed' &&
-                        canDelete(item);
-                      return (
-                        <article
-                          className="callout correspondence-card"
-                          key={item.id}
-                          data-testid={`card-correspondence-${item.id}`}
-                        >
-                          <div className="correspondence-head">
-                            <div>
-                              <p className="eyebrow">
-                                <Mail size={13} aria-hidden="true" /> Received{' '}
-                                <DateText value={item.receivedAt} />
-                              </p>
-                              <h3>{item.subject || 'No subject'}</h3>
-                              <p className="correspondence-meta">
-                                From <strong>{item.senderEmail}</strong> ·
-                                Message ID {item.id}
-                              </p>
-                            </div>
-                            <span
-                              className={tagClass(
-                                item.reviewStatus === 'reviewed'
-                                  ? 'active'
-                                  : 'inactive',
-                              )}
-                            >
-                              {item.reviewStatus === 'reviewed'
-                                ? 'Reviewed'
-                                : 'Unreviewed'}
-                            </span>
-                          </div>
-                          <div className="correspondence-labels">
-                            <span className="eyebrow">Program assignment</span>
-                            {unassigned ? (
-                              <span className={tagClass('inactive')}>
-                                Unassigned
-                              </span>
-                            ) : (
-                              item.programs.map(program => (
-                                <span
-                                  key={program}
-                                  className={tagClass('active')}
-                                >
-                                  {PROGRAM_LABEL[program]}
-                                </span>
-                              ))
-                            )}
-                          </div>
-                          <div
-                            className="correspondence-body"
-                            aria-label="Plain text email body"
-                          >
-                            {item.textBody}
-                          </div>
-                          {item.reviewStatus === 'reviewed' &&
-                            item.reviewedAt && (
-                              <p className="correspondence-meta">
-                                Reviewed <DateText value={item.reviewedAt} />
-                                {item.reviewedBy
-                                  ? ` by ${item.reviewedBy}`
-                                  : ''}
-                              </p>
-                            )}
-
-                          {admin && unassigned && (
-                            <div className="assign-area">
-                              <fieldset className="usa-fieldset">
-                                <legend className="usa-legend">
-                                  Assign this message
-                                </legend>
-                                {PROGRAMS.map(program => (
-                                  <Check
-                                    key={program}
-                                    checked={(
-                                      assignmentDraft[item.id] ?? []
-                                    ).includes(program)}
-                                    onChange={() =>
-                                      toggleAssignment(item.id, program)
-                                    }
-                                    data-testid={`checkbox-assign-${program}-${item.id}`}
-                                  >
-                                    {PROGRAM_LABEL[program]}
-                                  </Check>
-                                ))}
-                              </fieldset>
-                              <button
-                                type="button"
-                                className="usa-button"
-                                onClick={() => void assignPrograms(item)}
-                                disabled={Boolean(busy)}
-                                data-testid={`button-assign-correspondence-${item.id}`}
-                              >
-                                Assign message
-                              </button>
-                            </div>
-                          )}
-
-                          {canReview && (
-                            <div className="correspondence-actions">
-                              <button
-                                type="button"
-                                className="usa-button usa-button--outline"
-                                onClick={() => void markReviewed(item)}
-                                disabled={Boolean(busy)}
-                                data-testid={`button-review-correspondence-${item.id}`}
-                              >
-                                <CheckIcon size={15} aria-hidden="true" /> Mark
-                                reviewed
-                              </button>
-                            </div>
-                          )}
-
-                          {admin && (
-                            <div className="retention-row">
-                              <span>
-                                <ShieldCheck size={15} aria-hidden="true" />{' '}
-                                Retention review:{' '}
-                                <DateText value={item.retentionReviewAfter} />
-                              </span>
-                              {canRemove ? (
-                                <button
-                                  type="button"
-                                  className="usa-button usa-button--secondary"
-                                  onClick={() => {
-                                    setDeleteTarget(item);
-                                    setScheduleConfirmed(false);
-                                  }}
-                                  disabled={Boolean(busy)}
-                                  data-testid={`button-delete-correspondence-${item.id}`}
-                                >
-                                  <Archive size={14} aria-hidden="true" />{' '}
-                                  Delete message
-                                </button>
-                              ) : (
-                                <span className="muted">
-                                  {item.reviewStatus !== 'reviewed'
-                                    ? 'Mark the message reviewed before retention deletion.'
-                                    : item.retentionReviewAfter
-                                      ? 'Deletion review date has not arrived.'
-                                      : 'No retention review date returned; deletion is unavailable.'}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
-              </Panel>
-              <Notice tone="warning">
-                <AlertTriangle size={16} aria-hidden="true" /> Email is
-                unverified correspondence. It is not a benefits decision and
-                does not update case or program records.
-              </Notice>
-            </>
-          )}
-        </div>
-      )}
-
-      {deleteTarget && (
-        <DeleteConfirmation
-          item={deleteTarget}
-          checked={scheduleConfirmed}
-          busy={busy === `delete-${deleteTarget.id}`}
-          onCheck={setScheduleConfirmed}
-          onCancel={() => {
-            setDeleteTarget(null);
-            setScheduleConfirmed(false);
-          }}
-          onConfirm={() => void deleteMessage()}
-        />
-      )}
-    </>
+    <CasePage
+      title="Mail"
+      intro="Email people sent about this case. No one has checked who sent it, and it does not change the case."
+      user={user}
+    >
+      {caseId => <Mail caseId={caseId} user={user} />}
+    </CasePage>
   );
 }
 
-function DeleteConfirmation({
-  item,
-  checked,
-  busy,
-  onCheck,
-  onCancel,
-  onConfirm,
-}: {
-  item: CaseCorrespondence;
-  checked: boolean;
-  busy: boolean;
-  onCheck: (value: boolean) => void;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement;
-    dialogRef.current?.querySelector<HTMLInputElement>('input')?.focus();
-    return () => {
-      if (previous instanceof HTMLElement) previous.focus();
-    };
-  }, []);
+function Mail({caseId, user}: {caseId: string; user: StaffUser}) {
+  const statuses = useRemote(
+    () => api.caseProgramStatus(caseId),
+    [caseId],
+  );
+  const mail = useRemote(() => api.caseCorrespondence(caseId), [caseId]);
+  const [result, setResult] = useState<Result>({});
+  const [busy, setBusy] = useState(false);
+  const admin = user.role === 'admin';
+  const mine = (program: Program) => admin || user.programs.includes(program);
+  const programs = PROGRAMS.filter(mine);
+
+  /** Saves one change, says what happened, and reads the page again. */
+  async function save(change: () => Promise<unknown>, done: string) {
+    setBusy(true);
+    setResult({});
+    try {
+      await change();
+      setResult({done});
+      statuses.reload();
+      mail.reload();
+    } catch (e) {
+      setResult({problem: responseError(e)});
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const messages = (mail.data?.messages ?? []).filter(
+    item => admin || item.programs.some(mine),
+  );
+  const toRead = messages.filter(
+    ({reviewStatus}) => reviewStatus === 'unreviewed',
+  );
+  const read = messages.filter(({reviewStatus}) => reviewStatus === 'reviewed');
+  const list = (items: CaseCorrespondence[]) => (
+    <div className="list-cards">
+      {items.map(item => (
+        <Message
+          key={item.id}
+          item={item}
+          admin={admin}
+          busy={busy}
+          onSave={save}
+        />
+      ))}
+    </div>
+  );
   return (
-    <div className="modal-backdrop">
-      <section
-        className="dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="delete-correspondence-title"
-        aria-describedby="delete-correspondence-description"
-        ref={dialogRef}
-        tabIndex={-1}
-        onKeyDown={event => {
-          if (event.key === 'Escape' && !busy) onCancel();
-          if (event.key === 'Tab' && dialogRef.current) {
-            const controls = Array.from(
-              dialogRef.current.querySelectorAll<HTMLElement>(
-                'input:not([disabled]),button:not([disabled])',
-              ),
-            );
-            const first = controls[0];
-            const last = controls[controls.length - 1];
-            if (event.shiftKey && document.activeElement === first) {
-              event.preventDefault();
-              last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault();
-              first?.focus();
-            }
-          }
-        }}
+    <div className="stack">
+      <ActionMessage
+        done={result.done}
+        problem={result.problem}
+        testId="status-correspondence"
+      />
+      {mail.error ? (
+        <ErrorState message={mail.error} retry={mail.reload} />
+      ) : !mail.data ? (
+        <Loading label="Loading email" />
+      ) : (
+        <>
+          <section aria-labelledby="mail-to-read">
+            <h2 id="mail-to-read">To read ({toRead.length})</h2>
+            {toRead.length > 0 ? (
+              list(toRead)
+            ) : (
+              <p data-testid="text-no-mail">There is no new email to read.</p>
+            )}
+          </section>
+          {read.length > 0 && (
+            <section aria-labelledby="mail-read">
+              <h2 id="mail-read">Already read ({read.length})</h2>
+              {list(read)}
+            </section>
+          )}
+        </>
+      )}
+      <Panel
+        title="Is the case open?"
+        subtitle="Each program is kept on its own. Mail for a closed program is still saved here."
       >
-        <h2 id="delete-correspondence-title">Delete this message?</h2>
-        <p id="delete-correspondence-description">
-          This permanently removes the inbound email from case {item.caseId}.
-          The retention review date is guidance, not automatic deletion. Confirm
-          that you reviewed the applicable agency retention schedule before
-          proceeding.
-        </p>
-        <Check
-          checked={checked}
-          onChange={event => onCheck(event.target.checked)}
-          data-testid="checkbox-retention-schedule-confirm"
+        {statuses.error ? (
+          <ErrorState message={statuses.error} retry={statuses.reload} />
+        ) : !statuses.data ? (
+          <Loading label="Loading the program status" />
+        ) : programs.length === 0 ? (
+          <Notice tone="warning" silent>
+            Your account has neither SNAP nor Medicaid. Ask an administrator to
+            add one.
+          </Notice>
+        ) : (
+          programs.map(program => {
+            const current = statuses.data?.statuses.find(
+              item => item.program === program,
+            );
+            return (
+              <ProgramStatus
+                key={`${program} ${current?.updatedAt}`}
+                program={program}
+                current={current}
+                busy={busy}
+                onSave={(status, closedAt) =>
+                  void save(
+                    () =>
+                      api.saveCaseProgramStatus(caseId, {
+                        program,
+                        status,
+                        closedAt,
+                      }),
+                    `The ${PROGRAM_NAMES[program]} status is saved as ${STATUSES[status].toLowerCase()}.`,
+                  )
+                }
+              />
+            );
+          })
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function ProgramStatus({
+  program,
+  current,
+  busy,
+  onSave,
+}: {
+  program: Program;
+  current?: CaseProgramStatus;
+  busy: boolean;
+  onSave: (status: EditableProgramStatus, closedAt: string | null) => void;
+}) {
+  const recorded =
+    current && current.status !== 'unknown' ? current.status : '';
+  const [status, setStatus] = useState<EditableProgramStatus | ''>(recorded);
+  const [closedAt, setClosedAt] = useState(
+    current?.closedAt?.slice(0, 10) ?? '',
+  );
+  const [problem, setProblem] = useState('');
+  const name = PROGRAM_NAMES[program];
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const missing = !status
+      ? 'Choose a status.'
+      : status === 'closed' && !closedAt
+        ? 'Enter the day the case closed.'
+        : '';
+    setProblem(missing);
+    if (missing || !status) return;
+    onSave(status, status === 'closed' ? closedAt : null);
+  }
+  return (
+    <form className="program-status" noValidate onSubmit={submit}>
+      <h3>{name}</h3>
+      <p>
+        {recorded ? (
+          <>
+            {STATUSES[recorded]}
+            {recorded === 'closed' && current?.closedAt && (
+              <> since {formatDate(current.closedAt)}</>
+            )}
+            . Saved by {personInWords(current?.updatedBy)} on{' '}
+            <DateText value={current?.updatedAt} />.
+          </>
+        ) : (
+          'No one has recorded a status.'
+        )}
+      </p>
+      <div className="answer-grid">
+        <Field
+          label={`${name} status`}
+          error={status ? undefined : problem}
+          errorId={`status-error-${program}`}
         >
-          I reviewed the applicable agency retention schedule for this message.
-        </Check>
-        <div className="dialog-actions">
+          <select
+            value={status}
+            onChange={e =>
+              setStatus(e.target.value as EditableProgramStatus | '')
+            }
+            aria-describedby={
+              problem && !status ? `status-error-${program}` : undefined
+            }
+            data-testid={`select-status-${program}`}
+          >
+            <option value="">Choose a status</option>
+            {Object.entries(STATUSES).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {status === 'closed' && (
+          <Field
+            label={`Day ${name} closed`}
+            error={problem || undefined}
+            errorId={`closed-error-${program}`}
+          >
+            <input
+              type="date"
+              value={closedAt}
+              onChange={e => setClosedAt(e.target.value)}
+              aria-describedby={problem ? `closed-error-${program}` : undefined}
+              data-testid={`input-closed-date-${program}`}
+            />
+          </Field>
+        )}
+        <div>
           <button
             className="usa-button usa-button--outline"
-            type="button"
-            onClick={onCancel}
+            type="submit"
             disabled={busy}
-            data-testid="button-cancel-delete-correspondence"
+            data-testid={`button-save-status-${program}`}
           >
-            Keep message
-          </button>
-          <button
-            className="usa-button usa-button--secondary"
-            type="button"
-            onClick={onConfirm}
-            disabled={!checked || busy}
-            data-testid="button-confirm-delete-correspondence"
-          >
-            {busy ? 'Deleting…' : 'Delete message'}
+            Save {name} status
           </button>
         </div>
-      </section>
-    </div>
+      </div>
+    </form>
+  );
+}
+
+function Message({
+  item,
+  admin,
+  busy,
+  onSave,
+}: {
+  item: CaseCorrespondence;
+  admin: boolean;
+  busy: boolean;
+  onSave: (change: () => Promise<unknown>, done: string) => Promise<void>;
+}) {
+  const [chosen, setChosen] = useState<Program[]>([]);
+  const [deleting, setDeleting] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const subject = item.subject || 'No subject';
+  const unassigned = item.programs.length === 0;
+  const read = item.reviewStatus === 'reviewed';
+  const keepUntil = item.retentionReviewAfter;
+  const canDelete = read && keepUntil !== null && keepUntil <= todayHere();
+  return (
+    <article
+      className="mail-message"
+      data-testid={`card-correspondence-${item.id}`}
+      aria-labelledby={`mail-${item.id}`}
+    >
+      <div className="report-top">
+        <h3 id={`mail-${item.id}`}>{subject}</h3>
+        <span className={tagClass(read ? undefined : 'pending')}>
+          {read ? 'Read' : 'New'}
+        </span>
+      </div>
+      <p>
+        From <strong>{item.senderEmail}</strong>, received{' '}
+        <DateText value={item.receivedAt} />.{' '}
+        {unassigned
+          ? 'Not given to a program yet.'
+          : `For ${item.programs.map(program => PROGRAM_NAMES[program]).join(' and ')}.`}
+      </p>
+      <div className="mail-body">{item.textBody}</div>
+      {read && item.reviewedAt && (
+        <p className="usa-hint">
+          Read by {personInWords(item.reviewedBy)} on{' '}
+          <DateText value={item.reviewedAt} />
+        </p>
+      )}
+      {admin && unassigned && (
+        <>
+          <fieldset className="usa-fieldset">
+            <legend className="usa-legend">
+              Which program should read this?
+            </legend>
+            {PROGRAMS.map(program => (
+              <Check
+                key={program}
+                checked={chosen.includes(program)}
+                onChange={() =>
+                  setChosen(
+                    chosen.includes(program)
+                      ? chosen.filter(one => one !== program)
+                      : [...chosen, program],
+                  )
+                }
+                data-testid={`checkbox-assign-${program}-${item.id}`}
+              >
+                {PROGRAM_NAMES[program]}
+              </Check>
+            ))}
+          </fieldset>
+          <button
+            type="button"
+            className="usa-button margin-top-2"
+            onClick={() =>
+              void onSave(
+                () =>
+                  api.assignCorrespondencePrograms(
+                    item.caseId,
+                    item.id,
+                    chosen,
+                  ),
+                `“${subject}” now goes to ${chosen.map(program => PROGRAM_NAMES[program]).join(' and ')}.`,
+              )
+            }
+            disabled={busy || chosen.length === 0}
+            data-testid={`button-assign-correspondence-${item.id}`}
+          >
+            Give it to the program
+          </button>
+        </>
+      )}
+      {!read && !unassigned && (
+        <button
+          type="button"
+          className="usa-button"
+          onClick={() =>
+            void onSave(
+              () => api.reviewCorrespondence(item.caseId, item.id),
+              `“${subject}” is marked as read.`,
+            )
+          }
+          disabled={busy}
+          data-testid={`button-review-correspondence-${item.id}`}
+        >
+          Mark as read<span className="usa-sr-only">: {subject}</span>
+        </button>
+      )}
+      {admin && read && (
+        <p className="usa-hint">
+          {canDelete ? (
+            <button
+              type="button"
+              className="usa-button usa-button--unstyled"
+              onClick={() => {
+                setChecked(false);
+                setDeleting(true);
+              }}
+              disabled={busy}
+              data-testid={`button-delete-correspondence-${item.id}`}
+            >
+              Delete this email<span className="usa-sr-only">: {subject}</span>
+            </button>
+          ) : keepUntil ? (
+            <>
+              Keep until at least <DateText value={keepUntil} />.
+            </>
+          ) : (
+            'This email has no date to keep it until, so it cannot be deleted.'
+          )}
+        </p>
+      )}
+      {deleting && (
+        <ConfirmDialog
+          title="Delete this email?"
+          description={`“${subject}” will be deleted from case ${item.caseId} for good. The date shown is a guide. Your agency’s retention schedule decides.`}
+          confirmLabel={busy ? 'Deleting…' : 'Delete this email'}
+          cancelLabel="Keep it"
+          confirmDisabled={!checked || busy}
+          onCancel={() => {
+            if (!busy) setDeleting(false);
+          }}
+          onConfirm={() =>
+            void onSave(
+              () => api.deleteCorrespondence(item.caseId, item.id, true),
+              `“${subject}” is deleted.`,
+            ).then(() => setDeleting(false))
+          }
+        >
+          <Check
+            checked={checked}
+            onChange={e => setChecked(e.target.checked)}
+            data-testid="checkbox-retention-schedule-confirm"
+          >
+            I checked the agency’s retention schedule for this email
+          </Check>
+        </ConfirmDialog>
+      )}
+    </article>
   );
 }
