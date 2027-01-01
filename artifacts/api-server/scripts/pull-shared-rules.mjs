@@ -100,6 +100,9 @@ const ROOTS = [
   'register.phl-loop-min-tenure-years.default.phl',
   'register.phl-loop-spike-1yr-bps.default.phl',
   'register.phl-loop-spike-5yr-bps.default.phl',
+  // How often Medicaid renews, and the pause CMS lets a jurisdiction choose.
+  'drive.parameters-json.medicaid-renewal-frequency.us',
+  'drive.parameters-json.medicaid-community-engagement-hold-harmless.us',
   // The hours a month in the SNAP and Medicaid work rules, and the federal minimum wage.
   'snap.abawd.hours-per-month',
   'drive.parameters-json.medicaid-community-engagement-hours.us',

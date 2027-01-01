@@ -5,6 +5,7 @@ import {after, before, mock, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PGlite} from '@electric-sql/pglite';
 import {handle} from '../src/partner-reporting/routes.js';
+import {proofStillNeeded} from '../src/eligibility/applicant-answers.js';
 import {closeZ3Pool} from '../src/eligibility/z3-engine.js';
 import {
   DEFAULT_TEST_AGENCY,
@@ -36,7 +37,7 @@ async function call(method, path, body, cookie) {
 
 before(async () => {
   // A day the shared rules cover, whatever day the tests run.
-  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-25T12:00:00Z')});
+  mock.timers.enable({apis: ['Date'], now: new Date('2027-01-01T12:00:00Z')});
   pg = new PGlite();
   rawQ = async (text, params = []) => (await pg.query(text, params)).rows;
   rawQ.tx = statements =>
@@ -717,7 +718,7 @@ test("each program asks for proof of an applicant's answers only where its own r
   assert.equal((await renew('NSLP')).outcome, 'eligible');
 
   // An income record from an earlier renewal, or for a month still to come, is not a check of today's answers. A current
-  // one is, for Medicaid.
+  // one is, for Medicaid. This applicant is an expansion adult, renewed every 6 months from January 2027.
   const addIncome = month =>
     call(
       'POST',
@@ -731,13 +732,41 @@ test("each program asks for proof of an applicant's answers only where its own r
       },
       adminCookie,
     );
-  assert.equal((await addIncome('2025-11')).status, 201);
-  assert.equal((await addIncome('2027-01')).status, 201);
+  assert.equal((await addIncome('2026-06')).status, 201);
+  assert.equal((await addIncome('2027-02')).status, 201);
   assert.ok(asksForProof(await renew('MEDICAID')));
-  assert.equal((await addIncome('2025-12')).status, 201);
+  assert.equal((await addIncome('2026-07')).status, 201);
   const medicaid = await renew('MEDICAID');
   assert.ok(!asksForProof(medicaid));
   assert.equal(medicaid.outcome, 'ex_parte_renewed');
   // The Medicaid record says nothing for SNAP, which still needs its own proof.
   assert.ok(asksForProof(await renew('SNAP')));
+});
+
+test('how old an income record can be follows how often Medicaid renews that person', () => {
+  const accepted = (profile, recordMonth, effectiveDate) =>
+    proofStillNeeded({
+      programCode: 'MEDICAID',
+      profile: {
+        selfReported: true,
+        applicantAge: 30,
+        medicaidCategory: 'adult_expansion',
+        ...profile,
+      },
+      agencyMonthlyRows: [{kind: 'income', month: recordMonth}],
+      effectiveDate,
+    }) === null;
+  // 42 U.S.C. 1396a(e)(14)(L): every 6 months for expansion adults from January 2027, and every 12 before.
+  assert.ok(accepted({}, '2026-07', '2027-01-01'));
+  assert.ok(!accepted({}, '2026-06', '2027-01-01'));
+  assert.ok(accepted({}, '2025-12', '2026-12-31'));
+  // Everyone else stays at 12 months.
+  for (const profile of [
+    {medicaidCategory: 'parent_caretaker'},
+    {isPregnant: true},
+    {applicantAge: 12},
+  ]) {
+    assert.ok(accepted(profile, '2026-01', '2027-01-01'));
+    assert.ok(!accepted(profile, '2025-12', '2027-01-01'));
+  }
 });

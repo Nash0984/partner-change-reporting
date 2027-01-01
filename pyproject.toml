@@ -1,5 +1,5 @@
 [project]
-name = "repl-nix-workspace"
+name = "partner-portal-jawn-rule-checks"
 version = "0.1.0"
 description = "Python rule-checking tooling (Z3 and JSON Schema)"
 requires-python = ">=3.13"

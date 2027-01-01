@@ -1069,7 +1069,7 @@ export function validateAgencyFactInput(body) {
     body.observedOn !== undefined &&
     (typeof body.observedOn !== 'string' || !DATE_RE.test(body.observedOn))
   ) {
-    problems.push('observedOn must be a date like 2026-12-09.');
+    problems.push('observedOn must be a date like 2027-03-09.');
   }
   return problems;
 }

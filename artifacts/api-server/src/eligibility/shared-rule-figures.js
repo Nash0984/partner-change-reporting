@@ -62,6 +62,17 @@ function matchesWording(actual, expected, found) {
   );
 }
 
+/** A rule's value in a month like 2027-03. A month before its first version takes that version. */
+export function sharedFigureInMonth(id, month) {
+  const versions = activeVersions(id);
+  const version =
+    versions.findLast(({effective}) => effective.from.slice(0, 7) <= month) ??
+    versions[0];
+  if (!version)
+    throw new MissingSharedFigure(`The shared rules have no ${id}.`);
+  return version.value;
+}
+
 const stateOf = jurisdictionCode =>
   String(jurisdictionCode || '').split('-')[1] || '';
 
@@ -163,6 +174,12 @@ export function sharedFiguresOn(day) {
     value,
     dollars,
     poverty,
+
+    // The year on the poverty guideline in use. Each year's comes out in late January.
+    povertyGuidelineYear: () =>
+      book
+        .versionOn('fpl.annual.first-person.48-states-and-dc', day)
+        .effective.from.slice(0, 4),
 
     // The figures inside a shared yes or no test. A test written any other way than expected is a missing figure, so a
     // changed rule goes to staff and is never misread.

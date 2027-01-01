@@ -32,6 +32,7 @@ import {
   FILING_STATUSES,
   returnStep,
 } from '../components/taxHelpWords';
+import {lastTaxYear} from '../lastTaxYear';
 import {todayHere} from '../residentWords';
 import {caseIdValid, useRemote} from '../useRemote';
 import {VitaReferralsPanel} from './VitaReferralsPanel';
@@ -217,7 +218,7 @@ function StartReturn({
   onCreated: (item: VitaTaxReturn) => void;
 }) {
   const [answers, setAnswers] = useState<Record<string, string>>({
-    taxYear: String(Number(todayHere().slice(0, 4)) - 1),
+    taxYear: String(lastTaxYear()),
     filingStatus: 'single',
   });
   const [ssnVerified, setSsnVerified] = useState(false);

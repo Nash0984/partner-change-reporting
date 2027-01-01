@@ -207,6 +207,21 @@ test('Medicaid: income at 80 times the federal minimum wage meets it', () => {
   );
 });
 
+test('where the shared rules hold no decision on the pause, staff are told to check for one', () => {
+  const reason = (jurisdictionCode, month) =>
+    monthResult('medicaid', month, {agency: [], partner: [], jurisdictionCode})
+      .reason;
+  assert.match(
+    reason('US-IN', '2027-01'),
+    /on or before June 30, 2027 \(CMS letter SMD 26-006\)\. Check whether this one does/,
+  );
+  assert.match(reason('US-IN', '2027-06'), /Check whether this one does/);
+  assert.doesNotMatch(reason('US-IN', '2027-07'), /Check whether/);
+  // Pennsylvania's choice is on file, so staff get that instead.
+  assert.match(reason('US-PA', '2027-01'), /Medicaid in Pennsylvania can't/);
+  assert.doesNotMatch(reason('US-PA', '2027-01'), /Check whether/);
+});
+
 test('the hours and income needed come from the shared rules for the month', () => {
   assert.equal(monthlyHoursNeeded('snap', '2026-12'), 80);
   assert.equal(monthlyHoursNeeded('medicaid', '2027-03'), 80);
@@ -233,7 +248,7 @@ test('the Medicaid requirement starts on the shared date for each jurisdiction, 
     assert.equal(early.status, 'unknown', `${code} ${before}`);
     assert.equal(
       early.reason,
-      `The Medicaid work requirement starts on ${words}.`,
+      `The Medicaid work requirement applies from ${words}.`,
     );
     assert.equal(status(code, first).status, 'short', `${code} ${first}`);
   }
@@ -549,7 +564,7 @@ test('a case is judged by its own jurisdiction, in the month list, case record, 
   );
   assert.match(
     (await notice('C-9202', '2027-06')).bodyText,
-    /starts on July 1, 2027 in Alaska/,
+    /applies from July 1, 2027 in Alaska/,
   );
 
   const counts = async month =>

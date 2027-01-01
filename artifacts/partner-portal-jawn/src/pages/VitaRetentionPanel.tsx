@@ -13,7 +13,7 @@ import {
   Notice,
 } from '../components';
 import {ActionMessage} from '../components/ActionMessage';
-import {todayHere} from '../residentWords';
+import {lastTaxYear} from '../lastTaxYear';
 import {responseError, useRemote} from '../useRemote';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
@@ -25,7 +25,7 @@ export function VitaRetentionPanel({
   user: StaffUser;
   onClosed: () => void;
 }) {
-  const [year, setYear] = useState(Number(todayHere().slice(0, 4)) - 1);
+  const [year, setYear] = useState(() => Number(lastTaxYear()));
   const [asking, setAsking] = useState(false);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
