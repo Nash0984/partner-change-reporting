@@ -3,7 +3,13 @@
 import {useMemo} from 'react';
 import {Link} from 'wouter';
 import {api, type SubmittedBenefitApplication} from '../api';
-import {DateText, ErrorState, Loading, PageIntro} from '../components';
+import {
+  DateText,
+  ErrorState,
+  Loading,
+  PageIntro,
+  TableFrame,
+} from '../components';
 import {caseLink} from '../components/CasePage';
 import {expeditedSnapDueDate} from '../expeditedSnap';
 import {useRemote} from '../useRemote';
@@ -60,12 +66,7 @@ export function ApplicationsPage() {
         </p>
       ) : (
         <>
-          <div
-            className="usa-table-container--scrollable"
-            tabIndex={0}
-            role="region"
-            aria-label="Applications"
-          >
+          <TableFrame label="Applications">
             <table
               className="usa-table usa-table--borderless staff-table"
               data-testid="table-incoming-applications"
@@ -103,7 +104,7 @@ export function ApplicationsPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableFrame>
           <p className="usa-hint">
             The 7 day test uses income, cash, rent, utility bills and farm work.
             A household counts the higher of its own utility bills and the

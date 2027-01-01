@@ -265,6 +265,33 @@ export const MEDICAID_EXEMPTION_BASES = [
   },
 ];
 
+// What one organization may report, from the lists a report is checked against. A partner with no type yet is not
+// limited by type. A SNAP code that the agency approved for this one partner is added to the SNAP activities.
+export function reportChoicesFor({partner_type, allowed_activity_codes}) {
+  const may = item => !partner_type || partnerTypeMayReport(partner_type, item);
+  const choices = (activities, bases) => ({
+    activities: activities.filter(may).map(({code, label}) => ({code, label})),
+    reasons: bases
+      .filter(basis => basis.claimable && may(basis))
+      .map(({id, label, needsStatement}) => ({
+        id,
+        label,
+        needsStatement: Boolean(needsStatement),
+      })),
+  });
+  const snap = choices(ACTIVITY_COMPONENTS, EXEMPTION_BASES);
+  for (const code of allowed_activity_codes || [])
+    if (!snap.activities.some(activity => activity.code === code))
+      snap.activities.push({
+        code,
+        label: ACTIVITY_COMPONENTS.find(c => c.code === code)?.label ?? code,
+      });
+  return {
+    snap,
+    medicaid: choices(MEDICAID_ACTIVITIES, MEDICAID_EXEMPTION_BASES),
+  };
+}
+
 // The program a report is for: SNAP when the field is left out.
 export const programOf = body =>
   body && body.program !== undefined && body.program !== null

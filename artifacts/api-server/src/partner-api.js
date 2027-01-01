@@ -333,6 +333,8 @@ export async function dispatchPartnerApi(req, res, clientIp, options = {}) {
       IRS_MEF_SOFTWARE_ID: runtimeEnv.IRS_MEF_SOFTWARE_ID,
       AGENCY_KEY: agency?.agency_key || null,
       AUDIT_CHECKPOINT_QUERY: query,
+      // Partner accounts sign in through it, and the agency's invitations go out through it.
+      betterAuth: staffAuth,
       // The unscoped query, for platform wide settings that the agency runtime role cannot read.
       PLATFORM_QUERY: query,
     },

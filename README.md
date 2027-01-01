@@ -1,6 +1,6 @@
 # partner-portal-jawn
 
-A benefits verification and reporting portal. Community partners send signed reports about a person's work activity or exemption, caseworkers review them against SNAP and Medicaid rules, and residents choose which partners may report on them.
+A benefits verification and reporting portal. Community partners report a person's work activity or exemption, signed by their own computer system or typed on a form after they sign in. Caseworkers review them against SNAP and Medicaid rules, and residents choose which partners may report on them.
 
 The product has no live customers yet. Every case in the application is sample data.
 

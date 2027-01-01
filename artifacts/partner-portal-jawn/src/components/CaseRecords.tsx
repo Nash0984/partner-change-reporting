@@ -8,7 +8,7 @@ import {
   type EligibilityCatalogResponse,
   type EligibilityProfileVersion,
 } from '../api';
-import {DateText, Notice, Panel, tagClass} from '../components';
+import {DateText, Notice, Panel, tagClass, TableFrame} from '../components';
 import {monthInWords, PROGRAM_NAMES} from '../residentWords';
 import {
   inDollars,
@@ -96,12 +96,7 @@ export function ChooseVersion({
       subtitle="No program can be settled until one version is left. These are the answers that differ."
       testId="panel-profile-versions"
     >
-      <div
-        className="usa-table-container--scrollable"
-        tabIndex={0}
-        role="region"
-        aria-label="Versions of the household facts"
-      >
+      <TableFrame label="Versions of the household facts">
         <table
           className="usa-table usa-table--borderless staff-table"
           data-testid="table-profile-versions"
@@ -178,7 +173,7 @@ export function ChooseVersion({
             )}
           </tbody>
         </table>
-      </div>
+      </TableFrame>
       {chosen && (
         <ReplaceRecordDialog
           replacement={chosen}
@@ -392,12 +387,7 @@ export function CaseRecords({
       {groups.map(({title, testId, rows}) => (
         <div key={testId}>
           <h3>{title}</h3>
-          <div
-            className="usa-table-container--scrollable"
-            tabIndex={0}
-            role="region"
-            aria-label={title}
-          >
+          <TableFrame label={title}>
             <table
               className="usa-table usa-table--borderless staff-table"
               data-testid={testId}
@@ -473,7 +463,7 @@ export function CaseRecords({
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableFrame>
         </div>
       ))}
       {stopping && (

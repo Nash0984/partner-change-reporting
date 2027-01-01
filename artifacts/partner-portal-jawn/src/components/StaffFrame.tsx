@@ -4,8 +4,8 @@ import {Link, useLocation, useSearch} from 'wouter';
 import {formatStaffRole, type StaffUser} from '../api';
 import {CatalogContext, useLoadedCatalog} from '../catalog';
 import {DEFAULT_PRODUCT_NAME} from '../brand';
-import {JawnWordmark} from '../JawnWordmark';
 import {getCasePages, getStaffMenu} from '../navigation';
+import {SiteHeader} from './SiteHeader';
 
 export function StaffFrame({
   children,
@@ -37,55 +37,41 @@ export function StaffFrame({
   const onCasePage = getCasePages(user).some(({href}) => href === location);
   return (
     <CatalogContext.Provider value={catalog}>
-      <div className="staff-frame">
-        <a className="usa-skipnav" href="#main">
-          Skip to main content
-        </a>
-        <header className="staff-header">
-          {scope?.demonstration && (
-            <p className="public-demonstration">
-              <strong>Demonstration.</strong> The public pages of this site show
-              a made-up agency.
-            </p>
-          )}
-          <div className="staff-header__inner">
-            <div className="staff-header__brand">
-              <Link
-                href="/staff"
-                className="staff-header__name"
-                data-testid="link-staff-home"
-              >
-                {scope?.agencyName ?? DEFAULT_PRODUCT_NAME} <span>Staff</span>
-              </Link>
-              <JawnWordmark productName="Partner" />
-            </div>
-            <div className="staff-header__person">
-              <span data-testid="text-signed-in-as">
-                {user.displayName}, {formatStaffRole(user.role).toLowerCase()}
-              </span>
-              <button
-                className="usa-button usa-button--unstyled"
-                type="button"
-                onClick={onSignOut}
-                data-testid="button-sign-out"
-              >
-                Sign out
-              </button>
-              {menu && (
-                <button
-                  type="button"
-                  className="usa-button staff-menu-button"
-                  aria-expanded={open}
-                  aria-controls="staff-menu"
-                  onClick={() => setOpen(!open)}
-                  data-testid="button-staff-menu"
-                >
-                  Menu
-                </button>
-              )}
-            </div>
+      <div className="site-frame site-frame--staff">
+        <SiteHeader
+          name={scope?.agencyName ?? DEFAULT_PRODUCT_NAME}
+          home="/staff"
+          homeTestId="link-staff-home"
+          demonstration={
+            scope?.demonstration
+              ? 'The public pages of this site show a made-up agency.'
+              : undefined
+          }
+          menu={
+            menu
+              ? {
+                  id: 'staff-menu',
+                  open,
+                  toggle: () => setOpen(!open),
+                  testId: 'button-staff-menu',
+                }
+              : undefined
+          }
+        >
+          <div className="site-header__person">
+            <span data-testid="text-signed-in-as">
+              {user.displayName}, {formatStaffRole(user.role).toLowerCase()}
+            </span>
+            <button
+              className="usa-button usa-button--unstyled"
+              type="button"
+              onClick={onSignOut}
+              data-testid="button-sign-out"
+            >
+              Sign out
+            </button>
           </div>
-        </header>
+        </SiteHeader>
         <div className="staff-body">
           {menu && (
             <nav

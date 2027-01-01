@@ -33,6 +33,7 @@ import {PARTNER_LIFECYCLE_SCHEMA} from './partner-lifecycle.js';
 import {
   PARTNER_BETTER_AUTH_SCHEMA,
   PARTNER_MOBILE_ACCOUNT_SCHEMA,
+  PARTNER_TYPED_REPORTS_SCHEMA,
 } from './partner-mobile-accounts.js';
 import {CASE_REFERRALS_SCHEMA} from './case-referrals.js';
 import {
@@ -241,6 +242,10 @@ const MIGRATIONS = [
   {
     id: '0029_platform_control_access',
     statements: PLATFORM_ACCESS_SCHEMA,
+  },
+  {
+    id: '0030_partner_typed_reports',
+    statements: PARTNER_TYPED_REPORTS_SCHEMA,
   },
 ];
 

@@ -681,7 +681,7 @@ test('plain-language notice preview enforces program access and privacy-safe SMS
   assert.match(preview.body.notice.subject, /no extra paperwork needed/i);
   assert.match(
     preview.body.notice.bodyText,
-    /eligibility worker makes official benefit decisions/i,
+    /eligibility worker makes the decisions about your benefits/i,
   );
   assert.equal(preview.body.notice.smsText, TEXT_WITHOUT_DATE);
   assert.doesNotMatch(

@@ -523,7 +523,7 @@ export function PersonPage() {
   return (
     <>
       <div className="case-bar">
-        <div className="public-width">
+        <div className="site-width">
           <span>
             {example ? (
               <>

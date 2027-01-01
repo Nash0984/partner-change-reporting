@@ -46,10 +46,13 @@ async function preparePage(page: Page) {
       await route.fulfill({json: {success: true, database: 'connected'}});
       return;
     }
-    if (path === '/v1/person/session') {
+    if (
+      path === '/v1/person/session' ||
+      path === '/v1/partner/mobile/session'
+    ) {
       await route.fulfill({
         status: 401,
-        json: {error: 'No resident session', code: 'AUTH_REQUIRED'},
+        json: {error: 'No session', code: 'AUTH_REQUIRED'},
       });
       return;
     }
@@ -140,6 +143,10 @@ async function prepareStaffPage(
           },
         },
       });
+      return;
+    }
+    if (path === '/v1/reference-data') {
+      await route.fulfill({json: {success: true}});
       return;
     }
     if (path === '/v1/staff/queue') {
@@ -248,23 +255,8 @@ test('public home layout', async ({page}) => {
   );
   await expect(page.getByRole('link', {name: 'Partner Portal'})).toBeVisible();
   await expect(
-    page.getByRole('heading', {name: 'Community partner reporting'}),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('link', {
-      name: 'Read the community partner reporting guide',
-    }),
-  ).toHaveAttribute('href', '/developer/api');
-  await expect(
-    page.getByRole('link', {
-      name: 'Community organizations: reporting guide',
-    }),
-  ).toHaveAttribute('href', '/developer/api');
-  await expect(
-    page.getByText(
-      /Partner account holders sign in and check report status in the Partner tab of the Benefits Companion mobile app/,
-    ),
-  ).toBeVisible();
+    page.getByRole('main').getByRole('link', {name: 'Community partners'}),
+  ).toHaveAttribute('href', '/partner');
 });
 
 test('application unavailable layout', async ({page}) => {
@@ -279,13 +271,27 @@ test('resident case access layout', async ({page}) => {
   );
 });
 
+test('community partner page layout', async ({page}) => {
+  await capture(page, '/partner', () =>
+    expect(page.getByTestId('link-partner-sign-in')).toBeVisible(),
+  );
+});
+
+test('community partner sign-in layout', async ({page}) => {
+  await capture(page, '/partner/sign-in', () =>
+    expect(page.getByTestId('form-partner-sign-in')).toBeVisible(),
+  );
+});
+
 test('community partner guide layout', async ({page}) => {
   await capture(
     page,
     '/developer/api',
     async () => {
       await expect(
-        page.getByRole('heading', {name: 'Community partner reporting'}),
+        page.getByRole('heading', {
+          name: 'Send reports from your computer system',
+        }),
       ).toBeVisible();
       await expect(
         page.getByRole('heading', {name: 'Addresses you can call'}),
@@ -314,7 +320,8 @@ test('agency report queue layout', async ({page}) => {
   await capture(
     page,
     '/staff/queue',
-    () => expect(page.getByText('No reports are waiting.')).toBeVisible(),
+    () =>
+      expect(page.getByText('No reports are waiting.').first()).toBeVisible(),
     page => prepareStaffPage(page, 'caseworker'),
   );
   await expect(page.getByTestId('link-staff-home')).toBeVisible();
@@ -330,12 +337,10 @@ test('platform health dashboard layout', async ({page}) => {
   );
 });
 
-test('community partner guide has visible keyboard focus', async ({page}) => {
+test('community partner page has visible keyboard focus', async ({page}) => {
   await preparePage(page);
-  await page.goto('/');
-  const guide = page.getByRole('link', {
-    name: 'Read the community partner reporting guide',
-  });
+  await page.goto('/partner');
+  const guide = page.getByTestId('link-partner-sign-in');
   await page.keyboard.press('Tab');
   await guide.focus();
   await expect(guide).toHaveCSS('outline-style', 'solid');

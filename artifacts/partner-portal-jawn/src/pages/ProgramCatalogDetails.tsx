@@ -5,7 +5,7 @@ import {
   type EligibilityCatalogResponse,
   type StaffUser,
 } from '../api';
-import {Check, Field, breakAfter} from '../components';
+import {Check, Field, breakAfter, TableFrame} from '../components';
 import {jurisdictionName} from '../components/eligibilityWords';
 import {nameInWords} from '../components/RecordDetails';
 
@@ -98,12 +98,7 @@ export function ProgramCatalogDetails({
       {shown.length === 0 ? (
         <p>No program matches. Change the words or the type.</p>
       ) : (
-        <div
-          className="usa-table-container--scrollable"
-          tabIndex={0}
-          role="region"
-          aria-label="Programs and their rules"
-        >
+        <TableFrame label="Programs and their rules">
           <table
             className="usa-table usa-table--borderless staff-table"
             data-testid="table-program-catalog"
@@ -164,7 +159,7 @@ export function ProgramCatalogDetails({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableFrame>
       )}
     </details>
   );

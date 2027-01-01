@@ -58,10 +58,10 @@ export function ProductBrandingSettings({canAdmin}: {canAdmin: boolean}) {
                 />
                 <label className="usa-checkbox__label" htmlFor={inputId}>
                   Show JAWN after the product name
-                  <span className="usa-hint" id={hintId}>
-                    Off: the apps show “Partner” and “Benefits” without JAWN.
-                  </span>
                 </label>
+                <div className="usa-hint" id={hintId}>
+                  Off: the apps show “Partner” and “Benefits” without JAWN.
+                </div>
               </div>
             ) : (
               <Notice tone="info" silent>

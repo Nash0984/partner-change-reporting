@@ -16,8 +16,6 @@ import {
 import {qrPath} from '../qrPath';
 
 const QR_SIZE_PX = 220;
-const GATE_MAX_WIDTH_PX = 650;
-const GATE_TOP_PADDING_PX = 28;
 
 type Failure = {error?: {message?: string} | null};
 const failureMessage = (result: Failure | undefined, fallback: string) =>
@@ -489,11 +487,7 @@ export function SecondFactorGate({
 }) {
   const enrolled = Boolean(user.secondFactor?.authenticatorEnrolled);
   return (
-    <div
-      className="maxw-tablet-lg margin-x-auto padding-x-2 padding-bottom-6"
-      style={{maxWidth: GATE_MAX_WIDTH_PX, paddingTop: GATE_TOP_PADDING_PX}}
-      data-testid="second-factor-gate"
-    >
+    <div className="staff-form" data-testid="second-factor-gate">
       <PageIntro
         title={enrolled ? 'Enter your code' : 'Set up your second sign-in step'}
       >

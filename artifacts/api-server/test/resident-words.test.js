@@ -7,6 +7,7 @@ import {
   MEDICAID_ACTIVITIES,
   MEDICAID_EXEMPTION_BASES,
 } from '../src/partner-reporting/rules.js';
+import {REASON_WORDS} from '../../partner-portal-jawn/src/partnerReport.ts';
 import {
   HOURS_THAT_COUNT,
   REASONS_HOURS_MAY_NOT_APPLY,
@@ -32,6 +33,16 @@ test('every activity and reason in the rules has plain words', () => {
   sameCodes(
     REASONS_HOURS_MAY_NOT_APPLY.medicaid,
     claimable(MEDICAID_EXEMPTION_BASES),
+  );
+});
+
+test('every reason in the rules has plain words on the partner form', () => {
+  sameCodes(
+    REASON_WORDS,
+    new Set([
+      ...claimable(EXEMPTION_BASES),
+      ...claimable(MEDICAID_EXEMPTION_BASES),
+    ]),
   );
 });
 

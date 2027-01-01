@@ -117,7 +117,7 @@ export function VitaReturnsPage({user}: {user: StaffUser}) {
             href="/staff/vita/certifications"
             data-testid="link-vita-to-certifications"
           >
-            IRS certifications
+            Volunteer certifications
           </Link>
         }
       >
@@ -775,14 +775,14 @@ export function VitaCertificationsPage({user}: {user: StaffUser}) {
   );
   return (
     <>
-      <PageIntro title="IRS certifications">
+      <PageIntro title="Volunteer certifications">
         The IRS certification each person passed. The portal checks it before
         anyone prepares or reviews a return.
       </PageIntro>
       {remote.error ? (
         <ErrorState message={remote.error} retry={remote.reload} />
       ) : !remote.data ? (
-        <Loading label="Loading IRS certifications" />
+        <Loading label="Loading certifications" />
       ) : (
         <div className="stack">
           <section aria-labelledby="my-certifications">

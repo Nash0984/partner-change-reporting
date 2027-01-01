@@ -9,6 +9,7 @@ import {
   Panel,
   Check,
   tagClass,
+  TableFrame,
 } from '../components';
 import {CasePage} from '../components/CasePage';
 import {formatDate, safeText, useRemote} from '../useRemote';
@@ -172,12 +173,7 @@ function SharingAndCodes({caseId}: {caseId: string}) {
           ) : consents.length === 0 ? (
             <p>No one. The person has not said yes to any organization.</p>
           ) : (
-            <div
-              className="usa-table-container--scrollable"
-              tabIndex={0}
-              role="region"
-              aria-label="Sharing choices"
-            >
+            <TableFrame label="Sharing choices">
               <table
                 className="usa-table usa-table--borderless staff-table"
                 data-testid="table-consents"
@@ -232,7 +228,7 @@ function SharingAndCodes({caseId}: {caseId: string}) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableFrame>
           )}
         </Panel>
       </div>

@@ -1,11 +1,12 @@
-// For organizations that report for the people they help: how reporting works, how to send the first signed report,
-// what a refusal means, and the live list of addresses.
+// For the person who runs a partner's computer system: how to send the first signed report, what a refusal means, and
+// the live list of addresses. Everyone else starts on PartnerPage.
 import {useState} from 'react';
 import {Link} from 'wouter';
 import {useRemote} from '../useRemote';
 import {api} from '../api';
 import {parseApiSpecification, type ParsedApiOperation} from '../api-directory';
 import {Check, Empty, ErrorState, Field, Loading} from '../components';
+import {BackLink} from '../components/QuestionParts';
 import {usePageTitle} from '../catalog';
 
 function operationDetails(operation: Record<string, unknown>) {
@@ -203,31 +204,25 @@ export function ApiSpecificationPanel({
 }
 
 const CONTENTS = [
-  {id: 'how-it-works', title: 'How it works'},
-  {id: 'join', title: 'Join'},
-  {id: 'no-system', title: 'If you do not have a computer system'},
-  {id: 'partner-onboarding', title: 'For the person who runs your system'},
+  {id: 'partner-onboarding', title: 'Send your first report'},
   {id: 'refusals', title: 'If a report is refused'},
   {id: 'addresses', title: 'Addresses you can call'},
 ];
 
 export function ApiPage() {
   const remote = useRemote(signal => api.openapi(signal), []);
-  usePageTitle('Community partner reporting');
+  usePageTitle('Send reports from your computer system');
   return (
-    <div className="public-width partner-page">
+    <div className="site-width partner-page">
       <header>
-        <h1 data-testid="heading-page">Community partner reporting</h1>
+        <BackLink to="/partner" />
+        <h1 data-testid="heading-page">
+          Send reports from your computer system
+        </h1>
         <p className="usa-intro">
-          Employers, schools, training programs, volunteer sites and community
-          groups can send signed work-activity certifications and exemption
-          claims to the agency from their own system. The person must consent,
-          and agency staff review each report.
-        </p>
-        <p>
-          This page is an integration guide, not an online reporting form.
-          Partner account holders sign in and check report status in the Partner
-          tab of the Benefits Companion mobile app.
+          This guide is for the person who runs your organization’s system. If
+          you do not have a system, <Link href="/partner">use the form</Link>{' '}
+          instead. Staff review both the same way.
         </p>
       </header>
       <nav className="partner-contents" aria-labelledby="contents-title">
@@ -241,61 +236,8 @@ export function ApiPage() {
         </ul>
       </nav>
       <div className="partner-body">
-        <section id="how-it-works">
-          <h2>How it works</h2>
-          <ol className="partner-steps">
-            <li>
-              <strong>The agency approves you.</strong> You sign a data-sharing
-              agreement, and the agency adds your organization.
-            </li>
-            <li>
-              <strong>The person says yes.</strong> They choose you on{' '}
-              <Link href="/consent">their own page</Link>, for as long as they
-              want. They can stop it at any time.
-            </li>
-            <li>
-              <strong>Your system sends a signed report.</strong> The signature
-              proves that it came from you and that no one changed it.
-            </li>
-            <li>
-              <strong>Agency staff review it.</strong> You can check whether
-              they accepted it. You are not told which benefits the person gets.
-            </li>
-          </ol>
-        </section>
-        <section id="join">
-          <h2>Join</h2>
-          <p>
-            Ask the agency to add your organization. It checks who you are,
-            signs a data-sharing agreement with you, and records what kind of
-            organization you are. That decides what you can report.
-          </p>
-        </section>
-        <section id="no-system">
-          <h2>If you do not have a computer system</h2>
-          <p>
-            Reports go from one computer system to another. You cannot type a
-            report on this website. You can still help a person show their
-            hours:
-          </p>
-          <ol className="partner-steps">
-            <li>
-              Write a letter or a time sheet. Give the person’s name, the dates,
-              the hours, and what they did.
-            </li>
-            <li>Add your name, your job and a phone number. Sign it.</li>
-            <li>
-              Give it to the person. They send it to the agency before the last
-              day on their notice.
-            </li>
-          </ol>
-          <p>
-            The person can see that last day, and more ways to answer, on{' '}
-            <Link href="/consent">their own page</Link>.
-          </p>
-        </section>
         <section id="partner-onboarding">
-          <h2>For the person who runs your computer system</h2>
+          <h2>Send your first report</h2>
           <p>Start with the agency before sending anything. Ask for:</p>
           <ul>
             <li>

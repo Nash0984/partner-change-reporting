@@ -389,7 +389,8 @@ const json = (status, body) => ({status, body});
 
 async function listPartners(q) {
   const partners = await q(
-    `select id, name, dsa_active, partner_type, status, status_changed_at, status_changed_by, status_reason
+    `select id, name, dsa_active, partner_type, status, status_changed_at, status_changed_by, status_reason,
+       (select count(*)::int from partner_users u where u.partner_id = partners.id and u.disabled_at is null) as accounts
      from partners order by id`,
   );
   const keys = await q(
@@ -402,6 +403,7 @@ async function listPartners(q) {
     partners: partners.map(p => ({
       ...partnerView(p),
       partnerTypeNeeded: !p.partner_type,
+      accounts: p.accounts,
       keys: keys
         .filter(k => k.partner_id === p.id)
         .map(k => ({
@@ -474,7 +476,8 @@ async function addKey(q, staff, partnerId, pem) {
   return json(201, {success: true, key: rows[0]});
 }
 
-// The partner and its first key are added together or not at all.
+// The partner and its first key are added together or not at all. A partner with no computer system has no key: its
+// people sign in and type each report (see postTypedReport in routes.js).
 async function addPartner(q, staff, b) {
   const name = typeof b.name === 'string' ? b.name.trim() : '';
   if (!isStorableText(name) || name.length < 1 || name.length > 200)
@@ -489,13 +492,15 @@ async function addPartner(q, staff, b) {
       success: false,
       error: `Send partnerType as one of: ${PARTNER_TYPE_IDS.join(', ')}.`,
     });
-  const publicKeyPem = readEd25519PublicKey(b.publicKeyPem);
-  if (!publicKeyPem)
+  const hasKey = b.publicKeyPem !== undefined && b.publicKeyPem !== '';
+  const publicKeyPem = hasKey ? readEd25519PublicKey(b.publicKeyPem) : null;
+  if (hasKey && !publicKeyPem)
     return json(422, {
       success: false,
-      error: 'Send publicKeyPem as an Ed25519 public key in PEM form.',
+      error:
+        'Send publicKeyPem as an Ed25519 public key in PEM form, or leave it out.',
     });
-  const fingerprint = keyFingerprint(publicKeyPem);
+  const fingerprint = hasKey ? keyFingerprint(publicKeyPem) : null;
   let results;
   try {
     results = await runAll(q, [
@@ -505,8 +510,8 @@ async function addPartner(q, staff, b) {
             values ($1, $2, $6, 'pending', now(), $5, 'Added. Waiting for approval.')
             returning id, name, dsa_active, partner_type, status, status_changed_at, status_changed_by, status_reason),
           k as (insert into partner_keys (partner_id, public_key_pem, fingerprint, added_by)
-                select id, $3, $4, $5 from partner returning id, fingerprint, status)
-        select partner.*, k.id as key_id, k.fingerprint, k.status as key_status from partner, k`,
+                select id, $3, $4, $5 from partner where $3::text is not null returning id, fingerprint, status)
+        select partner.*, k.id as key_id, k.fingerprint, k.status as key_status from partner left join k on true`,
         [
           name,
           b.dataSharingAgreement,
@@ -537,7 +542,9 @@ async function addPartner(q, staff, b) {
   return json(201, {
     success: true,
     partner: partnerView(row),
-    key: {id: row.key_id, fingerprint: row.fingerprint, status: row.key_status},
+    key: hasKey
+      ? {id: row.key_id, fingerprint: row.fingerprint, status: row.key_status}
+      : null,
   });
 }
 

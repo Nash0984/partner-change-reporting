@@ -228,8 +228,9 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0027_answer_deadlines',
         '0028_product_branding',
         '0029_platform_control_access',
+        '0030_partner_typed_reports',
       ],
-      current: '0029_platform_control_access',
+      current: '0030_partner_typed_reports',
     });
     assert.equal(seededLegacyResend, true);
     assert.equal(seededLegacyMefPayload, true);
@@ -376,6 +377,7 @@ test('keeps migration upgrades stable, rolls back failed cleanup before retry, a
         '0027_answer_deadlines',
         '0028_product_branding',
         '0029_platform_control_access',
+        '0030_partner_typed_reports',
       ],
     );
     assert.deepEqual(

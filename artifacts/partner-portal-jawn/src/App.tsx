@@ -92,6 +92,9 @@ const AgencyTenancyPage = lazy(() =>
     default: page.AgencyTenancyPage,
   })),
 );
+const PartnerPage = lazy(() =>
+  import('./pages/PartnerPage').then(page => ({default: page.PartnerPage})),
+);
 const ApiPage = lazy(() =>
   import('./pages/ApiPage').then(page => ({default: page.ApiPage})),
 );
@@ -132,7 +135,7 @@ function AppContent() {
     <PublicPage>
       <Suspense
         fallback={
-          <div className="public-width public-section">
+          <div className="apply">
             <Loading label="Loading the page" />
           </div>
         }
@@ -150,6 +153,7 @@ function AppContent() {
           <Route path="/apply/:programCode">
             {params => <ApplyPage initialProgramCode={params.programCode} />}
           </Route>
+          <Route path="/partner/*?">{() => <PartnerPage />}</Route>
           <Route path="/developer/api">
             <ApiPage />
           </Route>
@@ -165,7 +169,7 @@ function AppContent() {
 function PageNotFound() {
   usePageTitle('Page not found');
   return (
-    <div className="public-width public-section">
+    <div className="apply">
       <h1 data-testid="heading-page">We could not find that page</h1>
       <p>The address may be old, or the page may have moved.</p>
       <Link className="usa-button" href="/">

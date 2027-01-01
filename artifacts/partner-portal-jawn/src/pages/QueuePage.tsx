@@ -14,6 +14,7 @@ import {
   PageIntro,
   tagClass,
   type Fact,
+  TableFrame,
 } from '../components';
 import {caseLink} from '../components/CasePage';
 import {
@@ -177,12 +178,7 @@ function ReportTable({
 }) {
   const waiting = items[0].status === 'pending';
   return (
-    <div
-      className="usa-table-container--scrollable"
-      tabIndex={0}
-      role="region"
-      aria-label={label}
-    >
+    <TableFrame label={label}>
       <table
         className="usa-table usa-table--borderless staff-table"
         data-testid={testId}
@@ -229,7 +225,7 @@ function ReportTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableFrame>
   );
 }
 
@@ -325,7 +321,12 @@ function factsOf(item: QueueItem, labels: ExemptionLabels): Fact[] {
         ];
   return [
     ...facts,
-    {label: 'Signed by', value: official.join(', ')},
+    {
+      label: item.typedBy ? 'Typed by' : 'Signed by',
+      value: item.typedBy
+        ? `${official.join(', ')}, signed in to their partner account`
+        : official.join(', '),
+    },
     {label: 'Received', value: formatDate(item.receivedAt)},
     {label: 'Report number', value: item.id},
     {label: 'Rule', value: item.citation ?? ''},

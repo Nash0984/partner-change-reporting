@@ -56,11 +56,11 @@ function ProgramChoices({
     <fieldset className="usa-fieldset program-choices">
       <legend className="usa-legend">Enabled programs</legend>
       {!jurisdiction ? (
-        <p className="text-base-dark font-sans-3xs">
+        <p className="muted">
           Choose a jurisdiction to see available programs.
         </p>
       ) : allowed.length === 0 ? (
-        <p className="text-base-dark font-sans-3xs">
+        <p className="muted">
           No programs are available for this jurisdiction in the active rules
           release.
         </p>
@@ -240,7 +240,7 @@ function AgencyCard({
         {options?.themes.find(theme => theme.id === agency.themeId)?.name ||
           agency.themeId}
       </p>
-      <p className="text-base-dark font-sans-3xs">
+      <p className="muted">
         Added {formatDate(agency.createdAt)}, changed{' '}
         {formatDate(agency.updatedAt)}
       </p>
@@ -404,7 +404,7 @@ function AgencyCard({
                   </span>
                 </div>
                 {domain.verifiedAt ? (
-                  <p className="text-base-dark font-sans-3xs">
+                  <p className="muted">
                     Verified {formatDate(domain.verifiedAt)}. Requests for this
                     hostname route to this agency.
                   </p>

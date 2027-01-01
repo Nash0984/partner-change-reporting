@@ -236,13 +236,15 @@ function buildTrustedOrigins(env, baseURL) {
   return [...origins];
 }
 
+const MAGIC_LINK_MINUTES = 5;
+
 export async function deliverMagicLinkEmail(
   {email, url},
   env,
   fetcher = fetch,
 ) {
   const subject = 'Your one-time sign-in link';
-  const body = `Open this one-time link to sign in:\n\n${url}\n\nThis link expires shortly. If you did not request it, ignore this email.`;
+  const body = `Open this one-time link to sign in:\n\n${url}\n\nThe link works once, for ${MAGIC_LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email. No one can sign in without the link.`;
 
   if (
     env.TELNYX_API_KEY &&
@@ -440,6 +442,7 @@ export function createStaffAuth({
         },
       }),
       magicLink({
+        expiresIn: MAGIC_LINK_MINUTES * 60,
         sendMagicLink: async ({email, url}) => {
           if (typeof sendMagicLink === 'function') {
             await sendMagicLink({email, url});

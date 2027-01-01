@@ -735,6 +735,78 @@ export function openApiSpec(origin) {
           },
         },
       },
+      '/v1/partner/report-choices': {
+        get: {
+          summary:
+            'The activities and exemption bases this organization may report, by program',
+          security: [{partnerMobileSession: []}],
+          responses: {
+            200: {description: 'Choices for SNAP and Medicaid'},
+            401: err('Not signed in'),
+            403: err(
+              'No active data sharing agreement, or not approved or suspended',
+            ),
+          },
+        },
+      },
+      '/v1/partner/reports': {
+        get: {
+          summary:
+            'The newest 50 reports this organization sent, on cases with active consent',
+          security: [{partnerMobileSession: []}],
+          responses: {
+            200: {
+              description:
+                'Report ids, hours, statuses, dates, and who typed each one. typedBy is null for a signed report.',
+            },
+            401: err('Not signed in'),
+            403: err(
+              'No active data sharing agreement, or not approved or suspended',
+            ),
+          },
+        },
+        post: {
+          summary:
+            'Send one report typed by a signed-in partner account, for staff review',
+          security: [{partnerMobileSession: []}],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['kind', 'record'],
+                  properties: {
+                    kind: {enum: ['activity', 'exemption']},
+                    record: {
+                      description:
+                        'The same fields as a signed report. certifyingOfficialName is always the name on the account.',
+                      type: 'object',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            201: {
+              description: 'Accepted for staff review',
+              content: {
+                'application/json': {
+                  schema: {$ref: '#/components/schemas/Accepted'},
+                },
+              },
+            },
+            401: err('Not signed in'),
+            403: err(
+              'No agreement, not approved, the wrong partner type for this report, or no active consent',
+            ),
+            409: err('The organization already sent this report'),
+            422: err('The report is not acceptable'),
+            429: err('Too many requests'),
+          },
+        },
+      },
       '/v1/staff/queue': {
         get: {
           summary:
@@ -821,7 +893,7 @@ export function openApiSpec(origin) {
         },
         post: {
           summary:
-            'Admin: add a partner with its first signing key. The partner starts pending and cannot send reports until an admin approves it.',
+            'Admin: add a partner, with its first signing key when it has a computer system. The partner starts pending and cannot send reports until an admin approves it.',
           security: [{staffSession: []}],
           requestBody: {
             required: true,
@@ -829,12 +901,7 @@ export function openApiSpec(origin) {
               'application/json': {
                 schema: {
                   type: 'object',
-                  required: [
-                    'name',
-                    'dataSharingAgreement',
-                    'partnerType',
-                    'publicKeyPem',
-                  ],
+                  required: ['name', 'dataSharingAgreement', 'partnerType'],
                   properties: {
                     name: {type: 'string'},
                     dataSharingAgreement: {type: 'boolean'},

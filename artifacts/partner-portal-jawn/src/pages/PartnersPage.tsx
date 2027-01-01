@@ -42,6 +42,8 @@ type Partner = {
   statusChangedBy?: string | null;
   statusReason?: string | null;
   keys: PartnerKey[];
+  /** People who can sign in and type a report. */
+  accounts?: number;
 };
 type Kind = {id: string; label: string};
 type PartnerAccount = {
@@ -66,7 +68,9 @@ const missingFrom = (partner: Partner): string[] =>
   [
     partner.dataSharingAgreement ? '' : 'Data sharing agreement',
     partner.partnerTypeNeeded ? 'Kind of partner' : '',
-    partner.keys.some(({status}) => status === 'active') ? '' : 'Key',
+    partner.accounts || partner.keys.some(({status}) => status === 'active')
+      ? ''
+      : 'A sign-in account or a key',
   ].filter(Boolean);
 
 function KindSelect({
@@ -74,7 +78,7 @@ function KindSelect({
   ...select
 }: {kinds: Kind[]} & React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select {...select}>
+    <select {...select} className="usa-select maxw-full">
       <option value="">Choose one</option>
       {kinds.map(({id, label}) => (
         <option key={id} value={id}>
@@ -325,12 +329,20 @@ function OnePartner({
         </button>
       )}
       <div className="stack margin-top-4">
+        <PartnerAccounts
+          partnerId={partner.id}
+          action={action}
+          onChanged={onChanged}
+        />
         <Panel
           title="Keys"
           subtitle="The partner signs each report with a private key. The public key here proves the report is theirs. A partner can have 5 at once."
         >
           {partner.keys.length === 0 ? (
-            <p>This partner has no key, so it cannot send reports.</p>
+            <p>
+              No key. A partner needs one only if its computer system sends the
+              reports.
+            </p>
           ) : (
             <ListTable
               label="Keys"
@@ -395,7 +407,6 @@ function OnePartner({
             </form>
           </details>
         </Panel>
-        <PartnerAccounts partnerId={partner.id} />
         <Panel
           title="Kind of partner"
           subtitle="The kind decides which reports this partner may send."
@@ -470,31 +481,83 @@ function OnePartner({
   );
 }
 
-function PartnerAccounts({partnerId}: {partnerId: number}) {
+/** A username from an email address, because the person signs in with the email and never types it. */
+export function usernameFrom(email: string): string {
+  const name = email
+    .trim()
+    .toLowerCase()
+    .replace(/@.*$/, '')
+    .replace(/[^a-z0-9._-]+/g, '.')
+    .replace(/^[^a-z0-9]+/, '')
+    .slice(0, 32);
+  return name.length < 3 ? `user.${name || 'new'}` : name;
+}
+
+function PartnerAccounts({
+  partnerId,
+  action,
+  onChanged,
+}: {
+  partnerId: number;
+  action: Action;
+  onChanged: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const users = `/v1/staff/partners/${partnerId}/users`;
   const remote = useRemote(
     signal =>
-      request<{users: PartnerAccount[]}>(
-        `/v1/staff/partners/${partnerId}/users`,
-        'GET',
-        undefined,
-        signal,
-      ),
+      request<{users: PartnerAccount[]}>(users, 'GET', undefined, signal),
     [partnerId],
   );
   const accounts = remote.data?.users ?? [];
+  const change = (work: () => Promise<string>) =>
+    void action.run('account', async () => {
+      const done = await work();
+      remote.reload();
+      onChanged();
+      return done;
+    });
+  function add(event: FormEvent) {
+    event.preventDefault();
+    change(async () => {
+      const {note} = await request<{note?: string}>(users, 'POST', {
+        displayName: name.trim(),
+        email: email.trim(),
+        username: usernameFrom(email),
+      });
+      setName('');
+      setEmail('');
+      return note ?? `${name.trim()} has an account.`;
+    });
+  }
+  const setActive = (account: PartnerAccount, active: boolean) =>
+    change(async () => {
+      await request(
+        `${users}/${encodeURIComponent(account.username)}/status`,
+        'POST',
+        {active},
+      );
+      return active
+        ? `${account.displayName} can sign in again.`
+        : `${account.displayName} can no longer sign in.`;
+    });
   return (
     <Panel
-      title="People with an account"
-      subtitle="They sign in to the Benefits Companion phone app to see what happened to each report. They cannot send one there."
+      title="People who can sign in"
+      subtitle="They sign in under Community partners to send reports and see what staff decided. The phone app shows the decisions too."
     >
-      {remote.loading ? (
+      {remote.loading && !remote.data ? (
         <Loading label="Loading accounts" />
       ) : remote.error ? (
         <ErrorState message={remote.error} retry={remote.reload} />
       ) : accounts.length === 0 ? (
-        <p>No one at this partner has an account.</p>
+        <p>No one at this partner can sign in yet.</p>
       ) : (
-        <ListTable label="Partner accounts" columns={['Name', 'Status']}>
+        <ListTable
+          label="Partner accounts"
+          columns={['Name', 'Status', 'Change']}
+        >
           {accounts.map(account => (
             <tr key={account.username}>
               <th scope="row">
@@ -504,16 +567,80 @@ function PartnerAccounts({partnerId}: {partnerId: number}) {
                 </span>
               </th>
               <td>
-                {account.status === 'active'
-                  ? 'Active'
-                  : account.status === 'locked'
-                    ? 'Locked'
-                    : 'Turned off'}
+                <span
+                  className={tagClass(
+                    account.status === 'active' ? 'active' : 'inactive',
+                  )}
+                >
+                  {account.status === 'active'
+                    ? 'Active'
+                    : account.status === 'locked'
+                      ? 'Locked'
+                      : 'Turned off'}
+                </span>
+              </td>
+              <td>
+                <button
+                  type="button"
+                  className="usa-button usa-button--unstyled"
+                  disabled={action.busy === 'account'}
+                  onClick={() =>
+                    setActive(account, account.status !== 'active')
+                  }
+                  data-testid={`button-partner-account-${account.username}`}
+                >
+                  {account.status === 'active' ? 'Turn off' : 'Turn on'}
+                  <span className="usa-sr-only">
+                    {' '}
+                    the account of {account.displayName}
+                  </span>
+                </button>
               </td>
             </tr>
           ))}
         </ListTable>
       )}
+      <details>
+        <summary>Add a person</summary>
+        <form
+          className="stack staff-form"
+          onSubmit={add}
+          data-testid="form-partner-account"
+        >
+          <Field label="Name" hint="It goes on every report this person sends.">
+            <input
+              value={name}
+              onChange={event => setName(event.target.value)}
+              maxLength={100}
+              required
+              data-testid="input-partner-account-name"
+            />
+          </Field>
+          <Field
+            label="Work email"
+            hint="They get a link that signs them in once. They can make a password too."
+          >
+            <input
+              type="email"
+              value={email}
+              onChange={event => setEmail(event.target.value)}
+              maxLength={254}
+              required
+              data-testid="input-partner-account-email"
+            />
+          </Field>
+          <div>
+            <button
+              className="usa-button"
+              type="submit"
+              disabled={action.busy === 'account'}
+              data-testid="button-add-partner-account"
+            >
+              {action.busy === 'account' ? 'Adding…' : 'Add this person'}
+            </button>
+          </div>
+        </form>
+      </details>
     </Panel>
   );
 }
@@ -522,15 +649,17 @@ function PublicKeyField({
   value,
   onChange,
   testId,
+  required = true,
 }: {
   value: string;
   onChange: (value: string) => void;
   testId: string;
+  required?: boolean;
 }) {
   return (
     <Field
-      label="Public key"
-      hint="Ask the partner for its Ed25519 public key. It starts with BEGIN PUBLIC KEY. Never ask for or accept a private key."
+      label={required ? 'Public key' : 'Public key (optional)'}
+      hint={`${required ? '' : 'Only for a partner whose computer system sends the reports. '}Ask the partner for its Ed25519 public key. It starts with BEGIN PUBLIC KEY. Never ask for or accept a private key.`}
     >
       <textarea
         value={value}
@@ -538,7 +667,7 @@ function PublicKeyField({
         maxLength={1000}
         rows={4}
         spellCheck={false}
-        required
+        required={required}
         data-testid={testId}
       />
     </Field>
@@ -566,7 +695,7 @@ function AddPartner({
         name: name.trim(),
         dataSharingAgreement: agreement,
         partnerType: kind,
-        publicKeyPem: publicKey.trim(),
+        ...(publicKey.trim() ? {publicKeyPem: publicKey.trim()} : {}),
       })) as {partner?: {id?: number}};
       onAdded();
       setLocation(added.partner?.id ? partnerLink(added.partner.id) : PARTNERS);
@@ -577,8 +706,8 @@ function AddPartner({
     <>
       <BackTo href={PARTNERS}>Back to partners</BackTo>
       <PageIntro title="Add a partner">
-        You need its public key and its data sharing agreement. The partner
-        waits for approval after you add it.
+        You need its data sharing agreement. After you add it, approve it and
+        make a sign-in account for each person who will send reports.
       </PageIntro>
       <Outcome action={action} />
       <form className="stack staff-form" onSubmit={add}>
@@ -607,6 +736,7 @@ function AddPartner({
           value={publicKey}
           onChange={setPublicKey}
           testId="input-partner-public-key"
+          required={false}
         />
         <Check
           checked={agreement}
