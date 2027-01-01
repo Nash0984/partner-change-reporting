@@ -188,6 +188,8 @@ pre { max-width: 100%; padding: 1rem; border: 1px solid var(--line); background:
   .table-frame tbody td .usa-button { margin-top: 0.5rem; }
 }
 
+.app-field + .table-frame { margin-top: 1.25rem; }
+
 /* Messages and tags */
 .usa-alert { margin-block: 1rem; }
 .usa-alert--warning { background: var(--warm-bg); }
