@@ -17,7 +17,7 @@ import {validateProfileInput} from '../src/eligibility/ex-parte-engine.js';
 
 let programs;
 before(async () => {
-  mock.timers.enable({apis: ['Date'], now: new Date('2026-12-25T12:00:00Z')});
+  mock.timers.enable({apis: ['Date'], now: new Date('2027-01-01T12:00:00Z')});
   const {body} = await demonstrationRoutes({
     method: 'GET',
     path: '/v1/eligibility/programs',

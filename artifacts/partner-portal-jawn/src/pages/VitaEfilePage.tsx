@@ -553,7 +553,7 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                     onChange={e => setBatchId(e.target.value)}
                     required
                     maxLength={80}
-                    placeholder="BATCH-2026-0415-01"
+                    placeholder="BATCH-2027-0415-01"
                     data-testid="input-tx-batch-id"
                   />
                 </Field>

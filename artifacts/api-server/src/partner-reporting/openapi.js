@@ -326,7 +326,7 @@ const exemptionExamples = {
   record_required: recordRequiredExample,
   record_signature_mismatch: recordSignatureExample,
   invalid_fields: fieldValidationExample(
-    'appliesFrom must be a date like 2026-11-01.',
+    'appliesFrom must be a date like 2027-03-01.',
   ),
   snap_basis: exemptionBasisExample(
     EXEMPTION_BASES.filter(basis => basis.claimable).map(basis => basis.id),
@@ -3467,14 +3467,14 @@ export function openApiSpec(origin) {
             activityStartDate: {
               type: 'string',
               format: 'date',
-              example: '2026-11-01',
+              example: '2027-03-01',
               description:
                 'Start and end fall in the same calendar month. Send one report for each month.',
             },
             activityEndDate: {
               type: 'string',
               format: 'date',
-              example: '2026-11-30',
+              example: '2027-03-31',
             },
             certifyingOfficialName: {type: 'string'},
             certifyingOfficialTitle: {type: 'string'},

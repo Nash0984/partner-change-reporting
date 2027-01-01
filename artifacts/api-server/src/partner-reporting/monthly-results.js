@@ -215,7 +215,7 @@ export function monthResult(
       program,
       status: 'unknown',
       reason: startsOn
-        ? `The Medicaid work requirement starts on ${inWords(startsOn)}${where}.`
+        ? `The Medicaid work requirement applies from ${inWords(startsOn)}${where}.`
         : `The Medicaid work requirement does not apply${where}.`,
       requirementStartsOn: startsOn,
       citation,
@@ -362,7 +362,9 @@ export function monthResult(
       : null;
   const pauseReason = pausedThrough
     ? `Medicaid in ${requirement.jurisdictionName} can't be denied or ended only for missing these hours when the application or renewal was started on or before ${inWords(pausedThrough)}.`
-    : null;
+    : month <= requirement?.pauseOptionThrough?.slice(0, 7)
+      ? `Many jurisdictions don't deny or end Medicaid only for missing these hours when the application or renewal was started on or before ${inWords(requirement.pauseOptionThrough)} (CMS letter SMD 26-006). Check whether this one does before taking action.`
+      : null;
   return {
     ...base,
     status: 'short',

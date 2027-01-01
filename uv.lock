@@ -52,7 +52,7 @@ wheels = [
 ]
 
 [[package]]
-name = "repl-nix-workspace"
+name = "partner-portal-jawn-rule-checks"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

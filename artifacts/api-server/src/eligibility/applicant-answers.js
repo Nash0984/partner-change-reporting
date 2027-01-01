@@ -1,5 +1,7 @@
 // What an applicant typed on the public application is saved as the case's eligibility profile. Until staff check it, it
 // is the person's own statement. This says which programs can't be approved on that statement alone.
+import {sharedFigureInMonth} from './shared-rule-figures.js';
+
 export const APPLICANT_ACTOR = 'applicant:public';
 
 // Each entry was read at its source on December 26, 2026. A program left out takes the person's own statement: CHIP
@@ -47,9 +49,21 @@ const PROOF_REQUIRED = {
   },
 };
 
-// Medicaid renews at least once every 12 months (42 CFR 435.916(a)(1)), so an older income record is from an earlier
-// renewal.
-const MONTHS_BETWEEN_MEDICAID_RENEWALS = 12;
+// An income record older than the time between renewals is from an earlier one. Expansion adults renew every 6 months from
+// January 2027 (42 U.S.C. 1396a(e)(14)(L)), and everyone else every 12 (42 CFR 435.916(a)(1)).
+function monthsBetweenMedicaidRenewals(profile, month) {
+  const months = sharedFigureInMonth(
+    'drive.parameters-json.medicaid-renewal-frequency.us',
+    month,
+  );
+  const expansionAdult =
+    profile.medicaidCategory === 'adult_expansion' &&
+    profile.applicantAge >= 19 &&
+    !profile.isPregnant;
+  return expansionAdult
+    ? months.expansion_adults_months
+    : months.other_groups_months;
+}
 
 function monthsBefore(day, count) {
   const [year, month] = day.split('-').map(Number);
@@ -83,7 +97,7 @@ export function proofStillNeeded({
   // or SSI also turn on resources and status.
   const earliest = monthsBefore(
     effectiveDate,
-    MONTHS_BETWEEN_MEDICAID_RENEWALS,
+    monthsBetweenMedicaidRenewals(profile, effectiveDate.slice(0, 7)),
   );
   if (
     programCode === 'MEDICAID' &&

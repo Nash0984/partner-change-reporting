@@ -427,9 +427,9 @@ export function validateActivity(b) {
       'hoursCertified must be a number above 0 and at most 744, such as 40.',
     );
   if (!isDate(b.activityStartDate))
-    problems.push('activityStartDate must be a date like 2026-11-01.');
+    problems.push('activityStartDate must be a date like 2027-03-01.');
   if (!isDate(b.activityEndDate))
-    problems.push('activityEndDate must be a date like 2026-11-30.');
+    problems.push('activityEndDate must be a date like 2027-03-31.');
   if (
     isDate(b.activityStartDate) &&
     isDate(b.activityEndDate) &&
@@ -497,14 +497,14 @@ export function validateExemption(b) {
   )
     problems.push('providerStatementAttached must be true or false.');
   if (!isDate(b.appliesFrom))
-    problems.push('appliesFrom must be a date like 2026-11-01.');
+    problems.push('appliesFrom must be a date like 2027-03-01.');
   if (
     b.appliesThrough !== undefined &&
     b.appliesThrough !== null &&
     b.appliesThrough !== ''
   ) {
     if (!isDate(b.appliesThrough))
-      problems.push('appliesThrough must be a date like 2026-11-30.');
+      problems.push('appliesThrough must be a date like 2027-03-31.');
     else if (isDate(b.appliesFrom) && b.appliesThrough < b.appliesFrom)
       problems.push('appliesThrough must be on or after appliesFrom.');
   }
