@@ -348,6 +348,8 @@ export type EligibilityProfile = {
   businessGrossReceiptsAnnual: number | null;
   updatedAt?: string;
   updatedBy?: string;
+  /** These are the applicant's own answers, and no staff member has checked them. */
+  selfReported?: boolean;
 };
 
 export type AgencyFactKind =

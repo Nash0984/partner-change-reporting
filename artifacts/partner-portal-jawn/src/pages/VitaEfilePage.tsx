@@ -17,6 +17,7 @@ import {
   Notice,
   PageIntro,
   Panel,
+  tagClass,
 } from '../components';
 import {responseError, useRemote} from '../useRemote';
 
@@ -314,7 +315,13 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                       <td>{ret.jurisdictionCode}</td>
                       <td>
                         <span
-                          className={`pill ${ret.status === 'accepted' ? 'ok' : ret.status === 'rejected' ? 'bad' : 'neutral'}`}
+                          className={tagClass(
+                            ret.status === 'accepted'
+                              ? 'ok'
+                              : ret.status === 'rejected'
+                                ? 'bad'
+                                : undefined,
+                          )}
                         >
                           {STATUS_LABELS[ret.status] || ret.status}
                         </span>
@@ -445,10 +452,10 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                 payloads.map(p => (
                   <div
                     key={p.id}
-                    className="card stack"
+                    className="callout stack"
                     data-testid={`card-mef-${p.formType}`}
                   >
-                    <div className="panel-head" style={{marginBottom: 0}}>
+                    <div className="app-panel__head">
                       <div>
                         <strong>{FORM_LABELS[p.formType] || p.formType}</strong>
                         <p>
@@ -694,7 +701,13 @@ export function VitaEfilePage({user}: {user: StaffUser}) {
                           </td>
                           <td>
                             <span
-                              className={`pill ${t.transmissionStatus === 'accepted' ? 'ok' : t.transmissionStatus === 'rejected' ? 'bad' : 'neutral'}`}
+                              className={tagClass(
+                                t.transmissionStatus === 'accepted'
+                                  ? 'ok'
+                                  : t.transmissionStatus === 'rejected'
+                                    ? 'bad'
+                                    : undefined,
+                              )}
                             >
                               {t.transmissionStatus}
                             </span>
