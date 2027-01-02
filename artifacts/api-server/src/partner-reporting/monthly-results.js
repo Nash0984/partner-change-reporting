@@ -216,7 +216,7 @@ export function monthResult(
       program,
       status: 'unknown',
       reason: startsOn
-        ? `The Medicaid work requirement applies from ${inWords(startsOn)}${where}.`
+        ? `The Medicaid work requirement does not apply${where} before ${inWords(startsOn)}.`
         : `The Medicaid work requirement does not apply${where}.`,
       requirementStartsOn: startsOn,
       citation,

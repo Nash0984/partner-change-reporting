@@ -22,6 +22,7 @@ const PLACES = new Set(
 );
 const NAMES_IN_A_SENTENCE = {
   AS: 'American Samoa',
+  AZ: 'Arizona',
   DC: 'the District of Columbia',
   MP: 'the Northern Mariana Islands',
   MT: 'Montana',

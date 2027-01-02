@@ -116,6 +116,27 @@ for (const [program, place, facts] of [
   });
 }
 
+test('a place or a program whose limits this portal does not carry goes to staff, at any household size', async () => {
+  // Georgia, Rhode Island and Vermont waive the SNAP net income test only for one or two people, and Kansas sets cash
+  // assistance by county group. This portal decides neither, whatever the income.
+  for (const [program, place] of [
+    ['SNAP', 'US-GA'],
+    ['SNAP', 'US-RI'],
+    ['SNAP', 'US-VT'],
+    ['TANF', 'US-KS'],
+    ['TANF', 'US-PA'],
+  ])
+    for (const facts of [
+      {...parent, monthlyEarnedIncome: 500},
+      {...parent, householdSize: 3, monthlyEarnedIncome: 2_500},
+      {...parent, ...over},
+    ]) {
+      const {outcome, summary} = await decide(program, place, facts);
+      assert.equal(outcome, 'manual_review_required', `${program} ${place}`);
+      assert.match(summary, /staff need to/);
+    }
+});
+
 test('Philadelphia programs have no limits when a rule is retired', async () => {
   for (const [program, id] of [
     ['PHL_LOOP', 'register.phl-loop-income-limit-cents.hh-size-4.phl'],
