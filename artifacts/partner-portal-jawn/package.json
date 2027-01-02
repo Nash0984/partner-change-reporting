@@ -36,7 +36,7 @@
     "react-dom": "catalog:",
     "sass": "^2.3.0",
     "tsx": "catalog:",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vite": "8.4.6",
     "wouter": "catalog:"
   }
