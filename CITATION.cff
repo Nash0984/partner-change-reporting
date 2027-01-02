@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+title: "Partner Change Reporting"
+version: "0.1.0"
+license: MIT
+url: "https://verify.appliedpolicysystems.com"
+repository-code: "https://github.com/Nash0984/partner-change-reporting"
+authors:
+  - family-names: "O'Neill"
+    given-names: "Graham F."
+    website: "https://grahamoneill.com"
