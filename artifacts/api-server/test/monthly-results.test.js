@@ -237,18 +237,25 @@ test('the Medicaid requirement starts on the shared date for each jurisdiction, 
   const status = (jurisdictionCode, month) =>
     monthResult('medicaid', month, {agency: [], partner: [], jurisdictionCode});
   for (const [code, before, first, words] of [
-    ['US-NE', '2026-04', '2026-05', 'May 1, 2026 in Nebraska'],
-    ['US-MT', '2026-06', '2026-07', 'July 1, 2026 in Montana'],
-    ['US-AK', '2027-06', '2027-07', 'July 1, 2027 in Alaska'],
-    ['US-CA', '2026-12', '2027-01', 'January 1, 2027 in California'],
-    ['US-PA-PHL', '2026-12', '2027-01', 'January 1, 2027 in Pennsylvania'],
-    ['US', '2026-12', '2027-01', 'January 1, 2027'],
+    ['US-NE', '2026-04', '2026-05', ' in Nebraska before May 1, 2026'],
+    ['US-MT', '2026-06', '2026-07', ' in Montana before July 1, 2026'],
+    ['US-VA', '2027-02', '2027-03', ' in Virginia before March 1, 2027'],
+    ['US-AZ', '2027-03', '2027-04', ' in Arizona before April 1, 2027'],
+    ['US-AK', '2027-06', '2027-07', ' in Alaska before July 1, 2027'],
+    ['US-CA', '2026-12', '2027-01', ' in California before January 1, 2027'],
+    [
+      'US-PA-PHL',
+      '2026-12',
+      '2027-01',
+      ' in Pennsylvania before January 1, 2027',
+    ],
+    ['US', '2026-12', '2027-01', ' before January 1, 2027'],
   ]) {
     const early = status(code, before);
     assert.equal(early.status, 'unknown', `${code} ${before}`);
     assert.equal(
       early.reason,
-      `The Medicaid work requirement applies from ${words}.`,
+      `The Medicaid work requirement does not apply${words}.`,
     );
     assert.equal(status(code, first).status, 'short', `${code} ${first}`);
   }
@@ -263,8 +270,13 @@ test('the Medicaid requirement starts on the shared date for each jurisdiction, 
 test('a jurisdiction that paused it says coverage is protected through June 30, 2027, and the hours still count', () => {
   const result = (jurisdictionCode, month) =>
     monthResult('medicaid', month, {agency: [], partner: [], jurisdictionCode});
-  for (const code of ['US-PA', 'US-VA', 'US-NM', 'US-DC']) {
-    for (const month of ['2027-01', '2027-06']) {
+  for (const [code, first] of [
+    ['US-PA', '2027-01'],
+    ['US-VA', '2027-03'],
+    ['US-NM', '2027-01'],
+    ['US-DC', '2027-01'],
+  ]) {
+    for (const month of [first, '2027-06']) {
       const paused = result(code, month);
       assert.equal(paused.status, 'short');
       assert.equal(paused.coverageProtection.startedOnOrBefore, '2027-06-30');
@@ -276,7 +288,7 @@ test('a jurisdiction that paused it says coverage is protected through June 30, 
     assert.equal(result(code, '2027-07').coverageProtection, undefined);
     assert.doesNotMatch(result(code, '2027-07').reason, /denied/);
   }
-  // California has not elected the pause, and a result that is met needs no protection.
+  // The shared rules record no pause for California, and a result that is met needs no protection.
   assert.equal(result('US-CA', '2027-01').coverageProtection, undefined);
   assert.equal(
     monthResult('medicaid', '2027-01', {
@@ -564,7 +576,7 @@ test('a case is judged by its own jurisdiction, in the month list, case record, 
   );
   assert.match(
     (await notice('C-9202', '2027-06')).bodyText,
-    /applies from July 1, 2027 in Alaska/,
+    /does not apply in Alaska before July 1, 2027/,
   );
 
   const counts = async month =>

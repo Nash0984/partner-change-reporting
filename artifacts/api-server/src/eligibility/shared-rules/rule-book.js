@@ -1,3 +1,20 @@
+// catalogs/income-feeds.json
+var income_feeds_default = {
+  description: "The roster income totals that include Social Security, by entity. Each feed names the rule that says how much of the household fact social_security_monthly_benefit that program counts, and the roster facts it is added to. SSI is not fed: its rule ssi-social-security-countable-income already applies the $20 exclusion, which the SSI income rules apply again to a total, so a caller reads that rule directly.",
+  feeds: {
+    snap_unit: [
+      { rule: "snap-social-security-counted-income", adds: ["gross_monthly_income", "unearned_monthly_income", "unearned"] }
+    ],
+    tax_unit: [
+      { rule: "social-security-taxable-benefits", adds: ["adjusted_gross_income"] }
+    ],
+    medicaid_household: [
+      { rule: "social-security-taxable-benefits", adds: ["annual_magi", "modified_adjusted_gross_income"] },
+      { rule: "medicaid-magi-social-security-addition", adds: ["annual_magi", "modified_adjusted_gross_income"] }
+    ]
+  }
+};
+
 // rule-engine/jurisdiction-scope.js
 var byCodeUnit = (a, b) => a < b ? -1 : Number(a > b);
 function indexJurisdictionScope(jurisdictions, hierarchy) {
@@ -385,14 +402,9 @@ function deriveAssistanceUnits(roster) {
   }
   return { units, memberUnits, sharedFacts, trace };
 }
-var SOCIAL_SECURITY_INCOME_FEEDS = Object.freeze({
-  snap_unit: Object.freeze([{ rule: "snap-social-security-counted-income", adds: Object.freeze(["gross_monthly_income", "unearned_monthly_income", "unearned"]) }]),
-  tax_unit: Object.freeze([{ rule: "social-security-taxable-benefits", adds: Object.freeze(["adjusted_gross_income"]) }]),
-  medicaid_household: Object.freeze([
-    { rule: "social-security-taxable-benefits", adds: Object.freeze(["annual_magi", "modified_adjusted_gross_income"]) },
-    { rule: "medicaid-magi-social-security-addition", adds: Object.freeze(["annual_magi", "modified_adjusted_gross_income"]) }
-  ])
-});
+var SOCIAL_SECURITY_INCOME_FEEDS = Object.freeze(Object.fromEntries(Object.entries(income_feeds_default.feeds).map(
+  ([entity, feeds]) => [entity, Object.freeze(feeds.map(({ rule, adds }) => Object.freeze({ rule, adds: Object.freeze([...adds]) })))]
+)));
 var SOCIAL_SECURITY_FEED_RULE_IDS = Object.freeze([...new Set(Object.values(SOCIAL_SECURITY_INCOME_FEEDS).flat().map((f) => f.rule))]);
 function applySocialSecurityIncome(book, entity, facts, day) {
   const feeds = SOCIAL_SECURITY_INCOME_FEEDS[entity] ?? [];
